@@ -15,6 +15,7 @@ import { syncTasks } from "../google/tasksSync.js";
 import { wakeSnoozed } from "../intents.js";
 import { mailCheck } from "../mail/check.js";
 import { plaid, plaidConfigured } from "../money/plaid.js";
+import { phoneWatch } from "../phoneWatch.js";
 import { syncMoney } from "../money/sync.js";
 import { recomputeScores, scheduleRecompute, setConfirmRateProvider } from "../scoring/recompute.js";
 import { trailingConfirmRate } from "../today.js";
@@ -56,6 +57,12 @@ export const JOBS: Job[] = [
     name: "heartbeat",
     everyS: 300,
     run: async () => ({ uptime_s: Math.round((Date.now() - startedAt) / 1000) }),
+  },
+  {
+    // Its own job, not one of the channel's: with the channel off it still records each silence.
+    name: "phone_watch",
+    everyS: 300,
+    run: async () => phoneWatch(sql, whatsappChannel),
   },
   {
     name: "calendar_poll",
