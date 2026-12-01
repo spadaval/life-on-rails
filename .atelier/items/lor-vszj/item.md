@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-vszj
 title: LoR sends one WhatsApp message when the phone has been silent for two waking hours
-status: in_review
+status: changes_requested
 mission: null
 labels: []
 priority: medium
