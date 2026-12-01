@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ago as agoText } from "../../src/components/format.js";
-import { PHONE_SILENT_AFTER_MS, healthLine, phoneSilentMs } from "../../src/shared/phoneSilence.js";
+import { PHONE_SILENT_AFTER_MS, healthLine, phoneQuietMessage, phoneSilentMs } from "../../src/shared/phoneSilence.js";
 
 const NOW = Date.parse("2026-11-25T18:00:00Z");
 const ago = (h: number) => new Date(NOW - h * 3600_000).toISOString();
@@ -35,5 +35,20 @@ describe("the sidebar's health line", () => {
 
   it("says when the database cannot be read", () => {
     expect(line(null, ago(5))).toEqual({ ok: false, text: "Database unreachable" });
+  });
+});
+
+describe("the silence message", () => {
+  const tz = "America/New_York";
+  it("gives the time alone when data stopped today", () => {
+    expect(phoneQuietMessage(new Date("2026-11-27T20:42:00Z"), new Date("2026-11-27T22:45:00Z"), tz)).toBe(
+      "LoR has had no phone data since 3:42 PM. Check that Tailscale is on on the phone.",
+    );
+  });
+  it("names the day when it stopped on an earlier one, by the owner's local date", () => {
+    // 00:07 UTC on the 28th is 7:07 PM on Friday the 27th in New York.
+    expect(phoneQuietMessage(new Date("2026-11-28T00:07:30Z"), new Date("2026-11-28T13:00:00Z"), tz)).toBe(
+      "LoR has had no phone data since 7:07 PM on Fri 27 Nov. Check that Tailscale is on on the phone.",
+    );
   });
 });

@@ -35,3 +35,15 @@ export function healthLine(unwell: string[] | null, silentMs: number | null): { 
   if (silentMs !== null) parts.push(`${parts.length ? "phone" : "Phone"} silent for ${silentFor(silentMs)}`);
   return parts.length ? { ok: false, text: parts.join(" · ") } : { ok: true, text: "All senses reporting" };
 }
+
+/**
+ * What LoR sends when the phone goes silent: when data stopped, and the one
+ * thing to check. It claims no cause, because none is known until reports
+ * arrive again. The day is named only when it is not today.
+ */
+export function phoneQuietMessage(since: Date, now: Date, tz: string): string {
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(since).replace(/\s/g, " ");
+  const day = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(d);
+  const when = day(since) === day(now) ? time : `${time} on ${day(since).replace(",", "")}`;
+  return `LoR has had no phone data since ${when}. Check that Tailscale is on on the phone.`;
+}

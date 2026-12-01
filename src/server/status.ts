@@ -6,6 +6,7 @@ import { JOBS, mailConfigured, staleAfterMs } from "./jobs/registry.js";
 import { type MailStatus, mailStatus } from "./mail/check.js";
 import { clockNow } from "./clock.js";
 import { phoneSilentMs } from "../shared/phoneSilence.js";
+import { phoneLastReport as lastReport } from "./phoneWatch.js";
 
 export interface JobStatus {
   name: string;
@@ -62,12 +63,8 @@ export async function jobStatuses(now = clockNow()): Promise<JobStatus[]> {
   });
 }
 
-/** When the phone last reported: its newest observation's arrival, the same reading as its row in `sources`. Null when it never has. */
-export async function phoneLastReport(): Promise<string | null> {
-  const [row] = await sql<{ last: Date | null }[]>`
-    SELECT max(ingested_at) AS last FROM observation WHERE source = 'android'`;
-  return row?.last?.toISOString() ?? null;
-}
+/** When the phone last reported, read by the sidebar and by `phone_watch` alike. */
+export const phoneLastReport = (): Promise<string | null> => lastReport(sql);
 
 export async function getStatus(): Promise<Status> {
   const now = clockNow();
