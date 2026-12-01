@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ppk5
 title: LoR sends one message when the phone has been quiet for 90 minutes
-status: ready
+status: dropped
 mission: lor-l9a7
 labels:
 - chain
@@ -44,3 +44,7 @@ When the phone's data stops arriving, Sumeet hears within two hours instead of d
 - Phone data arrived on 10 of the 28 days to 9 November, so before the route is decided (lor-tr2s) this message may come on most days. One a day is the cap.
 - The phone is the device with the newest `source = android` observation; the retired Pixel must not trigger it.
 - Sumeet agreed on 2026-11-10 that LoR may message him itself, over WhatsApp.
+
+## Report
+
+Dropped: Covered by lor-vszj (merge c72bbb23): phone_watch runs every 300 s, records each silence and return as phone_link observations, and sends the one message. Departures (2 h threshold, a held silence messaged once the cap clears) are in lor-vszj's Goal.
