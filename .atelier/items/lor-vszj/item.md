@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-vszj
 title: LoR sends one WhatsApp message when the phone has been silent for two waking hours
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
@@ -52,6 +52,11 @@ Two departures from lor-ppk5, on purpose:
 - **The message:** "LoR has had no phone data since 3:42 PM. Check that Tailscale is on on the phone." The day is added when it is not today ("7:07 PM on Fri 27 Nov"). It asks for a check and claims no cause; Tailscale being off was the reason each time so far.
 - **Not asked for, and left out:** a setting for the threshold or the cap, and any message when data returns.
 
-Checks, run in this worktree: `tsc --noEmit` clean; `vitest run` 235 passed; `vitest run --config vitest.db.config.ts` 162 passed, of which `tests/db/phoneWatch.test.ts` is 7. The binaries were run from `node_modules/.bin` because the worktree's `node_modules` is a link to the main checkout's, which `pnpm`'s pre-script install refuses.
+Checks, run in this worktree: `tsc --noEmit` clean; `vitest run` 235 passed; `vitest run --config vitest.db.config.ts` 164 passed, of which `tests/db/phoneWatch.test.ts` is 9. The binaries were run from `node_modules/.bin` because the worktree's `node_modules` is a link to the main checkout's, which `pnpm`'s pre-script install refuses.
 
 After merge: `pnpm build && systemctl --user restart lor-web`. The phone has been silent since 27 Nov 7:07 PM, so the first run in waking hours would message him about a silence two briefs already told him of; the deploy marks that one row as told.
+
+### Responses
+
+1-wzbu.1: fixed in e3b247a9
+1-wzbu.2: fixed in e3b247a9
