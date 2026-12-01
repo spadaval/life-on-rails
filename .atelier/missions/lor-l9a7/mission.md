@@ -9,6 +9,7 @@ labels:
 lead: null
 planners:
 - e05499fa-7ab0-4d4d-87b3-517340323121
+- mcp:b9619414-019a-4cc0-b8fc-09a5638dac79
 created_at: 2026-11-10T06:11:15.540367025Z
 ---
 
