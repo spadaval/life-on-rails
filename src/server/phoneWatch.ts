@@ -52,26 +52,33 @@ export async function phoneWatch(db: Sql, port: ChannelPort): Promise<PhoneWatch
   const since = await phoneLastReport(db);
   if (!since) return { state: "never", recorded: false, messaged: false };
 
-  if (phoneSilentMs(since, now.getTime()) === null) {
-    // Reporting. If the newest thing on record is a silence, this is its end.
-    const [latest] = await db<{ state: string; since: string }[]>`
-      SELECT payload->>'state' AS state, payload->>'since' AS since FROM observation
-      WHERE source = 'system' AND kind = 'phone_link' ORDER BY ingested_at DESC, id DESC LIMIT 1`;
-    if (latest?.state !== "quiet") return { state: "reporting", recorded: false, messaged: false };
-    const [first] = await db<{ at: Date }[]>`
-      SELECT min(ingested_at) AS at FROM observation WHERE source = 'android' AND ingested_at > ${latest.since}`;
-    const back = first?.at ?? now;
-    const { inserted } = await recordObservation(db, {
-      id: stableId("phone_link", `back:${latest.since}`),
-      tStart: back,
-      tEnd: back,
-      device: "lor",
-      source: "system",
-      title: "Phone data is arriving again",
-      payload: { kind: "phone_link", state: "back", since: latest.since, back: back.toISOString() },
-    });
-    return { state: "reporting", recorded: inserted, messaged: false };
+  // First close the silence on record, if the phone has reported since it began. This comes
+  // before asking whether the phone is silent now: when no pass ran while it was reporting
+  // (LoR was down), the return is already old, and a new silence may have begun after it.
+  const [latest] = await db<{ state: string; since: string }[]>`
+    SELECT payload->>'state' AS state, payload->>'since' AS since FROM observation
+    WHERE source = 'system' AND kind = 'phone_link' ORDER BY ingested_at DESC, id DESC LIMIT 1`;
+  let returned = false;
+  if (latest?.state === "quiet" && latest.since !== since) {
+    // `since` was read through a JavaScript Date, so it has milliseconds where the column has
+    // microseconds. Compared untruncated, the arrival that began the silence would count as after it.
+    const [first] = await db<{ at: Date | null }[]>`
+      SELECT min(ingested_at) AS at FROM observation
+      WHERE source = 'android' AND date_trunc('milliseconds', ingested_at) > ${latest.since}::timestamptz`;
+    const back = first?.at ?? new Date(since);
+    returned = (
+      await recordObservation(db, {
+        id: stableId("phone_link", `back:${latest.since}`),
+        tStart: back,
+        tEnd: back,
+        device: "lor",
+        source: "system",
+        title: "Phone data is arriving again",
+        payload: { kind: "phone_link", state: "back", since: latest.since, back: back.toISOString() },
+      })
+    ).inserted;
   }
+  if (phoneSilentMs(since, now.getTime()) === null) return { state: "reporting", recorded: returned, messaged: false };
 
   const id = stableId("phone_link", `quiet:${since}`);
   const { inserted } = await recordObservation(db, {
@@ -82,7 +89,8 @@ export async function phoneWatch(db: Sql, port: ChannelPort): Promise<PhoneWatch
     title: "Phone data stopped arriving",
     payload: { kind: "phone_link", state: "quiet", since, messaged: false },
   });
-  const held = (why: PhoneWatchResult["held"]): PhoneWatchResult => ({ state: "quiet", recorded: inserted, messaged: false, held: why });
+  const recorded = inserted || returned;
+  const held = (why: PhoneWatchResult["held"]): PhoneWatchResult => ({ state: "quiet", recorded, messaged: false, held: why });
 
   const [mine] = await db<{ messaged: boolean }[]>`SELECT (payload->>'messaged')::boolean AS messaged FROM observation WHERE id = ${id}`;
   if (mine?.messaged) return held("already");
@@ -100,7 +108,7 @@ export async function phoneWatch(db: Sql, port: ChannelPort): Promise<PhoneWatch
     await sendMessage(db, port, { text: phoneQuietMessage(new Date(since), now, env.LOR_TZ), thread: "lor:phone" });
   } catch (err) {
     log("error", "phone watch: the silence message was not sent, and will not be tried again for this silence", { since, err: errorMessage(err) });
-    return { state: "quiet", recorded: inserted, messaged: true, held: "send-failed" };
+    return { state: "quiet", recorded, messaged: true, held: "send-failed" };
   }
-  return { state: "quiet", recorded: inserted, messaged: true };
+  return { state: "quiet", recorded, messaged: true };
 }

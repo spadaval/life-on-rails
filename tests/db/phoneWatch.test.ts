@@ -107,6 +107,36 @@ dbDescribe("the phone watch", () => {
     expect(f.attempts()).toBe(1);
   });
 
+  it("places the return at the first arrival after the silence, with the database's microseconds", async () => {
+    const f = fake();
+    // What production writes: now(), to the microsecond. Read back through a Date it is 19:00:00.123Z.
+    await sql`INSERT INTO observation (id, t_start, t_end, device, source, ingested_at)
+      VALUES (gen_random_uuid(), '2026-11-20T19:00:00Z', '2026-11-20T19:00:00Z', 'phone', 'android', '2026-11-20T19:00:00.123456Z')`;
+    await at(new Date("2026-11-20T21:05:00Z"), f.port);
+    await arrived(new Date("2026-11-20T23:00:00Z"));
+    await at(new Date("2026-11-20T23:05:00Z"), f.port);
+    const [back] = await sql<{ back: string; t_start: Date }[]>`
+      SELECT payload->>'back' AS back, t_start FROM observation WHERE kind = 'phone_link' AND payload->>'state' = 'back'`;
+    expect(back!.back).toBe("2026-11-20T23:00:00.000Z");
+    expect(back!.t_start.toISOString()).toBe("2026-11-20T23:00:00.000Z");
+  });
+
+  it("records a return that no pass saw, when the phone is silent again by the next one", async () => {
+    const f = fake();
+    await arrived(local("2026-11-20", "11:00"));
+    await at(local("2026-11-20", "13:05"), f.port);
+    // LoR is down while the phone reports once and goes silent again.
+    await arrived(local("2026-11-20", "15:00"));
+    expect(await at(local("2026-11-20", "17:05"), f.port)).toEqual({ state: "quiet", recorded: true, messaged: false, held: "daily-cap" });
+    await at(local("2026-11-20", "17:10"), f.port);
+    expect(await links()).toEqual([
+      { state: "quiet", since: "2026-11-20T19:00:00.000Z", messaged: true },
+      { state: "back", since: "2026-11-20T19:00:00.000Z", messaged: null },
+      { state: "quiet", since: "2026-11-20T23:00:00.000Z", messaged: false },
+    ]);
+    expect(f.attempts()).toBe(1);
+  });
+
   it("records a second silence inside 24 hours without a message, and sends it once the 24 hours are up", async () => {
     const f = fake();
     await arrived(local("2026-11-20", "09:00"));
