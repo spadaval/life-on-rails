@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-hnua
 title: lor's output over 64 KB is no longer cut off when piped
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
