@@ -106,6 +106,34 @@ describe("the text of lor log and lor message", () => {
   });
 });
 
+// The 2 Dec 2026 nightly read the 97 KB projects overview through `| tail` and got the first
+// 64 KB: a pipe takes that much at once, and lor exited with the rest still queued (lor-hnua).
+describe("output longer than a pipe holds", () => {
+  const body = Array.from({ length: 5000 }, (_, i) => `- line ${i} of a long page, padded to some width`).join("\n") + "\nTHE END\n";
+  const bigPage = path.join(dir, "big-page.mjs");
+  writeFileSync(bigPage, `globalThis.fetch = async () => new Response(JSON.stringify({ slug: "topics/big", version: 1, head_version: 1, via: "slug", body: ${JSON.stringify(body)} }));\n`);
+  const env = { ...process.env, LOR_ENV_FILE: envFile, LOR_PORT: "3857" };
+  const read = ["--import", bigPage, cli, "page", "read", "topics/big"];
+
+  it("all arrives, as markdown and as JSON", () => {
+    expect(body.length).toBeGreaterThan(3 * 65536);
+    const md = spawnSync(process.execPath, [...read, "--md"], { encoding: "utf8", env });
+    expect(md.status).toBe(0);
+    expect(md.stdout.length).toBeGreaterThan(body.length);
+    expect(md.stdout.endsWith(body)).toBe(true);
+    const json = spawnSync(process.execPath, read, { encoding: "utf8", env });
+    expect(json.status).toBe(0);
+    expect(JSON.parse(json.stdout).body).toBe(body);
+  });
+
+  it("ends quietly, with its own exit code, when the reader stops early", () => {
+    const r = spawnSync("bash", ["-c", '"$0" "$@" | head -c 100; echo "lor exited ${PIPESTATUS[0]}" >&2', process.execPath, ...read, "--md"], { encoding: "utf8", env });
+    expect(r.stdout).toMatch(/^<!-- topics\/big/);
+    expect(r.stdout.length).toBeLessThanOrEqual(100);
+    expect(r.stderr).toBe("lor exited 0\n");
+  });
+});
+
 describe("scripts/ui-check.mjs", () => {
   it("refuses a base on lor-web's ports, built in or from the env file, before a browser starts", () => {
     for (const at of [":3847", ":3848", ":3849", ":4000", ":80", "", ":4002"]) {

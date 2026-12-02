@@ -544,14 +544,23 @@ async function main() {
   return Array.isArray(data.results) && data.results.length === 0 ? 3 : 0;
 }
 
-main().then(
-  (code) => process.exit(code),
-  (err) => {
-    if (err instanceof Usage) {
-      process.stderr.write(`lor: ${err.message}\nRun \`lor help\` for the verbs.\n`);
-      process.exit(2);
-    }
-    process.stderr.write(`lor: ${err.stack ?? err}\n`);
-    process.exit(1);
-  },
-);
+/**
+ * Exit once stdout and stderr have taken everything written to them. A pipe takes 64 KB at once
+ * and Node queues the rest, which `process.exit` alone throws away: `lor page read <long page>
+ * --md | tail` lost the page's end (lor-hnua). A write's callback runs after the writes before it.
+ */
+function exit(code) {
+  process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+}
+// A reader that stops early (`| head`) closes the pipe. That is its choice and not a failure:
+// the queued writes are dropped, their callbacks still run, and lor ends with its own exit code.
+for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+
+main().then(exit, (err) => {
+  if (err instanceof Usage) {
+    process.stderr.write(`lor: ${err.message}\nRun \`lor help\` for the verbs.\n`);
+    return exit(2);
+  }
+  process.stderr.write(`lor: ${err.stack ?? err}\n`);
+  exit(1);
+});
