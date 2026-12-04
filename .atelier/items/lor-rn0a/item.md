@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-rn0a
 title: 'Phase 2a: Unified Goals & Projects workspace merging /tasks into /goals around Project Cards and One-offs/Admin'
-status: in_review
+status: approved
 mission: lor-5soc
 labels:
 - reset
