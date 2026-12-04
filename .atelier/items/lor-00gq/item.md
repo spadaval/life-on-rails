@@ -71,3 +71,4 @@ Not done, on purpose:
 2-kciv.1: fixed in af3f40b9
 2-kciv.2: fixed in af3f40b9
 2-kciv.3: fixed in af3f40b9
+3-eeqj.4: fixed in 5a9a3657
