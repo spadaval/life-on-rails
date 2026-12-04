@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-00gq
 title: 'Phase 1c: Prune Google Tasks sync, Proposal->Confirm ceremony, decay scoring, and Plaid Money'
-status: changes_requested
+status: in_review
 mission: lor-5soc
 labels:
 - reset
@@ -58,3 +58,13 @@ Not done, on purpose:
 - **The phone app is untouched.** The installed app requires a boolean `google` on each task in `/device` payloads (`DeviceLists.kt`), so `src/server/device.ts` still sends `google: false`. Removing the field from the app and then the server is a follow-up that needs a boat build.
 - **Nothing is deployed.** Migration 0015 runs on the real database at the next `pnpm db:migrate`.
 - `PRODUCT.md` and the verify skill's feature references were updated beyond the two documents the item names, because they described the removed features.
+
+### Round 2 fixes (lead takeover for 2 regressions from 1-1qib.md)
+- Finding 1: `snapshotOf` and `undoBlockChange` now preserve historical `proposal` rows referenced by pre-migration commitments during delete+undo; covered in `tests/db/undo.test.ts`.
+- Finding 2: `addRule` and `deleteRule` now clear uncommitted `rule_id` guesses before deleting a replaced/removed rule so `relabel()` applies the replacement rule while preserving explicit owner choices; covered in `tests/db/fill.test.ts`.
+- Verified `pnpm typecheck` and `pnpm test:db tests/db/undo.test.ts tests/db/fill.test.ts` (11/11 passing).
+
+### Responses
+
+1-1qib.1: fixed in a26c0d4a
+1-1qib.2: fixed in a26c0d4a
