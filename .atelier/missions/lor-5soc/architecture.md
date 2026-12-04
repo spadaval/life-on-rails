@@ -8,8 +8,8 @@ Codebase-verified contracts across Phases 1–3. Living document: update on back
 - **Loopback (`LOR_BIND:LOR_PORT`, default `127.0.0.1:3847`):** Unchanged; serves UI, `/api/v1`, `/health`, `/lab/`. `/api/` remains loopback-only.
 - **Tailscale Serve listener (`127.0.0.1:LOR_SERVE_PORT`, default `3848`, active when `LOR_OWNER_LOGIN` is set):**
   - Bound exclusively for `tailscale serve` during transition.
-  - Accepts **only** `Tailscale-User-Login === LOR_OWNER_LOGIN` (never trusts Cloudflare headers). Blocks `/api/*` (`404`).
-  - Transition ends by unsetting/retiring Tailscale Serve once Cloudflare Tunnel is live (`lor-60nm`).
+  - Accepts **only** `Tailscale-User-Login === LOR_OWNER_LOGIN` (never trusts Cloudflare headers). Blocks `/api/*` (`404`) and refuses `/device/whatsapp-backup` (`403`) so backups never traverse Tailscale/cellular either.
+  - Transition ends by retiring Tailscale Serve once Cloudflare Tunnel is live (`lor-60nm`).
 - **Cloudflare Tunnel listener (`127.0.0.1:LOR_CF_PORT`, default `3851`, active when `LOR_CF_ACCESS_TEAM` and `LOR_CF_ACCESS_AUD` are set):**
   - Bound exclusively for `cloudflared`. **Never** trusts `Tailscale-User-Login`.
   - Blocks `/api/*` (`404`) and unconditionally refuses `/device/whatsapp-backup` (`403`) so WhatsApp `crypt15` databases never traverse Cloudflare's edge.
@@ -19,16 +19,16 @@ Codebase-verified contracts across Phases 1–3. Living document: update on back
 - **LAN-only WhatsApp backup listener (`LOR_LAN_BACKUP_BIND:LOR_LAN_BACKUP_PORT`, default `3850`, off when `LOR_LAN_BACKUP_BIND` is unset):**
   - Refuses to bind if `LOR_LAN_BACKUP_TOKEN` is unset.
   - Routes **only**:
-    - `GET /device/whatsapp-backup/health` (unauthenticated preflight returning `{ ok: true, service: "lor-lan-backup", server_id }` where `server_id` is a non-secret SHA-256 prefix of `LOR_LAN_BACKUP_SERVER_ID` or `LOR_LAN_BACKUP_TOKEN` so the phone verifies it is on home Wi-Fi talking to LoR before sending credentials or backup bytes).
+    - `GET /device/whatsapp-backup/health?nonce=<hex>` (requires non-empty `nonce` ≥ 16 chars; returns `{ ok: true, service: "lor-lan-backup", hmac }` where `hmac = HMAC-SHA256(LOR_LAN_BACKUP_TOKEN, nonce)` in hex, proving possession of the shared secret without the phone ever transmitting `LOR_LAN_BACKUP_TOKEN` in the probe).
     - `POST /device/whatsapp-backup` requiring `Authorization: Bearer <LOR_LAN_BACKUP_TOKEN>` (constant-time compare; `401`/`403` otherwise), forwarding directly to `app.fetch` without Cloudflare's 100 MB limit.
     - All other paths return `404`.
 
 ### Android client (`android/app/src/main/java/com/spadaval/lor/`)
-- `Prefs` stores `cfAccessClientId`, `cfAccessClientSecret`, `whatsappBackupUrl`, `whatsappBackupToken`, and `whatsappBackupServerId`. `lor-8lf8` exposes these on the existing `SettingsScreen.kt` so Phase 1 live cutover (`lor-60nm`) works immediately.
+- `Prefs` stores `cfAccessClientId`, `cfAccessClientSecret`, `whatsappBackupUrl`, and `whatsappBackupToken`. `lor-8lf8` exposes these on the existing `SettingsScreen.kt` so Phase 1 live cutover (`lor-60nm`) works immediately.
 - `LorClient`:
-  - Sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` **only** on requests to `baseUrl` (never to `whatsappBackupUrl`).
-  - `uploadWhatsappBackup` requires: (1) configured `whatsappBackupUrl` on a private RFC1918/link-local host different from `baseUrl`'s host, plus `whatsappBackupToken` and `whatsappBackupServerId`; (2) active `TRANSPORT_WIFI` `Network` that is unmetered (`NET_CAPABILITY_NOT_METERED`); (3) binding connections directly to that Wi-Fi `Network` (`network.openConnection(url)`) so mid-transfer failover to cellular cannot route backup bytes over cellular; (4) an unauthenticated preflight `GET <whatsappBackupUrl>/device/whatsapp-backup/health` over that bound Wi-Fi `Network` returning `{ ok: true, service: "lor-lan-backup", server_id == prefs.whatsappBackupServerId }` BEFORE ever sending `Authorization: Bearer <token>` or backup bytes.
-  - `android/app/src/main/res/xml/network_security_config.xml` permits cleartext HTTP only for private LAN IP ranges / local backup host, never for public Cloudflare endpoints.
+  - Sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` **only** on HTTPS requests to `baseUrl` (never to `whatsappBackupUrl`, and enforces HTTPS whenever `cfAccessClientId`/`cfAccessClientSecret` are non-blank).
+  - `uploadWhatsappBackup` requires: (1) configured `whatsappBackupUrl` on a private RFC1918/link-local host different from `baseUrl`'s host, plus `whatsappBackupToken`; (2) active `TRANSPORT_WIFI` `Network` that is unmetered (`NET_CAPABILITY_NOT_METERED`); (3) binding connections directly to that Wi-Fi `Network` (`network.openConnection(url)`) so mid-transfer failover to cellular cannot route backup bytes over cellular; (4) an unauthenticated challenge-response preflight `GET <whatsappBackupUrl>/device/whatsapp-backup/health?nonce=<random-32-hex>` over that bound Wi-Fi `Network` verifying `hmac == HMAC-SHA256(whatsappBackupToken, nonce)` (constant-time compare) BEFORE ever sending `Authorization: Bearer <token>` or backup bytes.
+  - Cleartext HTTP is permitted in Android's network security config only because `LorClient` enforces HTTPS for all non-private/Cloudflare URLs and restricts HTTP strictly to validated RFC1918/link-local `whatsappBackupUrl` hosts.
   - `ConnectivityManager.NetworkCallback` (debounced) registered at app startup triggers immediate `SyncWorker` upload and notifies `LorPanel` / `T3Connection` to reconnect on network recovery.
 
 ## 2. Server & Web Pruning and Direct Commitment Rules (`lor-00gq`, `lor-syp7`)

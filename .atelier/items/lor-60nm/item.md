@@ -26,8 +26,8 @@ Complete the Phase 1 human-gated connectivity cutover as soon as `lor-j3py` and 
 ## Done when
 
 - [ ] Cloudflare Tunnel routes the LoR hostname to `127.0.0.1:3851` with Cloudflare Access (Google SSO for web, Service Token for Android `/device/*` and `/ingest`).
-- [ ] `~/.config/life-on-rails/env` has `LOR_CF_ACCESS_TEAM`, `LOR_CF_ACCESS_AUD`, `LOR_CF_ACCESS_SERVICE_ID`, `LOR_LAN_BACKUP_BIND`, `LOR_LAN_BACKUP_TOKEN`, and `LOR_LAN_BACKUP_SERVER_ID` configured, and `lor-web` is rebuilt and restarted (`pnpm build && systemctl --user restart lor-web`).
-- [ ] Sumeet installs the `lor-8lf8` build on his Fold, enters the Cloudflare Service Token + LAN backup URL/token/server_id on Settings, and confirms phone sync and home-Wi-Fi WhatsApp backup work with his work VPN active.
+- [ ] `~/.config/life-on-rails/env` has `LOR_CF_ACCESS_TEAM`, `LOR_CF_ACCESS_AUD`, `LOR_CF_ACCESS_SERVICE_ID`, `LOR_LAN_BACKUP_BIND`, and `LOR_LAN_BACKUP_TOKEN` configured, and `lor-web` is rebuilt and restarted (`pnpm build && systemctl --user restart lor-web`).
+- [ ] Sumeet installs the `lor-8lf8` build on his Fold, enters the Cloudflare Service Token + LAN backup URL/token on Settings, confirms phone sync and home-Wi-Fi WhatsApp backup work with his work VPN active, and optionally retires `tailscale serve` on `:3848`.
 
 ## Scope
 
