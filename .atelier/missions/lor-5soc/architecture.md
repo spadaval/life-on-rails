@@ -20,7 +20,7 @@ Codebase-verified contracts across Phases 1–3. Living document: update on back
   - Refuses to bind if `LOR_LAN_BACKUP_TOKEN` is unset.
   - Routes **only**:
     - `GET /device/whatsapp-backup/health?nonce=<hex>` (requires non-empty `nonce` ≥ 16 chars; returns `{ ok: true, service: "lor-lan-backup", hmac }` where `hmac = HMAC-SHA256(LOR_LAN_BACKUP_TOKEN, nonce)` in hex, proving possession of the shared secret without the phone ever transmitting `LOR_LAN_BACKUP_TOKEN` in the probe).
-    - `POST /device/whatsapp-backup` requiring `Authorization: Bearer <LOR_LAN_BACKUP_TOKEN>` (constant-time compare; `401`/`403` otherwise), forwarding directly to `app.fetch` without Cloudflare's 100 MB limit.
+    - `POST /device/whatsapp-backup` authenticated via HMAC signature headers (`X-Lor-Backup-Ts` within ±300 s + `X-Lor-Backup-Sig = HMAC-SHA256(LOR_LAN_BACKUP_TOKEN, ts + ":" + contentLength)` compared in constant time; `401`/`403` otherwise, so the raw token never travels in cleartext), forwarding directly to `app.fetch` without Cloudflare's 100 MB limit.
     - All other paths return `404`.
 
 ### Android client (`android/app/src/main/java/com/spadaval/lor/`)
@@ -66,9 +66,9 @@ Codebase-verified contracts across Phases 1–3. Living document: update on back
 
 ## 5. Phase 3 — Agent Loop, Wall Sync & Unified Android (`lor-i6wd`, `lor-0mxp`, `lor-b16x`, `lor-kd3j`)
 
-- **Agent loop & wall (`lor-i6wd`, blocked on `lor-tijy`):**
+- **Agent loop & wall (`lor-i6wd`, blocked on `lor-tijy`, `lor-uxcl`):**
   - `skill/SKILL.md`: non-assistant T3 threads write outcomes/milestones back to LoR (`lor intent set --last-change ... --next-step ...`, `lor page`, `lor done`).
-  - `src/db/pages/agent.md` (source of truth for nightly instructions, seeded by `src/db/seed.ts`): attribute time at the project level (informed by `lor-tijy`), update each active project's `last_change_summary` / `next_step_summary`, and audit stale facts in `me` and project pages (reporting suspected stale facts in `me` quietly in the morning brief / `Needs you` without violating line 44's no-edit rule on `me`).
+  - `src/db/pages/agent.md` (source of truth for nightly instructions, seeded by `src/db/seed.ts`): attribute time at the project level (conditional on Sumeet's call in `lor-uxcl`), update each active project's `last_change_summary` / `next_step_summary`, and audit stale facts in `me` and project pages (reporting suspected stale facts in `me` quietly in the morning brief / `Needs you` without violating line 44's no-edit rule on `me`).
   - `src/components/format.ts` (`splitBrief`) + `src/server/trmnl/frame.ts`: enforce ≤60-char one-thing line synced between morning brief and TRMNL X wall, and auto-flag brief decisions to `Needs you` with no duplicate WhatsApp flag messages.
 - **Unified Android (split into 3 items, verified against `DESIGN.md` tokens):**
   - `lor-0mxp`: drop `DashboardScreen.kt` & `T3DebugScreen.kt`, merge `SettingsScreen` + `HomeSettingsActivity` into one Settings screen with one Pairing card, consolidate manual timer (Tile + Screen + Panel).
