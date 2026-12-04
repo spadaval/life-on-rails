@@ -577,7 +577,7 @@ function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) 
           <ul className="mt-1 text-small">
             {data.agentTasks.map((a) => (
               <li key={a.id} className="py-0.5">
-                <Link to="/tasks" search={{ view: "agent", id: a.id }} className="text-mute hover:text-or">
+                <Link to="/goals" search={{ id: a.id }} className="text-mute hover:text-or">
                   {a.title}
                 </Link>
               </li>
@@ -596,7 +596,7 @@ function DueSoon({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
     <Panel
       title="Due soon"
       aside={
-        <Link to="/tasks" className="hover:text-txt">
+        <Link to="/goals" className="hover:text-txt">
           All {open.length} tasks
         </Link>
       }

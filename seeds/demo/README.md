@@ -71,14 +71,14 @@ back to the base. Links keep `data=` like `at=`. (`src/server/demo.ts`)
 | Today with a paused timer | `/?at=15:00&data=paused` | variant `paused` |
 | Today on a past day | `/?date=<d-1>` | yesterday's timer blocks, a run at Kezar track, `days/<d-1>` |
 | A guessed label, not counted | `/` | the calendar blocks, labelled Meetings until one is picked |
-| Needs you, three flags | `/`, `/tasks` | "Reply to the App Store review notes", "Find a physio…", "Organise Sam's birthday dinner" |
+| Needs you, three flags | `/`, `/goals` | "Reply to the App Store review notes", "Find a physio…", "Organise Sam's birthday dinner" |
 | Needs you, empty | `/?data=noflags` | variant `noflags` |
 | Due soon, past due and done today | `/` | due before today: the tap, the emergency fund, the crash, unit 8, the parking permit; four done today |
-| Tasks: waiting | `/tasks?view=waiting` | three, on Lena, Inês and Northwind Accounting |
-| Tasks: with the agent | `/tasks?view=agent` | six; three queued this morning, two with a thread |
-| Tasks: later | `/tasks?view=later` | four, none of them dated |
-| Tasks: done | `/tasks?view=done` | five, four of them today |
-| Tasks with no date | `/tasks` | about a dozen open tasks without a due date |
+| Tasks: waiting | `/goals` | three, on Lena, Inês and Northwind Accounting, among One-offs / Admin and the project cards |
+| Tasks: with the agent | `/goals` | six; three queued this morning, two with a thread |
+| Tasks: later | `/goals?done=true` | four, none of them dated |
+| Tasks: done | `/goals?done=true` | five, four of them today |
+| Tasks with no date | `/goals` | about a dozen open tasks without a due date |
 | Goals with hours this week | `/goals` | Field Guide, half marathon, Portuguese, bookshelf have timer hours |
 | Goals with none | `/goals` | house, friends, finances: habits and tasks only |
 | Habits and a metric | `/goals` | seven habits with completions over the week; Energy, 1 to 5 |

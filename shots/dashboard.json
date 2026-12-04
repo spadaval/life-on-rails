@@ -16,14 +16,14 @@
     { "screen": "Today", "name": "Today with the morning brief open", "link": "/?brief=1&at=15:00&data=base" },
     { "screen": "Today", "name": "Today scrolled to the brief and the Ask box", "link": "/?scroll=700&at=15:00&data=base", "capture": "viewport" },
 
-    { "screen": "Tasks", "name": "Tasks", "link": "/tasks?at=15:00&data=base" },
-    { "screen": "Tasks", "name": "Tasks with a flagged task open in its panel", "link": "/tasks?id=Reply%20to%20the%20App%20Store%20review%20notes&at=15:00&data=base" },
-    { "screen": "Tasks", "name": "Tasks with three rows picked and the bulk bar showing", "link": "/tasks?pick=1,2,3&at=15:00&data=base" },
-    { "screen": "Tasks", "name": "quick add open with a parent and a date typed", "link": "/tasks?add=Book%20the%20ferry%20to%20Sintra%20%23Lisbon%20trip%20in%20April%20fri&at=15:00&data=base", "capture": "viewport" },
-
     { "screen": "Goals", "name": "Goals", "link": "/goals?at=15:00&data=base" },
     { "screen": "Goals", "name": "Goals with a goal selected", "link": "/goals?id=Ship%20the%20Field%20Guide%20app&at=15:00&data=base" },
+    { "screen": "Goals", "name": "Goals with a project open beside its card", "link": "/goals?id=Offline%20maps&at=15:00&data=base" },
     { "screen": "Goals", "name": "Goals with a habit selected and its editor open", "link": "/goals?id=Portuguese%20lesson&edit=1&at=15:00&data=base" },
+    { "screen": "Goals", "name": "Goals with a flagged task open in its panel", "link": "/goals?id=Reply%20to%20the%20App%20Store%20review%20notes&at=15:00&data=base" },
+    { "screen": "Goals", "name": "Goals showing later, paused and done", "link": "/goals?done=true&at=15:00&data=base" },
+    { "screen": "Goals", "name": "an old Tasks link landing on Goals with its task open", "link": "/tasks?id=Reply%20to%20the%20App%20Store%20review%20notes&at=15:00&data=base" },
+    { "screen": "Goals", "name": "quick add open with a parent and a date typed", "link": "/goals?add=Book%20the%20ferry%20to%20Sintra%20%23Lisbon%20trip%20in%20April%20fri&at=15:00&data=base", "capture": "viewport" },
 
     { "screen": "People", "name": "People", "link": "/people?at=15:00&data=base" },
     { "screen": "People", "name": "People's list on \"Due a hello\"", "link": "/people?filter=overdue&at=15:00&data=base" },

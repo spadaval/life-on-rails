@@ -18,7 +18,7 @@ node $V help
 
 stdout is JSON. Exit codes: 0 ok, 1 failed, 2 usage, 3 refused.
 `references/features/` says, for each area, how to reach it, how to drive it
-and what result proves it works: `tasks`, `goals`, `people`, `notes`, `today`
+and what result proves it works: `goals` (tasks included), `people`, `notes`, `today`
 (the web screens), `api` and `launcher`. Read the file for the area you changed.
 
 ## Safety
@@ -113,7 +113,7 @@ timing checks belong on the Mac.
   `node $V api POST /intents --body '{"type":"task","title":"x"}'`. Paths are
   under `/api/v1`. Writes get `"thread":"verify-lor"` when the body has none.
   It prints `{method, path, status, body}`.
-- **Web:** `node $V screen <tasks|goals|people|notes|today> <out-dir>` runs that
+- **Web:** `node $V screen <goals|people|notes|today> <out-dir>` runs that
   flow of `scripts/ui-check.mjs` (each one first deletes rows in the test
   database; the feature file says which). `node $V screen /goals <out-dir>`
   takes one 1500x950 screenshot of a path and changes nothing. The `today`
@@ -162,8 +162,8 @@ node scripts/shots.mjs       # pnpm shots: every screen and state, at 1500, 1100
   with a Before button (key `b`). A full run takes about 25 s. It refuses
   lor-web's ports except for links under `/lab/`.
 - Links name their state: `at=` and `data=` (above), and on the dashboard
-  `block=14:30` (Today, the block covering that time), `id=` a task, goal or
-  person by title or name, `pick=1,2,3` (Tasks rows by position, id or title),
+  `block=14:30` (Today, the block covering that time), `id=` a task, goal, project or
+  person by title or name (a task opens beside Goals), `done=true` (Goals: later, paused and done too),
   `edit=1` (Goals), `history=1` (Notes), and on any page `add=<text>` (quick add
   open with it typed; write `#` as `%23`) and `scroll=<px>`.
 

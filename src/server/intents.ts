@@ -47,13 +47,19 @@ export interface IntentView {
   /** Tasks the agent flagged for the owner's attention, and why. */
   flagged_at: string | null;
   flag_note: string | null;
+  /** A project's last concrete change in a sentence, as the owner or the agent wrote it, and when it was written. */
+  last_change_summary: string | null;
+  last_change_at: string | null;
+  /** A project's one next step in a sentence. */
+  next_step_summary: string | null;
   via: string;
   source_ref: string | null;
   created_at: string;
   updated_at: string;
 }
 
-interface IntentRow extends Omit<IntentView, "due_at" | "snoozed_until" | "waiting_since" | "flagged_at" | "created_at" | "updated_at"> {
+interface IntentRow extends Omit<IntentView, "due_at" | "snoozed_until" | "waiting_since" | "flagged_at" | "last_change_at" | "created_at" | "updated_at"> {
+  last_change_at: Date | null;
   due_at: Date | null;
   flagged_at: Date | null;
   snoozed_until: Date | null;
@@ -72,7 +78,8 @@ function toView(r: IntentRow): IntentView {
     metric_min: r.metric_min, metric_max: r.metric_max, estimate_hours: r.estimate_hours,
     due_at: iso(r.due_at), snoozed_until: iso(r.snoozed_until), waiting_on_entity_id: r.waiting_on_entity_id,
     waiting_on: r.waiting_on, waiting_since: iso(r.waiting_since),
-    assignee: r.assignee, thread_ref: r.thread_ref, flagged_at: iso(r.flagged_at), flag_note: r.flag_note, via: r.via, source_ref: r.source_ref,
+    assignee: r.assignee, thread_ref: r.thread_ref, flagged_at: iso(r.flagged_at), flag_note: r.flag_note,
+    last_change_summary: r.last_change_summary, last_change_at: iso(r.last_change_at), next_step_summary: r.next_step_summary, via: r.via, source_ref: r.source_ref,
     created_at: r.created_at.toISOString(), updated_at: r.updated_at.toISOString(),
   };
 }
@@ -81,7 +88,8 @@ const SELECT_INTENT = (tx: Tx) => tx`
   SELECT i.id, i.type, i.title, i.short_title, i.description, i.status, i.weight, i.weekly_hour_target, i.frequency,
          i.frequency_horizon, i.system, i.metric_kind, i.metric_min, i.metric_max,
          i.estimate_hours, i.due_at, i.snoozed_until, i.waiting_on_entity_id, e.name AS waiting_on, i.waiting_since,
-         i.assignee, i.thread_ref, i.flagged_at, i.flag_note, i.via, i.source_ref, i.created_at, i.updated_at
+         i.assignee, i.thread_ref, i.flagged_at, i.flag_note,
+         i.last_change_summary, i.last_change_at, i.next_step_summary, i.via, i.source_ref, i.created_at, i.updated_at
   FROM intent i LEFT JOIN entity e ON e.id = i.waiting_on_entity_id`;
 
 export async function getIntent(tx: Tx, id: string): Promise<IntentView> {
@@ -150,7 +158,12 @@ export async function createIntent(db: Sql, input: IntentInput, who: Provenance)
   return getIntent(db, id);
 }
 
-export type IntentPatch = Partial<Omit<IntentInput, "type" | "parentId">>;
+export type IntentPatch = Partial<Omit<IntentInput, "type" | "parentId">> & {
+  /** The last concrete change, in a sentence; null or blank clears it. Saying something new stamps `last_change_at`. */
+  lastChangeSummary?: string | null;
+  /** The one next step, in a sentence; null or blank clears it. */
+  nextStepSummary?: string | null;
+};
 
 export async function updateIntent(db: Sql, id: string, patch: IntentPatch): Promise<IntentView> {
   checkInput(patch);
@@ -160,6 +173,8 @@ export async function updateIntent(db: Sql, id: string, patch: IntentPatch): Pro
   const status = patch.status ?? current.status;
   const waitingOn = has("waitingOnEntityId") ? (patch.waitingOnEntityId ?? null) : current.waiting_on_entity_id;
   const becameWaiting = status === "waiting" && current.status !== "waiting";
+  const lastChange = has("lastChangeSummary") ? (patch.lastChangeSummary?.trim() || null) : current.last_change_summary;
+  const lastChangeAt = lastChange === null ? null : lastChange === current.last_change_summary && current.last_change_at ? new Date(current.last_change_at) : clockNow();
   await db`
     UPDATE intent SET
       title = ${has("title") ? patch.title!.trim() : current.title},
@@ -180,6 +195,9 @@ export async function updateIntent(db: Sql, id: string, patch: IntentPatch): Pro
       waiting_since = ${status === "waiting" ? (becameWaiting ? clockNow() : current.waiting_since ? new Date(current.waiting_since) : clockNow()) : null},
       assignee = ${patch.assignee ?? current.assignee},
       thread_ref = ${has("threadRef") ? (patch.threadRef ?? null) : current.thread_ref},
+      last_change_summary = ${lastChange},
+      last_change_at = ${lastChangeAt},
+      next_step_summary = ${has("nextStepSummary") ? (patch.nextStepSummary?.trim() || null) : current.next_step_summary},
       archived_at = ${status === "archived" ? clockNow() : null},
       updated_at = ${clockNow()}
     WHERE id = ${id}`;
@@ -190,6 +208,13 @@ export async function archiveIntent(db: Sql, id: string): Promise<void> {
   const current = await getIntent(db, id);
   if (current.system) throw new Refused("system-intent", `${current.title} is a system intent and cannot be archived`);
   await db`UPDATE intent SET status = 'archived', archived_at = ${clockNow()}, updated_at = ${clockNow()} WHERE id = ${id}`;
+}
+
+/** The written next step is done: it becomes the last change, and the next step is empty until someone writes one. */
+export async function completeNextStep(db: Sql, id: string): Promise<IntentView> {
+  const current = await getIntent(db, id);
+  if (!current.next_step_summary) throw new BadInput(`${current.title} has no written next step`);
+  return updateIntent(db, id, { lastChangeSummary: current.next_step_summary, nextStepSummary: null });
 }
 
 // ---- links ----

@@ -12,7 +12,7 @@ import {
 import { env } from "../env.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { errorMessage, log } from "../log.js";
-import { getGraph, getIntentDetail, renderGraph, taskContextMarkdown } from "../graph.js";
+import { getGraph, getIntentDetail, getProjectCards, renderGraph, taskContextMarkdown } from "../graph.js";
 import {
   INTENT_TYPES, LINK_KINDS, getIntent, unflagTask, assignTask, claimTask, nextQueuedTask, queueTask, commitHabit, commitMetric, completeTask, createIntent, flagTask, linkIntents,
   unlinkEnds, updateIntent,
@@ -374,9 +374,10 @@ route("GET", /^\/messages$/, async ({ query }) => {
 // ---- the world model ----
 
 route("GET", /^\/graph$/, async ({ query }) => {
-  let { nodes } = await getGraph(sql);
-  if (query.get("waiting")) nodes = nodes.filter((n) => n.status === "waiting");
-  return { results: nodes, markdown: renderGraph(nodes) };
+  const graph = await getGraph(sql);
+  const cards = await getProjectCards(sql, graph);
+  const nodes = query.get("waiting") ? graph.nodes.filter((n) => n.status === "waiting") : graph.nodes;
+  return { results: nodes, cards, markdown: renderGraph(nodes, cards) };
 });
 
 route("GET", /^\/intents\/([0-9a-f-]{36})$/, async ({ params }) => {
@@ -464,6 +465,17 @@ route("POST", /^\/intents\/([0-9a-f-]{36})\/status$/, async ({ params, body }) =
 route("POST", /^\/intents\/([0-9a-f-]{36})\/due$/, async ({ params, body }) => {
   const d = z.object({ due_at: z.string().nullable(), thread: Thread }).parse(body);
   return updateIntent(sql, params[0]!, { dueAt: parseTime(d.due_at, "<t>") });
+});
+
+// A project's card: the last concrete change and the one next step, each a sentence. Null clears one;
+// a field left out stays as it is.
+route("POST", /^\/intents\/([0-9a-f-]{36})\/set$/, async ({ params, body }) => {
+  const d = z.object({ last_change: z.string().nullish(), next_step: z.string().nullish(), thread: Thread }).parse(body);
+  if (d.last_change === undefined && d.next_step === undefined) throw new BadInput("give last_change, next_step or both");
+  return updateIntent(sql, params[0]!, {
+    ...(d.last_change !== undefined ? { lastChangeSummary: d.last_change } : {}),
+    ...(d.next_step !== undefined ? { nextStepSummary: d.next_step } : {}),
+  });
 });
 
 // A goal's few words for the wall display, or "off" to go back to its title.

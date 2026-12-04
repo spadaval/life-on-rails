@@ -1,19 +1,26 @@
-// Goals: what the time is for. Each goal with its week's hours against target,
-// and the projects and habits under it. Tasks live in Tasks; here they are
-// counts that open Tasks filtered to the one thing.
-import { type ReactNode, useState } from "react";
+// Goals: what the time is for, and the work under it. Each goal with its week's hours and a card for
+// every project: the outcome, the last concrete change, the one next action, the hours this week.
+// Tasks under no project are a plain list, One-offs / Admin. There is no separate Tasks screen:
+// a task opens beside this one, and `q` adds one from anywhere.
+import { type ReactNode, useEffect, useState } from "react";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
-import { type GraphNode, IntentEditor, numOrNull, parentChoices } from "../components/IntentEditor.js";
-import { shortDate } from "../components/format.js";
+import { Ago } from "../components/Ago.js";
+import { type GraphNode, IntentEditor, TaskCheck, numOrNull, parentChoices } from "../components/IntentEditor.js";
+import { dueLabel, shortDate } from "../components/format.js";
 import { byRef } from "../components/links.js";
+import { typing } from "../components/QuickAdd.js";
+import { TaskPanel } from "../components/TaskPanel.js";
 import { Empty, Meter, Notice, PageHead, Panel, Star } from "../components/ui.js";
-import { getGraphFn, habitFn, saveIntentFn } from "../server/functions/graph.js";
+import {
+  assignFn, bulkTasksFn, getGraphFn, habitFn, projectStepsFn, resetVisibilityFn, saveIntentFn, stepDoneFn, taskDoneFn, unflagFn,
+} from "../server/functions/graph.js";
 import { GlobalActions } from "./__root.js";
 
 const Search = z.object({
-  /** A goal, project or habit by id or title. */
+  /** A goal, project, habit or task by id or title. It opens beside the list. */
   id: z.coerce.string().optional(),
+  /** Also show what is later, paused or done. */
   done: z.boolean().optional(),
   /** Opens the selected one's editor, by link. */
   edit: z.coerce.boolean().optional(),
@@ -25,24 +32,43 @@ export const Route = createFileRoute("/goals")({
   component: Goals,
 });
 
+type Data = Awaited<ReturnType<typeof getGraphFn>>;
+type Card = Data["cards"][string];
+/** Run a write, say what it did (`done`, or the sentence the write itself returns), and reload. */
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
 type IntentType = GraphNode["type"];
 
 const TYPE_NAME: Record<IntentType, string> = { goal: "Goal", project: "Project", habit: "Habit", task: "Task", metric: "Metric" };
 const round1 = (n: number) => String(Math.round(n * 10) / 10);
 const isOpen = (n: GraphNode) => n.status === "active" || n.status === "waiting";
-const tasks = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** " · 1.2h over" when the week's hours passed the target, else nothing. */
-const overBy = (hours: number | null, target: number | null) =>
-  target && (hours ?? 0) - target >= 0.05 ? ` · ${round1((hours ?? 0) - target)}h over` : "";
+const overBy = (hours: number, target: number | null) => (target && hours - target >= 0.05 ? ` · ${round1(hours - target)}h over` : "");
 
-/** A goal's hours this week against its target, saying how far over when it is. */
-const weekHours = (hours: number | null, target: number | null): string | undefined =>
-  target ? `${round1(hours ?? 0)} / ${round1(target)}h this week${overBy(hours, target)}` : hours ? `${round1(hours)}h this week` : undefined;
+/**
+ * The week's committed hours as a fact. No hours reads "No data yet", never 0 against a target:
+ * an empty week is as likely a silent phone as a missed goal.
+ */
+const weekHours = (hours: number, target: number | null): string =>
+  hours > 0
+    ? target ? `${round1(hours)} / ${round1(target)}h this week${overBy(hours, target)}` : `${round1(hours)}h this week`
+    : target ? `No data yet · ${round1(target)}h a week` : "No data yet";
+
+/** Tasks by due date, undated last, then by title. */
+const byDue = (a: GraphNode, b: GraphNode) => (a.due_local ?? "9999").localeCompare(b.due_local ?? "9999") || a.title.localeCompare(b.title);
+
+interface Ctx {
+  byId: Map<string, GraphNode>;
+  cards: Data["cards"];
+  today: string;
+  selected: string | null;
+  onSelect: (id: string) => void;
+  act: Act;
+}
 
 function Goals() {
-  const { nodes, entities } = Route.useLoaderData();
+  const { nodes, cards, entities, today } = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/goals" });
   const router = useRouter();
@@ -52,8 +78,8 @@ function Goals() {
 
   const act: Act = async (fn, done) => {
     try {
-      await fn();
-      setNotice(done ?? null);
+      const said = await fn();
+      setNotice(done ?? (typeof said === "string" ? said : null));
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err));
     }
@@ -62,198 +88,511 @@ function Goals() {
   const set = (patch: Partial<z.infer<typeof Search>>) => void navigate({ search: (s) => ({ ...s, ...patch }), replace: true });
 
   const live = nodes.filter((n) => n.status !== "archived");
+  const byId = new Map(live.map((n) => [n.id, n]));
+  // Everything but tasks: the goals, and the projects, habits and metrics hung under them.
   const shown = live.filter((n) => n.type !== "task" && (showDone || isOpen(n) || n.status === "paused"));
   const ids = new Set(shown.map((n) => n.id));
   const top = shown.filter((n) => !n.parents.some((p) => ids.has(p.id)));
   const goals = top.filter((n) => n.type === "goal").sort((a, b) => (b.weekly_hour_target ?? 0) - (a.weekly_hour_target ?? 0) || a.title.localeCompare(b.title));
   const loose = top.filter((n) => n.type !== "goal");
-  const openTasks = useOpenTasks(live);
+  /** Everything shown under these, at any depth, each once. */
+  const under = (roots: GraphNode[]): GraphNode[] => {
+    const seen = new Set(roots.map((r) => r.id));
+    const out: GraphNode[] = [];
+    const stack = [...roots];
+    while (stack.length) {
+      const at = stack.pop()!;
+      for (const k of shown) {
+        if (seen.has(k.id) || !k.parents.some((p) => p.id === at.id)) continue;
+        seen.add(k.id);
+        out.push(k);
+        stack.push(k);
+      }
+    }
+    return out;
+  };
+
+  const tasks = live.filter((n) => n.type === "task");
+  const open = tasks.filter(isOpen);
+  // A task has a home on a card when a project that is shown holds it; the rest are one-offs.
+  const housed = new Set(shown.filter((n) => n.type === "project").flatMap((p) => cards[p.id]?.tasks ?? []));
+  const needsYou = open.filter((t) => t.flagged_at).sort((a, b) => a.flagged_at!.localeCompare(b.flagged_at!));
+  const withAgent = open.filter((t) => t.assignee === "agent").sort(byDue);
+  const oneOffs = open.filter((t) => t.assignee !== "agent" && !housed.has(t.id)).sort((a, b) => Number(a.status === "waiting") - Number(b.status === "waiting") || byDue(a, b));
+  const later = tasks.filter((t) => t.status === "later" || t.status === "paused").sort(byDue);
+  const done = tasks.filter((t) => t.status === "done").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 20);
+
   const selected = byRef(live, search.id, (n) => n.title);
+  const select = (id: string) => set({ id: selected?.id === id ? undefined : id, edit: undefined });
+  const close = () => set({ id: undefined, edit: undefined });
   const count = (t: IntentType) => live.filter((n) => n.type === t && isOpen(n)).length;
+  const ctx: Ctx = { byId, cards, today, selected: selected?.id ?? null, onSelect: select, act };
+
+  // Escape closes what is open beside the list, unless a field has the key.
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !typing(e.target) && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   return (
     <div className="flex flex-col gap-4 pb-4">
-      <PageHead title="Goals" sub={`${count("goal")} goals · ${count("project")} projects · ${count("habit")} habits`}>
+      <PageHead title="Goals" sub={`${plural(count("goal"), "goal")} · ${plural(count("project"), "project")} · ${plural(open.length, "open task")}`}>
         <GlobalActions />
       </PageHead>
       <Notice text={notice} onClose={() => setNotice(null)} />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button className="btn btn-secondary" onClick={() => setAdding((v) => !v)}>
-          {adding ? "Close" : "New goal, project or habit"}
-        </button>
-        <label className="flex items-center gap-2 text-small text-mute">
-          <input type="checkbox" checked={showDone} onChange={(e) => set({ done: e.target.checked || undefined })} />
-          Show done, paused and later
-        </label>
-      </div>
+      {/* The second column exists only while something is open in it. */}
+      <div className={`grid items-start gap-[22px] ${selected ? "xl:grid-cols-[minmax(0,1fr)_420px]" : ""}`}>
+        <div className="flex min-w-0 flex-col gap-[22px]">
+          {needsYou.length > 0 ? <NeedsYou rows={needsYou} ctx={ctx} /> : null}
 
-      {adding ? <NewIntent nodes={live} defaultParent={selected} onDone={() => setAdding(false)} act={act} /> : null}
-
-      <div className="grid items-start gap-[22px] xl:grid-cols-[minmax(0,1fr)_420px]">
-        {/* Cards in a row stretch to the tallest, so every row starts level. */}
-        <div className="grid gap-[22px] lg:grid-cols-2">
           {goals.length === 0 && loose.length === 0 ? (
             <Panel title="No goals yet">
               <Empty>Add a goal, give it hours a week, and put projects and habits under it.</Empty>
             </Panel>
           ) : null}
           {goals.map((g) => (
-            <GoalCard key={g.id} goal={g} kids={shown.filter((k) => k.parents.some((p) => p.id === g.id))} shown={shown} openTasks={openTasks} selected={selected?.id ?? null} onSelect={(id) => set({ id, edit: undefined })} act={act} />
+            <GoalSection key={g.id} goal={g} kids={under([g])} wide={!selected} ctx={ctx} />
           ))}
           {loose.length > 0 ? (
-            <Panel title="Not under a goal">
-              <ul className="-mx-2">
-                {loose.map((n) => (
-                  <Row key={n.id} n={n} shown={shown} depth={0} openTasks={openTasks} selected={selected?.id ?? null} onSelect={(id) => set({ id, edit: undefined })} act={act} />
+            <section aria-label="Not under a goal" className="flex flex-col gap-3">
+              <h2 className="h-sec text-mute">Not under a goal</h2>
+              <Under rows={[...loose, ...under(loose)]} wide={!selected} ctx={ctx} />
+            </section>
+          ) : null}
+
+          <div className={`grid items-start gap-[22px] ${withAgent.length > 0 ? "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : ""}`}>
+            <Panel title="One-offs / Admin" aside={oneOffs.length || undefined}>
+              {oneOffs.length === 0 ? <Empty>Nothing loose. A task with no project lands here.</Empty> : null}
+              <ul>
+                {oneOffs.map((t) => (
+                  <TaskLine key={t.id} task={t} ctx={ctx} showParent />
                 ))}
               </ul>
+              <AddTask parentId={null} label="One-off" act={act} />
             </Panel>
+            {withAgent.length > 0 ? (
+              <Panel title="With the agent" aside={withAgent.length}>
+                <ul>
+                  {withAgent.map((t) => (
+                    <li key={t.id} className={`flex items-baseline gap-2.5 border-t border-line py-[7px] first:border-t-0 ${ctx.selected === t.id ? "row-sel" : ""}`}>
+                      <span className="tag-agent">agent</span>
+                      <button className="min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:text-or" onClick={() => select(t.id)}>
+                        {t.title}
+                      </button>
+                      {t.parents[0] ? <span className="max-w-[40%] truncate text-small text-dim" title={t.parents[0].title}>{t.parents[0].title}</span> : null}
+                      <button className="btn btn-quiet btn-sm" onClick={() => act(() => assignFn({ data: { id: t.id, assignee: "owner" } }), `“${t.title}” is yours again.`)}>
+                        Take back
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            ) : null}
+          </div>
+
+          {showDone ? (
+            <div className="grid items-start gap-[22px] lg:grid-cols-2">
+              <Panel title="Later" aside={later.length || undefined}>
+                {later.length === 0 ? <Empty>Nothing put off.</Empty> : null}
+                <ul>
+                  {later.map((t) => (
+                    <li key={t.id} className={`flex items-baseline gap-2.5 border-t border-line py-[7px] first:border-t-0 ${ctx.selected === t.id ? "row-sel" : ""}`}>
+                      <button className="min-w-0 flex-1 text-left text-mute [overflow-wrap:anywhere] hover:text-or" onClick={() => select(t.id)}>
+                        {t.title}
+                      </button>
+                      {t.snoozed_until ? <span className="shrink-0 text-small text-dim">back {shortDate(t.snoozed_until.slice(0, 10))}</span> : null}
+                      <button className="btn btn-secondary btn-sm" onClick={() => act(() => bulkTasksFn({ data: { ids: [t.id], action: { op: "active" } } }), `Brought back “${t.title}”.`)}>
+                        Bring back
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+              <Panel title="Done lately" aside={done.length || undefined}>
+                {done.length === 0 ? <Empty>Nothing finished yet.</Empty> : null}
+                <ul>
+                  {done.map((t) => (
+                    <TaskLine key={t.id} task={t} ctx={ctx} showParent />
+                  ))}
+                </ul>
+              </Panel>
+            </div>
           ) : null}
+
+          {adding ? <NewIntent nodes={live} defaultParent={selected} onDone={() => setAdding(false)} act={act} /> : null}
+          <footer className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small text-dim">
+            <button className="btn btn-secondary btn-sm" onClick={() => setAdding((v) => !v)}>
+              {adding ? "Close" : "New goal, project or habit"}
+            </button>
+            <label className="flex items-center gap-2 text-mute">
+              <input type="checkbox" checked={showDone} onChange={(e) => set({ done: e.target.checked || undefined })} />
+              Show later, paused and done
+            </label>
+            <span className="ml-auto">
+              Too much?{" "}
+              <button
+                className="btn btn-quiet btn-sm"
+                onClick={() =>
+                  act(async () => {
+                    const r = await resetVisibilityFn({ data: {} });
+                    return r.moved === 0 ? "Nothing past due to clear." : `Moved ${r.moved} past due to Later. Nothing was deleted.`;
+                  })
+                }
+              >
+                Reset visibility
+              </button>
+            </span>
+          </footer>
         </div>
-        <aside className="xl:sticky xl:top-4">
-          {selected ? (
-            <Details key={selected.id + selected.updated_at} node={selected} edit={!!search.edit} nodes={live} entities={entities} openTasks={openTasks} act={act} onSelect={(id) => set({ id, edit: undefined })} onClose={() => set({ id: undefined, edit: undefined })} />
-          ) : (
-            <Panel title="Nothing selected">
-              <Empty>Pick a goal, project or habit to see it and change it.</Empty>
-            </Panel>
-          )}
-        </aside>
+
+        {selected ? (
+          <aside className="xl:sticky xl:top-4">
+            {selected.type === "task" ? (
+              <TaskPanel key={selected.id + selected.updated_at} node={selected} parents={parentChoices(live)} entities={entities} today={today} act={act} onClose={close} />
+            ) : (
+              <Details key={selected.id + selected.updated_at} node={selected} edit={!!search.edit} nodes={live} entities={entities} ctx={ctx} onClose={close} />
+            )}
+          </aside>
+        ) : null}
       </div>
     </div>
   );
 }
 
-/** The ids of the open tasks under each intent, at any depth. */
-type OpenTasks = Map<string, Set<string>>;
-const countOf = (open: OpenTasks, id: string) => open.get(id)?.size ?? 0;
-
-function useOpenTasks(nodes: GraphNode[]): OpenTasks {
-  const out: OpenTasks = new Map();
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  for (const t of nodes) {
-    if (t.type !== "task" || !isOpen(t)) continue;
-    const seen = new Set<string>();
-    const stack = t.parents.map((p) => p.id);
-    while (stack.length) {
-      const id = stack.pop()!;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      if (!out.has(id)) out.set(id, new Set());
-      out.get(id)!.add(t.id);
-      stack.push(...(byId.get(id)?.parents.map((p) => p.id) ?? []));
-    }
-  }
-  return out;
-}
-
-function TaskCount({ id, n }: { id: string; n: number }) {
+/** What the agent flagged for the owner. Calm: a star, the reason, and two ways to answer. */
+function NeedsYou({ rows, ctx }: { rows: GraphNode[]; ctx: Ctx }) {
   return (
-    <Link to="/tasks" search={{ for: id }} className="shrink-0 text-small text-dim hover:text-or" title="Open these in Tasks">
-      {n === 0 ? "no tasks" : tasks(n)}
-    </Link>
-  );
-}
-
-/**
- * One goal: its week's hours, and the projects and habits under it. Each project row carries its
- * own task count; the foot counts the goal's other open tasks (on the goal itself, or under a habit),
- * so every task is said once and none goes unsaid.
- */
-function GoalCard({ goal: g, kids, shown, openTasks, selected, onSelect, act }: {
-  goal: GraphNode; kids: GraphNode[]; shown: GraphNode[]; openTasks: OpenTasks; selected: string | null; onSelect: (id: string) => void; act: Act;
-}) {
-  const counted = new Set<string>();
-  const walk = (rows: GraphNode[], depth: number) => {
-    for (const r of rows) {
-      if (r.type === "project" || r.type === "goal") for (const t of openTasks.get(r.id) ?? []) counted.add(t);
-      if (depth < 4) walk(shown.filter((k) => k.parents.some((p) => p.id === r.id)), depth + 1);
-    }
-  };
-  walk(kids, 0);
-  const other = [...(openTasks.get(g.id) ?? [])].filter((t) => !counted.has(t)).length;
-  const order = (n: GraphNode) => (n.type === "goal" ? 0 : n.type === "project" ? 1 : n.type === "habit" ? 2 : 3);
-  return (
-    <Panel
-      title={
-        <button className={`flex items-center gap-2 text-left hover:text-or ${selected === g.id ? "text-or" : ""}`} onClick={() => onSelect(g.id)}>
-          <Star size={11} className={g.week_hours ? "text-or" : "text-dim"} />
-          {g.title}
-        </button>
-      }
-      aside={<span className="whitespace-nowrap">{weekHours(g.week_hours, g.weekly_hour_target)}</span>}
-    >
-      {g.weekly_hour_target ? (
-        <div className="mb-2">
-          <Meter value={g.week_hours ?? 0} target={g.weekly_hour_target} />
-        </div>
-      ) : null}
-      {kids.length === 0 ? <Empty>Nothing under this goal yet.</Empty> : null}
-      <ul className="-mx-2">
-        {[...kids].sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title)).map((k) => (
-          <Row key={k.id} n={k} shown={shown} depth={0} openTasks={openTasks} selected={selected} onSelect={onSelect} act={act} />
+    <Panel title="Needs you" aside={rows.length}>
+      <ul>
+        {rows.map((t) => (
+          <li key={t.id} className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line py-2 first:border-t-0 ${ctx.selected === t.id ? "row-sel" : ""}`}>
+            <span className="flex min-w-[14rem] flex-1 items-baseline gap-2">
+              <Star size={9} className="translate-y-px text-or" />
+              <span className="min-w-0">
+                <button className="text-left [overflow-wrap:anywhere] hover:text-or" onClick={() => ctx.onSelect(t.id)}>
+                  {t.title}
+                </button>
+                {t.flag_note ? <span className="block text-small text-mute">{t.flag_note}</span> : null}
+              </span>
+            </span>
+            <span className="ml-auto flex shrink-0 items-center gap-2">
+              <button className="btn btn-primary btn-sm" onClick={() => ctx.act(() => taskDoneFn({ data: { id: t.id, done: true } }), `Done: “${t.title}”.`)}>
+                Done
+              </button>
+              <button className="btn btn-quiet btn-sm" onClick={() => ctx.act(() => unflagFn({ data: { id: t.id } }), "Marked seen.")}>
+                Seen
+              </button>
+            </span>
+          </li>
         ))}
       </ul>
-      {other > 0 ? (
-        <p className="mt-auto flex justify-end pt-2">
-          <Link to="/tasks" search={{ for: g.id, group: "for" }} className="text-small text-dim hover:text-or" title="Open this goal's tasks in Tasks, grouped by what each counts toward">
-            {counted.size > 0 ? `${tasks(other)} outside its projects` : tasks(other)}
-          </Link>
-        </p>
-      ) : null}
     </Panel>
   );
 }
 
-function Row({ n, shown, depth, openTasks, selected, onSelect, act }: {
-  n: GraphNode; shown: GraphNode[]; depth: number; openTasks: OpenTasks; selected: string | null; onSelect: (id: string) => void; act: Act;
-}) {
-  const kids = shown.filter((k) => k.parents.some((p) => p.id === n.id));
+/** One goal: its week's hours, then everything under it. */
+function GoalSection({ goal: g, kids, wide, ctx }: { goal: GraphNode; kids: GraphNode[]; wide: boolean; ctx: Ctx }) {
+  return (
+    <section aria-label={g.title} className="flex flex-col gap-3">
+      <header>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 className="h-sec">
+            <button className={`flex items-center gap-2 text-left uppercase hover:text-or ${ctx.selected === g.id ? "text-or" : ""}`} onClick={() => ctx.onSelect(g.id)}>
+              <Star size={11} className={g.week_hours ? "text-or" : "text-dim"} />
+              {g.title}
+              {isOpen(g) ? null : <span className="font-sans text-small font-normal tracking-normal text-dim normal-case">{g.status}</span>}
+            </button>
+          </h2>
+          <span className={`text-small whitespace-nowrap ${g.week_hours ? "text-mute" : "text-dim"}`}>{weekHours(g.week_hours, g.weekly_hour_target)}</span>
+        </div>
+        {g.weekly_hour_target && g.week_hours ? (
+          <div className="mt-1.5">
+            <Meter value={g.week_hours} target={g.weekly_hour_target} />
+          </div>
+        ) : (
+          <div className="mt-1.5 h-px bg-line" />
+        )}
+      </header>
+      {kids.length === 0 ? <Empty>Nothing under this goal yet.</Empty> : <Under rows={kids} wide={wide} ctx={ctx} />}
+    </section>
+  );
+}
+
+/** Projects as cards, then habits, metrics and goals under goals as rows. */
+function Under({ rows, wide, ctx }: { rows: GraphNode[]; wide: boolean; ctx: Ctx }) {
+  const projects = rows.filter((n) => n.type === "project").sort((a, b) => Number(!isOpen(a)) - Number(!isOpen(b)) || a.title.localeCompare(b.title));
+  const rest = rows.filter((n) => n.type !== "project").sort((a, b) => a.type.localeCompare(b.type) || a.title.localeCompare(b.title));
+  return (
+    <>
+      {projects.length > 0 ? (
+        // Cards in a row stretch to the tallest, so every row starts level.
+        <div className={`grid gap-[22px] md:grid-cols-2 ${wide ? "2xl:grid-cols-3" : ""}`}>
+          {projects.map((p) => (
+            <ProjectCard key={p.id} project={p} card={ctx.cards[p.id]} ctx={ctx} />
+          ))}
+        </div>
+      ) : null}
+      {rest.length > 0 ? (
+        <ul>
+          {rest.map((n) => (
+            <Row key={n.id} n={n} ctx={ctx} />
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A project in four facts: what it is for (its page's first paragraph), what last changed, the one
+ * thing to do next, and the hours it got this week. No count of tasks done: a project that finds
+ * a new task has not gone backwards.
+ */
+function ProjectCard({ project: p, card, ctx }: { project: GraphNode; card: Card | undefined; ctx: Ctx }) {
+  const [editing, setEditing] = useState(false);
+  const next = card?.next_step ?? null;
+  const task = next?.task_id ? ctx.byId.get(next.task_id) : undefined;
+  const more = (card?.tasks.length ?? 0) - (task ? 1 : 0);
+  const quiet = !isOpen(p);
+  return (
+    <section aria-label={p.title} data-project className={`panel ${ctx.selected === p.id ? "ring-1 ring-or/55 ring-inset" : ""}`}>
+      <div className="face flex flex-col gap-2 px-5 py-4">
+        <header className="flex items-baseline justify-between gap-3">
+          <h3 className="min-w-0">
+            <button className={`text-left font-medium [overflow-wrap:anywhere] hover:text-or ${quiet ? "text-dim" : ""}`} onClick={() => ctx.onSelect(p.id)}>
+              {p.title}
+              {quiet ? <span className="ml-2 text-small font-normal">{p.status}</span> : null}
+            </button>
+          </h3>
+          <span className={`shrink-0 text-small whitespace-nowrap ${p.week_hours ? "text-mute" : "text-dim"}`}>{weekHours(p.week_hours, p.weekly_hour_target)}</span>
+        </header>
+        {card?.outcome ? <p className="line-clamp-2 text-small text-mute">{card.outcome}</p> : null}
+
+        {editing ? (
+          <StepFields project={p} card={card} act={ctx.act} onDone={() => setEditing(false)} />
+        ) : (
+          <dl className="grid grid-cols-[38px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
+            <dt className="cond text-small font-medium text-dim">Last</dt>
+            <dd className="min-w-0">
+              {card?.last_change ? (
+                <>
+                  <span className="[overflow-wrap:anywhere]">{card.last_change.text}</span>
+                  <span className="ml-2 text-small whitespace-nowrap text-dim">
+                    <Ago iso={card.last_change.at} />
+                  </span>
+                </>
+              ) : (
+                <span className="text-dim">Nothing yet</span>
+              )}
+            </dd>
+            <dt className="cond text-small font-medium text-dim">Next</dt>
+            <dd className="min-w-0">
+              {task ? (
+                <NextTask task={task} ctx={ctx} />
+              ) : next ? (
+                <span className="flex items-baseline gap-2.5">
+                  <input
+                    type="checkbox"
+                    className="translate-y-[2px]"
+                    aria-label={`Done: ${next.text}`}
+                    title="Done: it becomes the last change"
+                    onChange={() => ctx.act(() => stepDoneFn({ data: { id: p.id } }), `Done: “${next.text}”. It is now ${p.title}'s last change.`)}
+                  />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{next.text}</span>
+                </span>
+              ) : (
+                <span className="text-dim">No next action yet</span>
+              )}
+            </dd>
+          </dl>
+        )}
+
+        <footer className="mt-auto flex flex-wrap items-center gap-x-1 pt-1">
+          <AddTask parentId={p.id} label="Next action" act={ctx.act} />
+          <span className="ml-auto flex items-center gap-1">
+            {more > 0 ? (
+              <button className="btn btn-quiet btn-sm" onClick={() => ctx.onSelect(p.id)} title="See them beside the list">
+                {task ? `${more} more open` : plural(more, "open task")}
+              </button>
+            ) : null}
+            {editing ? null : (
+              <button className="btn btn-quiet btn-sm" onClick={() => setEditing(true)} aria-label={`Edit ${p.title}'s last change and next step`}>
+                Edit
+              </button>
+            )}
+          </span>
+        </footer>
+      </div>
+    </section>
+  );
+}
+
+/** The next action when it is a task: tick it off here, or open it. */
+function NextTask({ task: t, ctx }: { task: GraphNode; ctx: Ctx }) {
+  return (
+    <span className="flex items-baseline gap-2.5">
+      <TaskCheck id={t.id} title={t.title} done={t.status === "done"} act={ctx.act} className="size-[15px] translate-y-[2px]" />
+      <button className="min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:text-or" onClick={() => ctx.onSelect(t.id)}>
+        {t.flagged_at ? <Star size={9} className="mr-1.5 text-or" /> : null}
+        {t.title}
+      </button>
+      <TaskFacts task={t} today={ctx.today} />
+    </span>
+  );
+}
+
+/** What a task row says after its title: who it waits on, whether the agent has it, when it is due. Past due is plain, never red. */
+function TaskFacts({ task: t, today }: { task: GraphNode; today: string }) {
+  const done = t.status === "done";
+  return (
+    <span className="flex shrink-0 items-baseline gap-2 text-small">
+      {t.status === "waiting" ? <span className="text-mute">waiting on {t.waiting_on ?? "someone"}</span> : null}
+      {t.assignee === "agent" && !done ? <span className="tag-agent">agent</span> : null}
+      {t.due_local && !done ? <span className={t.due_local === today ? "text-or" : "text-mute"}>{dueLabel(t.due_local, today)}</span> : null}
+    </span>
+  );
+}
+
+/** A task as a plain row: its checkbox, its title (which opens it), and its facts. */
+function TaskLine({ task: t, ctx, showParent = false }: { task: GraphNode; ctx: Ctx; showParent?: boolean }) {
+  const done = t.status === "done";
+  return (
+    <li className={`flex items-baseline gap-2.5 border-t border-line py-[7px] first:border-t-0 ${ctx.selected === t.id ? "row-sel" : ""}`} data-task>
+      <TaskCheck id={t.id} title={t.title} done={done} act={ctx.act} className="size-[15px] translate-y-[2px]" />
+      <button className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:text-or ${done ? "text-dim line-through" : ""}`} onClick={() => ctx.onSelect(t.id)}>
+        {t.flagged_at ? <Star size={9} className="mr-1.5 text-or" /> : null}
+        {t.title}
+      </button>
+      {showParent && t.parents[0] ? <span className="hidden max-w-[35%] truncate text-small text-dim sm:block" title={t.parents[0].title}>{t.parents[0].title}</span> : null}
+      <TaskFacts task={t} today={ctx.today} />
+    </li>
+  );
+}
+
+/** "+ Next action": a quiet button that becomes one field. Enter adds the task where the button sits, and the field stays for the next one. */
+function AddTask({ parentId, label, act }: { parentId: string | null; label: string; act: Act }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  if (!open) {
+    return (
+      <button className="btn btn-quiet btn-sm -ml-2 self-start" onClick={() => setOpen(true)}>
+        + {label}
+      </button>
+    );
+  }
+  return (
+    <form
+      className="flex w-full items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const t = title.trim();
+        if (!t) return;
+        setTitle("");
+        void act(() => saveIntentFn({ data: { type: "task", title: t, parentId, weight: 1 } }), `Added “${t}”.`);
+      }}
+    >
+      <input
+        className="input min-w-0 flex-1 py-0.5"
+        autoFocus
+        placeholder={label}
+        aria-label={label}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setTitle(""), setOpen(false))}
+        onBlur={() => !title.trim() && setOpen(false)}
+      />
+      <button className="btn btn-secondary btn-sm" type="submit" disabled={!title.trim()}>
+        Add
+      </button>
+    </form>
+  );
+}
+
+/**
+ * The card's two sentences, edited in place. Left empty, the card reads them from the tasks and the
+ * tracked time instead, which the placeholders show.
+ */
+function StepFields({ project: p, card, act, onDone }: { project: GraphNode; card: Card | undefined; act: Act; onDone?: () => void }) {
+  const [last, setLast] = useState(p.last_change_summary ?? "");
+  const [next, setNext] = useState(p.next_step_summary ?? "");
+  const changed = last.trim() !== (p.last_change_summary ?? "") || next.trim() !== (p.next_step_summary ?? "");
+  const fallback = (c: { text: string; from: string } | null | undefined, none: string) => (c && c.from !== "summary" ? `${c.text} (read from its ${c.from === "time" ? "tracked time" : "tasks"})` : none);
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void act(() => projectStepsFn({ data: { id: p.id, lastChange: last, nextStep: next } }), "Saved.").then(onDone);
+      }}
+    >
+      <label className="block text-small text-mute">
+        <span className="mb-1 block">Last change</span>
+        <input className="input" value={last} onChange={(e) => setLast(e.target.value)} placeholder={fallback(card?.last_change, "What last moved, in a sentence")} />
+      </label>
+      <label className="block text-small text-mute">
+        <span className="mb-1 block">Next step</span>
+        <input className="input" value={next} onChange={(e) => setNext(e.target.value)} placeholder={fallback(card?.next_step, "The one thing to do next")} />
+      </label>
+      <span className="flex gap-2">
+        <button className="btn btn-secondary btn-sm" type="submit" disabled={!changed}>
+          Save
+        </button>
+        {onDone ? (
+          <button className="btn btn-quiet btn-sm" type="button" onClick={onDone}>
+            Cancel
+          </button>
+        ) : null}
+      </span>
+    </form>
+  );
+}
+
+/** A habit, metric or goal under a goal: its kind, its name, and for a habit how often and Did it. */
+function Row({ n, ctx }: { n: GraphNode; ctx: Ctx }) {
   const quiet = !isOpen(n);
   return (
     <li>
       {/* The name keeps at least 11rem and wraps rather than truncating; details that do not fit beside it wrap under it. */}
-      <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 py-1.5 pr-2 ${selected === n.id ? "row-sel" : "hover:bg-raised"}`} style={{ paddingLeft: 8 + depth * 20 }}>
+      <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 px-2 py-1.5 ${ctx.selected === n.id ? "row-sel" : "hover:bg-raised"}`}>
         <span className="flex min-w-[11rem] flex-1 items-baseline gap-2.5">
           <span className={`cond w-[54px] shrink-0 text-small tracking-[0.06em] uppercase ${n.type === "habit" ? "text-or-deep" : "text-dim"}`}>{TYPE_NAME[n.type]}</span>
-          <button className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] ${quiet ? "text-dim" : ""}`} onClick={() => onSelect(n.id)}>
+          <button className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] ${quiet ? "text-dim" : ""}`} onClick={() => ctx.onSelect(n.id)}>
             {n.title}
             {quiet ? <span className="ml-2 text-small">{n.status}</span> : null}
           </button>
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2.5">
-          {n.due_local && !quiet ? <span className="text-small text-dim">due {shortDate(n.due_local)}</span> : null}
-          {n.weekly_hour_target ? <span className="text-small text-mute">{round1(n.week_hours ?? 0)} / {round1(n.weekly_hour_target)}h</span> : null}
+          {n.type === "goal" ? <span className="text-small text-mute">{weekHours(n.week_hours, n.weekly_hour_target)}</span> : null}
           {n.type === "habit" && n.frequency ? <span className="text-small text-mute">{n.frequency} per {n.frequency_horizon ?? "day"}</span> : null}
           {n.type === "habit" ? (
-            <button className="btn btn-primary btn-sm" onClick={() => act(() => habitFn({ data: { id: n.id } }), `Logged “${n.title}”.`)}>
+            <button className="btn btn-primary btn-sm" onClick={() => ctx.act(() => habitFn({ data: { id: n.id } }), `Logged “${n.title}”.`)}>
               Did it
             </button>
-          ) : n.type === "project" || n.type === "goal" ? (
-            <TaskCount id={n.id} n={countOf(openTasks, n.id)} />
           ) : null}
         </span>
       </div>
-      {kids.length > 0 && depth < 4 ? (
-        <ul>
-          {kids.map((k) => (
-            <Row key={k.id} n={k} shown={shown} depth={depth + 1} openTasks={openTasks} selected={selected} onSelect={onSelect} act={act} />
-          ))}
-        </ul>
-      ) : null}
     </li>
   );
 }
 
-function Details({ node: n, edit, nodes, entities, openTasks, act, onSelect, onClose }: {
-  node: GraphNode; edit: boolean; nodes: GraphNode[]; entities: { id: string; name: string }[]; openTasks: OpenTasks; act: Act; onSelect: (id: string) => void; onClose: () => void;
+/** A goal, project or habit, open beside the list: its facts, its tasks, and its editor. */
+function Details({ node: n, edit, nodes, entities, ctx, onClose }: {
+  node: GraphNode; edit: boolean; nodes: GraphNode[]; entities: { id: string; name: string }[]; ctx: Ctx; onClose: () => void;
 }) {
   const [editing, setEditing] = useState(edit);
+  const { act, onSelect } = ctx;
+  const card = n.type === "project" ? ctx.cards[n.id] : undefined;
   const kids = nodes.filter((k) => k.type !== "task" && k.parents.some((p) => p.id === n.id) && isOpen(k));
+  // A project lists every open task under it, the next one first; anything else lists the tasks hung straight on it.
+  const tasks = card
+    ? card.tasks.map((id) => ctx.byId.get(id)).filter((t): t is GraphNode => t !== undefined)
+    : nodes.filter((t) => t.type === "task" && isOpen(t) && t.parents.some((p) => p.id === n.id)).sort(byDue);
   const facts: [string, ReactNode][] = [
     ["Kind", TYPE_NAME[n.type]],
-    ...(n.type === "goal" || n.weekly_hour_target ? [["This week", `${round1(n.week_hours ?? 0)} / ${round1(n.weekly_hour_target ?? 0)}h${overBy(n.week_hours, n.weekly_hour_target)}`] as [string, string]] : []),
+    ...(n.type === "goal" || n.type === "project" || n.weekly_hour_target ? [["This week", weekHours(n.week_hours, n.weekly_hour_target)] as [string, string]] : []),
     ["Status", n.status],
     ...(n.due_local ? [["Due", shortDate(n.due_local)] as [string, string]] : []),
     ...(n.parents.length
@@ -265,8 +604,6 @@ function Details({ node: n, edit, nodes, entities, openTasks, act, onSelect, onC
         ))] as [string, ReactNode]]
       : []),
     ...(n.type === "habit" && n.frequency ? [["How often", `${n.frequency} per ${n.frequency_horizon ?? "day"}`] as [string, string]] : []),
-    // A habit rarely has tasks, so its Tasks line shows only when it does.
-    ...(n.type !== "metric" && (n.type !== "habit" || countOf(openTasks, n.id) > 0) ? [["Tasks", <TaskCount key="t" id={n.id} n={countOf(openTasks, n.id)} />] as [string, ReactNode]] : []),
   ];
 
   return (
@@ -284,14 +621,45 @@ function Details({ node: n, edit, nodes, entities, openTasks, act, onSelect, onC
           </div>
         ))}
       </dl>
-      {n.weekly_hour_target ? (
+      {n.weekly_hour_target && n.week_hours ? (
         <div className="mt-2">
-          <Meter value={n.week_hours ?? 0} target={n.weekly_hour_target} />
+          <Meter value={n.week_hours} target={n.weekly_hour_target} />
         </div>
+      ) : null}
+      {card?.outcome ? <p className="mt-3 text-body text-mute">{card.outcome}</p> : null}
+      {card?.page ? (
+        <p className="mt-1 text-small">
+          <Link to="/notes" search={{ slug: card.page }} className="link">
+            Open its page
+          </Link>
+        </p>
       ) : null}
       {n.description ? <p className="mt-3 text-body whitespace-pre-line text-mute">{n.description}</p> : null}
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      {n.type === "project" ? (
+        <div className="mt-4 border-t border-line pt-3">
+          <StepFields project={n} card={card} act={act} />
+        </div>
+      ) : null}
+
+      {n.type !== "metric" ? (
+        <section className="mt-5" aria-label="Open tasks">
+          <h4 className="cond flex justify-between border-b border-line pb-1 text-small font-semibold text-mute">
+            Open tasks
+            <span className="font-sans text-small font-normal text-dim">{tasks.length}</span>
+          </h4>
+          <ul>
+            {tasks.map((t) => (
+              <TaskLine key={t.id} task={t} ctx={ctx} />
+            ))}
+          </ul>
+          <div className="mt-1">
+            <AddTask parentId={n.id} label={n.type === "project" ? "Next action" : "Task"} act={act} />
+          </div>
+        </section>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap gap-2">
         {n.type === "habit" ? (
           <button className={`btn ${editing ? "btn-secondary" : "btn-primary"}`} onClick={() => act(() => habitFn({ data: { id: n.id } }), `Logged “${n.title}”.`)}>
             Did it

@@ -215,6 +215,7 @@ lor task unflag <task_id>                     # off Needs you; the task stays
 lor wall                                      # the one thing the fridge display shows on Today, and any pin
 lor wall pin "Leave for the airport" --why "UA 2623 boards 14:05" --until 13:30   # over the automatic choice
 lor wall unpin                                # back to: timer, an event within 30 min, the brief, a flag
+lor intent set <project_id> --last-change "Tiles render offline on the Pixel" --next-step "Benchmark a region download"   # the project's card on Goals; off clears one
 lor intent short <goal_id> "Make & play"      # a goal's name on the wall, where its title would not fit
 lor task queue <task_id>                      # for the agent to do on its own; a work run starts a thread on it
 lor done <task_id> --memo "Booked for Nov 3; confirmation in mail:18c2..."

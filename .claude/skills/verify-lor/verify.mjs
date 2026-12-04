@@ -27,7 +27,7 @@ const HELP = `verify-lor <command> [options]      (node .claude/skills/verify-lo
   api <METHOD> <path> [--body '<json>'|-] [--out <file>] [--port N] [--dry-run]
                                call /api/v1<path> on the throwaway server; prints {status, body}
   screen <flow|/path> <out-dir> [--port N] [--dry-run]
-                               a flow of scripts/ui-check.mjs (tasks, goals, people, notes, today, clock),
+                               a flow of scripts/ui-check.mjs (goals, people, notes, today, clock),
                                or one screenshot of a path such as /goals
   build [--dry-run]            build the debug APK on boat (android/boat-build.sh), never Gradle here
   install [--apk <file>] [--serial emulator-N] [--port N] [--dry-run]
@@ -69,7 +69,7 @@ const SSH = process.env.LOR_VERIFY_SSH ?? "ssh";
 let HOST = "mac"; // set from --host or LOR_VERIFY_HOST in main()
 const APP = "com.spadaval.lor";
 const SERVER_LOG = "/tmp/lor-ui-server.log"; // written by scripts/ui-server.sh
-const FLOWS = ["tasks", "goals", "people", "notes", "today", "clock"];
+const FLOWS = ["goals", "people", "notes", "today", "clock"];
 
 class Usage extends Error {}
 class Refused extends Error {}

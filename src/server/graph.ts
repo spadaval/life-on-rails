@@ -5,7 +5,7 @@ import { type Ymd, localDayBounds, localYmd } from "../shared/localTime.js";
 import { env } from "./env.js";
 import { NotFound } from "./errors.js";
 import { type IntentView, type LinkView, getIntent, listIntents, listLinks, taskOutcome } from "./intents.js";
-import { weekHours } from "./hours.js";
+import { descendantSet, weekHours } from "./hours.js";
 import { clockNow } from "./clock.js";
 
 export interface GraphNode extends IntentView {
@@ -50,6 +50,115 @@ export async function getGraph(db: Tx, now = clockNow()): Promise<Graph> {
       };
     });
   return { nodes, links };
+}
+
+// ---- project cards ----
+
+/**
+ * What a project's card on Goals says, besides its hours: the outcome, the last concrete change and the
+ * one next step. The two sentences on the intent (`last_change_summary`, `next_step_summary`) win when
+ * someone wrote them; otherwise they are read from the tasks and the committed time. There is no
+ * completion ratio: a project that grows a task has not gone backwards.
+ */
+export interface ProjectCard {
+  /** Slug of the page about the project, and its first paragraph: the outcome. */
+  page: string | null;
+  outcome: string | null;
+  /** `summary`: written on the intent. `task`: the task finished last. `time`: the last committed time. */
+  last_change: { text: string; at: string; from: "summary" | "task" | "time" } | null;
+  /** `summary`: written on the intent. `task`: the first of `tasks`. */
+  next_step: { text: string; from: "summary" | "task"; task_id: string | null } | null;
+  /** Ids of the open tasks under it at any depth, the one to do next first. */
+  tasks: string[];
+}
+
+/** A page's first paragraph as one plain line: headings skipped, list marks and wiki or markdown link syntax dropped. */
+export function firstParagraph(body: string, max = 320): string | null {
+  for (const block of body.replace(/\r/g, "").split(/\n\s*\n/)) {
+    const text = block
+      .split("\n")
+      .filter((l) => l.trim() && !/^\s*(#{1,6}\s|---+\s*$|```)/.test(l))
+      .map((l) => l.trim().replace(/^([-*+]|\d+\.)\s+(\[[ xX]\]\s+)?/, ""))
+      .join(" ")
+      .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+      .replace(/\[\[([^\]]+)\]\]/g, (_, slug: string) => slug.split("/").pop()!.replace(/-/g, " "))
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/(\*\*|__|`)/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text) return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+  }
+  return null;
+}
+
+/**
+ * Open tasks in the order to do them: something to act on before something waiting, the owner's before
+ * the agent's, flagged first, then by due date with undated last, then the oldest.
+ */
+export function nextActionOrder(a: GraphNode, b: GraphNode): number {
+  const rank = (n: GraphNode) => (n.status === "waiting" ? 4 : 0) + (n.assignee === "agent" ? 2 : 0) + (n.flagged_at ? 0 : 1);
+  return rank(a) - rank(b) || (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999") || a.created_at.localeCompare(b.created_at);
+}
+
+const spent = (ms: number) => {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  return m < 60 ? `${m}m` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+};
+
+/** A card for every project in the graph, by id. */
+export async function getProjectCards(db: Tx, graph: Graph, now = clockNow()): Promise<Record<string, ProjectCard>> {
+  const projects = graph.nodes.filter((n) => n.type === "project");
+  if (projects.length === 0) return {};
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const edges = graph.links.map((l) => ({ fromId: l.from_id, toId: l.to_id, kind: l.kind }));
+  const [pages, done, time] = await Promise.all([
+    db<{ intent_id: string; slug: string; body: string }[]>`SELECT intent_id, slug, body FROM page WHERE intent_id = ANY(${projects.map((p) => p.id)}::uuid[])`,
+    db<{ intent_id: string; t: Date }[]>`SELECT intent_id, max(t) AS t FROM commitment WHERE kind = 'task_done' AND t <= ${now} GROUP BY intent_id`,
+    db<{ intent_id: string; t: Date; t_end: Date; title: string | null }[]>`
+      SELECT DISTINCT ON (c.intent_id) c.intent_id, c.t, c.t_end, b.title
+      FROM commitment c LEFT JOIN time_block b ON b.id = c.time_block_id
+      WHERE c.kind = 'time_spent' AND c.t_end IS NOT NULL AND c.t_end <= ${now}
+      ORDER BY c.intent_id, c.t_end DESC`,
+  ]);
+  const pageOf = new Map(pages.map((p) => [p.intent_id, p]));
+  const doneAt = new Map(done.map((d) => [d.intent_id, d.t]));
+  const timeOf = new Map(time.map((t) => [t.intent_id, t]));
+
+  const out: Record<string, ProjectCard> = {};
+  for (const p of projects) {
+    const under = [...descendantSet(p.id, edges)].map((id) => byId.get(id)).filter((n): n is GraphNode => n !== undefined);
+    const tasks = under.filter((n) => n.type === "task" && (n.status === "active" || n.status === "waiting")).sort(nextActionOrder);
+
+    let last: ProjectCard["last_change"] = null;
+    if (p.last_change_summary) {
+      last = { text: p.last_change_summary, at: p.last_change_at ?? p.updated_at, from: "summary" };
+    } else {
+      for (const n of under) {
+        const at = n.type === "task" && n.status === "done" ? doneAt.get(n.id) : undefined;
+        if (at && (!last || at.toISOString() > last.at)) last = { text: `Done: ${n.title}`, at: at.toISOString(), from: "task" };
+      }
+      for (const n of under) {
+        const t = timeOf.get(n.id);
+        if (!t || (last && t.t_end.toISOString() <= last.at)) continue;
+        const on = t.title?.trim() || (n.id === p.id ? null : n.title);
+        last = { text: `Worked ${spent(t.t_end.getTime() - t.t.getTime())}${on ? ` on ${on}` : ""}`, at: t.t_end.toISOString(), from: "time" };
+      }
+    }
+
+    const page = pageOf.get(p.id);
+    out[p.id] = {
+      page: page?.slug ?? null,
+      outcome: page ? firstParagraph(page.body) : null,
+      last_change: last,
+      next_step: p.next_step_summary
+        ? { text: p.next_step_summary, from: "summary", task_id: null }
+        : tasks[0]
+          ? { text: tasks[0].title, from: "task", task_id: tasks[0].id }
+          : null,
+      tasks: tasks.map((t) => t.id),
+    };
+  }
+  return out;
 }
 
 /** A task as the dashboard's Today and the phone's Tasks list it. */
@@ -106,7 +215,7 @@ export function taskLine(n: GraphNode): string {
   return `${bits.join(" · ")} (id ${n.id})`;
 }
 
-export function renderGraph(nodes: GraphNode[]): string {
+export function renderGraph(nodes: GraphNode[], cards: Record<string, ProjectCard> = {}): string {
   const out: string[] = [];
   const section = (title: string, type: string, line: (n: GraphNode) => string) => {
     const rows = nodes.filter((n) => n.type === type && n.status !== "done");
@@ -116,8 +225,17 @@ export function renderGraph(nodes: GraphNode[]): string {
     out.push("");
   };
   section("Goals", "goal", (n) => `${n.title} — ${weekLine(n)} (id ${n.id})`);
+  // Under each project, its card's two lines, saying when they are read from tasks or time, not written.
+  const cardLines = (n: GraphNode) => {
+    const c = cards[n.id];
+    const from = { summary: "", task: " (from a finished task)", time: " (from tracked time)" };
+    return [
+      c?.last_change ? `\n  - last change: ${c.last_change.text}${from[c.last_change.from]}, ${c.last_change.at.slice(0, 10)}` : "",
+      c?.next_step ? `\n  - next step: ${c.next_step.text}${c.next_step.from === "task" ? " (its first open task)" : ""}` : "",
+    ].join("");
+  };
   section("Projects", "project", (n) =>
-    `${n.title} — ${weekLine(n)}${n.tasks_total ? `, ${n.tasks_done}/${n.tasks_total} tasks done` : ""}${n.parents.length ? ` · for ${n.parents.map((p) => p.title).join(", ")}` : ""} (id ${n.id})`);
+    `${n.title} — ${weekLine(n)}${n.tasks_total ? `, ${n.tasks_done}/${n.tasks_total} tasks done` : ""}${n.parents.length ? ` · for ${n.parents.map((p) => p.title).join(", ")}` : ""} (id ${n.id})${cardLines(n)}`);
   section("Habits", "habit", (n) => `${n.title} (id ${n.id})`);
   section("Metrics", "metric", (n) => `${n.title} (id ${n.id})`);
   section("Tasks", "task", taskLine);

@@ -1,5 +1,5 @@
 // Edit one intent: its fields, what it counts toward, and the actions its
-// type allows. Shared by Tasks and Graph.
+// type allows. Opens beside Goals.
 import { type ReactNode, useState } from "react";
 import {
   assignFn, deleteIntentFn, type getGraphFn, linkFn, metricFn, saveIntentFn, taskDoneFn, unlinkFn,

@@ -55,7 +55,7 @@ describe("verify-lor refuses lor-web's ports", () => {
     it(`api refuses port ${port}`, () => refused(cli(["api", "GET", "/status", "--port", port, "--dry-run"]), /running lor-web/));
   }
   it("api refuses a port the env file gives lor-web", () => refused(cli(["api", "GET", "/status", "--port", "4999", "--dry-run"]), /running lor-web/));
-  it("screen refuses port 3848", () => refused(cli(["screen", "tasks", path.join(dir, "shots"), "--port", "3848", "--dry-run"]), /running lor-web/));
+  it("screen refuses port 3848", () => refused(cli(["screen", "goals", path.join(dir, "shots"), "--port", "3848", "--dry-run"]), /running lor-web/));
   it("install refuses to point the app at port 3847", () => refused(cli(["install", "--port", "3847", "--dry-run"]), /running lor-web/));
 });
 
@@ -74,7 +74,7 @@ describe("verify-lor refuses a server that is not a throwaway one", () => {
 describe("verify-lor keeps builds and evidence out of the checkout", () => {
   it("up refuses a copy dir inside the checkout", () => refused(cli(["up", "--dry-run"], { LOR_VERIFY_COPY: path.join(ROOT, "build-copy") }), /overlaps the checkout/));
   it("up refuses a copy dir that contains the checkout", () => refused(cli(["up", "--dry-run"], { LOR_VERIFY_COPY: path.dirname(ROOT) }), /overlaps the checkout/));
-  it("screen refuses evidence inside the copy, which down deletes", () => refused(cli(["screen", "tasks", path.join(dir, "copy/shots"), "--dry-run"]), /down deletes/));
+  it("screen refuses evidence inside the copy, which down deletes", () => refused(cli(["screen", "goals", path.join(dir, "copy/shots"), "--dry-run"]), /down deletes/));
 });
 
 describe("verify-lor never touches a phone or the app's data", () => {
@@ -158,8 +158,8 @@ describe("verify-lor keeps a shell's LOR_URL away from the flows", () => {
   afterAll(() => server.kill());
   it("screen does not pass a shell LOR_URL to the flow", () => {
     const out = path.join(dir, "shots-lor-url");
-    const r = cli(["screen", "tasks", out, "--port", String(port)], { LOR_VERIFY_COPY: copy, LOR_URL: "http://127.0.0.1:3847" });
-    const log = readFileSync(path.join(out, "tasks.log"), "utf8");
+    const r = cli(["screen", "goals", out, "--port", String(port)], { LOR_VERIFY_COPY: copy, LOR_URL: "http://127.0.0.1:3847" });
+    const log = readFileSync(path.join(out, "goals.log"), "utf8");
     expect(log).toMatch(/^LOR_URL=$/m);
     expect(log).not.toMatch(/3847/);
     expect(r.code).not.toBe(3);

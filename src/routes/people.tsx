@@ -292,7 +292,7 @@ function PersonHub({ hub, act }: { hub: Hub; act: Act }) {
             <ul>
               {waiting.map((w) => (
                 <li key={w.id} className="flex items-baseline justify-between gap-2 border-t border-line py-1.5 first:border-t-0">
-                  <Link to="/tasks" search={{ view: w.status === "later" ? "later" : w.status === "waiting" ? "waiting" : undefined, id: w.id }} className="hover:text-or">
+                  <Link to="/goals" search={{ id: w.id }} className="hover:text-or">
                     {w.title}
                   </Link>
                   {w.due ? <span className={`shrink-0 text-small ${w.due === today ? "text-or" : "text-dim"}`}>{dueLabel(w.due, today)}</span> : null}

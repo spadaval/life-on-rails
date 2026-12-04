@@ -242,9 +242,9 @@ The arc's readout is the one place with sizes of its own: the display figure (Sa
 
 ## Layout
 
-Desktop first. A two-column shell at md and up: a sticky full-height left rail (208px) with the amber wordmark, a live date-time stamp, the nav (34px rows: Today, Tasks, Goals, People, Notes), and system health pinned to its foot; then the main column with 30px side padding. Below md the rail becomes a horizontally scrolling top bar of condensed nav links, the active one in amber text instead of a fill, and main padding drops to 16px.
+Desktop first. A two-column shell at md and up: a sticky full-height left rail (208px) with the amber wordmark, a live date-time stamp, the nav (34px rows: Today, Goals, People, Notes), and system health pinned to its foot; then the main column with 30px side padding. Below md the rail becomes a horizontally scrolling top bar of condensed nav links, the active one in amber text instead of a fill, and main padding drops to 16px.
 
-Every page opens with the page head: min 62px tall, a `line` rule beneath, the 22px title then a 15px muted sub, and the global actions (search input, 300px, from lg; the Start timer primary or the running-timer pill) pushed right. Page sections stack at 20-22px. Panel grids use a 22px gutter: Today's three panels at 1.22fr / 1fr / 1.08fr from lg; Tasks, Goals and the Notes graph pair a fluid main column with a 360-440px sticky side panel from xl; Notes pairs a 300px index with the reading column from lg.
+Every page opens with the page head: min 62px tall, a `line` rule beneath, the 22px title then a 15px muted sub, and the global actions (search input, 300px, from lg; the Start timer primary or the running-timer pill) pushed right. Page sections stack at 20-22px. Panel grids use a 22px gutter: Today's three panels at 1.22fr / 1fr / 1.08fr from lg; the Notes graph pairs a fluid main column with a 360-440px sticky side panel from xl; Goals takes the full column, with project cards two or three across, and a 420px sticky side panel only while a goal, project, habit or task is open in it; Notes pairs a 300px index with the reading column from lg.
 
 The day arc is a 1200x300 drawing capped at 1240px wide; on phones it is replaced by a straight 12px bar with Rising and Setting under it. Planned/Actual lanes use a 66px label column and 26px tracks with a faint 24-hour rhythm. The star map fills its panel at 62vh, or the viewport height minus the page chrome on xl.
 
@@ -304,7 +304,7 @@ Three levels, sentence case, a 4px radius. Every button takes `.btn` and one lev
 ### Cards / Containers
 Panels are separated by tone, not by frame.
 - **Plain panel** (`.panel`, `<Panel>`): the `panel` face on the ground, a 4px radius, no border, no shadow. The default for every panel.
-- **Framed panel** (`.panel .panel-framed`, `<Panel framed>`): the same face inside a 1px `frame` shell with the 6px two-corner chamfer. Its job is to say "this is open, or live": the selected time block on Today, the open task in Tasks, the selected goal, project or habit in Goals, a page open for editing in Notes, the selected page beside the star map, the quick-add dialog. At most two on a screen; Today, Tasks, Goals and a person's page have one at most.
+- **Framed panel** (`.panel .panel-framed`, `<Panel framed>`): the same face inside a 1px `frame` shell with the 6px two-corner chamfer. Its job is to say "this is open, or live": the selected time block on Today, the goal, project, habit or task open beside Goals (the selected project card itself takes a 1px amber edge at 55%, not a frame), a page open for editing in Notes, the selected page beside the star map, the quick-add dialog. At most two on a screen; Today, Goals and a person's page have one at most.
 - **Inline forms** (new goal, new page, the timer's picker): the `panel` tone with a 4px radius, no border.
 - **Internal Padding:** 16px vertical, 20px horizontal. A header row holds the condensed section title left and a 13px `mute` aside right (a count, a link, a unit like "hours / target").
 
@@ -326,11 +326,10 @@ Every text field, select, date and time picker and textarea takes `.input`; chec
 - **Focus:** border to amber at 70%, no outline ring.
 
 ### Navigation
-- **Rail:** condensed 15px 600 caps in `mute`, 34px rows with 22px side padding, hover to `txt`. Active is a full-width solid amber bar with near-black text. The Tasks item carries its open count right-aligned in sentence-case Saira at 80% opacity.
+- **Rail:** condensed 15px 600 caps in `mute`, 34px rows with 22px side padding, hover to `txt`. Active is a full-width solid amber bar with near-black text.
 - **Health foot:** a 6px dot (amber when all senses report, coral otherwise) and a 13px `mute` sentence.
 - **Mobile:** a top bar of condensed links, active in amber text, rule in `frame` below.
 - **Segmented controls** (`.seg`: People's filters, Pages/Graph, a task's Mine/The agent's): adjacent segments in one 4px-radius `edge` outline, divided by 1px `edge` rules; the chosen one (`.active` or `aria-pressed`) takes the quiet amber selection treatment, not a fill.
-- **Tabs** (Tasks' Open, Waiting, ...): text with a 2px amber underline on the chosen one.
 
 ### Selection row
 The system's selection everywhere a list or block is chosen: 8% amber background with a 1px inset amber edge at 55%. Also used as the Notice strip (a status line with a "dismiss" link) and as the selected filter segment. Hovered unselected rows go to `raised`.

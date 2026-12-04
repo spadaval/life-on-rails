@@ -14,7 +14,7 @@ Who matters to the owner and when they were last in touch, with one hub per pers
 - "Who matters" shows people with a page, a cadence, the priority flag, made by the agent (not from Google), or in touch within 90 days. "Due a hello" shows people past their cadence, most overdue first. "Birthdays soon" uses a 7-day window.
 - The table has Name (a link to the hub, a kind chip for orgs and groups, "has a page", identifiers), Last in touch (how, and "<n> days past the cadence" in orange), Birthday ("in <n> days", "turning <n>"), Keep in touch, and a checkbox "Mail goes straight to the agent".
 - The cadence picker is `select[aria-label="Keep in touch with <name>"]` with "No cadence", "Every week", "Every 2 weeks", "Every month", "Every 2 months", "Every 3 months" (value 90), "Every 6 months", "Every year". Changing it saves at once.
-- The hub (`?id=`) has "← Everyone", a panel with identifiers, Last in touch per channel, Birthday, Keep in touch and "goes straight to the agent"; "Waiting on them" (task links to `/tasks?...&id=`); Groups or Members; "Their page" with "Open in Notes"; "Messages"; and "Mail" (headers only, linking to Gmail).
+- The hub (`?id=`) has "← Everyone", a panel with identifiers, Last in touch per channel, Birthday, Keep in touch and "goes straight to the agent"; "Waiting on them" (task links to `/goals?id=`); Groups or Members; "Their page" with "Open in Notes"; "Messages"; and "Mail" (headers only, linking to Gmail).
 
 ## Drive it
 

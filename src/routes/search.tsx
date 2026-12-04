@@ -58,10 +58,6 @@ function SearchPage() {
                   <Link to="/" search={{ obs: r.id }} className="link font-medium">
                     {r.title || "(untitled)"}
                   </Link>
-                ) : r.snippet.startsWith("task") ? (
-                  <Link to="/tasks" search={{ id: r.id }} className="link font-medium">
-                    {r.title}
-                  </Link>
                 ) : (
                   <Link to="/goals" search={{ id: r.id }} className="link font-medium">
                     {r.title}
