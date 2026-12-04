@@ -52,6 +52,29 @@ export async function getGraph(db: Tx, now = clockNow()): Promise<Graph> {
   return { nodes, links };
 }
 
+/**
+ * When each of the given intents was last touched: the latest committed time or finished task on it or on
+ * anything that counts toward it. An intent nothing was recorded for is left out.
+ */
+export async function lastTouched(db: Tx, graph: Graph, ids: string[], now = clockNow()): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (ids.length === 0) return out;
+  const rows = await db<{ intent_id: string; t: Date }[]>`
+    SELECT intent_id, max(coalesce(t_end, t)) AS t FROM commitment
+    WHERE kind IN ('time_spent', 'task_done') AND coalesce(t_end, t) <= ${now} GROUP BY intent_id`;
+  const at = new Map(rows.map((r) => [r.intent_id, r.t.toISOString()]));
+  const edges = graph.links.map((l) => ({ fromId: l.from_id, toId: l.to_id, kind: l.kind }));
+  for (const id of ids) {
+    let last: string | null = null;
+    for (const d of descendantSet(id, edges)) {
+      const t = at.get(d);
+      if (t && (!last || t > last)) last = t;
+    }
+    if (last) out.set(id, last);
+  }
+  return out;
+}
+
 // ---- project cards ----
 
 /**
@@ -216,7 +239,8 @@ export function taskLine(n: GraphNode): string {
   return `${bits.join(" · ")} (id ${n.id})`;
 }
 
-export function renderGraph(nodes: GraphNode[], cards: Record<string, ProjectCard> = {}): string {
+/** `categories`: the system intents time can be labelled with that are not goals (Work, Sleep, Leisure, Admin and the two defaults). */
+export function renderGraph(nodes: GraphNode[], cards: Record<string, ProjectCard> = {}, categories: { id: string; title: string }[] = []): string {
   const out: string[] = [];
   const section = (title: string, type: string, line: (n: GraphNode) => string) => {
     const rows = nodes.filter((n) => n.type === type && n.status !== "done");
@@ -240,6 +264,11 @@ export function renderGraph(nodes: GraphNode[], cards: Record<string, ProjectCar
   section("Habits", "habit", (n) => `${n.title} (id ${n.id})`);
   section("Metrics", "metric", (n) => `${n.title} (id ${n.id})`);
   section("Tasks", "task", taskLine);
+  if (categories.length > 0) {
+    out.push("## Not goals (label time with these when it served no goal)", "");
+    for (const c of categories) out.push(`- ${c.title} (id ${c.id})`);
+    out.push("");
+  }
   return out.join("\n") || "Nothing in the graph yet.\n";
 }
 

@@ -173,7 +173,7 @@ Single user, so no owner column anywhere. Ids are UUIDv7. Timestamps are `timest
 
 **Historical tables and columns.** Four features were removed in the December 2026 reset: the Google Tasks sync, proposals and the confirm step, decay scores, and Plaid money. Their tables (`proposal`, `score_snapshot`, `money_item`, `money_account`, `money_txn`) and columns (`intent.google_task_id`, `intent.completion_weight`, `intent.goal_mix`, `commitment.proposal_id`) stay in Postgres and stay declared in `src/db/schema.ts`, so no migration drops them, but no code reads or writes them. Tasks that came from Google Tasks were archived by migration 0015, not deleted.
 
-**Intent graph.** Node types: goal, project, habit, task, metric. Links (`intent_link.kind`): `measures`, `blocks`, `derived_from`. **`from_id` is the child or source; `to_id` is the parent or target.** Calendar title patterns live on `attribution_rule.match_title`, not as links. Tags are filters, never inputs to hours. The migration seeds two system intents that cannot be deleted: `Uncategorized` (manual and activity default) and `Meetings` (calendar default).
+**Intent graph.** Node types: goal, project, habit, task, metric. Links (`intent_link.kind`): `measures`, `blocks`, `derived_from`. **`from_id` is the child or source; `to_id` is the parent or target.** Calendar title patterns live on `attribution_rule.match_title`, not as links. Tags are filters, never inputs to hours. The seed (`src/db/seed.ts`) keeps six system intents that cannot be deleted: `Uncategorized` (manual and activity default), `Meetings` (calendar default), and the four non-goal categories `Work`, `Sleep`, `Leisure` and `Admin` (`NON_GOAL_CATEGORIES`). A timer, a block or a rule can be labelled with any of them; they count toward no goal, Goals does not list them, and Today shows them in the day's breakdown.
 
 **Deletes.** `commitment.intent_id`, `commitment.time_block_id`, and `time_block.intent_id` are `RESTRICT` (history cannot vanish; archive instead). `time_block.commitment_id`, `time_block.rule_id`, and `observation.intent_hint` are `SET NULL`. `time_block` and `commitment` point at each other, so both columns are nullable; writers insert the block, then the commitment, and set `time_block.commitment_id` last, in one transaction.
 
@@ -192,7 +192,10 @@ A user-visible interval is always a `time_block`. Committing it inserts a `commi
 
 ### Today
 
-- **Running block:** what is happening now, with elapsed time. Tap to recategorize or split. Pause and resume.
+- **The timer:** one control in every page head: Start, Stop and Switch. Start and Switch open a picker (search, recent intents, the non-goal categories, or no label yet); Switch closes and counts the running block and starts the next. Its label opens the block on Today to recategorize or split. The web does not pause (the phone can; a paused timer shows Resume).
+- **Honest numbers:** goals read their committed hours in the last seven days and when they were last touched, or "No data yet"; nothing is called behind or starving. Before the waking day starts the page says when it starts, not hours remaining. A day's total is its committed time; uncommitted time is said as not counted.
+- **Where the day went:** committed time by intent, then by non-goal category (`Work`, `Sleep`, `Leisure`, `Admin`, always listed), then what was not counted.
+- **Habits:** each active habit with what `observation` holds for the last seven days: steps and workouts, connected calls, sent one-to-one messages, picked by the words in the habit's title (`src/server/habitEvidence.ts`). Shown as measures; sensing never writes a `habit_completion`.
 - **Fixing a block:** change its start or end, or delete it. A timer left running overnight is repaired this way.
 - **Timeline:** two lanes, planned (calendar) and actual (`time_block` rows). With no activity sensor, the actual lane is pre-filled from the calendar as uncommitted blocks with a guessed label.
 - **Remaining day:** a bar from now to the end of the waking day.

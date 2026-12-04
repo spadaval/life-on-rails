@@ -3,15 +3,15 @@ import { Link, createFileRoute, useRouter, useRouterState } from "@tanstack/reac
 import { z } from "zod";
 import { DayArc } from "../components/DayArc.js";
 import { useNow } from "../components/clock.js";
-import { duration, shortDate, splitBrief } from "../components/format.js";
+import { ago, duration, shortDate, splitBrief } from "../components/format.js";
 import { localTimeOnDay } from "../shared/localTime.js";
 import { TaskCheck } from "../components/IntentEditor.js";
 import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
 import { Markdown } from "../components/Markdown.js";
-import { Empty, Meter, Notice, PAGE_ACTION, PageHead, Panel, Star } from "../components/ui.js";
-import { resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
+import { Empty, Meter, Notice, PAGE_ACTION, PageHead, Panel, Star, announcePageAction } from "../components/ui.js";
+import { habitFn, resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
 import {
-  askAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, splitBlockFn, timerFn, uncommitFn, undoBlockFn,
+  askAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, splitBlockFn, uncommitFn, undoBlockFn,
 } from "../server/functions/today.js";
 import { GlobalActions } from "./__root.js";
 
@@ -29,7 +29,7 @@ export const Route = createFileRoute("/")({
 type Data = Awaited<ReturnType<typeof getTodayFn>>;
 type Block = Data["today"]["actual"][number];
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
-/** What a stop or a delete hands back so the page can offer Undo. */
+/** What a delete hands back so the page can offer Undo. */
 type BlockSnapshot = NonNullable<Awaited<ReturnType<typeof deleteBlockFn>>["undo"]>;
 
 /** Phone or place time nobody has labelled: shown, never asked about. */
@@ -47,7 +47,7 @@ function Today() {
   const linked = useMemo(() => linkedBlock(t, search.block), [t, search.block]);
   const [selected, setSelected] = useState<string | null>(linked);
   useEffect(() => setSelected(linked), [linked]);
-  // A stop or a delete offers Undo on its notice. The offer holds the snapshot the server returned
+  // A delete offers Undo on its notice (a stop offers its own, on the timer in the page head). The offer holds the snapshot the server returned
   // and lasts until the next action on the page or a navigation. Each of those bumps `epoch` and
   // drops the offer; an action installs its own offer only if nothing bumped `epoch` while it ran.
   const [notice, setNoticeState] = useState<{ text: string; undo: BlockSnapshot | null } | null>(null);
@@ -64,17 +64,6 @@ function Today() {
     window.addEventListener(PAGE_ACTION, endOffer);
     return () => window.removeEventListener(PAGE_ACTION, endOffer);
   }, []);
-  // The timer card's "Something else…" picker. It opens under the arc, not in it: laid over the picture it grew past
-  // the arc's bottom and under the lanes, which then took its clicks.
-  const [picking, setPicking] = useState(false);
-  const [timerTitle, setTimerTitle] = useState("");
-  // Either way of starting, a recent intent in the card or any intent in the picker, takes the picker's title and closes it.
-  const startTimer = (intentId: string) =>
-    act(() => timerFn({ data: { action: "start", intentId, title: timerTitle.trim() || null } })).then(() => {
-      setPicking(false);
-      setTimerTitle("");
-    });
-
   const hm24 = useMemo(() => new Intl.DateTimeFormat("en-GB", { timeZone: t.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), [t.timezone]);
   const hm = (ms: number) => hm24.format(new Date(ms));
   const clock = (iso: string) => hm24.format(new Date(iso));
@@ -82,7 +71,8 @@ function Today() {
   const act: Act = async (fn, done) => {
     if (busy) return;
     setBusy(true);
-    endOffer();
+    // Tells the timer in the page head too, so the Undo its stop offered ends with this action.
+    announcePageAction();
     const mine = epoch.current;
     try {
       const r = await fn();
@@ -123,15 +113,16 @@ function Today() {
   const dateLabel = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${t.date}T12:00:00Z`));
   const wakeStart = new Date(t.wake_start).getTime();
   const wakeEnd = new Date(t.wake_end).getTime();
-  const remaining = t.is_today ? Math.max(0, (wakeEnd - Math.max(now, wakeStart)) / 1000) : 0;
-  // Everything the actual lane holds, labelled or not.
-  const recorded = t.actual.reduce((s, b) => {
-    const a = Math.max(new Date(b.t_start).getTime(), new Date(t.day_start).getTime());
-    const z = Math.min(b.t_end ? new Date(b.t_end).getTime() : now, new Date(t.day_end).getTime());
-    return s + Math.max(0, z - a) / 1000;
-  }, 0);
+  // Before the waking day starts nothing of it is "remaining": at midnight this read "14h remaining".
+  const beforeWake = t.is_today && now < wakeStart;
+  const remaining = t.is_today && !beforeWake ? Math.max(0, (wakeEnd - now) / 1000) : 0;
+  // Only committed time is a number about the day. Unlabelled phone and place time is said beside it, as not
+  // counted: a day at home read "23h recorded" when nothing in it had a label.
+  const { counted_s: counted, uncounted_s: uncounted } = t.breakdown;
+  const notCounted = uncounted > 0 ? `${duration(uncounted)} not counted` : null;
   const timed = t.planned.filter((e) => !e.all_day);
   const next = t.is_today ? timed.find((e) => new Date(e.t_start).getTime() > now) : undefined;
+  const nextLine = next ? ` · next ${clock(next.t_start)} ${next.title ?? ""}, in ${duration((new Date(next.t_start).getTime() - now) / 1000)}` : "";
 
   return (
     <div className="space-y-5 pb-4">
@@ -147,7 +138,7 @@ function Today() {
         <Link to="/" search={{ date: t.next }} className="btn btn-secondary btn-sm" aria-label="Next day">
           Later
         </Link>
-        <GlobalActions timerChip={!t.is_today} />
+        <GlobalActions />
       </PageHead>
 
       <Notice
@@ -164,35 +155,29 @@ function Today() {
         blocks={t.actual.map((b) => ({ t_start: b.t_start, t_end: b.t_end, committed: b.committed, bare: isBare(b) }))}
         events={timed.map((e) => ({ key: `${e.calendar_id}/${e.event_id}`, title: e.title ?? "(no title)", t_start: e.t_start }))}
         hm={hm}
-        below={t.is_today && !t.running && picking ? <TimerPicker data={data} title={timerTitle} onTitle={setTimerTitle} onStart={startTimer} /> : null}
       >
-        {t.is_today ? (
+        {beforeWake ? (
+          <>
+            <p className="cond text-[56px] leading-none font-semibold tracking-[0.03em] md:text-[62px]">Not yet</p>
+            <p className="mt-2 text-body text-mute">The waking day starts at {clock(t.wake_start)}{nextLine}</p>
+          </>
+        ) : remaining > 0 ? (
           <>
             <p className="cond text-[56px] leading-none font-semibold tracking-[0.03em] md:text-[62px]">
-              {remaining > 0 ? duration(remaining) : now < wakeStart ? "Not yet" : duration(recorded)}
-              {remaining > 0 || now >= wakeStart ? (
-                <em className="ml-3 text-[20px] font-medium tracking-[0.08em] text-or not-italic">{remaining > 0 ? "remaining" : "recorded"}</em>
-              ) : null}
+              {duration(remaining)}
+              <em className="ml-3 text-[20px] font-medium tracking-[0.08em] text-or not-italic">remaining</em>
             </p>
-            <p className="mt-2 text-body text-mute">
-              {remaining > 0 ? "of the waking day" : now < wakeStart ? `The day starts at ${clock(t.wake_start)}` : "The waking day is over"}
-              {next ? ` · next ${clock(next.t_start)} ${next.title ?? ""}, in ${duration((new Date(next.t_start).getTime() - now) / 1000)}` : ""}
-            </p>
-            <TimerCard
-              data={data}
-              now={now}
-              busy={busy}
-              act={act}
-              onStart={startTimer}
-              picking={picking}
-              onTogglePicker={() => setPicking((v) => !v)}
-              onRelabel={() => t.running && setSelected(t.running.id)}
-            />
+            <p className="mt-2 text-body text-mute">of the waking day{nextLine}</p>
           </>
         ) : (
           <>
-            <p className="cond text-[56px] leading-none font-semibold tracking-[0.03em]">{duration(recorded)}</p>
-            <p className="mt-2 text-body text-mute">recorded on this day</p>
+            <p className="cond text-[56px] leading-none font-semibold tracking-[0.03em] md:text-[62px]" data-day-total>
+              {counted > 0 ? duration(counted) : "No data yet"}
+              {counted > 0 ? <em className="ml-3 text-[20px] font-medium tracking-[0.08em] text-or not-italic">counted</em> : null}
+            </p>
+            <p className="mt-2 text-body text-mute">
+              {[t.is_today ? "The waking day is over" : counted > 0 ? "on this day" : "Nothing on this day is counted", notCounted].filter(Boolean).join(" · ")}
+            </p>
           </>
         )}
       </DayArc>
@@ -206,7 +191,12 @@ function Today() {
       <div className="grid gap-[22px] lg:grid-cols-[1.22fr_1fr_1.08fr]">
         <NeedsYou data={data} busy={busy} act={act} />
         <DueSoon data={data} busy={busy} act={act} />
-        <Goals goals={data.goals} />
+        <Goals goals={data.goals} now={now} />
+      </div>
+
+      <div className="grid gap-[22px] lg:grid-cols-2">
+        <TimeWent breakdown={t.breakdown} isToday={t.is_today} />
+        {t.is_today ? <Habits habits={t.habits} busy={busy} act={act} /> : null}
       </div>
 
       {data.brief ? <Brief body={data.brief} opened={!!search.brief} /> : null}
@@ -229,66 +219,6 @@ function Today() {
           Too much? Reset visibility
         </button>
       </footer>
-    </div>
-  );
-}
-
-function TimerCard({ data, now, busy, act, onStart, picking, onTogglePicker, onRelabel }: {
-  data: Data; now: number; busy: boolean; act: Act; onStart: (intentId: string) => void; picking: boolean; onTogglePicker: () => void; onRelabel: () => void;
-}) {
-  const running = data.today.running;
-
-  if (running) {
-    const paused = running.paused_at !== null;
-    const until = paused ? new Date(running.paused_at!).getTime() : now;
-    const elapsed = Math.max(0, (until - new Date(running.t_start).getTime()) / 1000);
-    return (
-      <div className="mt-[18px] inline-flex flex-wrap items-center justify-center gap-3 rounded-sm border border-edge bg-panel/90 py-1.5 pr-2 pl-4">
-        <span className={`size-1.5 rounded-full bg-or ${paused ? "opacity-40" : ""}`} />
-        <button className="max-w-[260px] truncate text-left font-medium hover:text-or" onClick={onRelabel} title="Change label">
-          {running.intent ?? "Uncategorized"}
-          {running.title ? <span className="text-mute"> — {running.title}</span> : null}
-        </button>
-        <span className="cond min-w-[42px] text-[21px] leading-none font-semibold text-or">{duration(elapsed)}</span>
-        <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act(() => timerFn({ data: { action: paused ? "resume" : "pause" } }))}>
-          {paused ? "Resume" : "Pause"}
-        </button>
-        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => timerFn({ data: { action: "stop" } }), "Stopped.")}>
-          Stop
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-[18px] flex w-full flex-col items-center gap-2">
-      <div className="flex flex-wrap justify-center gap-2">
-        {data.recent.slice(0, 3).map((r) => (
-          <button
-            key={r.id}
-            className="btn btn-secondary btn-sm max-w-[200px] truncate"
-            disabled={busy}
-            onClick={() => onStart(r.id)}
-          >
-            {r.title}
-          </button>
-        ))}
-        <button className="btn btn-quiet btn-sm" aria-expanded={picking} aria-controls="timer-picker" onClick={onTogglePicker}>
-          {picking ? "Close" : "Something else…"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** "Something else…": a title and any intent to start the timer on. */
-function TimerPicker({ data, title, onTitle, onStart }: {
-  data: Data; title: string; onTitle: (title: string) => void; onStart: (intentId: string) => void;
-}) {
-  return (
-    <div id="timer-picker" className="w-full max-w-[560px] space-y-2 rounded-sm bg-panel p-3 text-left">
-      <input className="input" placeholder="What are you doing? (optional)" value={title} onChange={(e) => onTitle(e.target.value)} />
-      <IntentPicker intents={data.intents} recent={data.recent} onPick={(i) => onStart(i.id)} />
     </div>
   );
 }
@@ -621,24 +551,91 @@ function DueSoon({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
   );
 }
 
-function Goals({ goals }: { goals: Data["goals"] }) {
+/**
+ * Each goal as facts: its committed hours in the last seven days against its target when it has one, and when it
+ * was last touched. A goal with no hours reads "No data yet", never 0 against a target: an empty week is as likely
+ * a silent phone as time not spent.
+ */
+function Goals({ goals, now }: { goals: Data["goals"]; now: number }) {
   return (
-    <Panel title="Goals this week" aside="hours / target">
-      {goals.length === 0 ? <Empty>No goals with an hour target yet. Set one in Goals.</Empty> : null}
+    <Panel title="Goals this week" aside="committed hours, last 7 days">
+      {goals.length === 0 ? <Empty>No goals yet. Add one in Goals.</Empty> : null}
       <ul>
         {goals.map((g) => (
-          <li key={g.id} className="grid grid-cols-[1fr_60px_auto] items-center gap-3 py-[7px]">
-            <Link to="/goals" search={{ id: g.id }} className={`hover:text-or ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
-              {g.title}
-            </Link>
-            <Meter value={g.hours} target={g.target} />
-            <span className={`text-right text-small whitespace-nowrap ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
-              {round1(g.hours)} / {round1(g.target)}h
-            </span>
+          <li key={g.id} className="py-[7px]" data-goal>
+            <div className="grid grid-cols-[1fr_auto] items-baseline gap-3">
+              <Link to="/goals" search={{ id: g.id }} className="hover:text-or">
+                {g.title}
+              </Link>
+              <span className={`text-right text-small whitespace-nowrap ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
+                {g.hours > 0 ? (g.target ? `${round1(g.hours)} / ${round1(g.target)}h` : `${round1(g.hours)}h`) : g.target ? `No data yet · ${round1(g.target)}h a week` : "No data yet"}
+              </span>
+            </div>
+            <div className="mt-1 grid grid-cols-[1fr_auto] items-center gap-3">
+              {g.hours > 0 && g.target ? <Meter value={g.hours} target={g.target} /> : <span />}
+              <span className="text-small text-dim">{g.last_touched ? `last touched ${ago(g.last_touched, now)}` : ""}</span>
+            </div>
           </li>
         ))}
       </ul>
-      {goals.some((g) => g.hours === 0) ? <p className="mt-2 text-small text-dim">Quiet rows have no hours yet this week.</p> : null}
+    </Panel>
+  );
+}
+
+/** Where the day's counted time went: goals and projects first, then the categories that are no goal, then what was not counted. */
+function TimeWent({ breakdown: b, isToday }: { breakdown: Data["today"]["breakdown"]; isToday: boolean }) {
+  const Row = ({ title, seconds, quiet }: { title: string; seconds: number; quiet?: boolean }) => (
+    <li className="grid grid-cols-[1fr_auto] items-baseline gap-3 py-[5px]" data-time-row={title}>
+      <span className={quiet || seconds === 0 ? "text-mute" : ""}>{title}</span>
+      <span className={`text-small whitespace-nowrap ${seconds > 0 && !quiet ? "text-txt" : "text-dim"}`}>{seconds > 0 ? duration(seconds) : "—"}</span>
+    </li>
+  );
+  return (
+    <Panel title={isToday ? "Where today went" : "Where the day went"} aside={b.counted_s > 0 ? `${duration(b.counted_s)} counted` : "No data yet"}>
+      {b.intents.length > 0 ? (
+        <ul className="mb-2 border-b border-line pb-2">
+          {b.intents.map((r) => (
+            <Row key={r.id} title={r.title} seconds={r.seconds} />
+          ))}
+        </ul>
+      ) : null}
+      <p className="text-small text-dim">Not goals</p>
+      <ul>
+        {b.categories.map((c) => (
+          <Row key={c.title} title={c.title} seconds={c.seconds} />
+        ))}
+        {b.uncounted_s > 0 ? <Row title="Not counted (unlabelled, or a guess)" seconds={b.uncounted_s} quiet /> : null}
+      </ul>
+    </Panel>
+  );
+}
+
+/**
+ * The habits with what the phone sensed toward each in the last seven days: steps and workouts, calls, sent messages.
+ * Nothing asks for a check-in; Did it is there for a habit no sensor sees.
+ */
+function Habits({ habits, busy, act }: { habits: Data["today"]["habits"]; busy: boolean; act: Act }) {
+  return (
+    <Panel title="Habits" aside="as the phone saw them, last 7 days">
+      {habits.length === 0 ? <Empty>No habits yet. Add one in Goals.</Empty> : null}
+      <ul>
+        {habits.map((h) => (
+          <li key={h.id} className="grid grid-cols-[1fr_auto] items-start gap-3 py-[7px]" data-habit={h.title}>
+            <span className="min-w-0">
+              <Link to="/goals" search={{ id: h.id }} className="hover:text-or">
+                {h.title}
+              </Link>
+              {h.frequency ? <span className="ml-2 text-small text-dim">{h.frequency} a {h.frequency_horizon ?? "day"}</span> : null}
+              <small className={`block text-small ${h.evidence?.seen ? "text-txt" : "text-mute"}`}>
+                {[h.evidence ? h.evidence.line : "No sensor for this one", h.logged > 0 ? `logged ${h.logged}×` : null].filter(Boolean).join(" · ")}
+              </small>
+            </span>
+            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act(() => habitFn({ data: { id: h.id } }), `Logged “${h.title}”.`)}>
+              Did it
+            </button>
+          </li>
+        ))}
+      </ul>
     </Panel>
   );
 }

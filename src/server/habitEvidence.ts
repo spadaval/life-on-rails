@@ -1,0 +1,168 @@
+// What the phone sensed toward a habit this week, read straight from `observation`: steps and workouts
+// for a movement habit, calls for a calling habit, sent messages for a messaging habit. It is shown as
+// a measure beside the habit. Nothing here writes a `habit_completion`: logging a habit stays the owner's.
+import type { Tx } from "../db/client.js";
+import { type Ymd, localYmd } from "../shared/localTime.js";
+import { clockNow } from "./clock.js";
+import { env } from "./env.js";
+import { weekWindow } from "./hours.js";
+
+export type EvidenceKind = "movement" | "calls" | "messages";
+
+/**
+ * Which sensor speaks to a habit, by the words in its title. A habit names what it is ("Walk or work out",
+ * "Call home", "Message a friend"), so there is no mapping to keep; a title that names none gets no evidence.
+ */
+export function evidenceKindFor(title: string): EvidenceKind | null {
+  if (/\b(walk|walking|work ?out|workout|run|running|gym|steps|move|movement)\b/i.test(title)) return "movement";
+  if (/\b(call|calls|calling|phone)\b/i.test(title)) return "calls";
+  if (/\b(message|messages|messaging|text|texting|whatsapp)\b/i.test(title)) return "messages";
+  return null;
+}
+
+export interface HabitRow {
+  id: string;
+  title: string;
+  frequency: number | null;
+  frequency_horizon: string | null;
+  /** Times the owner or the agent logged it in the last seven local days. */
+  logged: number;
+  /** Null when no sensor speaks to this habit. `seen` is false when the sensor reported nothing this week. */
+  evidence: { kind: EvidenceKind; line: string; seen: boolean } | null;
+}
+
+const n = (x: number) => x.toLocaleString("en-US");
+const plural = (x: number, one: string) => `${n(x)} ${x === 1 ? one : `${one}s`}`;
+const mins = (s: number) => {
+  const m = Math.max(1, Math.round(s / 60));
+  return m < 60 ? `${m}m` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+};
+const dayMonth = (at: Date | Ymd, tz: string) =>
+  typeof at === "string"
+    ? new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" }).format(new Date(`${at}T12:00:00Z`))
+    : new Intl.DateTimeFormat("en-GB", { timeZone: tz, day: "numeric", month: "short" }).format(at);
+const weekday = (at: Date, tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short" }).format(at);
+
+export interface MovementFacts {
+  /** Today's step count, or null when the phone has not reported today. */
+  today: number | null;
+  /** Steps over the days of the week that have a count. */
+  weekTotal: number;
+  weekDays: number;
+  workouts: number;
+  /** The last day with a step count at all, when the week has none. */
+  lastDay: Ymd | null;
+}
+
+export function movementLine(f: MovementFacts): { line: string; seen: boolean } {
+  const parts: string[] = [];
+  if (f.today !== null) parts.push(`${n(f.today)} steps today`);
+  if (f.weekDays > 0) parts.push(`${n(f.weekTotal)} this week over ${plural(f.weekDays, "day")}`);
+  if (f.workouts > 0) parts.push(`${plural(f.workouts, "workout")} this week`);
+  if (parts.length > 0) return { line: parts.join(" · "), seen: true };
+  return { line: f.lastDay ? `No steps reported this week. The last count came on ${dayMonth(f.lastDay, "UTC")}.` : "No data yet", seen: false };
+}
+
+export interface CallFact {
+  name: string;
+  at: Date;
+  duration_s: number;
+}
+
+/** Calls that connected this week, the longest named first. */
+export function callsLine(calls: CallFact[], last: Date | null, tz: string): { line: string; seen: boolean } {
+  if (calls.length === 0) return { line: last ? `No calls recorded this week. The last was on ${dayMonth(last, tz)}.` : "No data yet", seen: false };
+  const top = [...calls].sort((a, b) => b.duration_s - a.duration_s).slice(0, 3);
+  return { line: `${plural(calls.length, "call")} this week · ${top.map((c) => `${c.name} ${mins(c.duration_s)} ${weekday(c.at, tz)}`).join(", ")}`, seen: true };
+}
+
+export interface MessageFacts {
+  sent: number;
+  /** The one-to-one conversations messages went to, the busiest first. */
+  people: string[];
+  last: Date | null;
+}
+
+export function messagesLine(f: MessageFacts, tz: string): { line: string; seen: boolean } {
+  if (f.sent === 0) return { line: f.last ? `No sent messages recorded this week. The last was on ${dayMonth(f.last, tz)}.` : "No data yet", seen: false };
+  const more = f.people.length - 3;
+  return {
+    line: `${plural(f.sent, "message")} sent to ${plural(f.people.length, "person").replace("persons", "people")} this week · ${f.people.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}`,
+    seen: true,
+  };
+}
+
+// The person behind a call or a message: the entity that holds its first party, when LoR knows one.
+const WHO = (db: Tx) => db`
+  LEFT JOIN LATERAL (
+    SELECT e.name FROM entity_identifier ei JOIN entity e ON e.id = ei.entity_id
+    WHERE ei.kind || ':' || ei.value = o.parties[1] LIMIT 1
+  ) who ON true`;
+
+async function movement(db: Tx, from: Date, now: Date): Promise<MovementFacts> {
+  const tz = env.LOR_TZ;
+  const today = localYmd(tz, now);
+  // A day's count is one row per device, replaced as the day goes on; two devices' counts are not added.
+  const days = await db<{ date: string; count: number }[]>`
+    SELECT payload->>'date' AS date, max((payload->>'count')::int) AS count FROM observation
+    WHERE kind = 'steps' AND payload->>'date' >= ${localYmd(tz, from)} AND payload->>'date' <= ${today}
+    GROUP BY 1`;
+  const workouts = await db<{ n: number }[]>`SELECT count(*)::int AS n FROM observation WHERE kind = 'exercise' AND t_start >= ${from} AND t_start <= ${now}`;
+  const last = days.length === 0 ? (await db<{ date: string | null }[]>`SELECT max(payload->>'date') AS date FROM observation WHERE kind = 'steps' AND payload->>'date' <= ${today}`)[0]?.date ?? null : null;
+  return {
+    today: days.find((d) => d.date === today)?.count ?? null,
+    weekTotal: days.reduce((a, d) => a + d.count, 0),
+    weekDays: days.length,
+    workouts: workouts[0]?.n ?? 0,
+    lastDay: last,
+  };
+}
+
+// A call that connected: rung-out, missed and rejected calls have no duration.
+const CONNECTED = (db: Tx) => db`o.kind = 'call' AND coalesce((o.payload->>'duration_s')::int, 0) > 0`;
+
+async function calls(db: Tx, from: Date, now: Date): Promise<{ calls: CallFact[]; last: Date | null }> {
+  const rows = await db<{ name: string; at: Date; duration_s: number }[]>`
+    SELECT coalesce(who.name, o.payload->>'name', o.title, 'someone') AS name, o.t_start AS at, (o.payload->>'duration_s')::int AS duration_s
+    FROM observation o ${WHO(db)}
+    WHERE ${CONNECTED(db)} AND o.t_start >= ${from} AND o.t_start <= ${now}`;
+  const last = rows.length === 0 ? (await db<{ at: Date | null }[]>`SELECT max(o.t_start) AS at FROM observation o WHERE ${CONNECTED(db)} AND o.t_start <= ${now}`)[0]?.at ?? null : null;
+  return { calls: rows.map((r) => ({ ...r })), last };
+}
+
+// A message the owner sent to one person: group chats are with the group, not with a friend.
+const SENT = (db: Tx) => db`o.kind IN ('sms', 'whatsapp') AND o.payload->>'direction' = 'out' AND coalesce(o.payload->>'group', 'false') <> 'true'`;
+
+async function messages(db: Tx, from: Date, now: Date): Promise<MessageFacts> {
+  const rows = await db<{ name: string; n: number }[]>`
+    SELECT coalesce(max(who.name), max(o.payload->>'chat_name'), max(o.title), 'someone') AS name, count(*)::int AS n
+    FROM observation o ${WHO(db)}
+    WHERE ${SENT(db)} AND o.t_start >= ${from} AND o.t_start <= ${now}
+    GROUP BY coalesce(o.parties[1], o.title, '')
+    ORDER BY n DESC, name`;
+  const last = rows.length === 0 ? (await db<{ at: Date | null }[]>`SELECT max(o.t_start) AS at FROM observation o WHERE ${SENT(db)} AND o.t_start <= ${now}`)[0]?.at ?? null : null;
+  return { sent: rows.reduce((a, r) => a + r.n, 0), people: rows.map((r) => r.name), last };
+}
+
+/** The active habits, each with what was sensed toward it in the last seven local days. */
+export async function habitRows(db: Tx, now = clockNow()): Promise<HabitRow[]> {
+  const { from } = weekWindow(now);
+  const habits = await db<{ id: string; title: string; frequency: number | null; frequency_horizon: string | null; logged: number }[]>`
+    SELECT i.id, i.title, i.frequency, i.frequency_horizon,
+           (SELECT count(*)::int FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'habit_completion' AND c.t >= ${from} AND c.t <= ${now}) AS logged
+    FROM intent i WHERE i.type = 'habit' AND i.status = 'active' AND NOT i.system ORDER BY lower(i.title)`;
+  const kinds = new Set(habits.map((h) => evidenceKindFor(h.title)));
+  const tz = env.LOR_TZ;
+  // One read per sensor, however many habits share it.
+  const lines: Partial<Record<EvidenceKind, { line: string; seen: boolean }>> = {};
+  if (kinds.has("movement")) lines.movement = movementLine(await movement(db, from, now));
+  if (kinds.has("calls")) {
+    const c = await calls(db, from, now);
+    lines.calls = callsLine(c.calls, c.last, tz);
+  }
+  if (kinds.has("messages")) lines.messages = messagesLine(await messages(db, from, now), tz);
+  return habits.map((h) => {
+    const kind = evidenceKindFor(h.title);
+    return { ...h, evidence: kind ? { kind, ...lines[kind]! } : null };
+  });
+}

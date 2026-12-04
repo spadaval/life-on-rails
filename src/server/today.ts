@@ -5,8 +5,10 @@ import { type Ymd, addDays, localDayBounds, localTimeOnDay, localYmd } from "../
 import { type PhoneStats, phoneStats } from "./attribution/activity.js";
 import { FILLS_ACTUAL_SQL } from "./attribution/fill.js";
 import { type Span, attributionCoverage, subtractSpans } from "./attribution/intervals.js";
+import { NON_GOAL_CATEGORIES } from "../db/seed.js";
 import { env } from "./env.js";
 import { clockNow } from "./clock.js";
+import { type HabitRow, habitRows } from "./habitEvidence.js";
 
 export interface PlannedEvent {
   calendar_id: string;
@@ -54,6 +56,59 @@ export interface GapTask {
   estimate_min: number | null;
 }
 
+/** Where a day's time went: what was counted, by category and by intent, and what was not counted. */
+export interface DayBreakdown {
+  /** Committed seconds on this day, up to now. */
+  counted_s: number;
+  /** Closed blocks nobody committed (unlabelled phone and place time, calendar guesses): shown, counted toward nothing. */
+  uncounted_s: number;
+  /** Work, Sleep, Leisure and Admin always, in that order; then Meetings and Uncategorized when they hold time. */
+  categories: { title: string; seconds: number }[];
+  /** The goals, projects, habits and tasks that got committed time, most first. */
+  intents: { id: string; title: string; seconds: number }[];
+}
+
+export interface BreakdownBlock {
+  t: number;
+  /** Null while running: a running timer counts when it stops. */
+  tEnd: number | null;
+  committed: boolean;
+  intent_id: string | null;
+  intent: string | null;
+  system: boolean;
+}
+
+/** Pure: the breakdown of the blocks inside [lo, hi]. Blocks never overlap, so their seconds add up. */
+export function dayBreakdown(blocks: BreakdownBlock[], lo: number, hi: number): DayBreakdown {
+  const categories = new Map<string, number>(NON_GOAL_CATEGORIES.map((c) => [c.title, 0]));
+  const intents = new Map<string, { id: string; title: string; seconds: number }>();
+  let counted = 0;
+  let uncounted = 0;
+  for (const b of blocks) {
+    if (b.tEnd === null) continue;
+    const s = (Math.min(b.tEnd, hi) - Math.max(b.t, lo)) / 1000;
+    if (!(s > 0)) continue;
+    if (!b.committed || !b.intent_id) {
+      uncounted += s;
+      continue;
+    }
+    counted += s;
+    if (b.system) categories.set(b.intent ?? "", (categories.get(b.intent ?? "") ?? 0) + s);
+    else {
+      const row = intents.get(b.intent_id) ?? { id: b.intent_id, title: b.intent ?? "", seconds: 0 };
+      row.seconds += s;
+      intents.set(b.intent_id, row);
+    }
+  }
+  const fixed = new Set<string>(NON_GOAL_CATEGORIES.map((c) => c.title));
+  return {
+    counted_s: Math.round(counted),
+    uncounted_s: Math.round(uncounted),
+    categories: [...categories].filter(([title, s]) => fixed.has(title) || s > 0).map(([title, s]) => ({ title, seconds: Math.round(s) })),
+    intents: [...intents.values()].map((r) => ({ ...r, seconds: Math.round(r.seconds) })).sort((a, b) => b.seconds - a.seconds || a.title.localeCompare(b.title)),
+  };
+}
+
 export interface TodayView {
   date: Ymd;
   is_today: boolean;
@@ -77,6 +132,9 @@ export interface TodayView {
   coverage: number | null;
   /** Screen time, pickups, and glances on the phone this day; null with no phone data. */
   phone: PhoneStats | null;
+  breakdown: DayBreakdown;
+  /** The active habits with what the phone sensed toward each this week. Empty on any day but today. */
+  habits: HabitRow[];
 }
 
 interface BlockRow {
@@ -88,6 +146,7 @@ interface BlockRow {
   title: string | null;
   intent_id: string | null;
   intent: string | null;
+  intent_system: boolean | null;
   committed: boolean;
   commitment_id: string | null;
   committed_via: string | null;
@@ -99,7 +158,7 @@ interface BlockRow {
 
 async function loadBlocks(db: Tx, start: Date, end: Date): Promise<BlockRow[]> {
   return db<BlockRow[]>`
-    SELECT b.id, b.t_start, b.t_end, b.paused_at, b.origin, b.title, b.intent_id, i.title AS intent, b.committed,
+    SELECT b.id, b.t_start, b.t_end, b.paused_at, b.origin, b.title, b.intent_id, i.title AS intent, i.system AS intent_system, b.committed,
            b.commitment_id, c.via AS committed_via, b.calendar_event_id,
            e.t_start AS event_start, e.t_end AS event_end, e.status AS event_status
     FROM time_block b
@@ -175,7 +234,13 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
     WHERE e.t_start < ${end} AND e.t_end > ${start} AND e.status <> 'cancelled'
       AND coalesce(e.self_response, '') <> 'declined'
     ORDER BY e.all_day DESC, e.t_start`;
-  const blocks = (await loadBlocks(db, start, end)).map(toBlockView);
+  const blockRows = await loadBlocks(db, start, end);
+  const blocks = blockRows.map(toBlockView);
+  const breakdown = dayBreakdown(
+    blockRows.map((b) => ({ t: b.t_start.getTime(), tEnd: b.t_end?.getTime() ?? null, committed: b.committed, intent_id: b.intent_id, intent: b.intent, system: b.intent_system === true })),
+    start.getTime(),
+    Math.min(end.getTime(), now.getTime()),
+  );
   const running = (await db<{ id: string }[]>`SELECT id FROM time_block WHERE t_end IS NULL`)[0];
   const runningView = running ? (blocks.find((b) => b.id === running.id) ?? (await loadBlocks(db, new Date(0), new Date(8.64e15))).map(toBlockView).find((b) => b.id === running.id) ?? null) : null;
 
@@ -223,6 +288,8 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
     day_end: end.toISOString(),
     coverage,
     phone,
+    breakdown,
+    habits: isToday ? await habitRows(db, now) : [],
   };
 }
 
@@ -267,7 +334,8 @@ export function renderToday(t: TodayView): string {
   if (t.is_today) {
     const h = Math.floor(t.remaining_s / 3600);
     const m = Math.round((t.remaining_s % 3600) / 60);
-    out.push(`Left in the waking day: ${h}h ${m}m.`, "");
+    // Before the waking day starts, nothing of it is "left": at midnight that read as 14 hours remaining.
+    out.push(new Date(t.now).getTime() < new Date(t.wake_start).getTime() ? `The waking day starts at ${hm(t.wake_start, t.timezone)}.` : `Left in the waking day: ${h}h ${m}m.`, "");
   }
   if (t.running) {
     const state = t.running.paused_at ? "paused" : "running";
@@ -294,6 +362,17 @@ export function renderToday(t: TodayView): string {
   if (t.gaps.length > 0) {
     out.push("", "## Free stretches left", "");
     for (const g of t.gaps) out.push(`- ${hm(g.t_start, t.timezone)}–${hm(g.t_end, t.timezone)} (${g.minutes} min)${g.fits ? `, could go to: ${g.fits}` : ""}`);
+  }
+  const spent = (s: number) => `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`;
+  const b = t.breakdown;
+  out.push("", "## Where the time went", "");
+  if (b.counted_s === 0) out.push("No data yet: nothing on this day is counted.");
+  for (const r of b.intents) out.push(`- ${r.title}: ${spent(r.seconds)}`);
+  for (const c of b.categories) if (c.seconds > 0) out.push(`- ${c.title} (not a goal): ${spent(c.seconds)}`);
+  if (b.uncounted_s > 0) out.push(`- Not counted (unlabelled, or a guess nobody confirmed): ${spent(b.uncounted_s)}`);
+  if (t.habits.length > 0) {
+    out.push("", "## Habits, as sensed this week", "");
+    for (const h of t.habits) out.push(`- ${h.title}: ${[h.evidence?.line, h.logged > 0 ? `logged ${h.logged} time${h.logged === 1 ? "" : "s"}` : null].filter(Boolean).join("; ") || "no sensor for this, and nothing logged"} (id ${h.id})`);
   }
   if (t.phone) out.push("", `Phone: ${phoneLine(t.phone)}.`);
   return out.join("\n") + "\n";

@@ -1,16 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { sql } from "../../db/client.js";
-import { type Ymd, addDays, localDayBounds, localTimeOnDay, localYmd } from "../../shared/localTime.js";
+import { type Ymd, addDays, localTimeOnDay, localYmd } from "../../shared/localTime.js";
 import {
-  deleteBlock, editBlock, pauseRunningBlock, recategorizeBlock, resumeRunningBlock, splitBlock,
+  deleteBlock, editBlock, recategorizeBlock, resumeRunningBlock, splitBlock,
   startManualBlock, stopRunningBlock, uncommitBlock, undoBlockChange, type BlockSnapshot,
 } from "../attribution/blocks.js";
 import { askFromDashboard, channelConfigured, t3Handoff } from "../channel/channel.js";
 import { env } from "../env.js";
 import { BadInput } from "../errors.js";
-import { doneTodayTasks, getGraph, openTasks } from "../graph.js";
-import { needsOwner } from "../intents.js";
+import { NON_GOAL_CATEGORIES } from "../../db/seed.js";
+import { doneTodayTasks, getGraph, lastTouched, openTasks } from "../graph.js";
+import { needsOwner, pickableIntents, recentIntents } from "../intents.js";
 import { resolveDate } from "../memory/day.js";
 import { dayTimeline } from "../memory/timeline.js";
 import { getToday } from "../today.js";
@@ -38,25 +39,15 @@ export const getTodayFn = createServerFn({ method: "GET" })
     const at = data.obs && !data.date ? (await sql<{ t_start: Date }[]>`SELECT t_start FROM observation WHERE id = ${data.obs}`)[0]?.t_start : undefined;
     const date = at ? localYmd(env.LOR_TZ, at) : resolveDate(data.date, now);
     const [today, graph] = await Promise.all([getToday(sql, date, now), getGraph(sql, now)]);
-    const { start, end } = localDayBounds(env.LOR_TZ, date);
-    const recent = await sql<{ id: string; title: string }[]>`
-      SELECT i.id, i.title FROM intent i
-      JOIN (SELECT intent_id, max(t_start) AS last FROM time_block WHERE origin <> 'calendar' OR committed GROUP BY intent_id) b ON b.intent_id = i.id
-      WHERE NOT i.system AND i.status IN ('active', 'waiting') ORDER BY b.last DESC LIMIT 5`;
     const doneToday = await doneTodayTasks(sql, graph.nodes, date);
-    const system = await sql<{ id: string; title: string }[]>`SELECT id, title FROM intent WHERE system ORDER BY title`;
-    // Time goes to goals, projects, habits, and tasks; a metric is a measurement, not somewhere time goes.
-    const pickable = graph.nodes.filter((n) => (n.status === "active" || n.status === "waiting") && n.type !== "metric");
+    const goals = graph.nodes.filter((n) => n.type === "goal" && n.status === "active");
+    const touched = await lastTouched(sql, graph, goals.map((g) => g.id), now);
     return {
       today,
-      intents: [
-        ...pickable.map((n) => ({ id: n.id, title: n.title, type: n.type as string })),
-        ...system.map((s) => ({ id: s.id, title: s.title, type: "system" })),
-      ],
-      recent: recent.map((r) => ({ id: r.id, title: r.title })),
-      goals: graph.nodes
-        .filter((n) => n.type === "goal" && n.status === "active" && n.weekly_hour_target)
-        .map((n) => ({ id: n.id, title: n.title, hours: n.week_hours, target: n.weekly_hour_target ?? 0 })),
+      intents: await pickableIntents(sql),
+      recent: await recentIntents(sql),
+      // Every active goal as facts: committed hours in the last seven days, the target when it has one, and when it was last touched.
+      goals: goals.map((n) => ({ id: n.id, title: n.title, hours: n.week_hours, target: n.weekly_hour_target, last_touched: touched.get(n.id) ?? null })),
       // Open tasks by due date, then those finished today, so a mis-tap can be taken back.
       tasks: [
         ...openTasks(graph.nodes).map((t) => ({ ...t, done: false })),
@@ -73,14 +64,29 @@ export const getTodayFn = createServerFn({ method: "GET" })
     };
   });
 
+/** What the timer control's picker offers: everything time can go to, what it last went to, and the non-goal categories. */
+export const timerOptionsFn = createServerFn({ method: "GET" }).handler(async () => {
+  const intents = await pickableIntents(sql);
+  const order = NON_GOAL_CATEGORIES.map((c) => c.title as string);
+  return {
+    intents,
+    recent: await recentIntents(sql),
+    categories: intents.filter((i) => i.type === "system" && order.includes(i.title)).sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title)),
+  };
+});
+
+/**
+ * The web timer's three moves. `start` while a timer runs is a switch: the running block closes (and counts, if it ran
+ * a minute) and the new one opens in the same transaction. `resume` is here only so a timer paused from the phone can
+ * be picked up; the web control does not pause.
+ */
 export const timerFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
-    z.object({ action: z.enum(["start", "stop", "pause", "resume"]), intentId: z.string().uuid().nullable().optional(), title: z.string().max(200).nullable().optional() }).parse(d),
+    z.object({ action: z.enum(["start", "stop", "resume"]), intentId: z.string().uuid().nullable().optional(), title: z.string().max(200).nullable().optional() }).parse(d),
   )
   .handler(async ({ data }) => {
     if (data.action === "stop") return { ok: true, undo: (await stopRunningBlock(sql, ui)).undo };
     if (data.action === "start") await startManualBlock(sql, { intentId: data.intentId, title: data.title }, ui);
-    else if (data.action === "pause") await pauseRunningBlock(sql);
     else await resumeRunningBlock(sql, ui);
     return { ok: true, undo: null };
   });

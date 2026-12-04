@@ -20,9 +20,21 @@ function seedBody(file: string): string {
   return readFileSync(path.join(process.env.LOR_ROOT ?? process.cwd(), "src/db/pages", file), "utf8");
 }
 
+/**
+ * Where time goes that serves no goal. They are system intents, so Goals never lists them, and any timer,
+ * block or rule can be labelled with one. Today shows them in the day's breakdown, in this order.
+ */
+export const NON_GOAL_CATEGORIES = [
+  { title: "Work", description: "Time at the job. Not a goal: it counts toward no goal's hours" },
+  { title: "Sleep", description: "Time asleep. Not a goal" },
+  { title: "Leisure", description: "Rest and fun with no goal behind it" },
+  { title: "Admin", description: "Chores, errands and paperwork that serve no goal" },
+] as const;
+
 export const SYSTEM_INTENTS = [
   { title: "Uncategorized", description: "Default for manual and activity blocks with no rule match" },
   { title: "Meetings", description: "Default for calendar blocks with no rule match" },
+  ...NON_GOAL_CATEGORIES,
 ] as const;
 
 export async function ensureSeed(tx: Tx): Promise<void> {
