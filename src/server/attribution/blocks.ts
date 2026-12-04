@@ -195,30 +195,55 @@ export async function recategorizeBlock(db: Sql, blockId: string, intentId: stri
     await commitBlock(tx, block, intentId, who, now);
     if (opts.rememberTitle && block.origin === "calendar" && block.title) {
       const pattern = `^${block.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
-      if (pattern.length <= 200) {
-        await tx`DELETE FROM attribution_rule WHERE match_title = ${pattern} AND match_app IS NULL`;
-        await tx`INSERT INTO attribution_rule (id, match_title, intent_id) VALUES (${uuidv7()}, ${pattern}, ${intentId})`;
-      }
+      if (pattern.length <= 200) await replaceRule(tx, { title: pattern }, intentId);
     }
     if (opts.remember && block.origin === "auto_activity") {
       const main = await tx<{ app: string }[]>`
         SELECT o.app FROM time_block_observation l JOIN observation o ON o.id = l.observation_id
         WHERE l.block_id = ${block.id} AND o.app IS NOT NULL
         GROUP BY o.app ORDER BY sum(extract(epoch FROM o.t_end - o.t_start)) DESC LIMIT 1`;
-      if (main[0]) {
-        await tx`DELETE FROM attribution_rule WHERE match_app = ${main[0].app} AND match_title IS NULL AND match_place IS NULL`;
-        await tx`INSERT INTO attribution_rule (id, match_app, intent_id) VALUES (${uuidv7()}, ${main[0].app}, ${intentId})`;
-      }
+      if (main[0]) await replaceRule(tx, { app: main[0].app }, intentId);
     }
     if (opts.remember && block.origin === "place") {
       const placeId = await placeForBlock(tx, block.id);
-      if (placeId) {
-        await tx`DELETE FROM attribution_rule WHERE match_place = ${placeId}`;
-        await tx`INSERT INTO attribution_rule (id, match_place, intent_id) VALUES (${uuidv7()}, ${placeId}, ${intentId})`;
-      }
+      if (placeId) await replaceRule(tx, { placeId }, intentId);
     }
     await resync(tx, now, block.t_start, block.t_end);
   });
+}
+
+/**
+ * Replace any matching attribution rule with a new one pointing at `intentId`,
+ * re-pointing all uncommitted blocks guessed by the old rule to the new rule
+ * and intent in the same transaction (preserving explicit owner choices where
+ * `rule_id IS NULL` and preserving valid labels on blocks older than the
+ * relabel window).
+ */
+export async function replaceRule(
+  tx: Tx,
+  match: { app?: string | null; title?: string | null; placeId?: string | null },
+  intentId: string,
+): Promise<string> {
+  let goneIds: string[] = [];
+  if (match.app) {
+    goneIds = (await tx<{ id: string }[]>`
+      SELECT id FROM attribution_rule WHERE match_app = ${match.app} AND match_title IS NULL AND match_place IS NULL`).map((r) => r.id);
+  } else if (match.placeId) {
+    goneIds = (await tx<{ id: string }[]>`
+      SELECT id FROM attribution_rule WHERE match_place = ${match.placeId}`).map((r) => r.id);
+  } else if (match.title) {
+    goneIds = (await tx<{ id: string }[]>`
+      SELECT id FROM attribution_rule WHERE match_title = ${match.title} AND match_app IS NULL`).map((r) => r.id);
+  }
+  const id = uuidv7();
+  await tx`INSERT INTO attribution_rule (id, match_app, match_title, match_place, intent_id)
+    VALUES (${id}, ${match.app ?? null}, ${match.title ?? null}, ${match.placeId ?? null}, ${intentId})`;
+  if (goneIds.length > 0) {
+    await tx`UPDATE time_block SET intent_id = ${intentId}, rule_id = ${id}, updated_at = now()
+      WHERE NOT committed AND rule_id = ANY(${goneIds}::uuid[])`;
+    await tx`DELETE FROM attribution_rule WHERE id = ANY(${goneIds}::uuid[])`;
+  }
+  return id;
 }
 
 /** The place a stay block is at: the nearest known place to its first fix. */

@@ -88,13 +88,20 @@ dbDescribe("phone and place fill", () => {
     expect([again.id, again.intent, again.committed]).toEqual([youtube.id, "Rest", true]);
   });
 
-  it("replacing an app rule relabels existing rule-guessed blocks while preserving explicit owner choices", async () => {
+  it("replacing a rule via addRule, addPlace, or remember updates recent and older guesses while preserving explicit owner choices", async () => {
     const first = await createIntent(sql, { type: "project", title: "Project A" }, ui);
     const second = await createIntent(sql, { type: "project", title: "Project B" }, ui);
+    const third = await createIntent(sql, { type: "project", title: "Project C" }, ui);
     const manualChoice = await createIntent(sql, { type: "project", title: "Owner Pick" }, ui);
 
-    await addRule(sql, { app: "pkg.editor", intentId: first.id });
+    const ruleA = await addRule(sql, { app: "pkg.editor", intentId: first.id });
     const now = new Date();
+    const oldStart = new Date(now.getTime() - 30 * 86_400_000);
+    const oldEnd = new Date(oldStart.getTime() + 15 * 60_000);
+    // Insert a month-old rule-guessed block outside the 14-day relabel window.
+    await sql`INSERT INTO time_block (id, t_start, t_end, origin, intent_id, rule_id, title)
+      VALUES (${uuidv7()}, ${oldStart}, ${oldEnd}, 'auto_activity', ${first.id}, ${ruleA.id}, 'Editor 15m')`;
+
     const start1 = new Date(now.getTime() - 90 * 60_000);
     const end1 = new Date(now.getTime() - 75 * 60_000);
     const start2 = new Date(now.getTime() - 30 * 60_000);
@@ -107,18 +114,47 @@ dbDescribe("phone and place fill", () => {
       ],
     });
     const initial = await lane();
-    expect(initial).toHaveLength(2);
+    expect(initial).toHaveLength(3);
     expect(initial.every((b) => b.intent === "Project A" && b.ruled)).toBe(true);
 
-    // Owner explicitly overrides the second block (uncommitted or committed); clear rule_id as an explicit choice.
-    await sql`UPDATE time_block SET intent_id = ${manualChoice.id}, rule_id = NULL WHERE id = ${initial[1]!.id}`;
+    // Owner explicitly overrides the newest block (uncommitted); clear rule_id as an explicit choice.
+    await sql`UPDATE time_block SET intent_id = ${manualChoice.id}, rule_id = NULL WHERE id = ${initial[2]!.id}`;
 
-    // Replace the app rule with Project B: rule-guessed first block updates to Project B, owner choice stays Owner Pick.
+    // 1. Replace via addRule: both the 30-day-old block and the recent guessed block update to Project B; owner choice stays.
     await addRule(sql, { app: "pkg.editor", intentId: second.id });
-    const after = await lane();
-    expect(after[0]!.intent).toBe("Project B");
-    expect(after[0]!.ruled).toBe(true);
-    expect(after[1]!.intent).toBe("Owner Pick");
-    expect(after[1]!.ruled).toBe(false);
+    let after = await lane();
+    expect([after[0]!.intent, after[0]!.ruled]).toEqual(["Project B", true]);
+    expect([after[1]!.intent, after[1]!.ruled]).toEqual(["Project B", true]);
+    expect([after[2]!.intent, after[2]!.ruled]).toEqual(["Owner Pick", false]);
+
+    // 2. Replace via recategorizeBlock({ remember: true }) on a third session: remaining guessed blocks update to Project C.
+    const start3 = new Date(now.getTime() - 150 * 60_000);
+    const end3 = new Date(now.getTime() - 135 * 60_000);
+    await ingest({ device: "pixel", observations: [app("Editor", "pkg.editor", start3, end3)] });
+    const session3 = (await lane()).find((b) => b.t_start.getTime() === start3.getTime())!;
+    await recategorizeBlock(sql, session3.id, third.id, ui, { remember: true });
+    after = await lane();
+    expect(after.find((b) => b.id === initial[0]!.id)?.intent).toBe("Project C");
+    expect(after.find((b) => b.id === initial[1]!.id)?.intent).toBe("Project C");
+    expect(after.find((b) => b.id === initial[2]!.id)?.intent).toBe("Owner Pick");
+
+    // 3. Replace a place rule via addPlace: existing place-guessed block updates while explicit owner choice stays.
+    await addPlace(sql, { name: "Studio", lat: 35.8553, lon: -78.8752, intentId: first.id });
+    const studioBase = now.getTime() - 6 * 3_600_000;
+    const studioFixes = [0, 20, 40, 60, 80, 100, 120].map((m) => fix(new Date(studioBase + m * 60_000), 35.8553, -78.8752));
+    // Split the stay with a short manual block so place fill produces two Studio blocks.
+    await sql`INSERT INTO time_block (id, t_start, t_end, origin, title)
+      VALUES (${uuidv7()}, ${new Date(studioBase + 55 * 60_000)}, ${new Date(studioBase + 65 * 60_000)}, 'manual', 'break')`;
+    await ingest({ device: "pixel", observations: studioFixes });
+    const studioBlocks = (await lane()).filter((b) => b.origin === "place");
+    expect(studioBlocks.length).toBeGreaterThanOrEqual(2);
+    const p1 = studioBlocks[0]!.id;
+    const p2 = studioBlocks[1]!.id;
+    await sql`UPDATE time_block SET intent_id = ${manualChoice.id}, rule_id = NULL WHERE id = ${p2}`;
+    await addPlace(sql, { name: "Studio", lat: 35.8553, lon: -78.8752, intentId: second.id });
+    const placeBlocks = await sql<{ id: string; title: string | null }[]>`
+      SELECT b.id, i.title FROM time_block b LEFT JOIN intent i ON i.id = b.intent_id WHERE b.id IN (${p1}, ${p2})`;
+    expect(placeBlocks.find((r) => r.id === p1)?.title).toBe("Project B");
+    expect(placeBlocks.find((r) => r.id === p2)?.title).toBe("Owner Pick");
   });
 });

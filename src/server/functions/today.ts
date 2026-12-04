@@ -121,13 +121,18 @@ export const deleteBlockFn = createServerFn({ method: "POST" })
     return { ok: true, undo: await deleteBlock(sql, data.blockId) };
   });
 
+const snapshotRowSchema = z.record(z.string(), z.unknown());
+export const blockSnapshotSchema = z.object({
+  block: snapshotRowSchema.and(z.object({ id: z.string().uuid() })),
+  proposals: z.array(snapshotRowSchema).optional(),
+  commitments: z.array(snapshotRowSchema),
+  links: z.array(snapshotRowSchema),
+  after: snapshotRowSchema.nullable(),
+});
+
 /** Put back what a stop or a delete changed, from the snapshot that call returned. */
 export const undoBlockFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => {
-    const row = z.record(z.string(), z.unknown());
-    const snap = z.object({ block: row.and(z.object({ id: z.string().uuid() })), commitments: z.array(row), links: z.array(row), after: row.nullable() });
-    return snap.parse(d) as BlockSnapshot;
-  })
+  .inputValidator((d: unknown) => blockSnapshotSchema.parse(d) as BlockSnapshot)
   .handler(async ({ data }) => {
     await undoBlockChange(sql, data);
     return { ok: true };

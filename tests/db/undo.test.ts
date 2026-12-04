@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { blockSnapshotSchema } from "../../src/server/functions/today.js";
 import { uuidv7 } from "../../src/shared/ids.js";
 import { sql } from "../../src/db/client.js";
 import {
@@ -174,7 +175,8 @@ dbDescribe("undo a delete", () => {
 
     const undo = await deleteBlock(sql, blockId, at(11));
     expect(await rowsOf(blockId)).toEqual({ block: [], commitments: [] });
-    await undoBlockChange(sql, undo, at(11, 1));
+    const parsed = blockSnapshotSchema.parse(undo);
+    await undoBlockChange(sql, parsed as typeof undo, at(11, 1));
     expect(await rowsOf(blockId)).toEqual(before);
     expect(await sql`SELECT id FROM proposal WHERE id = ${proposalId}`).toHaveLength(1);
   });
