@@ -44,3 +44,7 @@ The first swipe right from Home now shows combined Needs you, Today, Next action
 Implementation commit `5b119061` passed the default boat build, capped local `:homecore:wasmJsNodeTest`, typecheck, all 263 unit tests and all 166 database tests. On boat's T3_Phone_API35 emulator against verify-lor on port 3857, a center-screen swipe opened the shade and the default left panel showed a live LoR flag and tasks. All three capture actions succeeded from the emulator and the test database confirmed their destinations. T3 was unpaired during the device check.
 
 Evidence is in `/tmp/lor-b16x-evidence/`: `shade.png`, `panel.png`, `menu.txt` and `writes.txt`. Screenshots came from the bound agent-device command after the hub screenshot failed.
+
+### Responses
+
+1-uhp6.1: fixed in f1d63bd8
