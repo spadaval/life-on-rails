@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-syp7
 title: 'Phase 2b: Honest Today with plain weekly hours, non-goal categories, passive habit evidence, and unified manual timer'
-status: changes_requested
+status: in_review
 mission: lor-5soc
 labels:
 - reset
@@ -58,3 +58,12 @@ Calls to know about:
 - Outside the listed scope, small and needed: `src/server/graph.ts` and `api/v1.ts` (the "Not goals" list, `lastTouched`), `skill/SKILL.md` (two lines), the spec's Today section, and the verify skill's `today.md`.
 
 Checks: `pnpm typecheck` clean; `pnpm test` 272 passed; `pnpm test:db` 170 passed (new: `tests/today/honest.test.ts`, `tests/db/honestToday.test.ts`). `verify-lor screen` on :3857: `today`, `goals`, `people` and `clock` all ok with no browser errors. Evidence, lost at the next reboot (lor-ea15): `/tmp/lor-verify/t3-31b21d18-15e05d04dd84c6ba/syp7/`.
+
+Round 2 (lead takeover in `a6f24150`): `pnpm typecheck` clean; `pnpm test` 30 files, 274 passed; `pnpm test:db` 20 files, 173 passed; `verify-lor screen today` ok with no browser errors (`/tmp/lor-syp7-round2-today/today.log`).
+
+### Responses
+
+- 1-2eub.1: fixed in a6f24150 — wait for the timer picker's loaded search input (`search.waitFor()`) before reading `[data-category]` buttons and checking focus, keeping the exact `["work", "sleep", "leisure", "admin"]` order check.
+- 1-2eub.2: fixed in a6f24150 — keep `hoursByIntent` unrounded so any positive committed duration stays `> 0`, format sub-`0.05h` positive durations as `<0.1h` via `weekHoursLabel` on Today and Goals (and `<0.01` in `weekLine`), and added unit + DB tests for a 60s timer, a 10s window-boundary slice, and an empty week.
+- 1-2eub.3: fixed in a6f24150 — include `habit_completion` and `metric_value` in `lastTouched` while keeping weekly hours restricted to `time_spent`, with a DB test proving a newer habit completion and metric entry supersede an older timer without changing `week_hours`.
+- 1-2eub.4: fixed in a6f24150 — fall back to `payload->>'chat'` (and `o.id::text`) when `o.parties[1]` is absent in `habitEvidence.ts`, describe counts as `chats` when unresolved `@lid` chats are present, preserve SMS+WhatsApp deduplication for known recipients, and added unit + DB tests for distinct unmapped `@lid` chats.
