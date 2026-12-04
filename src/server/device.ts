@@ -18,7 +18,8 @@ import { fillWindow, pauseRunningBlock, resumeRunningBlock, startManualBlock, st
 import { LOOKBACK_MS, lockBlocks, syncFill } from "./attribution/fill.js";
 import { env } from "./env.js";
 import { type TaskRow, doneTodayTasks, getGraph, openTasks } from "./graph.js";
-import { assignTask, completeTask, needsOwner, queueTask, reopenTask, unflagTask } from "./intents.js";
+import { updatePage } from "./memory/pages.js";
+import { createIntent, assignTask, completeTask, needsOwner, queueTask, reopenTask, unflagTask } from "./intents.js";
 import { type Channel, listPeople } from "./people.js";
 import { getToday } from "./today.js";
 import { briefLine, oneFrom, runningName } from "./trmnl/device.js";
@@ -309,6 +310,25 @@ export async function deviceTimer(body: unknown, login: string): Promise<DeviceS
   else if (action === "pause") await pauseRunningBlock(sql);
   else await resumeRunningBlock(sql, who);
   return deviceState(login, d.device ?? null);
+}
+
+const CaptureBody = z.object({
+  kind: z.enum(["task", "note", "ask"]),
+  text: z.string().trim().min(1).max(8000),
+  device: z.string().max(64).optional(),
+});
+
+export async function deviceCapture(body: unknown) {
+  const { kind, text, device } = CaptureBody.parse(body);
+  const who = { via: "ui" as const, sourceRef: device ?? null };
+  if (kind === "note") {
+    const { page } = await updatePage(sql, { slug: "inbox", append: text, ...who });
+    return { slug: page.slug, version: page.head_version };
+  }
+  const task = await createIntent(sql, {
+    type: "task", title: text, assignee: kind === "ask" ? "agent" : "owner", queueForAgent: kind === "ask",
+  }, who);
+  return { id: task.id };
 }
 
 const TaskBody = z.object({

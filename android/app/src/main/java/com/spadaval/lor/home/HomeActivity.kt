@@ -187,6 +187,16 @@ class HomeActivity : ComponentActivity() {
 
     /** Home's platform on the phone (lor-xdoi): what homecore draws with and what its presses do here. */
     private val actions = object : HomePlatform {
+        override fun openNotificationShade() {
+            val bar = getSystemService("statusbar") ?: return
+            try {
+                bar.javaClass.getMethod("expandNotificationsPanel").invoke(bar)
+            } catch (e: ReflectiveOperationException) {
+                android.util.Log.w("LorHome", "Notification shade unavailable", e)
+                android.widget.Toast.makeText(this@HomeActivity, "Swipe from the status bar for notifications", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+
         @Composable
         override fun AppIcon(app: HomeApp, size: Dp, modifier: Modifier) = LauncherIcon(app, size, modifier)
 

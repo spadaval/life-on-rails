@@ -113,6 +113,21 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
     /** Reads LoR now instead of at the next minute. */
     fun retry() = reads.retry()
 
+    fun capture(kind: CaptureKind, text: String, done: (String?) -> Unit) {
+        (context.applicationContext as LorApp).scope.launch {
+            try {
+                withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).capture(kind.wire, text, prefs.deviceName) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                done(LorClient.describe(e))
+                return@launch
+            }
+            reads.refresh()
+            done(null)
+        }
+    }
+
     /** The intents timed most recently (`GET /device/state`'s `recent`), for the timer's Start menu. Throws when LoR can't be read. */
     suspend fun recentIntents(): List<TimerIntent> =
         withContext(Dispatchers.IO) { timerReply(LorClient(prefs.serverSettings).state(prefs.deviceName)).recent }

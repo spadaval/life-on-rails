@@ -35,6 +35,10 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
     fun task(id: String, action: TaskAction, device: String): DeviceTask =
         DeviceTask.parse(request("POST", "/device/task", JSONObject().put("id", id).put("action", action.wire).put("device", device)))
 
+    fun capture(kind: String, text: String, device: String) {
+        request("POST", "/device/capture", JSONObject().put("kind", kind).put("text", text).put("device", device))
+    }
+
     fun ingest(device: String, observations: List<String>): JSONObject {
         val array = JSONArray()
         for (o in observations) array.put(JSONObject(o))

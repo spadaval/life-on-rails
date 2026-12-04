@@ -125,6 +125,8 @@ export interface IntentInput {
   waitingOnEntityId?: string | null;
   assignee?: "owner" | "agent";
   threadRef?: string | null;
+  /** Set only when creating an active task for the agent queue. */
+  queueForAgent?: boolean;
   /** Shorthand for a `measures` link from this intent to a parent. */
   parentId?: string | null;
 }
@@ -140,19 +142,22 @@ export async function createIntent(db: Sql, input: IntentInput, who: Provenance)
   const id = uuidv7();
   const waiting = Boolean(input.waitingOnEntityId);
   const status = input.status ?? (waiting ? "waiting" : "active");
+  if (input.queueForAgent && (input.type !== "task" || status !== "active" || input.assignee !== "agent")) {
+    throw new BadInput("only an active agent task can be created in the queue");
+  }
   const at = clockNow();
   await db.begin(async (tx) => {
     await tx`
       INSERT INTO intent (id, type, title, description, status, weight, weekly_hour_target, frequency,
         frequency_horizon, metric_kind, metric_min, metric_max, estimate_hours,
-        due_at, waiting_on_entity_id, waiting_since, assignee, thread_ref, via, source_ref, created_at, updated_at)
+        due_at, waiting_on_entity_id, waiting_since, assignee, queued_at, thread_ref, via, source_ref, created_at, updated_at)
       VALUES (${id}, ${input.type}, ${input.title.trim()}, ${input.description ?? null}, ${status},
         ${input.weight ?? 1}, ${input.weeklyHourTarget ?? null}, ${input.frequency ?? null},
         ${input.frequencyHorizon ?? "day"},
         ${input.metricKind ?? (input.type === "metric" ? "five_point" : null)}, ${input.metricMin ?? null},
         ${input.metricMax ?? null}, ${input.estimateHours ?? null}, ${input.dueAt ?? null},
         ${input.waitingOnEntityId ?? null}, ${status === "waiting" ? at : null},
-        ${input.assignee ?? "owner"}, ${input.threadRef ?? null}, ${who.via}, ${who.sourceRef ?? null}, ${at}, ${at})`;
+        ${input.assignee ?? "owner"}, ${input.queueForAgent ? at : null}, ${input.threadRef ?? null}, ${who.via}, ${who.sourceRef ?? null}, ${at}, ${at})`;
     if (input.parentId) await linkInTx(tx, { fromId: id, toId: input.parentId, kind: "measures" }, who);
   });
   return getIntent(db, id);

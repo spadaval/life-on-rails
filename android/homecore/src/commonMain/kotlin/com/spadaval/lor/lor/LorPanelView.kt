@@ -220,8 +220,8 @@ fun AgentTasks(ui: PanelUi, on: PanelActions, max: Int? = null, more: (() -> Uni
 
 /** Due soon, as the web's Today: the first six open tasks, then "All N tasks", which opens the dashboard's Tasks. */
 @Composable
-private fun DueSoon(lor: LorUi, on: PanelActions) {
-    SectionHeader("Due soon")
+internal fun DueSoon(lor: LorUi, on: PanelActions, heading: String = "Due soon") {
+    SectionHeader(heading)
     Lists(lor, on, lor.tasks) { t ->
         val rows = LorRows.dueSoon(t)
         if (rows.isEmpty()) Unseen("No open tasks.")

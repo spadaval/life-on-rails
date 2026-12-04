@@ -472,7 +472,7 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
     CompositionLocalProvider(LocalHomeLook provides (file?.look ?: HomeLook()), LocalDots provides dots) {
     val barTop = rememberUpdatedState(barPx)
     val shownApps = remember(apps, home) { apps.filterNot(home::hidden) }
-    Box(Modifier.fillMaxSize().onSizeChanged { heightPx = it.height }.gridFinger(ui, haptics) { barTop.value }) {
+    Box(Modifier.fillMaxSize().onSizeChanged { heightPx = it.height }.gridFinger(ui, haptics, actions::openNotificationShade) { barTop.value }) {
         // Home gives way to an open folder (lor-gnk0, as Smart Launcher's does): it fades out as the
         // folder opens, so the glass shows only the wallpaper, and back in as it closes.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - folderShown.value }) {

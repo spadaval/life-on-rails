@@ -206,7 +206,9 @@ fun listTakes(way: Way, forward: Boolean, backward: Boolean, reversed: Boolean):
  * vertical swipe a scrolling block can take, or one from the status bar ([topPx]: the shade's),
  * is left alone. A press while a move settles takes it from where it is, on its axis.
  */
-internal fun Modifier.gridFinger(ui: HomeUi, haptics: HapticFeedback, topPx: () -> Int): Modifier = pointerInput(ui) {
+internal fun opensShade(panel: Panel?, way: Way): Boolean = panel is Panel.Stack && way == Way.UP
+
+internal fun Modifier.gridFinger(ui: HomeUi, haptics: HapticFeedback, openShade: () -> Unit, topPx: () -> Int): Modifier = pointerInput(ui, openShade) {
     val grid = ui.grid
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -222,6 +224,11 @@ internal fun Modifier.gridFinger(ui: HomeUi, haptics: HapticFeedback, topPx: () 
             under
         } else {
             if (!way.horizontal && ui.scrolls.takes(down.position, way)) return@awaitEachGesture
+            if (opensShade(grid.panel(grid.cell), way)) {
+                first.consume()
+                openShade()
+                return@awaitEachGesture
+            }
             grid.nextMove(way) ?: return@awaitEachGesture
         }
         val from = grid.cell

@@ -1,9 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
-import { deviceHome, devicePeople, deviceState, deviceTask, deviceTasks, deviceTimer, ingest } from "../../src/server/device.js";
+import { deviceCapture, deviceHome, devicePeople, deviceState, deviceTask, deviceTasks, deviceTimer, ingest } from "../../src/server/device.js";
 import { assignTask, claimTask, completeTask, createIntent, flagTask, queueTask } from "../../src/server/intents.js";
-import { createPage } from "../../src/server/memory/pages.js";
+import { createPage, readPage } from "../../src/server/memory/pages.js";
 import { findEntity, updateEntity, upsertEntity } from "../../src/server/memory/entities.js";
 import { lastContacts } from "../../src/server/people.js";
 import { env } from "../../src/server/env.js";
@@ -523,5 +523,27 @@ dbDescribe("device task writes", () => {
       expect(r.status).toBe(400);
       expect((await r.json()).error.code).toBe("bad-input");
     }
+  });
+});
+
+dbDescribe("launcher capture", () => {
+  it("creates owner tasks and queues agent requests for the next run", async () => {
+    await deviceCapture({ kind: "task", text: "  Buy groceries ", device: "test-phone" });
+    await deviceCapture({ kind: "ask", text: "Plan dinner", device: "test-phone" });
+    expect(await sql`SELECT title, assignee, queued_at IS NOT NULL AS queued, source_ref FROM intent
+      WHERE source_ref = 'test-phone' ORDER BY title`).toEqual([
+      { title: "Buy groceries", assignee: "owner", queued: false, source_ref: "test-phone" },
+      { title: "Plan dinner", assignee: "agent", queued: true, source_ref: "test-phone" },
+    ]);
+  });
+
+  it("appends to the inbox and rejects empty captures and unknown destinations", async () => {
+    const before = await readPage(sql, "inbox");
+    await deviceCapture({ kind: "note", text: "Remember this" });
+    const after = await readPage(sql, "inbox");
+    expect(after.body).toContain(before.body.trim());
+    expect(after.body.trimEnd()).toMatch(/Remember this$/);
+    await expect(deviceCapture({ kind: "task", text: " " })).rejects.toThrow();
+    await expect(deviceCapture({ kind: "unexpected", text: "Keep this" })).rejects.toThrow();
   });
 });

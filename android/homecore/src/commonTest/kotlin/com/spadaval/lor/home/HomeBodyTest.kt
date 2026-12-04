@@ -8,6 +8,14 @@ class HomeBodyTest {
     private val file = LayoutFile("default", listOf(Layout.grid("default", listOf(AppRef("com.whatsapp")))))
 
     @Test
+    fun onlyDraggingDownOnAHomePageOpensTheShade() {
+        val pages = launcherPanels(Layout.grid("default", emptyList()))
+        val down = Way.ofSwipe(4f, 80f)
+        for (panel in pages) assertEquals(panel is Panel.Stack, opensShade(panel, down))
+        for (way in Way.entries.filter { it != down }) assertEquals(false, opensShade(pages[1], way))
+    }
+
+    @Test
     fun loadingShowsTheFilesShapeOrNothing() {
         assertEquals(HomeBody.SKELETON, homeBody(AppsLoad.LOADING, file, 0))
         // No file yet (first run): nothing to shape a skeleton with.

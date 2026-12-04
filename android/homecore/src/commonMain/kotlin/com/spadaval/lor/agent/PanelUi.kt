@@ -147,6 +147,7 @@ class PanelActions(
     val readThread: @Composable (thread: T3Thread, live: Boolean) -> ThreadRead? = { _, _ -> null },
     val editReply: (threadId: String, text: String) -> Unit = { _, _ -> },
     val sendReply: (threadId: String) -> Unit = {},
+    val capture: (CaptureKind, String, (String?) -> Unit) -> Unit = { _, _, done -> done("Capture is unavailable in this preview.") },
     /** Opens the quick-send sheet. */
     val quickSend: () -> Unit = {},
     val pair: PairCalls = PairCalls(),
