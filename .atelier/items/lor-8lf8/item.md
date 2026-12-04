@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-8lf8
 title: 'Phase 1b: Android Cloudflare Service Token, LAN-only WhatsApp backup, and reconnect-on-network-change'
-status: open
+status: building
 mission: lor-5soc
 labels:
 - reset
@@ -12,7 +12,8 @@ labels:
 priority: high
 blocked_by:
 - lor-j3py
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3Ac2d9b3e9-dc73-4a5d-8f62-05eae1be6084
 ready: null
 trivial: null
 caused_by: null
