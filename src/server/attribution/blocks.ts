@@ -304,6 +304,7 @@ type RowJson = JsonObject;
  */
 export interface BlockSnapshot {
   block: RowJson & { id: string };
+  proposals?: RowJson[];
   commitments: RowJson[];
   links: RowJson[];
   after: RowJson | null;
@@ -320,6 +321,7 @@ async function snapshotOf(tx: Tx, blockId: string): Promise<Omit<BlockSnapshot, 
   const rows = async (q: Promise<{ row: RowJson }[]>) => (await q).map((r) => r.row);
   return {
     block,
+    proposals: await rows(tx`SELECT to_jsonb(p) AS row FROM proposal p WHERE time_block_id = ${blockId} ORDER BY id`),
     commitments: await rows(tx`SELECT to_jsonb(c) AS row FROM commitment c WHERE time_block_id = ${blockId} ORDER BY id`),
     links: await rows(tx`SELECT to_jsonb(l) AS row FROM time_block_observation l WHERE block_id = ${blockId}`),
   };
@@ -374,6 +376,9 @@ export async function undoBlockChange(db: Sql, snap: BlockSnapshot, now = clockN
       await tx`DELETE FROM time_block WHERE id = ${id}`;
     }
     await tx`INSERT INTO time_block SELECT * FROM jsonb_populate_record(NULL::time_block, ${json({ ...snap.block, commitment_id: null })}::jsonb)`;
+    if (snap.proposals?.length) {
+      await tx`INSERT INTO proposal SELECT * FROM jsonb_populate_recordset(NULL::proposal, ${json(snap.proposals)}::jsonb)`;
+    }
     if (snap.commitments.length) await tx`INSERT INTO commitment SELECT * FROM jsonb_populate_recordset(NULL::commitment, ${json(snap.commitments)}::jsonb)`;
     await tx`UPDATE time_block SET commitment_id = ${(snap.block.commitment_id as string | null) ?? null} WHERE id = ${id}`;
     if (snap.links.length) {

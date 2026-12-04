@@ -87,4 +87,38 @@ dbDescribe("phone and place fill", () => {
     const again = (await lane()).find((b) => b.title === "YouTube 20m")!;
     expect([again.id, again.intent, again.committed]).toEqual([youtube.id, "Rest", true]);
   });
+
+  it("replacing an app rule relabels existing rule-guessed blocks while preserving explicit owner choices", async () => {
+    const first = await createIntent(sql, { type: "project", title: "Project A" }, ui);
+    const second = await createIntent(sql, { type: "project", title: "Project B" }, ui);
+    const manualChoice = await createIntent(sql, { type: "project", title: "Owner Pick" }, ui);
+
+    await addRule(sql, { app: "pkg.editor", intentId: first.id });
+    const now = new Date();
+    const start1 = new Date(now.getTime() - 90 * 60_000);
+    const end1 = new Date(now.getTime() - 75 * 60_000);
+    const start2 = new Date(now.getTime() - 30 * 60_000);
+    const end2 = new Date(now.getTime() - 15 * 60_000);
+    await ingest({
+      device: "pixel",
+      observations: [
+        app("Editor", "pkg.editor", start1, end1),
+        app("Editor", "pkg.editor", start2, end2),
+      ],
+    });
+    const initial = await lane();
+    expect(initial).toHaveLength(2);
+    expect(initial.every((b) => b.intent === "Project A" && b.ruled)).toBe(true);
+
+    // Owner explicitly overrides the second block (uncommitted or committed); clear rule_id as an explicit choice.
+    await sql`UPDATE time_block SET intent_id = ${manualChoice.id}, rule_id = NULL WHERE id = ${initial[1]!.id}`;
+
+    // Replace the app rule with Project B: rule-guessed first block updates to Project B, owner choice stays Owner Pick.
+    await addRule(sql, { app: "pkg.editor", intentId: second.id });
+    const after = await lane();
+    expect(after[0]!.intent).toBe("Project B");
+    expect(after[0]!.ruled).toBe(true);
+    expect(after[1]!.intent).toBe("Owner Pick");
+    expect(after[1]!.ruled).toBe(false);
+  });
 });

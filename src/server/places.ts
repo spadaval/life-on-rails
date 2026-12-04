@@ -109,8 +109,27 @@ export async function addRule(db: Sql, input: { app?: string | null; title?: str
   await checkIntent(db, input.intentId);
   const id = uuidv7();
   await db.begin(async (tx) => {
-    if (input.app) await tx`DELETE FROM attribution_rule WHERE match_app = ${input.app} AND match_title IS NULL AND match_place IS NULL`;
-    if (placeId) await tx`DELETE FROM attribution_rule WHERE match_place = ${placeId}`;
+    if (input.app) {
+      const gone = await tx<{ id: string }[]>`
+        SELECT id FROM attribution_rule WHERE match_app = ${input.app} AND match_title IS NULL AND match_place IS NULL`;
+      if (gone.length > 0) {
+        const goneIds = gone.map((r) => r.id);
+        // Clear uncommitted rule guesses before deleting the rule so ON DELETE SET NULL
+        // does not disguise them as explicit owner labels during relabel().
+        await tx`UPDATE time_block SET intent_id = NULL, rule_id = NULL, updated_at = now()
+          WHERE NOT committed AND rule_id = ANY(${goneIds}::uuid[])`;
+        await tx`DELETE FROM attribution_rule WHERE id = ANY(${goneIds}::uuid[])`;
+      }
+    }
+    if (placeId) {
+      const gone = await tx<{ id: string }[]>`SELECT id FROM attribution_rule WHERE match_place = ${placeId}`;
+      if (gone.length > 0) {
+        const goneIds = gone.map((r) => r.id);
+        await tx`UPDATE time_block SET intent_id = NULL, rule_id = NULL, updated_at = now()
+          WHERE NOT committed AND rule_id = ANY(${goneIds}::uuid[])`;
+        await tx`DELETE FROM attribution_rule WHERE id = ANY(${goneIds}::uuid[])`;
+      }
+    }
     await tx`INSERT INTO attribution_rule (id, match_app, match_title, match_place, intent_id)
       VALUES (${id}, ${input.app ?? null}, ${input.title ?? null}, ${placeId}, ${input.intentId})`;
   });
@@ -119,9 +138,14 @@ export async function addRule(db: Sql, input: { app?: string | null; title?: str
 }
 
 export async function deleteRule(db: Sql, id: string): Promise<{ deleted: boolean }> {
-  const rows = await db`DELETE FROM attribution_rule WHERE id = ${id} RETURNING id`;
-  if (rows.length > 0) await relabel(db);
-  return { deleted: rows.length > 0 };
+  const deleted = await db.begin(async (tx) => {
+    await tx`UPDATE time_block SET intent_id = NULL, rule_id = NULL, updated_at = now()
+      WHERE NOT committed AND rule_id = ${id}`;
+    const rows = await tx`DELETE FROM attribution_rule WHERE id = ${id} RETURNING id`;
+    return rows.length > 0;
+  });
+  if (deleted) await relabel(db);
+  return { deleted };
 }
 
 export interface AppUse {

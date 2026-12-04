@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { uuidv7 } from "../../src/shared/ids.js";
 import { sql } from "../../src/db/client.js";
 import {
   deleteBlock, editBlock, pauseRunningBlock, recategorizeBlock, resumeRunningBlock, startManualBlock,
@@ -155,6 +156,27 @@ dbDescribe("undo a delete", () => {
     await undoBlockChange(sql, undo, at(11, 1));
     expect(await rowsOf(id)).toEqual(before);
     await expect(undoBlockChange(sql, undo, at(11, 2))).rejects.toThrow(/already back/);
+  });
+
+  it("a pre-migration block whose commitment points at a historical proposal survives delete and undo", async () => {
+    const a = await createIntent(sql, { type: "project", title: "Legacy" }, ui);
+    const blockId = uuidv7();
+    const proposalId = uuidv7();
+    const commitmentId = uuidv7();
+    await sql`INSERT INTO time_block (id, t_start, t_end, origin, intent_id, committed)
+      VALUES (${blockId}, ${at(9)}, ${at(10)}, 'manual', ${a.id}, true)`;
+    await sql`INSERT INTO proposal (id, time_block_id, intent_id, status, confidence, via)
+      VALUES (${proposalId}, ${blockId}, ${a.id}, 'accepted', 1, 'ui')`;
+    await sql`INSERT INTO commitment (id, kind, intent_id, time_block_id, proposal_id, t, t_end, value, via)
+      VALUES (${commitmentId}, 'time_spent', ${a.id}, ${blockId}, ${proposalId}, ${at(9)}, ${at(10)}, 1, 'ui')`;
+    await sql`UPDATE time_block SET commitment_id = ${commitmentId} WHERE id = ${blockId}`;
+    const before = await rowsOf(blockId);
+
+    const undo = await deleteBlock(sql, blockId, at(11));
+    expect(await rowsOf(blockId)).toEqual({ block: [], commitments: [] });
+    await undoBlockChange(sql, undo, at(11, 1));
+    expect(await rowsOf(blockId)).toEqual(before);
+    expect(await sql`SELECT id FROM proposal WHERE id = ${proposalId}`).toHaveLength(1);
   });
 
   it("is refused when a manual block has moved into that hour since, and changes nothing", async () => {
