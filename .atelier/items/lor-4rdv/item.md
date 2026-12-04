@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4rdv
 title: 'Real Fold: the panels and uploads after Tailscale comes up'
-status: ready
+status: dropped
 mission: null
 labels:
 - chain
@@ -28,3 +28,7 @@ On the real Fold, after the mission's first increment is installed: how long the
 ## Done when
 
 - [ ] An evidence receipt on this item from Sumeet's use or a session he allows: the seconds from the tunnel being up to live data in each panel, and whether the queue drained, with a failure filed as a bug linked here.
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

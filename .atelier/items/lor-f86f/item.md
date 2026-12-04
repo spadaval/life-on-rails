@@ -3,8 +3,8 @@ schema: atelier.item
 schema_version: 3
 id: lor-f86f
 title: The phone collects with no network and uploads when one returns
-status: ready
-mission: lor-l9a7
+status: open
+mission: null
 labels:
 - chain
 - feature

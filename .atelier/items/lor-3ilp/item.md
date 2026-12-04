@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-3ilp
 title: 'lor-ncpw''s plan is brought up to date: the split before the sync, both fonts, and checks that prove same-pixels'
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -36,3 +36,7 @@ Mission lor-ncpw's plan matches the order its items now run in and its checks ca
 
 - The two reviews are in this repository's history: commits `94fdf20` (GPT-6 Astra) and `3e1ff35` (Grok 4.6) on branch `lor-2803`, files `.atelier/missions/lor-ncpw/reviews/1-3yca.md` and `1-c7c4.md`. They were withdrawn from that branch with the edit that prompted them, so that the design lab's plan did not wait on lor-ncpw's.
 - Astra's one finding, that lor-xdoi left paging gestures and app menus in the Android app while requiring them in the browser, is fixed in lor-xdoi itself.
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

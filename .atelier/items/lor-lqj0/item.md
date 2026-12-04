@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-lqj0
 title: 'Kimi K3 reads the four concepts: the critique from outside the US that the comparison page still owes'
-status: ready
+status: dropped
 mission: null
 labels:
 - design
@@ -36,3 +36,7 @@ The comparison page at `/lab/compare/` has its third critic. Sumeet asked on 202
 
 - Cannot start until OpenCode Go's weekly limit resets or Sumeet tops up OpenCode's balance. Check before starting; do not swap in another model without asking him.
 - The brief given to the other critics is in lor-glev's Report.
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

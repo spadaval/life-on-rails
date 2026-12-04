@@ -3,13 +3,11 @@ schema: atelier.mission
 schema_version: 3
 id: lor-ncpw
 title: Edit home from LoR's web, drawn as the phone draws it
-status: ready
+status: dropped
 labels:
 - launcher
 lead: null
-ready:
-  by: conversion
-  at: 2026-11-08T17:57:12.134104993Z
+planners: []
 created_at: 2026-11-08T03:36:23.147268461Z
 ---
 
@@ -53,3 +51,7 @@ These come back to Sumeet:
 - a change that makes home on the phone slower to open or visibly different;
 - a change to `layout.json` that changes a version 2 field's meaning;
 - adding to or dropping from the Outcome.
+
+## Result
+
+Dropped: No-Go 5 in docs/shaping/lor-reset.md: no 2D sparse grid or pixel-exact web layout editor

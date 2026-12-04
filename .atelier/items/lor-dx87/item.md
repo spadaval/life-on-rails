@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-dx87
 title: Apps and folders sit in any free cell of home's grid
-status: draft
+status: dropped
 mission: null
 labels:
 - launcher
@@ -39,3 +39,7 @@ An app or folder can be put in any free cell of a home page and stays there, wit
 Relationships of the old record that the new format has no field for.
 
 - discovered_from: lor-mlx6 (Real Fold: today's home on the grid)
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

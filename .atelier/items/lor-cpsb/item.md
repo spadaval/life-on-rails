@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-cpsb
 title: 'Queue in the prototype: Start over brings back dismissed items, and the phone hint names the q key'
-status: ready
+status: dropped
 mission: null
 labels:
 - dashboard
@@ -35,3 +35,7 @@ Two small findings the reviewer of lor-vx69 deferred. The prototype's Start over
 ## Context
 
 - Found during mission lor-2803 on 2026-11-17 and filed by its lead.
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

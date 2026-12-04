@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-2803
 title: 'Design lab: fast tools and three to five concepts for the dashboard, launcher and app'
-status: open
+status: dropped
 labels:
 - design-lab
 lead: b91a140f-5930-4d4f-9af7-6681cc69ea05
@@ -69,3 +69,5 @@ These come back to Sumeet:
 - changing the decisions recorded in the brief (lor-npa6).
 
 ## Result
+
+Dropped: Superseded by lor-5soc (docs/shaping/lor-reset.md): 4 design concepts dropped, android/homecore browser lab kept and slimmed in lor-xs1y

@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-l9a7
 title: 'LoR''s chain works end to end: the phone''s link, one line on the wall, honest numbers'
-status: draft
+status: dropped
 labels:
 - chain
 lead: null
@@ -43,3 +43,7 @@ Environment: the test server (`:3857`, `life_on_rails_test`) and `T3_Phone_API35
 ## Authority
 
 The orchestrator may change the increments' order and issues; choose the threshold, the message's wording, type sizes, names and payload fields within this Design; write increment 3's issues; and edit the `agent` page's brief section as this strategy says. These come back to Sumeet: installing on his phone; any second kind of message from LoR, or more than one a day; any endpoint reachable without Tailscale; and anything the Scope lists as out.
+
+## Result
+
+Dropped: Superseded by lor-5soc (Life on Rails reset); lor-gn1w, lor-f86f, and lor-4lj3 detached as standalone items
