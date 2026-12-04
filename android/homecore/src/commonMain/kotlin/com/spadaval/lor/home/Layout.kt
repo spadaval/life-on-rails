@@ -407,7 +407,7 @@ data class LayoutFile(
 
 /**
  * One named layout: a sparse grid of [panels], and the [start] cell for each screen class. [expires] is kept for temporary layouts; nothing acts on it yet.
- * Home draws the grid itself ([GridHost.kt]); [pages] are what the edits call home's pages.
+ * The launcher reads the saved stacks as ordered pages. Their addresses identify blocks in this file.
  */
 data class Layout(
     val name: String,
@@ -644,8 +644,7 @@ sealed interface StackBlock {
     /**
      * An Android widget (decision lor-9wlx): the appWidgetId [id] the phone's host bound, unique
      * within a layout; its [provider]'s component, `package/class` with the class written in full;
-     * and its [height] in dp. Its width is the column it is drawn in. Edits address it by [id]
-     * (WidgetEdit.kt).
+     * and its [height] in dp. Its width is bounded by the provider and the available column.
      */
     data class Widget(val id: Int, val provider: String, val height: Int) : StackBlock {
         override val type = TYPE
@@ -813,3 +812,15 @@ data class DrawerTab(
 
 /** One launchable activity of an app, in the work profile when [work], as the edits match it against refs. */
 data class AppId(val packageName: String, val className: String, val work: Boolean = false)
+
+/**
+ * The ids in [hostIds] (the widget host's, `AppWidgetHost.getAppWidgetIds`) that no layout of any
+ * of [files] names, to delete from the host (Launcher3's `DatabaseHelper.removeGhostWidgets`,
+ * Apache-2.0). The caller passes `layout.json` and `layout.good.json` as parsed, and nothing when
+ * `layout.json` doesn't parse; with no file, nothing is deleted.
+ */
+fun widgetIdsToDelete(hostIds: Collection<Int>, files: List<LayoutFile>): List<Int> {
+    if (files.isEmpty()) return emptyList()
+    val named = files.flatMap { f -> f.layouts.flatMap { l -> l.widgets.map { it.id } } }.toSet()
+    return hostIds.filter { it !in named }
+}

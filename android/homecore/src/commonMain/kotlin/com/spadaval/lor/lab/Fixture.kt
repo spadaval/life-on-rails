@@ -275,7 +275,7 @@ data class SearchSources(
  * `timer`, `sensors`, `settings`, or `t3` (Settings' T3 debug view).
  */
 @Serializable
-enum class Opened { NOTHING, FOLDER, APP_MENU, HOME_MENU, WIDGET_MENU, DRAWER, SEARCH, THREAD, MINIMAP, QUICK_SEND, HOME_SETTINGS, APP_TAB }
+enum class Opened { NOTHING, FOLDER, APP_MENU, HOME_MENU, DRAWER, SEARCH, THREAD, QUICK_SEND, HOME_SETTINGS, APP_TAB }
 
 @Serializable
 data class Where(

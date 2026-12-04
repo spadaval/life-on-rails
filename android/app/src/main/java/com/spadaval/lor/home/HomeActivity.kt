@@ -19,7 +19,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -127,7 +126,6 @@ class HomeActivity : ComponentActivity() {
                 }
             }
         }
-        if (intent?.getBooleanExtra(EXTRA_MINIMAP, false) == true) ui.openMinimap()
     }
 
     /**
@@ -150,14 +148,6 @@ class HomeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (LabStates.open(this, intent)) return
-        // Home settings' Panels (lor-6get): home comes to the front with the minimap open.
-        if (intent.getBooleanExtra(EXTRA_MINIMAP, false)) {
-            Log.i(TAG, "the minimap opens from Home settings")
-            // After a screen-off the reset to the start is still to come (onStart and an effect,
-            // in either order with this intent), so the minimap opens after it (lor-5i6p).
-            if (slept || ui.toStart) ui.minimapAfterStart = true else ui.openMinimap()
-            return
-        }
         if (intent.action != Intent.ACTION_MAIN || !intent.hasCategory(Intent.CATEGORY_HOME)) return
         // Launcher3's alreadyOnHome: home had focus and the press didn't bring it to the front.
         val broughtToFront = intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0
@@ -166,29 +156,8 @@ class HomeActivity : ComponentActivity() {
         // there is nothing to watch, so it shuts at once (launcher polish 7.1).
         val wasVisible = !broughtToFront && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
         when {
-            // A home press closes the minimap and leaves home on its cell, as back and Done do (lor-6get).
-            ui.minimap -> ui.closeMinimap()
             alreadyOnHome && ui.atRest -> QuickSend.open(this, QuickSend.From.HOME)
             else -> ui.homePressed(animate = wasVisible)
-        }
-    }
-
-    /**
-     * A drag cut off by home pausing or losing window focus puts the item back, as Launcher3 does
-     * on cancel. Shown for the notification shade. Compose turns a cancelled press into a release,
-     * so a cut-off whose cancel reaches Compose before this (screen off, a call, gesture navigation
-     * taking the touch: not tried) may still drop where the finger was; lor-kxxz holds that.
-     */
-    override fun onPause() {
-        super.onPause()
-        ui.drag.held = null
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && ui.drag.held != null) {
-            Log.i(TAG, "a drag was put back: home lost window focus")
-            ui.drag.held = null
         }
     }
 
@@ -213,82 +182,6 @@ class HomeActivity : ComponentActivity() {
         store.widgets.stopListening()
     }
 
-    /** The widget on its way to home, held by the process's widget host (lor-r0f9), not by this activity. */
-    private var adding: WidgetHost.Adding?
-        get() = store.widgets.adding
-        set(v) {
-            store.widgets.adding = v
-        }
-
-    /** Android's "Allow LoR to create widgets" dialog, when the bind needs it. */
-    private val bindWidget = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        val a = adding ?: return@registerForActivityResult
-        if (r.resultCode == RESULT_OK) {
-            Log.i(WIDGETS, "bound ${a.id} to ${a.info.provider.flattenToShortString()} (the dialog allowed it)")
-            configureWidget(a)
-        } else cancelWidget(a, "the bind dialog was cancelled")
-    }
-
-    /** The widget's configure screen when it has one, else straight to home (Kvaesitso's WidgetPickerSheet). */
-    private fun configureWidget(a: WidgetHost.Adding) {
-        if (a.info.configure == null) return placeWidget(a)
-        try {
-            store.widgets.host.startAppWidgetConfigureActivityForResult(this, a.id, 0, CONFIGURE_WIDGET, configureOptions())
-            Log.i(WIDGETS, "configuring ${a.id}")
-        } catch (e: RuntimeException) {
-            cancelWidget(a, "its configure screen can't be opened (${e.javaClass.simpleName})")
-        }
-    }
-
-    /**
-     * API 34 starts a widget's configure screen from the host's PendingIntent only when allowed to.
-     * ALLOWED is deprecated in API 36 for ALLOW_ALWAYS, which it still means there.
-     */
-    @Suppress("DEPRECATION")
-    private fun configureOptions(): Bundle? =
-        if (android.os.Build.VERSION.SDK_INT < 34) null
-        else ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()
-
-    @Deprecated("The widget host's configure screen reports here; it has no ActivityResult contract.")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION")
-        super.onActivityResult(requestCode, resultCode, data)
-        when (requestCode) {
-            CONFIGURE_WIDGET -> {
-                // A result for another id (a widget's own result carrying it) isn't this add's.
-                val said = data?.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
-                val a = adding?.takeIf { said == -1 || said == it.id } ?: return Log.i(WIDGETS, "configure result for $said with no add waiting for it").let {}
-                Log.i(WIDGETS, "configure ${a.id}: ${if (resultCode == RESULT_OK) "done" else "cancelled"}")
-                if (resultCode == RESULT_OK) placeWidget(a) else cancelWidget(a, "its configure screen was cancelled")
-            }
-            RECONFIGURE_WIDGET -> Log.i(WIDGETS, "settings ${data?.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, 0)}: ${if (resultCode == RESULT_OK) "done" else "cancelled"}")
-        }
-    }
-
-    /** Puts the bound widget in its stack with Undo, at its provider's minimum height; a refused edit deletes the id. */
-    private fun placeWidget(a: WidgetHost.Adding) {
-        adding = null
-        val info = store.widgets.manager.getAppWidgetInfo(a.id) ?: a.info
-        val height = WidgetSize.newHeight(info.minHeight / resources.displayMetrics.density)
-        val label = info.loadLabel(packageManager)
-        lifecycleScope.launch {
-            model.edit { it.addWidget(a.at, a.id, info.provider.flattenToString(), height) }
-                .onSuccess {
-                    Log.i(WIDGETS, "added ${a.id} (${info.provider.flattenToShortString()}) at ${a.at}, $height dp")
-                    ui.undo.show("$label is on home.")
-                }
-                .onFailure {
-                    store.widgets.delete(a.id, "the edit was refused")
-                    say("Can't: ${it.message ?: "the widget couldn't be added"}.")
-                }
-        }
-    }
-
-    private fun cancelWidget(a: WidgetHost.Adding, why: String) {
-        adding = null
-        store.widgets.delete(a.id, why)
-    }
-
     /** Search rows' shortcut icons (launcher polish 5.2). */
     private val shortcutIcons = android.util.LruCache<String, ImageBitmap>(100)
 
@@ -307,19 +200,17 @@ class HomeActivity : ComponentActivity() {
         override fun SetupCard(modifier: Modifier) = com.spadaval.lor.home.SetupCard(modifier)
 
         @Composable
-        override fun LorBlock(block: StackBlock, grid: GridPlace) = com.spadaval.lor.lor.LorBlock(block, grid)
+        override fun LorBlock(block: StackBlock, grid: LauncherPages) = com.spadaval.lor.lor.LorBlock(block, grid)
 
         override fun widget(id: Int, provider: String): WidgetFacts? =
             store.widgets.info(id, provider)?.let { LauncherWidgetFacts(it, it.loadLabel(packageManager) ?: provider) }
 
         override fun appLabel(provider: String): String = appLabel(this@HomeActivity, provider)
 
-        override suspend fun widgetProviders(previewWidthPx: Int, previewHeightPx: Int, density: Float): List<PickerApp> =
-            withContext(Dispatchers.IO) { providers(this@HomeActivity, density) }
 
         @Composable
-        override fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, onLongPress: (() -> Unit)?, press: WidgetPress, modifier: Modifier) =
-            LauncherWidgetView(store.widgets, block, facts, widthDp, onLongPress, press, modifier)
+        override fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, modifier: Modifier) =
+            LauncherWidgetView(store.widgets, block, facts, widthDp, modifier)
 
         @Composable
         override fun rememberMinute(): kotlin.time.Instant = rememberAndroidMinute().toKotlinInstant()
@@ -514,42 +405,6 @@ class HomeActivity : ComponentActivity() {
 
         override fun quickSend() = QuickSend.open(this@HomeActivity, QuickSend.From.HOME)
 
-        override fun addWidget(at: Cell, picked: WidgetProvider) {
-            val provider = (picked as LauncherWidgetProvider).info
-            val widgets = store.widgets
-            // One at a time: a flow cut off without a result leaves its id to the next start's sweep.
-            adding?.let { cancelWidget(it, "another widget was picked") }
-            val a = try {
-                WidgetHost.Adding(widgets.allocate(), at, provider)
-            } catch (e: RuntimeException) {
-                return fail("No widget can be added now.")
-            }
-            adding = a
-            if (widgets.manager.bindAppWidgetIdIfAllowed(a.id, provider.profile, provider.provider, null)) {
-                Log.i(WIDGETS, "bound ${a.id} to ${provider.provider.flattenToShortString()} (allowed already)")
-                return configureWidget(a)
-            }
-            Log.i(WIDGETS, "asking to bind ${a.id} to ${provider.provider.flattenToShortString()}")
-            try {
-                bindWidget.launch(
-                    Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
-                        .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, a.id)
-                        .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider.provider)
-                        .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, provider.profile),
-                )
-            } catch (e: RuntimeException) {
-                cancelWidget(a, "the bind dialog can't be opened")
-                fail("The widget can't be added.")
-            }
-        }
-
-        override fun widgetSettings(id: Int) {
-            try {
-                store.widgets.host.startAppWidgetConfigureActivityForResult(this@HomeActivity, id, 0, RECONFIGURE_WIDGET, configureOptions())
-            } catch (e: RuntimeException) {
-                fail("The widget's settings can't be opened.")
-            }
-        }
 
         override fun undo() {
             lifecycleScope.launch {
@@ -649,17 +504,7 @@ class HomeActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "LorHome"
-        private const val WIDGETS = "LorWidgets"
-        private const val CONFIGURE_WIDGET = 1024
-        private const val RECONFIGURE_WIDGET = 1025
 
-        /** The extra that opens the minimap (lor-6get), from Home settings' Panels row. */
-        private const val EXTRA_MINIMAP = "com.spadaval.lor.home.MINIMAP"
-
-        /** Brings home to the front with the minimap open. */
-        fun openMinimap(context: Context) = context.startActivity(
-            Intent(context, HomeActivity::class.java).putExtra(EXTRA_MINIMAP, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
 
         /** What a log line needs of [c]: the smallest width, density, night mode and font scale. */
         private fun describe(c: Configuration) =

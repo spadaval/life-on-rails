@@ -28,7 +28,7 @@ each loading, read, stale or failed; T3's connection, threads (cards come from t
 questions and transcripts; the timer; sensors, the last sync, notification dots and permissions;
 settings (and Android's font size, `phone.fontScale`, which the lab draws every version at); what search, the drawer and quick dial read (contacts, shortcuts and conversations,
 settings pages, launch counts, recent searches, quick dial's ranking); and where the screen is: the
-cell, what is open and what it points at, the scroll, the typed text, the held item.
+cell, what is open and what it points at, the scroll, the typed text, the selected item.
 
 The default, `demo`, is the demo set's day (`seeds/demo/`) at 15:00 on 2026-11-17, the moment the
 dashboard's design tools open on. LoR's replies are in `DemoDay.kt`, written by
@@ -64,12 +64,11 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 
 | Surface | States it draws |
 | --- | --- |
-| Home (`current`, lor-xdoi): the phone's HomeScreen from this module, the grid, stacks, header, dots, folders, the drawer and search, menus and the minimap; placeholder icons, widgets as labelled boxes of their height, and on home's own cells the agent page, the LoR panel, LoR's blocks and the set-up card as notes (the lab draws them where a state points at one, below) | Every state that opens no app tab or Home settings: `where.cell`, and `where.open` `DRAWER` (`target` a tab's name, `scroll` in dp), `SEARCH` (`typed`), `FOLDER` (`target` its name), `APP_MENU` (`target` an app ref; on search with `typed`) and `MINIMAP`. Its own: `home-full`, `drawer-all-scrolled`, `search-mixed`, `app-menu`. Edits change the lab's copy of the layout, with Undo; a press that would leave home says in home's bar what the phone would do. |
-| The kit sheet (`kit`) | One look for every state; its title names the state and the screen. |
+| Home pages, Agent/LoR and the drawer | Every launcher fixture, including folders, app menus and search. Swipe right from the first Home page for Agent/LoR or swipe up for all apps. |
 | The LoR app's tabs (`current`): `where.open` `APP_TAB`, `where.target` `timer`, `sensors`, `settings` or `t3` (Settings' T3 debug view) | Every state, as one-offs over it; the links below. |
 | Home settings (`current`): `where.open` `HOME_SETTINGS` | `home-settings-tabs`, and every state as a one-off; the links below. |
 | The agent page (`current`, `where.cell` at the layout's `t3` panel, `[0, 0]` in the demo's) | Today from LoR's `/device/home`, T3's connection, cards and threads; `where.open` THREAD with `where.target` a thread id opens that thread beside the page on the inner screen. `agent-waiting`, `agent-t3-stale`, `thread-long`, and any state with `"where":{"cell":[0,0]}`. |
-| The LoR panel (`current`, `where.cell` at the `lor` panel, `[3, 0]` in the demo's) | `/device/home`, `/device/tasks`, `/device/people`; on the inner screen the Tasks tab, or People with `where.target` "people". |
+| LoR on the left surface (the LoR tab, or the saved LoR panel address in a fixture) | `/device/home`, `/device/tasks`, `/device/people`; on the inner screen the Tasks tab, or People with `where.target` "people". |
 | LoR's blocks (`current`, `where.cell` at a stack holding `today`, `needs-you`, `running` or `t3-queue`) | Those blocks one under another, as the stack draws them (home's other blocks are lor-xdoi's). |
 | The set-up card (`current`, a state with no layout file and `settings.setupDone` false) | The home role (`phone.permissions.home`), T3's pairing, LoR's `/device/home` read (OK reached, loading checking, else failed). `first-run`, `empty`. |
 | The quick-send sheet (`current`, `where.open` QUICK_SEND) | T3's connection and its threads' projects, `where.typed` as the field's start; `where.target` "assist" opens it as the assistant does, with a stand-in screenshot. |
@@ -111,24 +110,7 @@ screens carry none. `type()` types into the field that has focus, and `expect()`
 anchors don't show what a gesture should have done.
 
 Home's scripts are `scripts/lab/gestures/home/` (`--version current --state demo`): `drawer` (open
-and close by swipe), `pages` (left and right), `app-menu`, `folder` (one icon dropped on another),
-`drift` (a long press that drifts into a drag), `search` (type and open), `back-folder` (predictive
-back out of a folder) and `minimap` (Panels, and Remove refused on the start). Home's anchors:
-`home:`, `folder:`, `drawer:` and `search:` then an app's label for its tile (by where it was
-opened from), `folder:<name>` for a folder's tile and `folder-open:<name>` for the open folder,
-`drawer-search` and `search-field`, `menu` and `menu:<entry>`, `map:<button>`, and `undo-bar`.
-Cells home keeps composed beside the one on screen keep their tiles' anchors at off-screen bounds.
-
-Queue's scripts are `scripts/lab/gestures/queue/` (`--version queue`): `drawer`, `search`, `approve` and
-`answer` (`--state agent-waiting`), `timer`, `tick`, `move` (the recorded drag), `menu`, `fold` and
-`fold-inner` (`--state thread-long`, from the cover and from the inner screen), `reply` (`thread-long`,
-inner), `quick-send` (`demo` succeeds, `agent-t3-stale` fails) and `sync` (`--state sync-failed`).
-Queue's anchors: `home:` then an icon's label, `home:line`, `home:start`, `home:stop`, `home:sync`,
-`home:search`; `queue:count`, `lead`, `reticle`, `item:<key>`, `more:<key>`, `approve:<key>`,
-`deny:<key>`, `cancel:<key>`, `done:`, `seen:` and `tick:` then the item's key, `option:<label>`;
-`detail`, `thread`, `thread-at:<n>`, `messages:<n>`, `draft:<length>`, `reply-field`; `sheet:<name>`,
-`keyboard`, `toast`, `toast:undo`, `menu`, `menu:<entry>`; `sync:ok` or `sync:failed`, `allow:<sensor>`.
-The concepts' kit and how to add a direction: `src/webMain/kotlin/com/spadaval/lor/concepts/README.md`.
+and close by swipe), `pages` (left and right), `app-menu`, `search` and `back-folder`.
 
 Opened on a phone (a touch screen under 1,000 px), the lab fills the screen: no toolbar or bezel
 until its Lab button is pressed, and the screen follows the viewport's width (the cover under 600 px,

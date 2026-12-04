@@ -38,14 +38,16 @@ describe("publish.sh", () => {
     const first = publish(h, lab);
     expect(first.status, first.stderr).toBe(0);
     writeFileSync(path.join(lab, "stale.html"), "left over");
-    mkdirSync(path.join(lab, "old-folder"));
+    mkdirSync(path.join(lab, "compare"));
+    mkdirSync(path.join(lab, "dashboard"));
 
     const again = publish(h, lab);
     expect(again.status, again.stderr).toBe(0);
     expect(readFileSync(path.join(lab, "shots/dashboard/index.html"), "utf8")).toBe("gallery");
     expect(readFileSync(path.join(lab, "shots/dashboard/previous/today@1500.png"), "utf8")).toBe("old png");
     expect(existsSync(path.join(lab, "stale.html"))).toBe(false);
-    expect(existsSync(path.join(lab, "old-folder"))).toBe(false);
+    expect(existsSync(path.join(lab, "compare"))).toBe(false);
+    expect(existsSync(path.join(lab, "dashboard"))).toBe(false);
     const index = readFileSync(path.join(lab, "index.html"), "utf8");
     // Each gallery shows what made it, not the checkout that published it.
     const line = (sub: string) => index.split("\n").find((l) => l.includes(`href="shots/${sub}/"`)) ?? "";

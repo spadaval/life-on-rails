@@ -155,8 +155,8 @@ node scripts/shots.mjs       # pnpm shots: every screen and state, at 1500, 1100
   captures it; nothing is clicked, so the same link opened by hand draws the
   same state. `--list` prints names and links, `--only <text>` picks shots by
   name or screen, `--base http://127.0.0.1:3857` uses the built test server,
-  `--catalogue <file>` another catalogue (the lab's and the prototype's are
-  their own files, with a base and a `wait` for a canvas). It writes
+  `--catalogue <file>` another catalogue (the lab's is its own file,
+  with a base and a `wait` for a canvas). It writes
   `~/.local/state/lor-shots/<catalogue>/` (or `--out`): one PNG per shot and
   width, the run before in `previous/`, and `index.html`, a gallery by screen
   with a Before button (key `b`). A full run takes about 25 s. It refuses

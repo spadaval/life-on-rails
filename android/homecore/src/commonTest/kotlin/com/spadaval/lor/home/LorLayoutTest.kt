@@ -65,33 +65,4 @@ class LorLayoutTest {
     }
 
     /** lor-j87u's inner-screen rule: `lor` with no `wide` is full; `"wide": "half"` pairs with a half beside it. */
-    @Test
-    fun theLorPanelOnTheInnerScreen() {
-        val full = LayoutFile.parse(file()).current.panels
-        assertEquals(listOf(InnerScreen(Cell(0, 0)), InnerScreen(Cell(1, 0))), InnerScreens.of(full))
-        val half = LayoutFile.parse(file(lor = """{"at": [1, 0], "type": "lor", "wide": "half"}""")).current.panels
-        assertEquals(listOf(InnerScreen(Cell(0, 0), Cell(1, 0))), InnerScreens.of(half))
-    }
-
-    /** The minimap's edits: one `lor` panel a layout, and the four blocks added as types that take no field. */
-    @Test
-    fun theMinimapAddsOneLorPanelAndTheBlocks() {
-        val f = LayoutFile.parse(file())
-        assertEquals("there's already a LoR panel", try {
-            f.addPanel(Cell(2, 0), "lor"); fail(); ""
-        } catch (e: LayoutError) {
-            e.message!!
-        })
-        val none = f.removePanel(Cell(1, 0), Panel.Lor(Cell(1, 0)))
-        assertEquals(Panel.Lor(Cell(1, 0)), none.addPanel(Cell(1, 0), "lor").current.panelAt(Cell(1, 0)))
-        val bare = LayoutFile.parse(file("""{"type": "apps"}"""))
-        for ((type, block) in lorBlocks) {
-            assertEquals(block, (bare.addBlock(Cell(0, 0), 1, type).current.panelAt(Cell(0, 0)) as Panel.Stack).blocks[1])
-        }
-        assertEquals("a stack holds one \"today\" block", try {
-            LayoutFile.parse(file()).addBlock(Cell(0, 0), 0, "today"); fail(); ""
-        } catch (e: LayoutError) {
-            e.message!!
-        })
-    }
 }

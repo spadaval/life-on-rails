@@ -16,10 +16,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # is in this checkout. A source that does not exist is left out. A line goes where its
 # link belongs in the index.
 SOURCES=(
-  "docs/design/lab/compare|compare|Pick a direction: the four concepts compared, with the critics' notes"
   "$HOME/.local/state/lor-shots|shots|Screenshot galleries"
-  "prototype/dashboard/dist|dashboard|Dashboard prototype"
-  "android/homecore/build/dist/wasmJs/developmentExecutable|phone|Phone lab: the launcher and app, current and each design concept"
+  "android/homecore/build/dist/wasmJs/developmentExecutable|phone|Phone lab: the launcher and app"
 )
 
 MARK=".lor-lab"

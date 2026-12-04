@@ -109,7 +109,6 @@ sealed interface SettingsEdit {
 class HomeSettingsActions(
     val edit: (String?, SettingsEdit) -> Unit = { _, _ -> },
     val restore: () -> Unit = {},
-    val panels: () -> Unit = {},
     val dots: () -> Unit = {},
     val contacts: () -> Unit = {},
     val homeApp: () -> Unit = {},
@@ -125,11 +124,6 @@ fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions) {
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding()) {
         item {
             Text("HOME SETTINGS", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 8.dp))
-        }
-        // The minimap (lor-6get): home comes to the front with it open. It is the way in when the grid
-        // holds no stack, whose home menu is the other.
-        item {
-            Link("Panels", "Arrange home's grid: add, move and remove panels, and lock it", on.panels)
         }
         // A broken file: its banner and the restore in place of the sections, whose edits would fail (launcher polish 3.1).
         if (broken != null) item {
