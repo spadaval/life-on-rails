@@ -14,6 +14,7 @@ blocked_by:
 - lor-00gq
 implementers:
 - thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3A632c2acb-0346-4a58-aee8-86f5425287cc
+- mcp:launch:783e96e0438d0eab5d2f8dd6a76a619d0699c7dd5d338c2c4d969e81375e5623
 ready: null
 trivial: null
 caused_by: null
