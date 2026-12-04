@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-rn0a
 title: 'Phase 2a: Unified Goals & Projects workspace merging /tasks into /goals around Project Cards and One-offs/Admin'
-status: open
+status: building
 mission: lor-5soc
 labels:
 - reset
@@ -12,7 +12,8 @@ labels:
 priority: high
 blocked_by:
 - lor-00gq
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3A632c2acb-0346-4a58-aee8-86f5425287cc
 ready: null
 trivial: null
 caused_by: null
