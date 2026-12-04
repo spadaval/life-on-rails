@@ -2,7 +2,13 @@
 # The launcher lab, rebuilt on every save: homecore's wasm development build in Gradle's continuous
 # mode, served with live reload at http://127.0.0.1:${LOR_LAB_PORT:-3860}/ (loopback only).
 # Usage: android/web-dev.sh [--dry-run]
-# Run one browser build at a time inside the capped scope (lor-0v68).
+# Run one browser build at a time inside the capped scope (lor-0v68): Gradle at -Xmx1g, its own
+# Kotlin daemon at -Xmx1280m (-Dlor.web=1 keeps any other build from sharing that daemon, and it
+# from outliving the scope), two workers, incremental wasm, never beside an emulator.
+# Known crash (Kotlin 2.3.20): an incremental compile whose changed files are all in wasmJsMain
+# fails with ArrayIndexOutOfBoundsException in WasmIrFileMetadata.fromByteArray, and every build
+# after it fails the same way until this script restarts. After editing lab/Main.kt or another
+# wasmJsMain file, restart this script.
 # --dry-run runs the refusals and prints the command without starting it.
 set -euo pipefail
 cd "$(dirname "$0")"

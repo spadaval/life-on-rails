@@ -610,8 +610,8 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
         }
         // Blocks, each with its place in the stack, top to bottom; with no `apps` block, the space
         // goes after the others, so they sit under the header. The clock is home's header, drawn
-        // where it stands in the stack (lor-9uc1 orders it); a column that starts with anything else
-        // starts clear of the Remove bar.
+        // where it stands in the stack (lor-9uc1 orders it); a column without a clock at the top
+        // clears the status bar before its first block.
         val blocks = @Composable { mod: Modifier, list: List<IndexedValue<StackBlock>> ->
             StackScroll(mod, background = emptyHome) {
                 if (list.firstOrNull()?.value !is StackBlock.Clock) clear()
@@ -619,7 +619,7 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
                     when (block) {
                         StackBlock.Clock -> header()
                         is StackBlock.Apps -> apps(BlockAt(cell, i))
-                        is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home.actions) }
+                        is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home) }
                         StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
                     }
                     // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).
