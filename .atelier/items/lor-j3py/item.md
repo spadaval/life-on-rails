@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-j3py
 title: 'Phase 1a: Cloudflare Access verification and LAN-only WhatsApp backup listener'
-status: changes_requested
+status: in_review
 mission: lor-5soc
 labels:
 - reset
@@ -73,3 +73,7 @@ Checks:
 - Finding 2: Narrowed `isDevicePath` in `src/server/access.ts` to match `/device/*` and exact `/ingest` only (refusing `/ingest/*` descendants with `403` before downstream handlers run).
 - Finding 3: Added `JWKS_MAX_AGE_MS` (1 hour) cache lifetime in `accessVerifier`, refreshing on expiry even for known `kid`s and failing closed if refresh fails once expired.
 - Re-ran `pnpm typecheck` and `pnpm test tests/access.test.ts` (42/42 passing).
+
+### Responses
+
+2-3n6b.1: fixed in 8c2bd14e
