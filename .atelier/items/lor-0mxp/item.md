@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-0mxp
 title: 'Phase 3b-1: Unified Android Settings, Pairing card, consolidated timer, and removal of Dashboard WebView & T3Debug'
-status: open
+status: building
 mission: lor-5soc
 labels:
 - reset
@@ -13,7 +13,8 @@ priority: medium
 blocked_by:
 - lor-8lf8
 - lor-xs1y
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3A35b2ffc7-f218-4b33-9efa-92f4254fdf53
 ready: null
 trivial: null
 caused_by: null
