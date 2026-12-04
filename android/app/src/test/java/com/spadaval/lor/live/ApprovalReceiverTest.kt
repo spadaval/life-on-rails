@@ -67,4 +67,41 @@ class ApprovalReceiverTest {
         }
         assertEquals(listOf(request to true, request to false), sent)
     }
+
+    @Test fun repeatTapForSameRequestSendsOnlyOneRespondCall() = runTest {
+        val turn = LiveTurn("parent", "Title", "Waiting", "Approve", null, request)
+        val dedup = ApprovalDeduplicator()
+        val sent = mutableListOf<Pair<PendingRequest, Boolean>>()
+        val respond: suspend (PendingRequest, Boolean) -> Long = { target, approve ->
+            sent += target to approve
+            1L
+        }
+        val approveTap = ApprovalTap(request.threadId, request.requestId, ApprovalDecision.APPROVE)
+        val denyTap = ApprovalTap(request.threadId, request.requestId, ApprovalDecision.DENY)
+
+        assertTrue(approveTap.dispatch(listOf(turn), respond, dedup))
+        assertFalse(approveTap.dispatch(listOf(turn), respond, dedup))
+        assertFalse(denyTap.dispatch(listOf(turn), respond, dedup))
+        assertEquals(listOf(request to true), sent)
+
+        // A failed attempt releases the claim so the owner can retry.
+        val other = request.copy(requestId = "request #2")
+        val otherTurn = turn.copy(approval = other)
+        val otherTap = ApprovalTap(other.threadId, other.requestId, ApprovalDecision.APPROVE)
+        var failOnce = true
+        try {
+            otherTap.dispatch(listOf(otherTurn), { _, _ ->
+                if (failOnce) {
+                    failOnce = false
+                    throw IllegalStateException("offline")
+                }
+                1L
+            }, dedup)
+            fail("expected exception")
+        } catch (_: IllegalStateException) {
+            // expected
+        }
+        assertTrue(otherTap.dispatch(listOf(otherTurn), respond, dedup))
+        assertEquals(listOf(request to true, other to true), sent)
+    }
 }
