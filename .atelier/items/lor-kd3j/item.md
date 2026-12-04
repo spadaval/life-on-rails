@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-kd3j
 title: 'Phase 3b-3: T3 Live Update notification Approve and Deny action buttons'
-status: open
+status: building
 mission: lor-5soc
 labels:
 - reset
@@ -12,7 +12,8 @@ labels:
 priority: medium
 blocked_by:
 - lor-0mxp
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3Aedbd4cc4-ee3a-4d73-b372-988c18c7a1a8
 ready: null
 trivial: null
 caused_by: null
