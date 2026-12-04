@@ -45,3 +45,13 @@ The local browser dev build used a 1,280 MiB Kotlin heap and peaked at 3,101 MiB
 `pnpm typecheck` and all 237 Vitest tests passed. The capped Node run passed 237 tests. The full boat build produced the debug APK and production browser bundle, with 131 debug tests, 131 release tests, 239 Android host tests and 237 Node tests passing. Boat retains its 3 GiB Kotlin heap because the Wasm linker exhausted a trial 2 GiB heap.
 
 The mission lead owns the backlog branch. Retire `lor-ncpw`, `lor-l9a7`, `lor-2803` and the conflicting loose items listed above. Detach the three standalone items and reconcile `lor-q165` before retirement.
+
+### Arrangement removed with Edit mode and Minimap
+With `HomeEdit.kt`, `WidgetEdit.kt`, `Drag.kt`, and `Minimap.kt` removed, the phone still supports adding an app to home, removing/hiding an app, adding apps to an existing folder with `+`, renaming a folder, setting its cover, and locking home. Reordering apps, moving an app across pages, creating a new folder, adding/removing/resizing/reconfiguring a widget, and adding a page other than by filling the last one are no longer available on-device and require editing `layout.json`.
+
+### Responses
+
+1-k3t9.1: fixed in 73878097
+1-k3t9.2: fixed in 73878097
+1-k3t9.3: fixed in 73878097
+1-k3t9.4: fixed in 73878097
