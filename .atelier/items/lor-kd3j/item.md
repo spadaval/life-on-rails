@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-kd3j
 title: 'Phase 3b-3: T3 Live Update notification Approve and Deny action buttons'
-status: in_review
+status: approved
 mission: lor-5soc
 labels:
 - reset
