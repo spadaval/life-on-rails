@@ -46,3 +46,7 @@ The tile shows timer status and opens Timer. The screen and panel share controls
 Implementation `2c5461dc` passed the default boat build, including the APK and production lab bundle. All 754 tests passed (139 Android debug, 139 Android release, 239 homecore Android host, 237 Node/Wasm). The separate capped local Node/Wasm run passed.
 
 Verified the APK on boat's T3_Phone_API35 with verify-lor against the test server on port 3857. The Mac had a Fold emulator running. Test connection succeeded, and Start → Project C → Switch → Project B → Stop returned to idle. The device hub screenshot command failed twice with “The device hub could not complete the request.” The bound agent-device CLI captured the Settings and Timer PNGs. Visual inspection confirmed the dark surfaces, amber actions and Saira typography. Evidence: `/tmp/lor-verify/lor-0mxp-2c5461dc/` (settings.png, timer-running.png, switched.txt, stopped.txt and install.json).
+
+### Responses
+
+1-ic37.1: fixed in c6c046bc
