@@ -67,3 +67,9 @@ Checks:
 - `pnpm typecheck` passes. A fresh worktree has no `src/routeTree.gen.ts` (gitignored), so I copied the main checkout's; the routes are identical.
 - `pnpm test` passes: 29 files, 277 tests. `tests/access.test.ts` adds 40, covering every case the last Done when line lists, both as direct calls and over real sockets through srvx.
 - Smoke test of the built `scripts/serve.mjs` on the test database, on spare ports (3867, 3868, 3871, 3870) under the unit's Node: all four listeners bound; `:3868` gave the owner 200 on `/` and `/device/state`, 404 on `/api/`, 403 on the backup; `:3871` gave 403 to no token, a Tailscale login, a junk token and the backup; `:3870` answered the probe with the HMAC `openssl` computes, 404 on `/`, `/health` and `/device/state`, 401 to a bearer, 403 to a wrong signature, and stored a signed 200,000-byte upload as `msgstore.db.crypt15`. A valid Access token was not tried against the real server: that needs the live Cloudflare account (lor-60nm).
+
+### Round 2 fixes (lead takeover for 3 small review findings from `1-cjhv.md`)
+- Finding 1: Added `assertLanBind` in `src/server/access.ts` and called it in `scripts/serve.mjs` to refuse wildcard bind addresses (`0.0.0.0`, `::`, `*`, etc.) on `LOR_LAN_BACKUP_BIND` so Tailscale is never bound; updated `.env.example`.
+- Finding 2: Narrowed `isDevicePath` in `src/server/access.ts` to match `/device/*` and exact `/ingest` only (refusing `/ingest/*` descendants with `403` before downstream handlers run).
+- Finding 3: Added `JWKS_MAX_AGE_MS` (1 hour) cache lifetime in `accessVerifier`, refreshing on expiry even for known `kid`s and failing closed if refresh fails once expired.
+- Re-ran `pnpm typecheck` and `pnpm test tests/access.test.ts` (42/42 passing).
