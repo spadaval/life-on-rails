@@ -1,7 +1,7 @@
 package com.spadaval.lor.t3
 
 /*
- * What T3's shell and threads hold, as the agent page and the T3 debug screen read them. The app's
+ * What T3's shell and threads hold, as the agent page reads them. The app's
  * connection (`Shell`, `Commands`) reads them off the wire; the lab writes them in fixtures.
  */
 

@@ -222,23 +222,23 @@
     },
     {
       "screen": "Launcher lab · current · app",
-      "name": "current · T3 debug · paired · cover",
-      "link": "/#current/{\"base\":\"demo\",\"where\":{\"open\":\"APP_TAB\",\"target\":\"t3\"}}"
+      "name": "current · Pairing · paired · cover",
+      "link": "/#current/{\"base\":\"demo\",\"where\":{\"open\":\"APP_TAB\",\"target\":\"settings\"}}"
     },
     {
       "screen": "Launcher lab · current · app",
-      "name": "current · T3 debug · paired · inner",
-      "link": "/#current/{\"base\":\"demo\",\"where\":{\"open\":\"APP_TAB\",\"target\":\"t3\"}}/inner"
+      "name": "current · Pairing · paired · inner",
+      "link": "/#current/{\"base\":\"demo\",\"where\":{\"open\":\"APP_TAB\",\"target\":\"settings\"}}/inner"
     },
     {
       "screen": "Launcher lab · current · app",
-      "name": "current · T3 debug · not paired · cover",
-      "link": "/#current/{\"base\":\"empty\",\"where\":{\"open\":\"APP_TAB\",\"target\":\"t3\"}}"
+      "name": "current · Pairing · not paired · cover",
+      "link": "/#current/{\"base\":\"empty\",\"where\":{\"open\":\"APP_TAB\",\"target\":\"settings\"}}"
     },
     {
       "screen": "Launcher lab · current · app",
-      "name": "current · T3 debug · not paired · inner",
-      "link": "/#current/{\"base\":\"empty\",\"where\":{\"open\":\"APP_TAB\",\"target\":\"t3\"}}/inner"
+      "name": "current · Pairing · not paired · inner",
+      "link": "/#current/{\"base\":\"empty\",\"where\":{\"open\":\"APP_TAB\",\"target\":\"settings\"}}/inner"
     },
     {
       "screen": "Launcher lab · panels",

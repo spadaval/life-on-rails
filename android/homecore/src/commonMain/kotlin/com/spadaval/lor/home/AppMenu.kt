@@ -80,7 +80,7 @@ interface HomeActions {
     fun appInfo(app: HomeApp)
     fun uninstall(app: HomeApp)
 
-    /** Home settings ([HomeSettingsActivity]). */
+    /** The Settings tab. */
     fun settings()
 
     /** The system's wallpaper picker. */

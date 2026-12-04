@@ -272,7 +272,7 @@ data class SearchSources(
 /**
  * What is open over the cell. [target] names what it points at: an app ref, a folder's name, a
  * widget id, a thread id, a tab's name. [APP_TAB] is the LoR app on one of its tabs, by [target]:
- * `timer`, `sensors`, `settings`, or `t3` (Settings' T3 debug view).
+ * `timer`, `sensors`, or `settings`.
  */
 @Serializable
 enum class Opened { NOTHING, FOLDER, APP_MENU, HOME_MENU, DRAWER, SEARCH, THREAD, QUICK_SEND, HOME_SETTINGS, APP_TAB }

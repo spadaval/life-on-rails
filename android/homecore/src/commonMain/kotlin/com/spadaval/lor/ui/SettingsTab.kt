@@ -3,19 +3,16 @@ package com.spadaval.lor.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
@@ -48,7 +45,6 @@ class SettingsActions(
     val whatsappBackupToken: (String) -> Unit = {},
     val save: () -> Unit = {},
     val test: () -> Unit = {},
-    val openT3: () -> Unit = {},
     val addTile: () -> Unit = {},
     val chooseAssistant: () -> Unit = {},
     val allowNotifications: () -> Unit = {},
@@ -56,9 +52,9 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsTab(ui: SettingsUi, on: SettingsActions) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Section("Server") {
+fun SettingsTab(ui: SettingsUi, on: SettingsActions, t3Pairing: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Section("Pairing") {
             OutlinedTextField(value = ui.server, onValueChange = on.server, label = { Text("LoR address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = ui.cfAccessClientId, onValueChange = on.cfAccessClientId, label = { Text("Cloudflare client ID") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -75,10 +71,7 @@ fun SettingsTab(ui: SettingsUi, on: SettingsActions) {
                 OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.test) { Text("Test connection") }
             }
             ui.result?.let { Text(it, modifier = Modifier.padding(top = 8.dp)) }
-        }
-        Section("T3 Code") {
-            Text("Pair with a T3 Code server and watch its threads. A debug view for the launcher's agent page.", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.openT3, modifier = Modifier.padding(top = 8.dp)) { Text("T3 connection (debug)") }
+            t3Pairing()
         }
         Section("Quick send") {
             Text(
@@ -124,4 +117,22 @@ private fun LiveUpdates(ui: LiveUpdatesUi, on: SettingsActions) {
     if (!ui.notify) OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.allowNotifications, modifier = Modifier.padding(top = 8.dp)) {
         Text("Allow notifications")
     } else if (!ui.promote) OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.turnOnLiveUpdates, modifier = Modifier.padding(top = 8.dp)) { Text("Turn on Live Updates") }
+}
+
+@Composable
+fun T3PairingFields(
+    address: String, token: String, paired: Boolean, busy: Boolean, message: String?,
+    addressChanged: (String) -> Unit, tokenChanged: (String) -> Unit,
+    pair: () -> Unit, scan: () -> Unit, forget: () -> Unit,
+) {
+    Text("T3 Code", style = Type.title, modifier = Modifier.padding(top = 16.dp))
+    OutlinedTextField(address, addressChanged, label = { Text("T3 server address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(token, tokenChanged, label = { Text("Pairing token or link") }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(shape = androidx.compose.ui.graphics.RectangleShape, onClick = pair, enabled = !busy && token.isNotBlank()) { Text("Pair") }
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = scan, enabled = !busy) { Text("Scan QR") }
+        if (paired) OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = forget, enabled = !busy) { Text("Forget") }
+    }
+    Text(if (busy) "Pairing…" else message ?: if (paired) "Paired." else "Not paired.", style = Type.bodySmall)
 }

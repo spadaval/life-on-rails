@@ -5,9 +5,9 @@ The Android app's home screen (T3 Launcher, `com.spadaval.lor/.home.HomeActivity
 ## Reach it
 
 - Code: `android/app/src/main/java/com/spadaval/lor/home/` (`HomeActivity.kt`, `HomeStore.kt`), the shared `HomeScreen.kt`, `LauncherPages.kt` and `Layout.kt` in `android/homecore`, the agent page in `agent/`, the LoR app tabs in `MainActivity.kt` and `ui/`. The schema is `docs/missions/launcher-panels/layout-v2.md`; the parser `Layout.kt` is the truth.
-- As a user: with LoR as the default home app, a home press shows home. The "Life on Rails" icon opens the LoR app instead, with tabs Timer, Sensors, Settings and Dashboard. While LoR is not the home app, a strip above the tabs offers Set as home.
-- Settings tab: the "LoR address" field (`Prefs.serverUrl`, stored as `server_url` in `shared_prefs/lor.xml`), "This phone's name", Save, Test connection, and "T3 connection (debug)". With no `server_url` set, the app uses `Prefs.DEFAULT_SERVER`, `http://buildbot.tail47515a.ts.net:3847`, which is the REAL server.
-- Home settings (`HomeSettingsActivity`): from the home menu, or Settings search. Sections: Hidden apps, Drawer tabs (rename, icon, move a list tab left or right, delete, New tab), Look (icon size and shape, icon pack, labels, header, home and drawer columns for narrow and wide screens), Notification dots, Search (open the drawer with the keyboard up, contacts in search), then links to Default home app and LoR app settings.
+- As a user: with LoR as the default home app, a home press shows home. The "Life on Rails" icon opens the LoR app instead, with tabs Timer, Sensors and Settings. While LoR is not the home app, a strip above the tabs offers Set as home.
+- Settings tab: the "LoR address" field (`Prefs.serverUrl`, stored as `server_url` in `shared_prefs/lor.xml`), "This phone's name", Save, Test connection, and T3 pairing in the Pairing card. With no `server_url` set, the app uses `Prefs.DEFAULT_SERVER`, `http://buildbot.tail47515a.ts.net:3847`, which is the REAL server.
+- The same Settings tab opens from the home menu or Settings search. Sections: Hidden apps, Drawer tabs (rename, icon, move a list tab left or right, delete, New tab), Look (icon size and shape, icon pack, labels, header, home and drawer columns for narrow and wide screens), Notification dots, Search (open the drawer with the keyboard up, contacts in search), then Default home app.
 
 ## What it does
 

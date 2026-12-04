@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.spadaval.lor.home.UndoMessage
 import com.spadaval.lor.net.DeviceHome
-import com.spadaval.lor.net.DeviceState
+import com.spadaval.lor.ui.TimerReply
 import com.spadaval.lor.net.DeviceTask
 import com.spadaval.lor.net.DeviceTasks
 import com.spadaval.lor.net.LorReads
@@ -38,7 +38,7 @@ class LorWrites(
     private val scope: CoroutineScope,
     private val reads: LorReads,
     private val send: suspend (id: String, action: TaskAction) -> DeviceTask,
-    private val sendTimer: suspend (action: String, intentId: String?) -> DeviceState,
+    private val sendTimer: suspend (action: String, intentId: String?, title: String?) -> TimerReply,
     private val describe: (Exception) -> String,
     private val log: (String) -> Unit,
 ) {
@@ -125,14 +125,14 @@ class LorWrites(
      * Sends the timer's [action] (`start` with [intentId], null for none; `pause`, `resume`, `stop`)
      * unless one is under way, and shows what the reply says is running. No Undo, as on the web.
      */
-    fun timer(action: String, intentId: String? = null) {
+    fun timer(action: String, intentId: String? = null, title: String? = null) {
         if (TIMER in busy) return
         busy = busy + TIMER
         failures = failures - TIMER
         scope.launch {
             try {
-                val reply = sendTimer(action, intentId)
-                timer = HeldTimer(reply.running?.let { DeviceHome.Running(it.name, it.start.toKotlinInstant(), it.paused) }, reads.begun)
+                val reply = sendTimer(action, intentId, title)
+                timer = HeldTimer(reply, reads.begun)
                 log("timer $action: ok")
                 reads.refresh()
             } catch (e: CancellationException) {
@@ -204,7 +204,8 @@ class LorWrites(
     }
 
     /** What the timer's last write left running (null for nothing), and how many reads had begun when it ended. */
-    data class HeldTimer(val running: DeviceHome.Running?, val endedAt: Long) {
+    data class HeldTimer(val reply: TimerReply, val endedAt: Long) {
+        val running get() = reply.running?.let { DeviceHome.Running(it.name, kotlin.time.Instant.fromEpochMilliseconds(it.startMs), it.pausedAtMs != null) }
         fun over(goodRead: Long?): Boolean = goodRead == null || goodRead <= endedAt
     }
 

@@ -47,7 +47,7 @@ import com.spadaval.lor.ui.selection
 
 /*
  * Home settings (launcher polish 1.3): the launcher's own settings. This draws them from plain
- * state and reports taps; the app's HomeSettingsActivity reads `layout.json`, Android's
+ * state and reports taps; the app's LauncherSettings reads `layout.json`, Android's
  * permissions and the installed icon packs, and turns each edit into a change of the file.
  */
 
@@ -112,18 +112,18 @@ class HomeSettingsActions(
     val dots: () -> Unit = {},
     val contacts: () -> Unit = {},
     val homeApp: () -> Unit = {},
-    val lorApp: () -> Unit = {},
     val icon: @Composable (HiddenUi) -> Unit = {},
 )
 
 @Composable
-fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions) {
+fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions, connectionSettings: @Composable () -> Unit) {
     val file = ui.file
     val broken = ui.broken
     val edit = on.edit
-    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding()) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { connectionSettings() }
         item {
-            Text("HOME SETTINGS", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 8.dp))
+            Text("LAUNCHER", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 8.dp))
         }
         // A broken file: its banner and the restore in place of the sections, whose edits would fail (launcher polish 3.1).
         if (broken != null) item {
@@ -182,9 +182,6 @@ fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions) {
         item { HorizontalDivider(Modifier.padding(top = 12.dp)) }
         item {
             Link("Default home app", "Choose which app is home", on.homeApp)
-        }
-        item {
-            Link("LoR app settings", "Timer, sensors, server and T3", on.lorApp)
         }
     }
 }

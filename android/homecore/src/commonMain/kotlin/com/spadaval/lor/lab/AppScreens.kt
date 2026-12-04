@@ -49,13 +49,6 @@ import com.spadaval.lor.ui.SettingsActions
 import com.spadaval.lor.ui.SettingsTab
 import com.spadaval.lor.ui.SettingsUi
 import com.spadaval.lor.ui.SyncUi
-import com.spadaval.lor.ui.T3DebugActions
-import com.spadaval.lor.ui.T3DebugTab
-import com.spadaval.lor.ui.T3DebugUi
-import com.spadaval.lor.ui.T3OptionUi
-import com.spadaval.lor.ui.T3QuestionUi
-import com.spadaval.lor.ui.T3RequestUi
-import com.spadaval.lor.ui.T3ThreadUi
 import com.spadaval.lor.ui.TimerActions
 import com.spadaval.lor.ui.TimerReply
 import com.spadaval.lor.ui.TimerTab
@@ -73,7 +66,7 @@ import com.spadaval.lor.ui.TimerIntent as TabIntent
 
 /*
  * The app's own screens in the lab: the LoR app on a tab (`where.open` APP_TAB, `where.target`
- * timer, sensors, settings or t3) and Home settings (HOME_SETTINGS), drawn by the same functions
+ * timer, sensors or settings) and Home settings (HOME_SETTINGS), drawn by the same functions
  * the app calls, from the fixture's parts. Taps change only what the screen itself keeps (typed
  * text, the open tab or thread); nothing is sent anywhere.
  *
@@ -87,7 +80,7 @@ import com.spadaval.lor.ui.TimerIntent as TabIntent
 fun AppScreen(scene: LabScene): Boolean {
     when (scene.fixture.where.open) {
         Opened.APP_TAB -> LabApp(scene)
-        Opened.HOME_SETTINGS -> LabHomeSettings(scene)
+        Opened.HOME_SETTINGS -> LabApp(scene)
         else -> return false
     }
     return true
@@ -100,23 +93,19 @@ private fun ms(iso: String?): Long = iso?.let { Instant.parse(it).toEpochMillise
 private fun LabApp(scene: LabScene) {
     val f = scene.fixture
     val target = f.where.target
-    var tab by remember { mutableIntStateOf(if (target == "t3") AppTabs.SETTINGS else tabs.indexOf(target).takeIf { it >= 0 } ?: AppTabs.TIMER) }
-    var t3 by remember { mutableStateOf(target == "t3") }
+    var tab by remember { mutableIntStateOf(if (f.where.open == Opened.HOME_SETTINGS) AppTabs.SETTINGS else tabs.indexOf(target).takeIf { it >= 0 } ?: AppTabs.TIMER) }
     LorTheme {
         AppShell(tab, { tab = it }, isHome = f.phone.permissions["home"] ?: true, setHome = {}) {
             when (it) {
                 AppTabs.TIMER -> LabTimer(f)
                 AppTabs.SENSORS -> LabSensors(f)
-                AppTabs.SETTINGS -> if (t3) LabT3(f) { t3 = false } else LabSettings(f) { t3 = true }
-                else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text("The dashboard: a WebView of LoR's web app, which the lab doesn't draw.", style = Type.bodySmall)
-                }
+                AppTabs.SETTINGS -> LabHomeSettings(scene)
             }
         }
     }
 }
 
-private val tabs = listOf("timer", "sensors", "settings", "dashboard")
+private val tabs = listOf("timer", "sensors", "settings")
 
 @Composable
 private fun LabTimer(f: Fixture) {
@@ -169,66 +158,21 @@ private fun LabSensors(f: Fixture) {
 }
 
 @Composable
-private fun LabSettings(f: Fixture, openT3: () -> Unit) {
+private fun LabSettings(f: Fixture) {
     val s = f.settings
     var server by remember { mutableStateOf(s.serverUrl) }
     var device by remember { mutableStateOf(s.deviceName) }
     val perms = f.phone.permissions
     SettingsTab(
         SettingsUi(server, device, s.result, liveUpdates = LiveUpdatesUi(perms["notifications"] ?: true, perms["live-updates"] ?: true), version = "(lab)"),
-        SettingsActions(server = { server = it }, device = { device = it }, openT3 = openT3),
-    )
-}
-
-/** The connection's state as the debug view's Connection card says it (the app's T3DebugScreen). */
-private fun statusLine(t3: T3): String = when (t3.status) {
-    T3Status.NOT_PAIRED -> "Not paired."
-    T3Status.STOPPED -> "Not connected."
-    T3Status.CONNECTING -> "Connecting to ${t3.server}…"
-    T3Status.LIVE -> "Live: ${t3.server}"
-    T3Status.RETRYING -> "Disconnected (${t3.error}). Retrying in 30s."
-    T3Status.REJECTED -> "The server refused this phone (${t3.error}). Pair again."
-}
-
-/** A thread's state in words (the app's `ThreadState.label`). */
-private val ThreadState.label: String
-    get() = when (this) {
-        ThreadState.WAITING_APPROVAL -> "Waiting for approval"
-        ThreadState.WAITING_ANSWER -> "Waiting for an answer"
-        ThreadState.RUNNING -> "Running"
-        ThreadState.FAILED -> "Failed"
-        ThreadState.IDLE -> "Idle"
+        SettingsActions(server = { server = it }, device = { device = it }),
+    ) {
+        var address by remember { mutableStateOf(f.t3.server) }
+        var token by remember { mutableStateOf("") }
+        var paired by remember { mutableStateOf(f.t3.status != T3Status.NOT_PAIRED) }
+        com.spadaval.lor.ui.T3PairingFields(address, token, paired, false, null,
+            { address = it }, { token = it }, { paired = true; token = "" }, {}, { paired = false })
     }
-
-@Composable
-private fun LabT3(f: Fixture, back: () -> Unit) {
-    val t3 = f.t3
-    var server by remember { mutableStateOf(t3.server) }
-    var code by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(t3.threads.firstOrNull { it.requests.isNotEmpty() }?.id) }
-    T3DebugTab(
-        T3DebugUi(
-            server = server,
-            code = code,
-            status = statusLine(t3),
-            live = t3.status == T3Status.LIVE,
-            threads = t3.threads.map { t ->
-                T3ThreadUi(t.id, t.title, t.project, t.state.label, t.lastError?.takeIf { t.state == ThreadState.FAILED }, t.requests.firstOrNull()?.let { T3RequestUi(it.id, it.kind) })
-            },
-            selected = selected,
-            projects = t3.projects,
-        ),
-        T3DebugActions(
-            back = back,
-            server = { server = it },
-            code = { code = it },
-            select = { selected = it },
-            questions = { r ->
-                Result.success(t3.questions[r.id].orEmpty().map { q -> T3QuestionUi(q.id, q.question, q.options.map { T3OptionUi(it.label) }, q.multiSelect, q.allowCustomAnswer) })
-            },
-            defaults = { "Defaults: no model set on the server, full-access." },
-        ),
-    )
 }
 
 // ---- Home settings ----
@@ -249,6 +193,7 @@ private fun LabHomeSettings(scene: LabScene) {
                     contacts = ContactsUi(on = f.phone.permissions["contacts"] ?: true),
                 ),
                 HomeSettingsActions(icon = { Placeholder(it.label) }),
+                connectionSettings = { LabSettings(f) },
             )
         }
     }

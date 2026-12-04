@@ -52,15 +52,15 @@ class DeviceWritesTest {
 
     @Test
     fun readsWhatTheTimerLeftRunning() {
-        val s = DeviceState.parse(json("timer-paused.json"))
+        val s = timerReply(json("timer-paused.json"))
         val r = s.running!!
-        assertTrue(r.paused)
+        assertTrue(r.pausedAtMs != null)
         assertEquals("Write the moving checklist", r.name)
-        assertEquals(Instant.parse("2026-11-08T07:53:45.269Z"), r.start)
+        assertEquals(Instant.parse("2026-11-08T07:53:45.269Z"), Instant.ofEpochMilli(r.startMs))
         assertEquals(listOf("Write the moving checklist"), s.recent.map { it.title })
-        assertEquals("Unlabelled", DeviceState.Running(null, null, r.start, false).name)
-        assertEquals("Mail", DeviceState.Running(null, "Mail", r.start, false).name)
+        assertEquals("Unlabelled", r.copy(intent = null, title = null).name)
+        assertEquals("Mail", r.copy(intent = null, title = "Mail").name)
         val stopped = json("timer-paused.json").put("running", JSONObject.NULL)
-        assertNull(DeviceState.parse(stopped).running)
+        assertNull(timerReply(stopped).running)
     }
 }
