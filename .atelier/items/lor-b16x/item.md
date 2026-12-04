@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-b16x
 title: 'Phase 3b-2: 3-surface launcher default LoR left panel, native quick capture, and swipe-down notification shade'
-status: in_review
+status: approved
 mission: lor-5soc
 labels:
 - reset
