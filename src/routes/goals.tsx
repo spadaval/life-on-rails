@@ -2,7 +2,7 @@
 // every project: the outcome, the last concrete change, the one next action, the hours this week.
 // Tasks under no project are a plain list, One-offs / Admin. There is no separate Tasks screen:
 // a task opens beside this one, and `q` adds one from anywhere.
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
@@ -479,6 +479,8 @@ function TaskLine({ task: t, ctx, showParent = false }: { task: GraphNode; ctx: 
 function AddTask({ parentId, label, act }: { parentId: string | null; label: string; act: Act }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
+  const [saving, setSaving] = useState(false);
+  const pending = useRef(false);
   if (!open) {
     return (
       <button className="btn btn-quiet btn-sm -ml-2 self-start" onClick={() => setOpen(true)}>
@@ -492,10 +494,17 @@ function AddTask({ parentId, label, act }: { parentId: string | null; label: str
       onSubmit={(e) => {
         e.preventDefault();
         const t = title.trim();
-        if (!t) return;
-        void act(() => saveIntentFn({ data: { type: "task", title: t, parentId, weight: 1 } }), `Added “${t}”.`).then((ok) => {
-          if (ok) setTitle("");
-        });
+        if (!t || pending.current) return;
+        pending.current = true;
+        setSaving(true);
+        void act(() => saveIntentFn({ data: { type: "task", title: t, parentId, weight: 1 } }), `Added “${t}”.`)
+          .then((ok) => {
+            if (ok) setTitle((cur) => (cur.trim() === t ? "" : cur));
+          })
+          .finally(() => {
+            pending.current = false;
+            setSaving(false);
+          });
       }}
     >
       <input
@@ -506,9 +515,9 @@ function AddTask({ parentId, label, act }: { parentId: string | null; label: str
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setTitle(""), setOpen(false))}
-        onBlur={() => !title.trim() && setOpen(false)}
+        onBlur={() => !title.trim() && !pending.current && setOpen(false)}
       />
-      <button className="btn btn-secondary btn-sm" type="submit" disabled={!title.trim()}>
+      <button className="btn btn-secondary btn-sm" type="submit" disabled={saving || !title.trim()}>
         Add
       </button>
     </form>
@@ -520,18 +529,21 @@ function AddTask({ parentId, label, act }: { parentId: string | null; label: str
  * tracked time instead, which the placeholders show.
  */
 function StepFields({ project: p, card, act, onDone }: { project: GraphNode; card: Card | undefined; act: Act; onDone?: () => void }) {
-  const [last, setLast] = useState(p.last_change_summary ?? "");
-  const [next, setNext] = useState(p.next_step_summary ?? "");
-  const changed = last.trim() !== (p.last_change_summary ?? "") || next.trim() !== (p.next_step_summary ?? "");
+  const [initial] = useState(() => ({ last: p.last_change_summary ?? "", next: p.next_step_summary ?? "" }));
+  const [last, setLast] = useState(initial.last);
+  const [next, setNext] = useState(initial.next);
+  const [lastDirty, setLastDirty] = useState(false);
+  const [nextDirty, setNextDirty] = useState(false);
+  const lastChanged = lastDirty && last.trim() !== initial.last;
+  const nextChanged = nextDirty && next.trim() !== initial.next;
+  const changed = lastChanged || nextChanged;
   const fallback = (c: { text: string; from: string } | null | undefined, none: string) => (c && c.from !== "summary" ? `${c.text} (read from its ${c.from === "time" ? "tracked time" : "tasks"})` : none);
   return (
     <form
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        const lastChanged = last.trim() !== (p.last_change_summary ?? "");
-        const nextChanged = next.trim() !== (p.next_step_summary ?? "");
-        if (!lastChanged && !nextChanged) return;
+        if (!changed) return;
         const data: { id: string; lastChange?: string; nextStep?: string } = { id: p.id };
         if (lastChanged) data.lastChange = last;
         if (nextChanged) data.nextStep = next;
@@ -542,11 +554,27 @@ function StepFields({ project: p, card, act, onDone }: { project: GraphNode; car
     >
       <label className="block text-small text-mute">
         <span className="mb-1 block">Last change</span>
-        <input className="input" value={last} onChange={(e) => setLast(e.target.value)} placeholder={fallback(card?.last_change, "What last moved, in a sentence")} />
+        <input
+          className="input"
+          value={last}
+          onChange={(e) => {
+            setLastDirty(true);
+            setLast(e.target.value);
+          }}
+          placeholder={fallback(card?.last_change, "What last moved, in a sentence")}
+        />
       </label>
       <label className="block text-small text-mute">
         <span className="mb-1 block">Next step</span>
-        <input className="input" value={next} onChange={(e) => setNext(e.target.value)} placeholder={fallback(card?.next_step, "The one thing to do next")} />
+        <input
+          className="input"
+          value={next}
+          onChange={(e) => {
+            setNextDirty(true);
+            setNext(e.target.value);
+          }}
+          placeholder={fallback(card?.next_step, "The one thing to do next")}
+        />
       </label>
       <span className="flex gap-2">
         <button className="btn btn-secondary btn-sm" type="submit" disabled={!changed}>
