@@ -5,7 +5,7 @@ import { lockBlocks, syncFill } from "../../src/server/attribution/fill.js";
 import { ingest } from "../../src/server/device.js";
 import { Refused } from "../../src/server/errors.js";
 import { createIntent } from "../../src/server/intents.js";
-import { addPlace, addRule, listApps, listRules } from "../../src/server/places.js";
+import { addPlace, addRule, deleteRule, listApps, listRules } from "../../src/server/places.js";
 import { getToday } from "../../src/server/today.js";
 import { uuidv7 } from "../../src/shared/ids.js";
 import { dbDescribe } from "./helpers.js";
@@ -156,5 +156,13 @@ dbDescribe("phone and place fill", () => {
       SELECT b.id, i.title FROM time_block b LEFT JOIN intent i ON i.id = b.intent_id WHERE b.id IN (${p1}, ${p2})`;
     expect(placeBlocks.find((r) => r.id === p1)?.title).toBe("Project B");
     expect(placeBlocks.find((r) => r.id === p2)?.title).toBe("Owner Pick");
+
+    // 4. Deleting a rule clears uncommitted guesses of any age (including >14 days old) while preserving explicit owner choices.
+    const activeAppRule = (await listRules(sql)).find((r) => r.app === "pkg.editor")!;
+    await deleteRule(sql, activeAppRule.id);
+    const afterDelete = await lane();
+    expect(afterDelete.find((b) => b.id === initial[0]!.id)?.intent).toBeNull();
+    expect(afterDelete.find((b) => b.id === initial[1]!.id)?.intent).toBeNull();
+    expect(afterDelete.find((b) => b.id === initial[2]!.id)?.intent).toBe("Owner Pick");
   });
 });

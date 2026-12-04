@@ -117,8 +117,10 @@ export async function deleteRule(db: Sql, id: string): Promise<{ deleted: boolea
   const deleted = await db.begin(async (tx) => {
     await lockBlocks(tx);
     const { from, to } = relabelWindow();
+    // Clear uncommitted guesses of any age before deleting the rule so ON DELETE SET NULL
+    // never turns older rule guesses into permanent owner labels; explicit owner labels have rule_id IS NULL.
     await tx`UPDATE time_block SET intent_id = NULL, rule_id = NULL, updated_at = now()
-      WHERE NOT committed AND rule_id = ${id} AND t_start >= ${from} AND t_start < ${to}`;
+      WHERE NOT committed AND rule_id = ${id}`;
     const rows = await tx`DELETE FROM attribution_rule WHERE id = ${id} RETURNING id`;
     if (rows.length > 0) await syncFill(tx, from, to);
     return rows.length > 0;
