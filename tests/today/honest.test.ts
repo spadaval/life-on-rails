@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { weekHoursLabel } from "../../src/components/format.js";
 import { callsLine, evidenceKindFor, messagesLine, movementLine } from "../../src/server/habitEvidence.js";
 import { type BreakdownBlock, type TodayView, dayBreakdown, renderToday } from "../../src/server/today.js";
 
@@ -88,6 +89,20 @@ describe("what was sensed, as a line", () => {
     expect(callsLine(calls, null, tz).line).toBe("2 calls this week · Amma 42m Wed, Priya 5m Tue");
     expect(messagesLine({ sent: 34, people: ["Neha", "Arjun", "Priya", "Lena", "Sam"], last: null }, tz).line).toBe("34 messages sent to 5 people this week · Neha, Arjun, Priya and 2 more");
     expect(messagesLine({ sent: 1, people: ["Neha"], last: null }, tz).line).toBe("1 message sent to 1 person this week · Neha");
+    expect(messagesLine({ sent: 2, people: [], unnamed: 2, last: null }, tz).line).toBe("2 messages sent to 2 chats this week");
+    expect(messagesLine({ sent: 3, people: ["Neha"], unnamed: 2, last: null }, tz).line).toBe("3 messages sent to 3 chats this week · Neha and 2 unnamed");
+  });
+});
+
+describe("weekly hours display", () => {
+  it("reserves No data yet for zero time and keeps short positive commitments positive", () => {
+    expect(weekHoursLabel(0, null)).toBe("No data yet");
+    expect(weekHoursLabel(0, 5)).toBe("No data yet · 5h a week");
+    expect(weekHoursLabel(60 / 3600, null)).toBe("<0.1h");
+    expect(weekHoursLabel(60 / 3600, 5)).toBe("<0.1 / 5h");
+    expect(weekHoursLabel(10 / 3600, null)).toBe("<0.1h");
+    expect(weekHoursLabel(10 / 3600, 5)).toBe("<0.1 / 5h");
+    expect(weekHoursLabel(0.5, 5)).toBe("0.5 / 5h");
   });
 });
 

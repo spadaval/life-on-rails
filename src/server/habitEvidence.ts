@@ -78,16 +78,23 @@ export function callsLine(calls: CallFact[], last: Date | null, tz: string): { l
 
 export interface MessageFacts {
   sent: number;
-  /** The one-to-one conversations messages went to, the busiest first. */
+  /** The resolved one-to-one recipients messages went to, the busiest first. */
   people: string[];
+  /** Distinct direct chats whose recipient could not be resolved (e.g. unmapped WhatsApp @lid). */
+  unnamed?: number;
   last: Date | null;
 }
 
 export function messagesLine(f: MessageFacts, tz: string): { line: string; seen: boolean } {
   if (f.sent === 0) return { line: f.last ? `No sent messages recorded this week. The last was on ${dayMonth(f.last, tz)}.` : "No data yet", seen: false };
-  const more = f.people.length - 3;
+  const unnamed = f.unnamed ?? 0;
+  const total = f.people.length + unnamed;
+  const target = unnamed > 0 ? plural(total, "chat") : plural(total, "person").replace("persons", "people");
+  const shown = f.people.slice(0, 3);
+  const rest = total - shown.length;
+  const tail = shown.length > 0 ? ` · ${shown.join(", ")}${rest > 0 ? ` and ${rest} ${shown.length === f.people.length ? "unnamed" : "more"}` : ""}` : "";
   return {
-    line: `${plural(f.sent, "message")} sent to ${plural(f.people.length, "person").replace("persons", "people")} this week · ${f.people.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}`,
+    line: `${plural(f.sent, "message")} sent to ${target} this week${tail}`,
     seen: true,
   };
 }
@@ -134,14 +141,16 @@ async function calls(db: Tx, from: Date, now: Date): Promise<{ calls: CallFact[]
 const SENT = (db: Tx) => db`o.kind IN ('sms', 'whatsapp') AND o.payload->>'direction' = 'out' AND coalesce(o.payload->>'group', 'false') <> 'true'`;
 
 async function messages(db: Tx, from: Date, now: Date): Promise<MessageFacts> {
-  const rows = await db<{ name: string; n: number }[]>`
-    SELECT coalesce(max(who.name), max(o.payload->>'chat_name'), max(o.title), 'someone') AS name, count(*)::int AS n
+  const rows = await db<{ name: string | null; n: number }[]>`
+    SELECT coalesce(max(who.name), max(o.payload->>'chat_name'), max(o.title)) AS name, count(*)::int AS n
     FROM observation o ${WHO(db)}
     WHERE ${SENT(db)} AND o.t_start >= ${from} AND o.t_start <= ${now}
-    GROUP BY coalesce(o.parties[1], o.title, '')
-    ORDER BY n DESC, name`;
+    GROUP BY coalesce(o.parties[1], nullif(o.payload->>'chat', ''), nullif(o.title, ''), o.id::text)
+    ORDER BY n DESC, name NULLS LAST`;
   const last = rows.length === 0 ? (await db<{ at: Date | null }[]>`SELECT max(o.t_start) AS at FROM observation o WHERE ${SENT(db)} AND o.t_start <= ${now}`)[0]?.at ?? null : null;
-  return { sent: rows.reduce((a, r) => a + r.n, 0), people: rows.map((r) => r.name), last };
+  const people = rows.filter((r): r is { name: string; n: number } => r.name !== null).map((r) => r.name);
+  const unnamed = rows.length - people.length;
+  return { sent: rows.reduce((a, r) => a + r.n, 0), people, unnamed, last };
 }
 
 /** The active habits, each with what was sensed toward it in the last seven local days. */

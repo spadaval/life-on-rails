@@ -452,9 +452,10 @@ const flows = {
     await headStart.click();
     await picker.waitFor();
     expect((await picker.getAttribute("role")) === "dialog" && /Start the timer/i.test(await picker.innerText()), "Start timer to open the picker as a dialog", await picker.innerText());
+    const search = picker.locator('input[placeholder="Search goals, projects, habits, tasks…"]');
+    await search.waitFor();
     const categories = await picker.locator("[data-category]").allInnerTexts();
     expect(JSON.stringify(categories.map((c) => c.trim().toLowerCase())) === JSON.stringify(["work", "sleep", "leisure", "admin"]), "the picker to offer Work, Sleep, Leisure and Admin as what is not a goal", categories);
-    const search = picker.locator('input[placeholder="Search goals, projects, habits, tasks…"]');
     expect(await search.evaluate((el) => el === document.activeElement), "the picker's search focused when it opens");
     await titleBox.fill("Writing the spec");
     await search.fill("ship");

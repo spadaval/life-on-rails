@@ -83,6 +83,48 @@ dbDescribe("non-goal categories", () => {
     graph = await getGraph(sql, at(12));
     expect((await lastTouched(sql, graph, [goal.id], at(12))).get(goal.id)).toBe(at(10).toISOString());
   });
+
+  it("a linked habit completion or metric entry updates last touched without changing weekly hours", async () => {
+    const goal = await createIntent(sql, { type: "goal", title: "Health" }, ui);
+    const habit = await createIntent(sql, { type: "habit", title: "Walk or work out" }, ui);
+    const metric = await createIntent(sql, { type: "metric", title: "Weight" }, ui);
+    await linkIntents(sql, { fromId: habit.id, toId: goal.id, kind: "measures" }, ui);
+    await linkIntents(sql, { fromId: metric.id, toId: goal.id, kind: "measures" }, ui);
+
+    await startManualBlock(sql, { intentId: goal.id }, ui, at(9));
+    await stopRunningBlock(sql, ui, at(9, 30));
+    let graph = await getGraph(sql, at(12));
+    expect(graph.nodes.find((n) => n.id === goal.id)!.week_hours).toBe(0.5);
+    expect((await lastTouched(sql, graph, [goal.id], at(12))).get(goal.id)).toBe(at(9, 30).toISOString());
+
+    await sql`INSERT INTO commitment (id, kind, intent_id, t, via) VALUES (gen_random_uuid(), 'habit_completion', ${habit.id}, ${at(11)}, 'ui')`;
+    graph = await getGraph(sql, at(12));
+    expect(graph.nodes.find((n) => n.id === goal.id)!.week_hours).toBe(0.5);
+    expect((await lastTouched(sql, graph, [goal.id], at(12))).get(goal.id)).toBe(at(11).toISOString());
+
+    await sql`INSERT INTO commitment (id, kind, intent_id, t, value, via) VALUES (gen_random_uuid(), 'metric_value', ${metric.id}, ${at(11, 45)}, 72, 'ui')`;
+    graph = await getGraph(sql, at(12));
+    expect(graph.nodes.find((n) => n.id === goal.id)!.week_hours).toBe(0.5);
+    expect((await lastTouched(sql, graph, [goal.id], at(12))).get(goal.id)).toBe(at(11, 45).toISOString());
+  });
+
+  it("a 60-second timer and a ten-second slice crossing the week boundary both stay positive while an empty week is zero", async () => {
+    const shortGoal = await createIntent(sql, { type: "goal", title: "Short" }, ui);
+    const edgeGoal = await createIntent(sql, { type: "goal", title: "Edge" }, ui);
+    const emptyGoal = await createIntent(sql, { type: "goal", title: "Empty" }, ui);
+
+    await startManualBlock(sql, { intentId: shortGoal.id }, ui, at(10, 0));
+    await stopRunningBlock(sql, ui, at(10, 1));
+    // Window for Wed 2026-10-14 opens at 00:00 Thu 2026-10-08 PDT (07:00 UTC).
+    const winStart = at(0, 0, 8);
+    await sql`INSERT INTO commitment (id, kind, intent_id, t, t_end, via)
+      VALUES (gen_random_uuid(), 'time_spent', ${edgeGoal.id}, ${new Date(winStart.getTime() - 50_000)}, ${new Date(winStart.getTime() + 10_000)}, 'ui')`;
+
+    const graph = await getGraph(sql, at(12));
+    expect(graph.nodes.find((n) => n.id === shortGoal.id)!.week_hours).toBeGreaterThan(0);
+    expect(graph.nodes.find((n) => n.id === edgeGoal.id)!.week_hours).toBeGreaterThan(0);
+    expect(graph.nodes.find((n) => n.id === emptyGoal.id)!.week_hours).toBe(0);
+  });
 });
 
 dbDescribe("habits on Today", () => {
@@ -132,5 +174,19 @@ dbDescribe("habits on Today", () => {
     const rows = await habitRows(sql, at(12));
     expect(rows.find((r) => r.title === "Walk or work out")!.evidence).toEqual({ kind: "movement", line: "No steps reported this week. The last count came on 2 Oct.", seen: false });
     expect(rows.find((r) => r.title === "Call home")!.evidence).toEqual({ kind: "calls", line: "No data yet", seen: false });
+  });
+
+  it("counts distinct unmapped WhatsApp @lid direct chats separately while still deduplicating known recipients", async () => {
+    await createIntent(sql, { type: "habit", title: "Message a friend" }, ui);
+    await obs(at(9, 0, 13), { kind: "whatsapp", direction: "out", chat: "111111@lid", group: false, chat_name: null, phone: null, text: "first" }, null);
+    await obs(at(9, 5, 13), { kind: "whatsapp", direction: "out", chat: "222222@lid", group: false, chat_name: null, phone: null, text: "second" }, null);
+    const onlyUnnamed = await habitRows(sql, at(12));
+    expect(onlyUnnamed[0]!.evidence).toEqual({ kind: "messages", line: "2 messages sent to 2 chats this week", seen: true });
+
+    // Known recipient across SMS + WhatsApp still counts as one alongside the two unnamed chats.
+    await obs(at(10, 0, 13), { kind: "whatsapp", direction: "out", chat: "14155550102@s.whatsapp.net", phone: "+14155550102", group: false, chat_name: "Neha", text: "hi" }, "Neha");
+    await obs(at(10, 5, 13), { kind: "sms", direction: "out", phone: "+14155550102", text: "also" }, "+14155550102");
+    const mixed = await habitRows(sql, at(12));
+    expect(mixed[0]!.evidence).toEqual({ kind: "messages", line: "4 messages sent to 3 chats this week · Neha and 2 unnamed", seen: true });
   });
 });

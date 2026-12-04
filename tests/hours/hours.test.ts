@@ -51,6 +51,16 @@ describe("hoursByIntent", () => {
   it("is zero, not missing, for an intent with no committed time", () => {
     expect(hoursByIntent(["g"], [], [], 0, h).get("g")).toBe(0);
   });
+
+  it("keeps short positive commitments above zero, including a ten-second slice across the window start", () => {
+    const s = 1000;
+    const oneMinute = hoursByIntent(["g"], [], [{ intentId: "g", t: h, tEnd: h + 60 * s }], 0, 24 * h).get("g")!;
+    const tenSecondsIn = hoursByIntent(["g"], [], [{ intentId: "g", t: 10 * h - 50 * s, tEnd: 10 * h + 10 * s }], 10 * h, 24 * h).get("g")!;
+    expect(oneMinute).toBeGreaterThan(0);
+    expect(oneMinute).toBeCloseTo(1 / 60, 6);
+    expect(tenSecondsIn).toBeGreaterThan(0);
+    expect(tenSecondsIn).toBeCloseTo(10 / 3600, 6);
+  });
 });
 
 describe("weekWindow", () => {

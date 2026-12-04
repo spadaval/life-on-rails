@@ -3,7 +3,7 @@ import { Link, createFileRoute, useRouter, useRouterState } from "@tanstack/reac
 import { z } from "zod";
 import { DayArc } from "../components/DayArc.js";
 import { useNow } from "../components/clock.js";
-import { ago, duration, shortDate, splitBrief } from "../components/format.js";
+import { ago, duration, shortDate, splitBrief, weekHoursLabel } from "../components/format.js";
 import { localTimeOnDay } from "../shared/localTime.js";
 import { TaskCheck } from "../components/IntentEditor.js";
 import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
@@ -568,7 +568,7 @@ function Goals({ goals, now }: { goals: Data["goals"]; now: number }) {
                 {g.title}
               </Link>
               <span className={`text-right text-small whitespace-nowrap ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
-                {g.hours > 0 ? (g.target ? `${round1(g.hours)} / ${round1(g.target)}h` : `${round1(g.hours)}h`) : g.target ? `No data yet · ${round1(g.target)}h a week` : "No data yet"}
+                {weekHoursLabel(g.hours, g.target)}
               </span>
             </div>
             <div className="mt-1 grid grid-cols-[1fr_auto] items-center gap-3">
@@ -639,8 +639,6 @@ function Habits({ habits, busy, act }: { habits: Data["today"]["habits"]; busy: 
     </Panel>
   );
 }
-
-const round1 = (n: number) => String(Math.round(n * 10) / 10);
 
 const SOURCE: Record<string, string> = { android: "phone", gmail: "mail", calendar: "calendar", agent: "agent", manual: "you", google_tasks: "tasks", system: "system" };
 

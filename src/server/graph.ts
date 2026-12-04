@@ -53,15 +53,16 @@ export async function getGraph(db: Tx, now = clockNow()): Promise<Graph> {
 }
 
 /**
- * When each of the given intents was last touched: the latest committed time or finished task on it or on
- * anything that counts toward it. An intent nothing was recorded for is left out.
+ * When each of the given intents was last touched: the latest commitment (committed time, finished task,
+ * logged habit, or metric entry) on it or on anything that counts toward it. An intent nothing was recorded
+ * for is left out.
  */
 export async function lastTouched(db: Tx, graph: Graph, ids: string[], now = clockNow()): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (ids.length === 0) return out;
   const rows = await db<{ intent_id: string; t: Date }[]>`
     SELECT intent_id, max(coalesce(t_end, t)) AS t FROM commitment
-    WHERE kind IN ('time_spent', 'task_done') AND coalesce(t_end, t) <= ${now} GROUP BY intent_id`;
+    WHERE kind IN ('time_spent', 'task_done', 'habit_completion', 'metric_value') AND coalesce(t_end, t) <= ${now} GROUP BY intent_id`;
   const at = new Map(rows.map((r) => [r.intent_id, r.t.toISOString()]));
   const edges = graph.links.map((l) => ({ fromId: l.from_id, toId: l.to_id, kind: l.kind }));
   for (const id of ids) {
@@ -227,7 +228,9 @@ export async function doneTodayTasks(db: Tx, nodes: GraphNode[], date: Ymd): Pro
 
 /** Hours this week as a fact, against the target when there is one. Nothing says how the owner should feel about it. */
 export function weekLine(n: GraphNode): string {
-  return n.weekly_hour_target ? `${n.week_hours}/${n.weekly_hour_target}h this week` : `${n.week_hours}h this week`;
+  const rounded = Math.round(n.week_hours * 100) / 100;
+  const h = n.week_hours > 0 ? (rounded > 0 ? String(rounded) : "<0.01") : "0";
+  return n.weekly_hour_target ? `${h}/${n.weekly_hour_target}h this week` : `${h}h this week`;
 }
 
 export function taskLine(n: GraphNode): string {

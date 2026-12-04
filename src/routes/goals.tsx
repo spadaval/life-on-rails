@@ -7,7 +7,7 @@ import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-r
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
 import { type GraphNode, IntentEditor, TaskCheck, numOrNull, parentChoices } from "../components/IntentEditor.js";
-import { dueLabel, shortDate } from "../components/format.js";
+import { dueLabel, shortDate, weekHoursLabel } from "../components/format.js";
 import { byRef } from "../components/links.js";
 import { typing } from "../components/QuickAdd.js";
 import { TaskPanel } from "../components/TaskPanel.js";
@@ -52,8 +52,8 @@ const overBy = (hours: number, target: number | null) => (target && hours - targ
  */
 const weekHours = (hours: number, target: number | null): string =>
   hours > 0
-    ? target ? `${round1(hours)} / ${round1(target)}h this week${overBy(hours, target)}` : `${round1(hours)}h this week`
-    : target ? `No data yet · ${round1(target)}h a week` : "No data yet";
+    ? `${weekHoursLabel(hours, target, " this week")}${overBy(hours, target)}`
+    : weekHoursLabel(hours, target);
 
 /** Tasks by due date, undated last, then by title. */
 const byDue = (a: GraphNode, b: GraphNode) => (a.due_local ?? "9999").localeCompare(b.due_local ?? "9999") || a.title.localeCompare(b.title);
