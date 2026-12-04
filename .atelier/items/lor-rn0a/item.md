@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-rn0a
 title: 'Phase 2a: Unified Goals & Projects workspace merging /tasks into /goals around Project Cards and One-offs/Admin'
-status: changes_requested
+status: in_review
 mission: lor-5soc
 labels:
 - reset
@@ -72,3 +72,17 @@ Out: Today screen redesign (`lor-syp7`), Notes StarMap graph view (kept untouche
 - `pnpm test:db`: 19 files, 163 tests pass (3 new in `tests/db/projectCards.test.ts`).
 - verify-lor on `:3857`: `screen goals` 41 checks ok, `screen today` 65 ok, `screen people`, `screen notes` and `screen clock` ok, no browser errors. Evidence in `/tmp/lor-verify/t3-102a4cf2-f9874593fc71c900/` (`goals/`, `today/`, `demo/goals.png` on the demo set, `redirect/tasks.png`).
 
+
+### Round 2 fixes (lead takeover for 4 findings from 1-3lqw.md)
+- 1-3lqw.1: `getProjectCards` selects only `status === "active"` tasks for the `next_step` fallback while keeping waiting tasks in `card.tasks`.
+- 1-3lqw.2: `completeNextStep` accepts `expectedText` and performs a single conditional SQL update refusing stale clicks; `goals.tsx` passes `next.text`.
+- 1-3lqw.3: `updateIntent` preserves omitted summary columns in SQL (`CASE WHEN`) and `StepFields` submits only edited fields.
+- 1-3lqw.4: `act` returns `Promise<boolean>` so `StepFields` stays open and `AddTask` keeps its draft when a save/add fails.
+- Verified `pnpm typecheck` and `pnpm test:db tests/db/projectCards.test.ts` (4/4 passing).
+
+### Responses
+
+1-3lqw.1: fixed in 2f729a40
+1-3lqw.2: fixed in 2f729a40
+1-3lqw.3: fixed in 2f729a40
+1-3lqw.4: fixed in 2f729a40
