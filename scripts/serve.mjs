@@ -2,14 +2,21 @@
 // Production entry: the only thing that listens and the only thing that starts
 // the scheduler. Run by lor-web.service as `node scripts/serve.mjs`.
 //
-// Two listeners, one process:
+// The listeners, one process. Who may use the off-box ones is src/server/access.ts.
 //   LOR_BIND:LOR_PORT        everything, no identity check. On-box use only.
-//   127.0.0.1:LOR_SERVE_PORT UI and /ingest for the owner's other devices,
+//   127.0.0.1:LOR_SERVE_PORT UI and /device/ for the owner's other devices,
 //                            published by `tailscale serve`. Every request must
 //                            carry the owner's Tailscale login. /api/ is not routed.
-//   Both serve LOR_LAB_DIR read-only at /lab/ when it is set (scripts/lab/serve.mjs).
+//   127.0.0.1:LOR_CF_PORT    the same, published by `cloudflared`, when
+//                            LOR_CF_ACCESS_TEAM and LOR_CF_ACCESS_AUD are set. Every
+//                            request must carry a Cloudflare Access token: the
+//                            owner's, or the phone's Service Token (/device/ only).
+//   Those three serve LOR_LAB_DIR read-only at /lab/ when it is set (scripts/lab/serve.mjs).
+//   Neither proxied listener takes the WhatsApp backup upload.
 //   LOR_TRMNL_BIND:LOR_TRMNL_PORT  the TRMNL X on the home network, when set: only
 //                            the firmware's three calls and its image, keyed.
+//   LOR_LAN_BACKUP_BIND:LOR_LAN_BACKUP_PORT  the phone on the home network, when
+//                            set: only the WhatsApp backup upload, signed.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -17,6 +24,8 @@ import { fileURLToPath } from "node:url";
 import { serve } from "srvx";
 import { serveStatic } from "srvx/static";
 import { labStatic } from "./lab/serve.mjs";
+// TypeScript, loaded as it is: Node strips the types (22.18 and later).
+import { accessVerifier, cloudflareGate, lanBackup, tailscaleGate } from "../src/server/access.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envFile = process.env.LOR_ENV_FILE ?? path.join(homedir(), ".config/life-on-rails/env");
@@ -61,15 +70,42 @@ const apiFromLoopbackOnly = (request, next) => {
 serve({ hostname, port, fetch, middleware: [apiFromLoopbackOnly, lab, assets], silent: true, gracefulShutdown: false });
 console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", msg: "listening", hostname, port }));
 
+const say = (level, msg, extra) => console.log(JSON.stringify({ ts: new Date().toISOString(), level, msg, ...extra }));
+
 if (owner) {
-  const ownerOnly = (request, next) => {
-    const login = (request.headers.get("tailscale-user-login") || "").trim().toLowerCase();
-    if (login !== owner) return new Response("forbidden\n", { status: 403 });
-    if (new URL(request.url).pathname.startsWith("/api/")) return new Response("not found\n", { status: 404 });
-    return next();
-  };
-  serve({ hostname: "127.0.0.1", port: servePort, fetch, middleware: [ownerOnly, lab, assets], silent: true, gracefulShutdown: false });
-  console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", msg: "listening (owner only)", hostname: "127.0.0.1", port: servePort }));
+  serve({ hostname: "127.0.0.1", port: servePort, fetch, middleware: [tailscaleGate(owner), lab, assets], silent: true, gracefulShutdown: false });
+  say("info", "listening (owner only)", { hostname: "127.0.0.1", port: servePort });
+}
+
+// cloudflared's own listener, so a request can never choose which proof of
+// identity is checked: this port reads Cloudflare Access's token and nothing else.
+const cfTeam = (process.env.LOR_CF_ACCESS_TEAM || "").trim().toLowerCase();
+const cfAud = (process.env.LOR_CF_ACCESS_AUD || "").trim();
+if (cfTeam && cfAud) {
+  const cfPort = Number(process.env.LOR_CF_PORT || 3851);
+  try {
+    const { verify } = accessVerifier({ team: cfTeam, aud: cfAud });
+    const gate = cloudflareGate({ verify, owner, serviceId: (process.env.LOR_CF_ACCESS_SERVICE_ID || "").trim() });
+    serve({ hostname: "127.0.0.1", port: cfPort, fetch, middleware: [gate, lab, assets], silent: true, gracefulShutdown: false });
+    say("info", "listening (cloudflare access)", { hostname: "127.0.0.1", port: cfPort });
+  } catch (err) {
+    say("error", "cloudflare listener not started", { err: String(err?.message ?? err) });
+  }
+}
+
+// The phone's nightly WhatsApp backup, on the home network only: it is too big
+// for Cloudflare's 100 MB limit and has no business on cellular. Without a
+// token (or with a short one) the listener does not bind.
+const lanBind = (process.env.LOR_LAN_BACKUP_BIND || "").trim();
+if (lanBind) {
+  const lanPort = Number(process.env.LOR_LAN_BACKUP_PORT || 3850);
+  try {
+    const lanFetch = lanBackup({ token: (process.env.LOR_LAN_BACKUP_TOKEN || "").trim(), forward: fetch });
+    serve({ hostname: lanBind, port: lanPort, fetch: lanFetch, silent: true, gracefulShutdown: false });
+    say("info", "listening (lan backup)", { hostname: lanBind, port: lanPort });
+  } catch (err) {
+    say("error", "lan backup listener not started", { err: String(err?.message ?? err) });
+  }
 }
 
 // The wall display cannot join the tailnet. Its firmware calls /api/setup,
