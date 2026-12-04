@@ -82,7 +82,7 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
 
     /**
      * Holds what this screen shows while it is started: LoR's reader, with `/device/tasks` and
-     * `/device/people` too when [lists] (the `lor` panel), and the T3 connection when [t3].
+     * `/device/people` too when [lists] (the agent page and the `lor` panel), and the T3 connection when [t3].
      */
     suspend fun whileVisible(t3: Boolean = true, lists: Boolean = false) {
         release?.cancel()
@@ -112,6 +112,21 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
 
     /** Reads LoR now instead of at the next minute. */
     fun retry() = reads.retry()
+
+    fun capture(kind: CaptureKind, text: String, done: (String?) -> Unit) {
+        (context.applicationContext as LorApp).scope.launch {
+            try {
+                withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).capture(kind.wire, text, prefs.deviceName) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                done(LorClient.describe(e))
+                return@launch
+            }
+            reads.refresh()
+            done(null)
+        }
+    }
 
     /** The intents timed most recently (`GET /device/state`'s `recent`), for the timer's Start menu. Throws when LoR can't be read. */
     suspend fun recentIntents(): List<TimerIntent> =

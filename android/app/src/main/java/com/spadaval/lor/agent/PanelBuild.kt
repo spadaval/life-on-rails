@@ -109,6 +109,7 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
             readThread = { thread, live -> threadRead(model.connection, thread, live) },
             editReply = { id, text -> Replies.edit(id, text) },
             sendReply = { id -> Replies.send(work, model.connection, id) },
+            capture = model::capture,
             quickSend = { QuickSend.open(context, QuickSend.From.AGENT) },
             pair = pairCalls(context, model.connection, scope),
             tab = { LorPanelState.tab = it },

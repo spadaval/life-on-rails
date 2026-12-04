@@ -123,12 +123,14 @@ fun AgentPage(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
         Row(Modifier.fillMaxSize().imePadding()) {
             Box(if (wide) Modifier.width(leftWidth).fillMaxHeight() else Modifier.fillMaxSize()) {
                 ScrollColumn(scroll, Modifier.fillMaxWidth(), bottom = 120.dp, grid) {
+                    CaptureButton(on)
+                    NeedsYou(ui, on, choose = choose, chosen = shown?.id)
                     Today(ui.lor, on)
+                    com.spadaval.lor.lor.DueSoon(ui.lor, on, "Next actions")
                     ui.notice?.let { Text(it, style = SmallText.copy(color = com.spadaval.lor.ui.Bad), modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) }
                     if (!t3.paired) PairCard(t3, on.pair, Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
                     else T3State(t3)
                     Running(ui, on, choose = choose, chosen = shown?.id)
-                    NeedsYou(ui, on, choose = choose, chosen = shown?.id)
                     if (wide) Threads(ThreadChoice.others(t3.threads, cards), shown?.id, ui.lor, choose!!)
                 }
                 // At the column's bottom-end corner (6.8: it floated mid-screen on the Fold), and

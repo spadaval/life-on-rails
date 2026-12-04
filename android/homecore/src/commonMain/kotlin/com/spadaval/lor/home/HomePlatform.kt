@@ -41,6 +41,8 @@ import kotlin.time.Instant
 
 /** What home draws with that only the platform has, and what its presses do there. */
 interface HomePlatform : HomeActions {
+    fun openNotificationShade() {}
+
     // ---- Icons ----
 
     /** [app]'s icon at [size]: the app's own, or its pack's, on the phone; a placeholder in the lab. */

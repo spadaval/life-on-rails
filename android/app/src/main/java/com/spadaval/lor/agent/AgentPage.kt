@@ -18,7 +18,7 @@ import androidx.lifecycle.repeatOnLifecycle
 
 @Composable
 fun AgentPage() {
-    val model = rememberAgentModel(t3 = true)
+    val model = rememberAgentModel(t3 = true, lists = true)
     AgentPage(panelUi(model), rememberPanelActions(model), HomeGrid)
 }
 
