@@ -108,6 +108,7 @@ class LiveUpdates private constructor(private val context: Context) {
             turn.chip?.let { b.setShortCriticalText(it) }
         }
         env?.let { open(turn.threadId, it) }?.let { b.setContentIntent(it) }
+        ApprovalReceiver.addActions(context, b, turn.approval)
         return b.build()
     }
 

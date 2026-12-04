@@ -1,5 +1,6 @@
 package com.spadaval.lor.live
 
+import com.spadaval.lor.t3.PendingRequest
 import com.spadaval.lor.t3.T3Thread
 import com.spadaval.lor.t3.ThreadState
 import java.time.OffsetDateTime
@@ -14,6 +15,7 @@ data class LiveTurn(
     val chip: String?,
     /** When the run started, in epoch ms, for the notification's time; null when the shell didn't say. */
     val startedAtMs: Long?,
+    val approval: PendingRequest?,
 )
 
 /**
@@ -35,7 +37,8 @@ object LiveTurns {
             ThreadState.WAITING_ANSWER -> "Waiting for your answer" to "Answer"
             ThreadState.FAILED, ThreadState.IDLE -> return@mapNotNull null
         }
-        LiveTurn(t.id, t.title.ifBlank { "T3 thread" }, "${t.projectTitle} · $doing", chip, epochMs(t.runStartedAt))
+        val approval = t.requests.firstOrNull { !it.isQuestion && (t.runLive || it.threadId != t.id) }
+        LiveTurn(t.id, t.title.ifBlank { "T3 thread" }, "${t.projectTitle} · $doing", chip, epochMs(t.runStartedAt), approval)
     }
 
     private fun epochMs(iso: String?): Long? = iso?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }

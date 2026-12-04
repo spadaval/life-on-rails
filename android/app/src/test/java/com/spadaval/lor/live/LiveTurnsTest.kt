@@ -30,6 +30,7 @@ class LiveTurnsTest {
         assertEquals(listOf("launcher · Running", "launcher · Waiting for your approval", "launcher · Waiting for your answer"), turns.map { it.text })
         // The chip names only what needs Sumeet, in a word short enough for the 96 dp chip.
         assertEquals(listOf(null, "Approve", "Answer"), turns.map { it.chip })
+        assertEquals(listOf(null, PendingRequest("approval", "a1", "command"), null), turns.map { it.approval })
         assertTrue(turns.mapNotNull { it.chip }.all { it.length <= 7 })
         assertEquals(1793908800000L, turns.first().startedAtMs)
     }

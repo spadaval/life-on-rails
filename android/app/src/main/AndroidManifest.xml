@@ -177,5 +177,6 @@
                 android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="false" />
         </service>
+        <receiver android:name=".live.ApprovalReceiver" android:exported="false" />
     </application>
 </manifest>
