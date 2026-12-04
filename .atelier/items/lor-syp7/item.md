@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-syp7
 title: 'Phase 2b: Honest Today with plain weekly hours, non-goal categories, passive habit evidence, and unified manual timer'
-status: open
+status: building
 mission: lor-5soc
 labels:
 - reset
@@ -12,7 +12,8 @@ labels:
 priority: high
 blocked_by:
 - lor-00gq
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3A5850e218-07e6-4264-b492-e47a9fb2addc
 ready: null
 trivial: null
 caused_by: null
