@@ -1,8 +1,8 @@
 # Settled Shaping Brief: Life on Rails Reset
 
-**Date:** 2026-12-03  
-**Mode:** `/shape light` (plain-text causal map)  
-**Scope:** Full-system reset across connectivity, web dashboard (Tasks/Goals/Today/People/Notes), Android app & launcher, memory/skill/nightly agent loop, wall display, and dead-weight pruning.  
+**Date:** 2026-12-03
+**Mode:** `/shape light` (plain-text causal map)
+**Scope:** Full-system reset across connectivity, web dashboard (Tasks/Goals/Today/People/Notes), Android app & launcher, memory/skill/nightly agent loop, wall display, and dead-weight pruning.
 **Related:** [tasks-redesign-brief.md](../design/tasks-redesign-brief.md), [making-lor-useful.md](../making-lor-useful.md), [v2-product-engineering-spec.md](../v2-product-engineering-spec.md).
 
 ---
