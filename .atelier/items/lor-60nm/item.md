@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: lor-60nm
-title: 'Live cutover: configure Cloudflare Tunnel/Access credentials and install on Sumeet''s Fold'
+title: 'Live cutover (Phase 1): configure Cloudflare Tunnel/Access, LAN backup env, and Fold connectivity build'
 status: open
 mission: lor-5soc
 labels:
@@ -12,7 +12,6 @@ priority: high
 blocked_by:
 - lor-j3py
 - lor-8lf8
-- lor-0mxp
 implementers: []
 ready: null
 trivial: null
@@ -22,15 +21,15 @@ created_at: 2026-12-04T05:04:00.913105835Z
 
 ## Goal
 
-Complete the human-gated live cutover for the Life on Rails reset: configure the Cloudflare Tunnel hostname, Cloudflare Access Google SSO app + Android Service Token, and LAN WhatsApp backup token in `~/.config/life-on-rails/env`, deploy `lor-web`, and install the unified Android build on Sumeet's Fold once approved.
+Complete the Phase 1 human-gated connectivity cutover as soon as `lor-j3py` and `lor-8lf8` merge, so Sumeet's phone resumes live sync and LAN-only WhatsApp backups before Phases 2–3 run.
 
 ## Done when
 
-- [ ] Cloudflare Tunnel routes the LoR hostname to `127.0.0.1:3848` with Cloudflare Access (Google SSO for web, Service Token for Android `/device/*`).
-- [ ] `~/.config/life-on-rails/env` has `LOR_CF_ACCESS_*` and `LOR_LAN_BACKUP_*` configured and `lor-web` is rebuilt and restarted.
-- [ ] Sumeet approves and installs the unified Android build on his real Fold and confirms sync, left panel, and LAN-only WhatsApp backup work with his work VPN active.
+- [ ] Cloudflare Tunnel routes the LoR hostname to `127.0.0.1:3851` with Cloudflare Access (Google SSO for web, Service Token for Android `/device/*` and `/ingest`).
+- [ ] `~/.config/life-on-rails/env` has `LOR_CF_ACCESS_TEAM`, `LOR_CF_ACCESS_AUD`, `LOR_CF_ACCESS_SERVICE_ID`, `LOR_LAN_BACKUP_BIND`, `LOR_LAN_BACKUP_TOKEN`, and `LOR_LAN_BACKUP_SERVER_ID` configured, and `lor-web` is rebuilt and restarted (`pnpm build && systemctl --user restart lor-web`).
+- [ ] Sumeet installs the `lor-8lf8` build on his Fold, enters the Cloudflare Service Token + LAN backup URL/token/server_id on Settings, and confirms phone sync and home-Wi-Fi WhatsApp backup work with his work VPN active.
 
 ## Scope
 
-In: Cloudflare Zero Trust dashboard/tunnel config, `~/.config/life-on-rails/env`, live `lor-web` restart, real Fold APK install.
-Out: Code changes (covered by `lor-j3py` through `lor-0mxp`).
+In: Cloudflare Zero Trust dashboard/tunnel config, `~/.config/life-on-rails/env`, `lor-web` deploy, Phase 1 Fold connectivity install.
+Out: Code changes (`lor-j3py`, `lor-8lf8`) and final unified Phase 3 Fold install (`lor-ancv`).

@@ -21,16 +21,17 @@ created_at: 2026-12-04T05:04:00.761443353Z
 
 ## Goal
 
-Make Today honest and consolidate the web manual timer: display plain weekly hours (or `"No data yet"` when nothing was recorded) and last-touched timestamps, support non-goal categories (`Work`, `Sleep`, `Leisure`, `Admin`), surface passive sensor evidence directly on habits (`Walk or work out` ← steps, `Call home` ← calls, `Message a friend` ← sms/whatsapp), and consolidate the web manual timer into one clean Start/Stop/Switch control.
+Make Today honest and consolidate the web manual timer: display committed weekly hours (or `"No data yet"` when nothing was recorded) and last-touched timestamps, seed and display non-goal categories (`Work`, `Sleep`, `Leisure`, `Admin`), surface passive sensor evidence directly on habits (`Walk or work out` ← steps, `Call home` ← calls, `Message a friend` ← sms/whatsapp), and consolidate the web manual timer into one clean Start/Stop/Switch control.
 
 ## Done when
 
-- [ ] Today shows plain weekly hours (or `"No data yet"` when zero time was recorded) and last-touched facts with zero guilt/starving phrasing, and surfaces non-goal categories (`Work`, `Sleep`, `Leisure`, `Admin`) in the day's breakdown.
+- [ ] `src/db/seed.ts` seeds system non-goal category intents (`Work`, `Sleep`, `Leisure`, `Admin`) alongside `Uncategorized` and `Meetings` (excluded from Goals on `/goals`, selectable for time blocks/rules/timer).
+- [ ] Today shows committed weekly hours (or `"No data yet"` when zero committed time exists) and last-touched facts with zero guilt/starving phrasing, and surfaces `Work`, `Sleep`, `Leisure`, and `Admin` in the day's time breakdown.
 - [ ] Habit rows on Today surface passive sensor evidence directly from `observation` (steps, calls, sms/whatsapp) without requiring manual habit check-in forms.
-- [ ] Web manual timer is consolidated into one clean Start/Stop/Switch control (removing duplicate timer chrome), backed by the existing `time_block` state machine.
-- [ ] `pnpm typecheck`, `pnpm test`, `pnpm test:db`, and `verify-lor` Today screen checks pass.
+- [ ] Web manual timer is consolidated into one clean Start/Stop/Switch control (removing duplicate timer chrome), backed by the direct-commit `time_block` state machine.
+- [ ] `scripts/ui-check.mjs`, `pnpm typecheck`, `pnpm test`, `pnpm test:db`, and `verify-lor` Today screen checks pass.
 
 ## Scope
 
-In: `src/routes/index.tsx`, `src/server/{today.ts,functions/,intents.ts}`, `src/components/`, `tests/`.
+In: `src/db/seed.ts`, `src/routes/index.tsx`, `src/server/{today.ts,functions/,intents.ts}`, `src/components/`, `scripts/ui-check.mjs`, `tests/`.
 Out: Android manual timer consolidation (`lor-0mxp`), nightly time inference (`lor-i6wd`).

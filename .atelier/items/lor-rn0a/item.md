@@ -21,15 +21,16 @@ created_at: 2026-12-04T05:04:00.710503239Z
 
 ## Goal
 
-Merge `/tasks` into `/goals` around crisp **Project Cards** (outcome from linked wiki page, last concrete change, one concrete next action, and plain weekly hours or `"No data yet"`) plus a plain **One-offs / Admin** lane, dropping `/tasks` from the top-level navigation rail and removing the old 14-control filter bar and empty 440px side inspector.
+Merge `/tasks` into `/goals` around crisp **Project Cards** (outcome from linked wiki page, canonical `last_change_summary` / `next_step_summary` with read fallbacks, one concrete next action, and committed weekly hours or `"No data yet"`) plus a plain **One-offs / Admin** lane, dropping `/tasks` from the top-level navigation rail and removing the old 14-control filter bar and empty 440px side inspector.
 
 ## Done when
 
-- [ ] `/goals` renders Goals with Project Cards (wiki outcome summary, last concrete change, one concrete next action with quick-complete + inline add, plain hours this week or `"No data yet"` — no completion pie charts) and a separate plain One-offs / Admin lane, plus calm `Needs you` and `With the agent` visibility and `Reset Visibility`.
-- [ ] Top-level rail (`src/routes/__root.tsx`) removes `/tasks`; navigating to `/tasks` redirects cleanly to `/goals`; global `q` quick-add modal works from anywhere.
-- [ ] Server reads supply project card summaries efficiently; `pnpm typecheck`, `pnpm test`, `pnpm test:db`, and `verify-lor` screen checks pass.
+- [ ] Additive Drizzle migration adds nullable `last_change_summary`, `last_change_at`, and `next_step_summary` columns on `intent`, exposed via API/CLI (`lor intent set <id> --last-change "..." --next-step "..."`) and UI.
+- [ ] `/goals` renders Goals with Project Cards (wiki outcome summary, `last_change_summary` else latest done task/committed block, `next_step_summary` else top active task with quick-complete + inline add, committed hours this week or `"No data yet"` — no completion pie charts) and a separate plain One-offs / Admin lane, plus calm `Needs you` and `With the agent` visibility and `Reset Visibility`.
+- [ ] Top-level rail (`src/routes/__root.tsx`) removes `/tasks`; navigating to `/tasks` redirects cleanly to `/goals`; global `q` quick-add modal works from anywhere; `scripts/ui-check.mjs` and `.claude/skills/verify-lor/` are updated for the unified `/goals` flow.
+- [ ] `pnpm typecheck`, `pnpm test`, `pnpm test:db`, and `verify-lor` screen checks pass.
 
 ## Scope
 
-In: `src/routes/{__root.tsx,goals.tsx,tasks.tsx}`, `src/components/`, `src/server/{graph.ts,intents.ts,functions/}`, `tests/`.
+In: `src/db/schema.ts`, `drizzle/`, `src/routes/{__root.tsx,goals.tsx,tasks.tsx}`, `src/components/`, `src/server/{graph.ts,intents.ts,functions/,api/}`, `cli/lor.mjs`, `scripts/ui-check.mjs`, `.claude/skills/verify-lor/`, `tests/`.
 Out: Today screen redesign (`lor-syp7`), Notes StarMap graph view (kept untouched).

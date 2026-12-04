@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: lor-0mxp
-title: 'Phase 3b: Unified Android app and 3-surface launcher with one Settings/Pairing, LoR left panel, native capture, shade swipe, and Live Update actions'
+title: 'Phase 3b-1: Unified Android Settings, Pairing card, consolidated timer, and removal of Dashboard WebView & T3Debug'
 status: open
 mission: lor-5soc
 labels:
@@ -13,7 +13,6 @@ priority: medium
 blocked_by:
 - lor-8lf8
 - lor-xs1y
-- lor-rn0a
 implementers: []
 ready: null
 trivial: null
@@ -23,17 +22,16 @@ created_at: 2026-12-04T05:04:00.862289833Z
 
 ## Goal
 
-Unify the Android app and 3-surface launcher around one cohesive visual language and one clean interaction model: one Settings screen, one Pairing flow (folding bare-token and Forget into the pairing card, removing user-facing `T3DebugScreen` and the `Dashboard` WebView tab), default left panel populated with LoR content (`Needs you` combining T3 + LoR, plus `Today / Next actions`), swipe-down opening the notification shade, native quick capture (`Task` / `Note to inbox` / `Ask agent`), one consolidated manual timer, and `Approve` / `Deny` action buttons on T3 Live Update notifications.
+Unify the Android app shell, Settings/Pairing, and manual timer using `DESIGN.md` tokens: drop the `Dashboard` WebView tab and user-facing `T3DebugScreen`, merge `SettingsScreen` and `HomeSettingsActivity` into one Settings screen with one Pairing card (folding bare-token, Cloudflare Service Token, LAN backup config, and Forget), and consolidate the Android manual timer across Tile, Screen, and Panel into one Start/Stop/Switch flow.
 
 ## Done when
 
-- [ ] `DashboardScreen.kt` (WebView tab) and user-facing `T3DebugScreen.kt` are removed; Settings and Home Settings are unified into one Settings screen with one Pairing card (including bare-token, Cloudflare Access Service Token / LAN backup config, and Forget).
-- [ ] Default left panel includes LoR content (`Needs you` combining T3 + LoR, and `Today / Next actions`) out of the box without manual layout setup; swipe-down on Home expands the Android notification shade.
-- [ ] Native quick capture (`Task` / `Note to inbox` / `Ask agent`) is available from the launcher/app and posts to LoR's `/device/*` endpoints; Android manual timer is consolidated into one Start/Stop/Switch flow.
-- [ ] T3 Live Update notifications include working `Approve` and `Deny` action buttons wired to T3 RPC.
-- [ ] `android/boat-build.sh`, `:homecore:wasmJsNodeTest`, and emulator verification on `T3_Phone_API35` via `verify-lor` + T3 device tools pass.
+- [ ] `DashboardScreen.kt` (WebView tab) and user-facing `T3DebugScreen.kt` are removed from navigation and code.
+- [ ] `SettingsScreen.kt` and `HomeSettingsActivity.kt` are unified into one Settings screen using `DESIGN.md` color/type tokens with one Pairing card (folding bare-token, Cloudflare Access Service Token, LAN backup config, and Forget).
+- [ ] Android manual timer (Tile, Screen, and Panel) is consolidated around one shared Start/Stop/Switch state and UI flow.
+- [ ] `android/boat-build.sh`, `:homecore:wasmJsNodeTest`, and emulator verification on `T3_Phone_API35` via `verify-lor` + T3 device tools (checking Settings/Pairing and Timer screenshots against `DESIGN.md` tokens) pass.
 
 ## Scope
 
-In: `android/app/`, `android/homecore/`, `src/server/device.ts` (if capture endpoint needed), `tests/`.
-Out: Installing on Sumeet's real Fold (`lor-60nm`).
+In: `android/app/src/main/java/com/spadaval/lor/{MainActivity.kt,ui/,home/HomeSettingsActivity.kt,tile/,t3/}`, `android/homecore/`.
+Out: Default left panel LoR content, native capture, swipe-down shade (`lor-b16x`), Live Update actions (`lor-kd3j`), and installing on Sumeet's real Fold (`lor-ancv`).
