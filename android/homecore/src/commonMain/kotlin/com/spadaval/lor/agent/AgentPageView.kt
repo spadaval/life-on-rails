@@ -73,6 +73,7 @@ import com.spadaval.lor.ui.More
 import com.spadaval.lor.ui.Mute
 import com.spadaval.lor.ui.OnOr
 import com.spadaval.lor.ui.Or
+import com.spadaval.lor.ui.ManualTimerControls
 import com.spadaval.lor.ui.Pill
 import com.spadaval.lor.ui.Raised
 import com.spadaval.lor.ui.SectionHeader
@@ -317,21 +318,15 @@ fun Today(lor: LorUi, on: PanelActions) {
 @Composable
 private fun TimerControls(lor: LorUi, on: PanelActions, running: LorHome.Running?) {
     val busy = LorUi.TIMER in lor.busy
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (running == null) Text("No timer running.", style = SmallText, modifier = Modifier.weight(1f))
-        else Spacer(Modifier.weight(1f))
-        if (running != null) {
-            Box(Modifier.labAnchor("timer-pause")) { Pill(if (running.paused) "Resume" else "Pause", enabled = !busy) { on.timer(if (running.paused) "resume" else "pause", null) } }
-            Spacer(Modifier.width(5.dp))
-            Box(Modifier.labAnchor("timer-stop")) { Pill("Stop", enabled = !busy) { on.timer("stop", null) } }
-        } else {
-            Box(Modifier.labAnchor("timer-start")) {
-                Pill("Start", enabled = !busy) { menu = true }
-                if (menu) StartMenu(on) { intentId ->
-                    menu = false
-                    if (intentId != null) on.timer("start", intentId.ifEmpty { null })
-                }
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp)) {
+        if (running == null) Text("No timer running.", style = SmallText)
+        ManualTimerControls(running?.paused, busy,
+            pause = { on.timer(if (it) "pause" else "resume", null) },
+            stop = { on.timer("stop", null) },
+        ) { dismiss ->
+            StartMenu(on) { intentId ->
+                dismiss()
+                if (intentId != null) on.timer("start", intentId.ifEmpty { null })
             }
         }
     }

@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /*
- * What the app's tabs (Timer, Sensors, Settings, T3 debug) draw with: a card per section, an
+ * What the app's tabs (Timer, Sensors, Settings) draw with: a card per section, an
  * error card, and the times they write. Each tab's drawing is in this package as a function of
  * plain state and callbacks; the app's screens (TimerScreen.kt and the rest) hold the state and do
  * the work.

@@ -4,7 +4,8 @@ import com.spadaval.lor.net.parse
 import kotlin.time.toKotlinInstant
 import com.spadaval.lor.net.DeviceHome
 import com.spadaval.lor.net.DevicePeople
-import com.spadaval.lor.net.DeviceState
+import com.spadaval.lor.ui.TimerReply
+import com.spadaval.lor.ui.RunningTimer
 import com.spadaval.lor.net.DeviceTask
 import com.spadaval.lor.net.DeviceTasks
 import com.spadaval.lor.net.LorReads
@@ -98,7 +99,7 @@ class LorWritesTest {
         log = { log += "${testScheduler.currentTime} ${it.substringBefore(":")}" },
     )
 
-    private fun TestScope.writes(r: LorReads, send: suspend (String, TaskAction) -> DeviceTask, timer: suspend (String, String?) -> DeviceState = { _, _ -> error("no timer") }) =
+    private fun TestScope.writes(r: LorReads, send: suspend (String, TaskAction) -> DeviceTask, timer: suspend (String, String?, String?) -> TimerReply = { _, _, _ -> error("no timer") }) =
         LorWrites(backgroundScope, r, send, timer, describe = { it.message ?: "?" }, log = {})
 
     private fun reply(id: String, title: String, done: Boolean = false, agent: Boolean = false, flagged: Boolean = false) =
@@ -193,8 +194,8 @@ class LorWritesTest {
         val holder = launch { r.hold() }
         runCurrent()
         assertNull(r.home!!.day.running)
-        val paused = DeviceState(DeviceState.Running("Write", null, now, paused = true), emptyList())
-        val w = writes(r, { _, _ -> error("no task") }, { _, _ -> paused })
+        val paused = TimerReply("", RunningTimer("Write", null, now.toEpochMilli(), now.toEpochMilli()))
+        val w = writes(r, { _, _ -> error("no task") }, { _, _, _ -> paused })
         slow = 5_000
         w.timer("pause")
         assertTrue(LorWrites.TIMER in w.busy)

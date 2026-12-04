@@ -34,29 +34,3 @@ data class DeviceTask(
         )
     }
 }
-
-/**
- * `GET /device/state` and `POST /device/timer`'s reply, as far as the panels use it: what is
- * running and the intents timed most recently (`deviceState`).
- */
-data class DeviceState(val running: Running?, val recent: List<Intent>) {
-    /** [intent] is the intent's title, [title] the block's own label. */
-    data class Running(val intent: String?, val title: String?, val start: Instant, val paused: Boolean) {
-        /** What `/device/home` calls it (`runningName` in `src/server/trmnl/device.ts`). */
-        val name: String get() = intent ?: title ?: "Unlabelled"
-    }
-
-    data class Intent(val id: String, val title: String)
-
-    companion object {
-        fun parse(o: JSONObject): DeviceState {
-            val recent = o.getJSONArray("recent")
-            return DeviceState(
-                running = o.optJSONObject("running")?.let {
-                    Running(str(it, "intent"), str(it, "title"), time(it.getString("t_start")), it.getBoolean("paused"))
-                },
-                recent = List(recent.length()) { i -> recent.getJSONObject(i).let { Intent(it.getString("id"), it.getString("title")) } },
-            )
-        }
-    }
-}

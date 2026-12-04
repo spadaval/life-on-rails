@@ -44,6 +44,7 @@ class ServerSettings(
     }
 
     fun backupUrl(): URL {
+        require(whatsappBackupUrl.isNotBlank()) { "WhatsApp backup LAN address is not configured" }
         val backup = origin(whatsappBackupUrl)
         val address = privateAddress(backup.host)
         require(address != null) { "Use a private IP address for WhatsApp backups" }

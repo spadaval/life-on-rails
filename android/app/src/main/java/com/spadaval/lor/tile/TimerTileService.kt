@@ -1,31 +1,46 @@
 package com.spadaval.lor.tile
 
+import android.app.PendingIntent
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.spadaval.lor.MainActivity
 import com.spadaval.lor.data.Prefs
 import com.spadaval.lor.net.LorClient
+import com.spadaval.lor.net.timerReply
+import com.spadaval.lor.ui.AppTabs
+import com.spadaval.lor.ui.TimerReply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
-/** A quick-settings tile: tap to start a timer (Uncategorized) or stop the running one. */
+/** A quick-settings tile: shows the current timer and opens its controls. */
 class TimerTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onStartListening() {
-        scope.launch { render(call { it.state(Prefs(this@TimerTileService).deviceName) }) }
+        val prefs = Prefs(this)
+        scope.launch {
+            val reply = withContext(Dispatchers.IO) {
+                runCatching { timerReply(LorClient(prefs.serverSettings).state(prefs.deviceName)) }.getOrNull()
+            }
+            render(reply)
+        }
     }
 
     override fun onClick() {
-        qsTile?.apply {
-            subtitle = "…"
-            updateTile()
+        val intent = MainActivity.tabIntent(this, AppTabs.TIMER)
+        unlockAndRun {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            } else {
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(intent)
+            }
         }
-        scope.launch { render(call { it.timer("toggle", Prefs(this@TimerTileService).deviceName) }) }
     }
 
     override fun onDestroy() {
@@ -33,14 +48,9 @@ class TimerTileService : TileService() {
         super.onDestroy()
     }
 
-    private suspend fun call(block: (LorClient) -> JSONObject): Result<JSONObject> = withContext(Dispatchers.IO) {
-        runCatching { block(LorClient(Prefs(this@TimerTileService).serverSettings)) }
-    }
-
-    private fun render(result: Result<JSONObject>) {
+    private fun render(state: TimerReply?) {
         val tile = qsTile ?: return
-        val state = result.getOrNull()
-        val running = state?.optJSONObject("running")
+        val running = state?.running
         when {
             state == null -> {
                 tile.state = Tile.STATE_UNAVAILABLE
@@ -48,8 +58,8 @@ class TimerTileService : TileService() {
             }
             running != null -> {
                 tile.state = Tile.STATE_ACTIVE
-                tile.subtitle = (running.optString("intent").takeIf { it.isNotBlank() && it != "null" } ?: "Running") +
-                    if (running.optBoolean("paused")) " (paused)" else ""
+                tile.subtitle = (running.intent ?: running.title ?: "Running") +
+                    if (running.pausedAtMs != null) " (paused)" else ""
             }
             else -> {
                 tile.state = Tile.STATE_INACTIVE

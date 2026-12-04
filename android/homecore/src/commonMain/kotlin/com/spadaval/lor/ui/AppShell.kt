@@ -19,13 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** The LoR app's tabs, in order. The app draws [DASHBOARD] itself: it is a WebView of the dashboard. */
+/** The LoR app's tabs, in order. */
 object AppTabs {
     const val TIMER = 0
     const val SENSORS = 1
     const val SETTINGS = 2
-    const val DASHBOARD = 3
-    val names = listOf("Timer", "Sensors", "Settings", "Dashboard")
+    val names = listOf("Timer", "Sensors", "Settings")
 }
 
 /**

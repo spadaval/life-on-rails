@@ -355,7 +355,7 @@ class HomeActivity : ComponentActivity() {
             }
         }
 
-        override fun settings() = HomeSettingsActivity.open(this@HomeActivity)
+        override fun settings() = MainActivity.open(this@HomeActivity, MainActivity.SETTINGS)
 
         override fun calendar() {
             // ACTION_VIEW on the calendar provider's time/<millis>, which calendar apps open at that day.
@@ -415,7 +415,7 @@ class HomeActivity : ComponentActivity() {
         override fun openSetting(page: SettingsPage, query: String) {
             if (page.lor) store.searched(query)
             when (page.action) {
-                SettingsPage.LOR_HOME -> return HomeSettingsActivity.open(this@HomeActivity)
+                SettingsPage.LOR_HOME -> return MainActivity.open(this@HomeActivity, MainActivity.SETTINGS)
                 SettingsPage.LOR_APP -> return MainActivity.open(this@HomeActivity, MainActivity.SETTINGS)
             }
             startFromSearch(Intent(page.action), query, "${page.title} can't be opened.")

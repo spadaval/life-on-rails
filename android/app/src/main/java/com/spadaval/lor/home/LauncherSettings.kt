@@ -1,29 +1,23 @@
 package com.spadaval.lor.home
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -33,89 +27,53 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.spadaval.lor.LorApp
-import com.spadaval.lor.MainActivity
-import com.spadaval.lor.ui.LorTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Home settings (launcher polish 1.3): the launcher's own settings, opened from the home menu and
- * the drawer's "Hidden apps" row. It starts in home's task, so back returns to home. It reads and
- * writes through [HomeStore], as home does; the shared module's [HomeSettings] draws it. Later
- * increments add their settings here, not to the LoR tabs.
- */
-class HomeSettingsActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        val store = (application as LorApp).home
-        setContent {
-            val apps by store.apps.collectAsStateWithLifecycle()
-            val layout by store.layout.collectAsStateWithLifecycle()
-            val packIndex by store.packs.index.collectAsStateWithLifecycle()
-            val appsLoad by store.appsLoad.collectAsStateWithLifecycle()
-            LorTheme {
-                ProvideIcons(store.icons, layout.shown?.look, packIndex, drawSize = 40.dp) {
-                    Surface(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize()) {
-                            HomeSettingsScreen(apps, layout, appsLoad == AppsLoad.LOADED, ::edit, ::restore, ::open)
-                            UndoBar(undo, ::undo, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 16.dp))
-                        }
+/** The launcher preferences and undo bar share the Settings tab's scrolling list. */
+@Composable
+internal fun LauncherSettings(connectionSettings: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val store = (context.applicationContext as LorApp).home
+    val scope = rememberCoroutineScope()
+    val undo = remember { UndoBarState() }
+    val apps by store.apps.collectAsStateWithLifecycle()
+    val layout by store.layout.collectAsStateWithLifecycle()
+    val packIndex by store.packs.index.collectAsStateWithLifecycle()
+    val appsLoad by store.appsLoad.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(store) {
+        store.resume()
+        onPauseOrDispose {}
+    }
+    ProvideIcons(store.icons, layout.shown?.look, packIndex, drawSize = 40.dp) {
+        Box(Modifier.fillMaxSize()) {
+            HomeSettingsScreen(apps, layout, appsLoad == AppsLoad.LOADED,
+                edit = { done, change ->
+                    scope.launch {
+                        store.edit(change = change)
+                            .onSuccess { if (it.undoable) undo.show(done ?: "Home changed.") }
+                            .onFailure { undo.say("Can't: ${it.message}.", failed = true) }
                     }
-                }
-            }
+                },
+                restore = {
+                    scope.launch {
+                        store.restore()
+                            .onSuccess { undo.say("Restored layout.json.", failed = false) }
+                            .onFailure { undo.say("Can't: ${it.message}.", failed = true) }
+                    }
+                },
+                open = { intent ->
+                    runCatching { context.startActivity(intent) }
+                        .onFailure { undo.say("That screen can't be opened.", failed = true) }
+                },
+                connectionSettings = connectionSettings,
+            )
+            UndoBar(undo, { scope.launch {
+                store.undo().onFailure { undo.say("Can't: ${it.message}.", failed = true) }
+            } }, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        (application as LorApp).home.resume()
-    }
-
-    private val undo = UndoBarState()
-
-    /** Applies [change] to `layout.json`; the Undo bar says [done] on success, a refusal says why (launcher polish 4.2). */
-    private fun edit(done: String?, change: (LayoutFile) -> LayoutFile) {
-        lifecycleScope.launch {
-            (application as LorApp).home.edit(change = change)
-                .onSuccess { if (it.undoable) undo.show(done ?: "Home changed.") }
-                .onFailure { say("Can't: ${it.message}.") }
-        }
-    }
-
-    private fun undo() {
-        lifecycleScope.launch {
-            (application as LorApp).home.undo().onFailure { say("Can't: ${it.message}.") }
-        }
-    }
-
-    private fun restore() {
-        lifecycleScope.launch {
-            (application as LorApp).home.restore()
-                .onSuccess { say("layout.json is put right. The broken one is layout.json.broken.") }
-                .onFailure { say("Can't: ${it.message}.") }
-        }
-    }
-
-    private fun open(intent: Intent) {
-        try {
-            startActivity(intent)
-        } catch (e: RuntimeException) {
-            fail("That screen can't be opened.")
-        }
-    }
-
-    /** A refusal or a plain notice, in the bar without Undo (launcher polish 6.2: no toasts). */
-    private fun say(text: String) = undo.say(text, failed = false)
-
-    /** Something that failed: the bar with 3.6's coral dot. */
-    private fun fail(text: String) = undo.say(text, failed = true)
-
-    companion object {
-        fun open(context: Context) = context.startActivity(Intent(context, HomeSettingsActivity::class.java))
     }
 }
 
@@ -128,6 +86,7 @@ private fun HomeSettingsScreen(
     edit: (String?, (LayoutFile) -> LayoutFile) -> Unit,
     restore: () -> Unit,
     open: (Intent) -> Unit,
+    connectionSettings: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val file = (layout as? LayoutState.Ready)?.file
@@ -162,9 +121,9 @@ private fun HomeSettingsScreen(
             dots = dots.open,
             contacts = contacts.tap,
             homeApp = { open(Intent(Settings.ACTION_HOME_SETTINGS)) },
-            lorApp = { open(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
             icon = { h -> installed[h.key]?.let { LauncherIcon(it, 40.dp) } },
         ),
+        connectionSettings,
     )
 }
 

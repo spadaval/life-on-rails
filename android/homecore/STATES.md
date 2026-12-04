@@ -65,7 +65,7 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 | Surface | States it draws |
 | --- | --- |
 | Home pages, Agent/LoR and the drawer | Every launcher fixture, including folders, app menus and search. Swipe right from the first Home page for Agent/LoR or swipe up for all apps. |
-| The LoR app's tabs (`current`): `where.open` `APP_TAB`, `where.target` `timer`, `sensors`, `settings` or `t3` (Settings' T3 debug view) | Every state, as one-offs over it; the links below. |
+| The LoR app's tabs (`current`): `where.open` `APP_TAB`, `where.target` `timer`, `sensors`, or `settings` | Every state, as one-offs over it; the links below. |
 | Home settings (`current`): `where.open` `HOME_SETTINGS` | `home-settings-tabs`, and every state as a one-off; the links below. |
 | The agent page (`current`, `where.cell` at the layout's `t3` panel, `[0, 0]` in the demo's) | Today from LoR's `/device/home`, T3's connection, cards and threads; `where.open` THREAD with `where.target` a thread id opens that thread beside the page on the inner screen. `agent-waiting`, `agent-t3-stale`, `thread-long`, and any state with `"where":{"cell":[0,0]}`. |
 | LoR on the left surface (the LoR tab, or the saved LoR panel address in a fixture) | `/device/home`, `/device/tasks`, `/device/people`; on the inner screen the Tasks tab, or People with `where.target` "people". |
@@ -86,7 +86,7 @@ A screen in each of its states, by link (`android/web-dev.sh`, then `http://127.
   with `"Checking…"`, or `"Cannot connect: failed to connect to /10.0.2.2 (port 3857) after 10000ms"`.
 - Home settings with hidden apps, four drawer tabs and an icon-pack list: `home-settings-tabs`; its broken-layout banner:
   `{"base":"failed","where":{"open":"HOME_SETTINGS"}}`; a first run's: `{"base":"empty","where":{"open":"HOME_SETTINGS"}}`.
-- T3 debug paired: `{"base":"demo","where":{"open":"APP_TAB","target":"t3"}}`; not paired: the same over `empty`.
+- Settings and Pairing: `{"base":"demo","where":{"open":"APP_TAB","target":"settings"}}`; use `empty` for an unpaired phone.
 
 Both screen sizes are the link's `cover` and `inner`, for every state, and either turned on its side
 with `landscape` as the link's fifth part (`#current/demo/inner/dark/landscape`).

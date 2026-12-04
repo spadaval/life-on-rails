@@ -50,6 +50,15 @@ class LorTransportTest {
         assertNull(conn.getRequestProperty("CF-Access-Client-Secret"))
     }
 
+    @Test fun pairingFailuresIdentifyTheSettingToChange() {
+        val missing = assertThrows(IllegalArgumentException::class.java) { settings(lan = "").backupUrl() }
+        assertEquals("WhatsApp backup LAN address is not configured", missing.message)
+        val redirect = assertThrows(IOException::class.java) {
+            LorClient(settings()) { Connection(it, status = 302) }.state("phone")
+        }
+        assertEquals("Cloudflare Access redirected the request. Check the Service Token credentials.", redirect.message)
+    }
+
     private fun hmac(message: String) = Mac.getInstance("HmacSHA256").run {
         init(SecretKeySpec(key.toByteArray(), "HmacSHA256"))
         doFinal(message.toByteArray()).joinToString("") { "%02x".format(it) }

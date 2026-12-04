@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.spadaval.lor.ui.AppShell
 import com.spadaval.lor.ui.AppTabs
-import com.spadaval.lor.ui.DashboardScreen
 import com.spadaval.lor.ui.LorTheme
 import com.spadaval.lor.ui.SensorsScreen
 import com.spadaval.lor.ui.SettingsScreen
@@ -38,12 +37,11 @@ class MainActivity : ComponentActivity() {
             LorTheme {
                 var tab by rememberSaveable { mutableIntStateOf(start) }
                 val home = rememberHomeRole()
-                AppShell(tab, { tab = it }, home.held, home.ask) {
+                AppShell(tab.coerceIn(TABS.indices), { tab = it }, home.held, home.ask) {
                     when (it) {
                         AppTabs.TIMER -> TimerScreen()
                         AppTabs.SENSORS -> SensorsScreen()
                         AppTabs.SETTINGS -> SettingsScreen()
-                        else -> DashboardScreen()
                     }
                 }
             }
@@ -56,11 +54,12 @@ class MainActivity : ComponentActivity() {
         const val SETTINGS = AppTabs.SETTINGS
 
         /** The LoR app in its own task, on [tab] (the Settings tab for home's set-up card). */
-        fun open(context: Context, tab: Int) = context.startActivity(
+        fun open(context: Context, tab: Int) = context.startActivity(tabIntent(context, tab))
+
+        fun tabIntent(context: Context, tab: Int) =
             Intent(context, MainActivity::class.java).putExtra(EXTRA_TAB, tab)
                 // CLEAR_TOP so a running copy starts again on the tab asked for.
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        )
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }
 

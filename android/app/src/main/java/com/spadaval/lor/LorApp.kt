@@ -16,7 +16,7 @@ import com.spadaval.lor.home.HomeStore
 import com.spadaval.lor.lab.LabStates
 import com.spadaval.lor.live.LiveUpdates
 import com.spadaval.lor.lor.LorWrites
-import com.spadaval.lor.net.DeviceState
+import com.spadaval.lor.net.timerReply
 import com.spadaval.lor.net.LorClient
 import com.spadaval.lor.net.LorReads
 import com.spadaval.lor.sync.SyncWorker
@@ -68,7 +68,7 @@ class LorApp : Application() {
             scope,
             reads,
             send = { id, action -> withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).task(id, action, prefs.deviceName) } },
-            sendTimer = { action, intentId -> withContext(Dispatchers.IO) { DeviceState.parse(LorClient(prefs.serverSettings).timer(action, prefs.deviceName, intentId)) } },
+            sendTimer = { action, intentId, title -> withContext(Dispatchers.IO) { timerReply(LorClient(prefs.serverSettings).timer(action, prefs.deviceName, intentId, title)) } },
             describe = { LorClient.describe(it) },
             log = { Log.i("LorWrites", it) },
         )

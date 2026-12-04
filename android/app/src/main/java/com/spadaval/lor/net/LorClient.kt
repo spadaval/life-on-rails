@@ -62,6 +62,12 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
                 conn.outputStream.use { it.write(body.toString().toByteArray()) }
             }
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_MOVED_TEMP) {
+                val access = settings.cfAccessClientId.isNotBlank() ||
+                    conn.getHeaderField("Location").orEmpty().contains("/cdn-cgi/access/")
+                throw IOException(if (access) "Cloudflare Access redirected the request. Check the Service Token credentials."
+                    else "The LoR server redirected the request. Check its address.")
+            }
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) throw IOException(refusal(code, text))
             return JSONObject(text)

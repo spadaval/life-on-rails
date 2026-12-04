@@ -7,7 +7,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 /**
  * Scanning T3's pairing QR code with Play services' code scanner (no camera permission), for the
- * agent page's pairing card and the T3 debug screen.
+ * agent page's pairing card and Settings.
  */
 object PairScan {
     /** Opens the scanner; [found] gets a pairing link that names its own server, [failed] why there is none. */
