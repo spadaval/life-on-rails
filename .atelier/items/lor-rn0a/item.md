@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-rn0a
 title: 'Phase 2a: Unified Goals & Projects workspace merging /tasks into /goals around Project Cards and One-offs/Admin'
-status: changes_requested
+status: in_review
 mission: lor-5soc
 labels:
 - reset
@@ -86,3 +86,5 @@ Out: Today screen redesign (`lor-syp7`), Notes StarMap graph view (kept untouche
 1-3lqw.2: fixed in 2f729a40
 1-3lqw.3: fixed in 2f729a40
 1-3lqw.4: fixed in 2f729a40
+2-rq0l.3: fixed in ddc46596
+2-rq0l.5: fixed in ddc46596
