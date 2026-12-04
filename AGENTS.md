@@ -11,8 +11,10 @@ Single-user self-hosted personal OS. What LoR is, what it is not, and how it sit
 - Never import from `archive/2023/` (frozen 2023 draft).
 - `vercel.json` is a stopgap, not a deploy config: LoR is not hosted on Vercel. A Vercel project from 2023, `life-on-rails-hxia`, is still connected to the GitHub repo and failed a deploy on every push; the file turns its Git deploys off. Delete the file once that project is disconnected in Vercel (item lor-h3e9).
 - `pnpm dev` is UI-only. The scheduler starts only from `scripts/serve.mjs`.
-- Scoring reads **commitments only**, never observations. `time_block.committed` is denormalized; truth = `commitment`.
-- The scorer recomputes hours from `[t, t_end]` intervals with a sweep-line merge. `commitment.value` is display-only. A pause is never inside a block.
+- Hours read **commitments only** (`kind = 'time_spent'`), never observations. `time_block.committed` is denormalized; truth = `commitment`.
+- There are no scores, proposals or confirm step. A commitment is written directly, by three things only: `stopRunningBlock` when the timer ran 60 s or more, `recategorizeBlock`, and `applyAutoRules` (an ended block whose `rule_id` names an `auto_apply` rule). A fill block nobody committed stays an uncommitted `time_block`; its `intent_id` is a guess and counts for nothing.
+- Weekly hours (`src/server/hours.ts`) are recomputed from `[t, t_end]` intervals with a sweep-line merge, when read; nothing is stored. `commitment.value` is display-only. A pause is never inside a block.
+- The tables and columns of removed features (`proposal`, `score_snapshot`, `money_*`, `intent.google_task_id`, `intent.completion_weight`, `intent.goal_mix`, `commitment.proposal_id`) stay in Postgres and in `src/db/schema.ts` so no migration drops them. No code reads or writes them.
 - No overlapping actual seconds. Calendar, phone (`auto_activity`), and place blocks are fill: `syncFill` runs calendar, then phone, then place fill, each deciding which of its blocks should exist and changing only what differs. Precedence: timer/manual and anything committed, then calendar, then phone, then place.
 - Every writer of `time_block` calls `lockBlocks(tx)` first and re-syncs fill in the same transaction.
 - Local-day arithmetic goes through `src/shared/localTime.ts`. Never add 24 hours to move a day.

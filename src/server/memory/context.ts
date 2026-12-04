@@ -30,7 +30,6 @@ export interface Context {
   timezone: string;
   pages: DigestPage[];
   recent_pages: RecentPage[];
-  pending_proposals: number;
   /** Sections other build steps add (today's plan, goals, tasks), already rendered. */
   sections: { title: string; markdown: string }[];
   markdown: string;
@@ -64,7 +63,6 @@ function render(ctx: Omit<Context, "markdown">): string {
   for (const s of ctx.sections) {
     out.push("", `## ${s.title}`, "", s.markdown.trim());
   }
-  out.push("", `## Pending proposals: ${ctx.pending_proposals}`);
   if (ctx.recent_pages.length > 0) {
     out.push("", "## Recently changed pages", "");
     for (const p of ctx.recent_pages) {
@@ -82,7 +80,6 @@ export async function getContext(db: Tx): Promise<Context> {
     FROM page p JOIN page_version v ON v.page_id = p.id AND v.version = p.head_version
     WHERE NOT p.in_digest AND p.updated_at > ${clockNow()}::timestamptz - interval '7 days'
     ORDER BY p.updated_at DESC LIMIT 15`;
-  const pending = await db<{ n: number }[]>`SELECT count(*)::int AS n FROM proposal WHERE status = 'pending'`;
   const sections: { title: string; markdown: string }[] = [];
   for (const provider of providers) {
     const s = await provider(db, now);
@@ -94,7 +91,6 @@ export async function getContext(db: Tx): Promise<Context> {
     timezone: env.LOR_TZ,
     pages,
     recent_pages: recent.map((r) => ({ ...r, updated_at: r.updated_at.toISOString() })),
-    pending_proposals: pending[0]?.n ?? 0,
     sections,
   };
   return { ...base, markdown: render(base) };

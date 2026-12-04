@@ -2,11 +2,11 @@ import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { systemIntentId } from "../../src/db/seed.js";
 import {
-  applyAutoRules, confirmDay, deleteBlock, editBlock, pauseRunningBlock, proposeTime, recategorizeBlock,
+  applyAutoRules, deleteBlock, editBlock, pauseRunningBlock, recategorizeBlock,
   resumeRunningBlock, splitBlock, startManualBlock, stopRunningBlock, uncommitBlock,
 } from "../../src/server/attribution/blocks.js";
 import { lockBlocks, syncCalendarFill } from "../../src/server/attribution/fill.js";
-import { BadInput, Refused } from "../../src/server/errors.js";
+import { BadInput, NotFound, Refused } from "../../src/server/errors.js";
 import { createIntent } from "../../src/server/intents.js";
 import { uuidv7 } from "../../src/shared/ids.js";
 import { dbDescribe } from "./helpers.js";
@@ -28,35 +28,31 @@ const fill = () => sql.begin(async (tx) => { await lockBlocks(tx); return syncCa
 const hm = (d: Date | null) => (d ? `${String((d.getUTCHours() + 17) % 24).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}` : "open");
 
 async function blocks() {
-  const rows = await sql<{ id: string; origin: string; t_start: Date; t_end: Date | null; committed: boolean; intent: string | null; event: string | null; pending: number }[]>`
+  const rows = await sql<{ id: string; origin: string; t_start: Date; t_end: Date | null; committed: boolean; intent: string | null; event: string | null; ruled: boolean }[]>`
     SELECT b.id, b.origin, b.t_start, b.t_end, b.committed, i.title AS intent, b.calendar_event_id AS event,
-           (SELECT count(*)::int FROM proposal p WHERE p.time_block_id = b.id AND p.status = 'pending') AS pending
+           b.rule_id IS NOT NULL AS ruled
     FROM time_block b LEFT JOIN intent i ON i.id = b.intent_id ORDER BY b.t_start`;
   return rows.map((r) => ({ ...r, span: `${hm(r.t_start)}-${hm(r.t_end)}` }));
 }
+const commitments = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM commitment`)[0]!.n;
 const spans = async () => (await blocks()).map((b) => `${b.origin}:${b.event ?? b.intent} ${b.span}${b.committed ? " ✓" : ""}`);
 
 dbDescribe("calendar fill in the database", () => {
-  it("creates one uncommitted block and one pending proposal per event, defaulting to Meetings", async () => {
+  it("creates one uncommitted block per event, guessed as Meetings, and commits nothing", async () => {
     await event("standup", 9, 9.5);
     expect(await fill()).toMatchObject({ inserted: 1, kept: 0, deleted: 0 });
     const [b] = await blocks();
-    expect(b).toMatchObject({ origin: "calendar", intent: "Meetings", committed: false, pending: 1, span: "09:00-09:30" });
+    expect(b).toMatchObject({ origin: "calendar", intent: "Meetings", committed: false, ruled: false, span: "09:00-09:30" });
+    expect(await commitments()).toBe(0);
   });
 
-  it("a second sync with nothing changed touches nothing: same ids, a rejected label stays rejected", async () => {
+  it("a second sync with nothing changed touches nothing: same ids", async () => {
     await event("standup", 9, 9.5);
     await event("dentist", 14, 15);
     await fill();
     const before = await blocks();
-    const [p] = await sql<{ id: string }[]>`SELECT p.id FROM proposal p JOIN time_block b ON b.id = p.time_block_id WHERE b.calendar_event_id = 'dentist'`;
-    await confirmDay(sql, { date: "2026-10-14", reject: [p!.id] }, ui, at(20));
     expect(await fill()).toMatchObject({ inserted: 0, kept: 2, deleted: 0 });
-    const after = await blocks();
-    expect(after.map((b) => b.id)).toEqual(before.map((b) => b.id));
-    expect(after.find((b) => b.event === "dentist")!.pending).toBe(0);
-    const [status] = await sql<{ status: string }[]>`SELECT status FROM proposal WHERE id = ${p!.id}`;
-    expect(status!.status).toBe("rejected");
+    expect((await blocks()).map((b) => b.id)).toEqual(before.map((b) => b.id));
   });
 
   it("skips declined, free, focus-time, all-day, and cancelled events", async () => {
@@ -90,10 +86,11 @@ dbDescribe("calendar fill in the database", () => {
   it("a committed calendar block is never rewritten and is not filled over again", async () => {
     await event("dentist", 14, 15);
     await fill();
-    await confirmDay(sql, { date: "2026-10-14", all: true }, ui, at(20));
+    const [dentist] = await blocks();
+    await recategorizeBlock(sql, dentist!.id, await systemIntentId(sql, "Meetings"), ui, {}, at(20));
     expect(await spans()).toEqual(["calendar:dentist 14:00-15:00 ✓"]);
     expect(await fill()).toMatchObject({ inserted: 0, deleted: 0 });
-    // The event moves afterwards: the confirmed block stays where it was, and the new time is filled.
+    // The event moves afterwards: the committed block stays where it was, and the new time is filled.
     await event("dentist", 16, 17);
     await fill();
     expect(await spans()).toEqual(["calendar:dentist 14:00-15:00 ✓", "calendar:dentist 16:00-17:00"]);
@@ -105,12 +102,35 @@ dbDescribe("calendar fill in the database", () => {
     await event("Gym session", 7, 8);
     await event("Gym tomorrow-ish", 22, 23);
     await fill();
-    expect((await blocks()).map((b) => b.intent)).toEqual(["Gym", "Gym"]);
+    expect((await blocks()).map((b) => [b.intent, b.ruled, b.committed])).toEqual([["Gym", true, false], ["Gym", true, false]]);
     const n = await sql.begin((tx) => applyAutoRules(tx, WINDOW.from, WINDOW.to, at(12)));
     expect(n).toBe(1); // the 22:00 one has not happened yet
     expect(await spans()).toEqual(["calendar:Gym session 07:00-08:00 ✓", "calendar:Gym tomorrow-ish 22:00-23:00"]);
     const [c] = await sql<{ via: string }[]>`SELECT via FROM commitment`;
     expect(c!.via).toBe("rule");
+  });
+
+  it("a rule that is not auto-apply only guesses: its blocks stay uncommitted", async () => {
+    const gym = await createIntent(sql, { type: "habit", title: "Gym", frequency: 3, frequencyHorizon: "week" }, ui);
+    await sql`INSERT INTO attribution_rule (id, match_title, intent_id) VALUES (${uuidv7()}, '^gym', ${gym.id})`;
+    await event("Gym session", 7, 8);
+    await fill();
+    expect(await sql.begin((tx) => applyAutoRules(tx, WINDOW.from, WINDOW.to, at(12)))).toBe(0);
+    expect(await spans()).toEqual(["calendar:Gym session 07:00-08:00"]);
+    expect(await commitments()).toBe(0);
+  });
+
+  it("a block the owner uncommitted is not committed back by its auto-apply rule", async () => {
+    const gym = await createIntent(sql, { type: "habit", title: "Gym", frequency: 3, frequencyHorizon: "week" }, ui);
+    await sql`INSERT INTO attribution_rule (id, match_title, intent_id, auto_apply) VALUES (${uuidv7()}, '^gym', ${gym.id}, true)`;
+    await event("Gym session", 7, 8);
+    await fill();
+    await sql.begin((tx) => applyAutoRules(tx, WINDOW.from, WINDOW.to, at(12)));
+    const [b] = await blocks();
+    await uncommitBlock(sql, b!.id, at(13));
+    expect(await sql.begin((tx) => applyAutoRules(tx, WINDOW.from, WINDOW.to, at(14)))).toBe(0);
+    expect(await blocks()).toMatchObject([{ id: b!.id, intent: "Gym", committed: false, ruled: false }]);
+    expect(await commitments()).toBe(0);
   });
 });
 
@@ -136,17 +156,44 @@ dbDescribe("the timer", () => {
     expect(await spans()).toEqual(["calendar:review 09:00-10:00", "manual:Deep work 10:00-open"]);
     await stopRunningBlock(sql, ui, at(10, 30));
     expect(await spans()).toEqual([
-      "calendar:review 09:00-10:00", "manual:Deep work 10:00-10:30", "calendar:review 10:30-11:00", "calendar:later 15:00-16:00",
+      "calendar:review 09:00-10:00", "manual:Deep work 10:00-10:30 ✓", "calendar:review 10:30-11:00", "calendar:later 15:00-16:00",
     ]);
-    const stopped = (await blocks()).find((b) => b.origin === "manual")!;
-    expect(stopped).toMatchObject({ committed: false, pending: 1 });
+  });
+
+  it("stopping a timer commits its time at once, to its label, with nothing left to confirm", async () => {
+    const deep = await createIntent(sql, { type: "project", title: "Deep work" }, ui);
+    const { id } = await startManualBlock(sql, { intentId: deep.id }, { via: "agent", sourceRef: "t-1" }, at(10));
+    await stopRunningBlock(sql, { via: "agent", sourceRef: "t-1" }, at(10, 30));
+    const rows = await sql<{ kind: string; intent_id: string; value: number; via: string; source_ref: string | null; linked: boolean; t: Date; t_end: Date }[]>`
+      SELECT c.kind, c.intent_id, c.value, c.via, c.source_ref, b.commitment_id = c.id AND b.committed AS linked, c.t, c.t_end
+      FROM commitment c JOIN time_block b ON b.id = c.time_block_id WHERE b.id = ${id}`;
+    expect(rows).toMatchObject([{ kind: "time_spent", intent_id: deep.id, value: 0.5, via: "agent", source_ref: "t-1", linked: true }]);
+    expect([rows[0]!.t.toISOString(), rows[0]!.t_end.toISOString()]).toEqual([at(10).toISOString(), at(10, 30).toISOString()]);
+  });
+
+  it("a timer with no label counts as Uncategorized, and one under a minute counts as nothing", async () => {
+    await startManualBlock(sql, {}, ui, at(9));
+    await stopRunningBlock(sql, ui, at(9, 20));
+    await startManualBlock(sql, {}, ui, at(10));
+    await stopRunningBlock(sql, ui, new Date(at(10).getTime() + 59_000));
+    const rows = await sql<{ intent_id: string }[]>`SELECT intent_id FROM commitment`;
+    expect(rows).toEqual([{ intent_id: await systemIntentId(sql, "Uncategorized") }]);
+    expect(await spans()).toEqual(["manual:Uncategorized 09:00-09:20 ✓"]);
+  });
+
+  it("a timer still stops and counts when its intent was archived while it ran", async () => {
+    const deep = await createIntent(sql, { type: "project", title: "Deep work" }, ui);
+    await startManualBlock(sql, { intentId: deep.id }, ui, at(9));
+    await sql`UPDATE intent SET status = 'archived' WHERE id = ${deep.id}`;
+    await stopRunningBlock(sql, ui, at(10));
+    expect(await spans()).toEqual(["manual:Deep work 09:00-10:00 ✓"]);
   });
 
   it("starting a new timer closes the running one; a mis-tap under a minute is dropped", async () => {
     await startManualBlock(sql, { title: "first" }, ui, at(9));
     await startManualBlock(sql, { title: "second" }, ui, at(9, 40));
     await stopRunningBlock(sql, ui, at(9, 40)); // stopped within the same minute
-    expect(await spans()).toEqual(["manual:Uncategorized 09:00-09:40"]);
+    expect(await spans()).toEqual(["manual:Uncategorized 09:00-09:40 ✓"]);
     expect((await stopRunningBlock(sql, ui, at(10))).id).toBeNull();
   });
 
@@ -159,7 +206,9 @@ dbDescribe("the timer", () => {
     await resumeRunningBlock(sql, ui, at(10));
     await pauseRunningBlock(sql, at(10, 20));
     await stopRunningBlock(sql, ui, at(11));
-    expect(await spans()).toEqual(["manual:Deep work 09:00-09:30", "manual:Deep work 10:00-10:20"]);
+    expect(await spans()).toEqual(["manual:Deep work 09:00-09:30 ✓", "manual:Deep work 10:00-10:20 ✓"]);
+    const hours = await sql<{ value: number }[]>`SELECT value FROM commitment ORDER BY t`;
+    expect(hours.map((h) => Number(h.value.toFixed(2)))).toEqual([0.5, 0.33]);
   });
 });
 
@@ -180,8 +229,6 @@ dbDescribe("labelling and fixing blocks", () => {
       SELECT i.title AS intent, c.value, b.committed, b.commitment_id = c.id AS linked
       FROM commitment c JOIN intent i ON i.id = c.intent_id JOIN time_block b ON b.id = c.time_block_id`;
     expect(rows).toEqual([{ intent: "B", value: 1, committed: true, linked: true }]);
-    const [pending] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM proposal WHERE status = 'pending'`;
-    expect(pending!.n).toBe(0);
   });
 
   it("recategorizing the running block closes it first", async () => {
@@ -200,24 +247,33 @@ dbDescribe("labelling and fixing blocks", () => {
     await sql`UPDATE google_event SET event_id = 'next-week', title = 'Priya 1:1 (weekly)', t_start = ${at(13)}, t_end = ${at(14)} WHERE event_id = 'Priya 1:1 (weekly)'`;
     await fill();
     const next = (await blocks()).find((x) => x.event === "next-week")!;
-    expect(next).toMatchObject({ intent: "1:1s", committed: false, pending: 1 });
+    expect(next).toMatchObject({ intent: "1:1s", committed: false, ruled: true });
   });
 
-  it("the agent can suggest a label but not change a confirmed block; undoing a confirmation restores the suggestion", async () => {
+  it("the agent labels a block the same way the owner does, and it counts at once", async () => {
     const a = await createIntent(sql, { type: "project", title: "A" }, ui);
-    const b = await createIntent(sql, { type: "project", title: "B" }, ui);
-    const id = await stoppedBlock(9, 10);
-    await proposeTime(sql, id, a.id, { via: "agent", sourceRef: "t-1" }, "calendar says so");
-    const [p] = await sql<{ via: string; source_ref: string; reason: string; n: number }[]>`
-      SELECT via, source_ref, reason, (SELECT count(*)::int FROM proposal WHERE status = 'pending') AS n FROM proposal WHERE status = 'pending'`;
-    expect(p).toEqual({ via: "agent", source_ref: "t-1", reason: "calendar says so", n: 1 });
-    await confirmDay(sql, { date: "2026-10-14", all: true }, ui, at(20));
-    expect(await spans()).toEqual(["manual:A 09:00-10:00 ✓"]);
-    await expect(proposeTime(sql, id, b.id, { via: "agent" })).rejects.toBeInstanceOf(Refused);
+    await event("review", 9, 10);
+    await fill();
+    const [b] = await blocks();
+    await recategorizeBlock(sql, b!.id, a.id, { via: "agent", sourceRef: "t-1" }, {}, at(12));
+    expect(await spans()).toEqual(["calendar:review 09:00-10:00 ✓"]);
+    const [c] = await sql<{ intent_id: string; via: string; source_ref: string }[]>`SELECT intent_id, via, source_ref FROM commitment`;
+    expect(c).toEqual({ intent_id: a.id, via: "agent", source_ref: "t-1" });
+  });
+
+  it("uncommitting keeps the block and its label and removes the commitment", async () => {
+    const a = await createIntent(sql, { type: "project", title: "A" }, ui);
+    const id = await stoppedBlock(9, 10, a.id);
     await uncommitBlock(sql, id, at(21));
-    expect(await blocks()).toMatchObject([{ committed: false, pending: 1, intent: "A" }]);
-    const [n] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM commitment`;
-    expect(n!.n).toBe(0);
+    expect(await blocks()).toMatchObject([{ committed: false, intent: "A" }]);
+    expect(await commitments()).toBe(0);
+  });
+
+  it("refuses to label a block with an archived intent", async () => {
+    const a = await createIntent(sql, { type: "project", title: "A" }, ui);
+    const id = await stoppedBlock(9, 10);
+    await sql`UPDATE intent SET status = 'archived' WHERE id = ${a.id}`;
+    await expect(recategorizeBlock(sql, id, a.id, ui, {}, at(12))).rejects.toBeInstanceOf(NotFound);
   });
 
   it("edit moves a block and its commitment, refuses overlap and the future, and lets fill back in", async () => {
@@ -258,17 +314,5 @@ dbDescribe("labelling and fixing blocks", () => {
     expect(values.map((v) => v.value)).toEqual([1.5, 0.5]);
     expect(rightId).not.toBe(id);
     await expect(splitBlock(sql, id, at(12), at(13))).rejects.toBeInstanceOf(BadInput);
-  });
-
-  it("confirm --all accepts what has ended and leaves the rest of the day pending", async () => {
-    await event("morning", 9, 10);
-    await event("evening", 20, 21);
-    await fill();
-    const result = await confirmDay(sql, { date: "2026-10-14", all: true }, ui, at(12));
-    expect(result).toEqual({ accepted: 1, rejected: 0 });
-    expect(await spans()).toEqual(["calendar:morning 09:00-10:00 ✓", "calendar:evening 20:00-21:00"]);
-    const meetings = await systemIntentId(sql, "Meetings");
-    const [c] = await sql<{ intent_id: string; via: string }[]>`SELECT intent_id, via FROM commitment`;
-    expect(c).toEqual({ intent_id: meetings, via: "ui" });
   });
 });

@@ -229,7 +229,8 @@ dbDescribe("device home: the agent's queue", () => {
     await queueTask(sql, claimed.id);
     await claimTask(sql, claimed.id, "thread-42");
     await completeTask(sql, done.id, { via: "agent" });
-    // Two flags beside the queue, the second a Google task, for the phone's recorded reply.
+    // Two flags beside the queue, the second once a Google task, for the phone's recorded reply. The phone app
+    // still requires `google` on each, and it is false on both now that no task lives in Google Tasks.
     const form = await createIntent(sql, { type: "task", title: "Sign the form" }, ui);
     await sql`UPDATE intent SET flagged_at = ${new Date("2026-10-14T15:00:00Z")}, flag_note = 'they need a yes' WHERE id = ${owners.id}`;
     await sql`UPDATE intent SET flagged_at = ${new Date("2026-10-14T16:00:00Z")}, google_task_id = 'g-form' WHERE id = ${form.id}`;
@@ -237,7 +238,7 @@ dbDescribe("device home: the agent's queue", () => {
     const home = await deviceHome();
     expect(JSON.parse(JSON.stringify(home))).toEqual(home);
     record("home-queue.json", home);
-    expect(home.needs_you.map((n) => [n.title, n.google])).toEqual([["Call mum", false], ["Sign the form", true]]);
+    expect(home.needs_you.map((n) => [n.title, n.google])).toEqual([["Call mum", false], ["Sign the form", false]]);
     // The claimed task changed last, yet the queued ones come first.
     expect(home.agent_queue).toEqual([
       { id: older.id, title: "Renew the passport", queued_at: "2026-10-14T10:00:00.000Z", thread: null },
@@ -437,16 +438,13 @@ dbDescribe("device task writes", () => {
     expect(await doneRows(t.id)).toEqual([]);
   });
 
-  it("refuses done and reopen on a Google task and changes nothing", async () => {
+  it("a task that once came from Google Tasks is done and reopened like any other", async () => {
     const t = await google("Buy stamps");
     await flagTask(sql, t.id, "which ones?");
-    // needs_you says which cards are Google tasks, so the phone offers no Done on them.
-    expect((await deviceHome()).needs_you).toEqual([expect.objectContaining({ id: t.id, google: true })]);
-    await expect(deviceTask({ id: t.id, action: "done" })).rejects.toMatchObject({ name: "Refused", code: "google-task", message: expect.stringMatching(/^this task lives in Google Tasks: complete it there/) });
-    await sql`UPDATE intent SET status = 'done' WHERE id = ${t.id}`;
-    await expect(deviceTask({ id: t.id, action: "reopen" })).rejects.toMatchObject({ name: "Refused", code: "google-task", message: expect.stringMatching(/^this task lives in Google Tasks: reopen it there/) });
-    const [row] = await sql<{ status: string }[]>`SELECT status FROM intent WHERE id = ${t.id}`;
-    expect(row!.status).toBe("done");
+    expect((await deviceHome()).needs_you).toEqual([expect.objectContaining({ id: t.id, google: false })]);
+    expect(await deviceTask({ id: t.id, action: "done", device: "pixel-9a" })).toMatchObject({ status: "done", done: true });
+    expect(await doneRows(t.id)).toEqual([{ via: "ui", source_ref: "pixel-9a" }]);
+    expect(await deviceTask({ id: t.id, action: "reopen", device: "pixel-9a" })).toMatchObject({ status: "active", done: false });
     expect(await doneRows(t.id)).toEqual([]);
   });
 
@@ -515,11 +513,6 @@ dbDescribe("device task writes", () => {
     const ok = await post({ id: t.id, action: "done", device: "pixel-9a" });
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ id: t.id, done: true });
-
-    const g = await google("Buy stamps");
-    const refused = await post({ id: g.id, action: "done" });
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ error: { code: "google-task", message: expect.stringMatching(/^this task lives in Google Tasks/) } });
 
     const missing = await post({ id: "6f1c2c1e-0000-4000-8000-0000000000ff", action: "seen" });
     expect(missing.status).toBe(404);

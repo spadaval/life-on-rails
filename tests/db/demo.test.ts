@@ -29,17 +29,16 @@ dbDescribe("the demo set", () => {
     expect(r.counts.tasks).toBeGreaterThanOrEqual(40);
     expect(r.counts.pages).toBeGreaterThanOrEqual(30);
 
-    const [g] = await sql<{ projects: number; habits: number; flagged: number; waiting: number; later: number; agent: number; google: number; undated: number; overdue: number }[]>`
+    const [g] = await sql<{ projects: number; habits: number; flagged: number; waiting: number; later: number; agent: number; undated: number; overdue: number }[]>`
       SELECT (SELECT count(*)::int FROM intent WHERE type = 'project') AS projects,
              (SELECT count(*)::int FROM intent WHERE type = 'habit') AS habits,
              (SELECT count(*)::int FROM intent WHERE flagged_at IS NOT NULL AND flag_note IS NOT NULL) AS flagged,
              (SELECT count(*)::int FROM intent WHERE status = 'waiting') AS waiting,
              (SELECT count(*)::int FROM intent WHERE status = 'later') AS later,
              (SELECT count(*)::int FROM intent WHERE assignee = 'agent' AND status = 'active') AS agent,
-             (SELECT count(*)::int FROM intent WHERE google_task_id IS NOT NULL) AS google,
              (SELECT count(*)::int FROM intent WHERE type = 'task' AND NOT system AND due_at IS NULL AND status = 'active') AS undated,
              (SELECT count(*)::int FROM intent WHERE type = 'task' AND status = 'active' AND due_at < ${NOW}) AS overdue`;
-    expect(g).toMatchObject({ flagged: 3, waiting: 3, later: 4, google: 3 });
+    expect(g).toMatchObject({ flagged: 3, waiting: 3, later: 4 });
     expect(g!.projects).toBeGreaterThanOrEqual(7);
     expect(g!.habits).toBeGreaterThanOrEqual(7);
     expect(g!.agent).toBeGreaterThanOrEqual(5);

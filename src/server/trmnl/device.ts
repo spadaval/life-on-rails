@@ -29,7 +29,7 @@ import { errorMessage, log } from "../log.js";
 import { jobStatuses } from "../status.js";
 import { type BlockView, getToday, type TodayView, wakeWindow } from "../today.js";
 import { type GraphNode, getGraph } from "../graph.js";
-import { descendantSet, mergedHours, type Span } from "../scoring/formulas.js";
+import { descendantSet, mergedHours, type Span } from "../hours.js";
 import {
   FRAME_H, FRAME_SCALE, FRAME_W, SCREENS, type GoalsInput, type Ink, OTHER, OWN_INKS, type One, type Screen, type Shell, type TasksInput, type TodayInput,
   goalsHtml, nextScreen, pickOne, shortTitle, tasksHtml, todayHtml,
@@ -87,7 +87,7 @@ function wallGoals(nodes: GraphNode[], links: { from_id: string; to_id: string; 
   const targeted = goals.filter((g) => g.weekly_hour_target).sort((a, b) => b.weekly_hour_target! - a.weekly_hour_target! || a.title.localeCompare(b.title));
   const rest = goals.filter((g) => !g.weekly_hour_target).sort((a, b) => a.title.localeCompare(b.title));
   const order = [...targeted, ...rest];
-  const edges = links.map((l) => ({ fromId: l.from_id, toId: l.to_id, kind: l.kind as "measures" }));
+  const edges = links.map((l) => ({ fromId: l.from_id, toId: l.to_id, kind: l.kind }));
   const sets = new Map(order.map((g) => [g.id, descendantSet(g.id, edges)]));
   const inks = new Map<string, Ink>(order.map((g) => [g.id, targeted.indexOf(g) >= 0 && targeted.indexOf(g) < OWN_INKS ? targeted.indexOf(g) : OTHER]));
   return {
@@ -107,7 +107,7 @@ export async function goalsInput(shell: Shell): Promise<GoalsInput> {
   const days = Array.from({ length: 7 }, (_, i) => addDays(shell.date, i - 6));
   const bounds = days.map((d) => localDayBounds(env.LOR_TZ, d));
   const now = shell.now.getTime();
-  // The scorer's own basis: committed time, merged per goal so overlaps count once.
+  // The same basis as hours this week (hours.ts): committed time, merged per goal so overlaps count once.
   const spans = await sql<{ intent_id: string; t: Date; t_end: Date }[]>`
     SELECT intent_id, t, t_end FROM commitment
     WHERE kind = 'time_spent' AND t_end IS NOT NULL AND t_end > ${bounds[0]!.start} AND t < ${shell.now}`;

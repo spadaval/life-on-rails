@@ -10,7 +10,7 @@ import {
 import { getContext } from "../../src/server/memory/context.js";
 import { createPage } from "../../src/server/memory/pages.js";
 import "../../src/server/memory/worldSections.js";
-import { explainScore, recomputeScores } from "../../src/server/scoring/recompute.js";
+import { recategorizeBlock, startManualBlock, stopRunningBlock } from "../../src/server/attribution/blocks.js";
 import { dbDescribe } from "./helpers.js";
 
 const ui = { via: "ui" as const };
@@ -72,22 +72,21 @@ dbDescribe("intents", () => {
     expect((await getIntentDetail(sql, task.id)).outcome).toBeNull();
   });
 
-  it("a Google task cannot be completed here: the next poll would reopen it", async () => {
+  it("a task that once came from Google Tasks is an ordinary task: it can be completed, reopened and deleted here", async () => {
     await sql`INSERT INTO intent (id, type, title, google_task_id) VALUES (gen_random_uuid(), 'task', 'From Google', 'g-1')`;
     const [row] = await sql<{ id: string }[]>`SELECT id FROM intent WHERE google_task_id = 'g-1'`;
-    const err = await completeTask(sql, row!.id, ui).catch((e) => e);
-    expect(err).toBeInstanceOf(Refused);
-    expect((err as Refused).code).toBe("google-task");
+    expect((await completeTask(sql, row!.id, ui)).status).toBe("done");
+    expect((await reopenTask(sql, row!.id)).status).toBe("active");
+    expect(await deleteIntent(sql, row!.id)).toEqual({ removed: "deleted" });
   });
 
-  it("delete is the same for anyone's intents: gone, or archived with history; Google tasks are deleted in Google", async () => {
+  it("delete is the same for anyone's intents: gone, or archived with history", async () => {
     const mine = await createIntent(sql, { type: "task", title: "Mine", assignee: "agent" }, ui);
     expect(mine.assignee).toBe("agent");
     expect(await deleteIntent(sql, mine.id)).toEqual({ removed: "deleted" });
-    await sql`INSERT INTO intent (id, type, title, google_task_id, via) VALUES (gen_random_uuid(), 'task', 'From Google', 'g-1', 'job')`;
-    const [g] = await sql<{ id: string }[]>`SELECT id FROM intent WHERE google_task_id = 'g-1'`;
-    const err = await deleteIntent(sql, g!.id).catch((e: unknown) => e);
-    expect((err as Refused).code).toBe("google-task");
+    const done = await createIntent(sql, { type: "task", title: "Done once" }, ui);
+    await completeTask(sql, done.id, ui);
+    expect(await deleteIntent(sql, done.id)).toEqual({ removed: "archived" });
   });
 
   it("Later can carry a date it comes back on, and leaving Later clears it", async () => {
@@ -132,37 +131,53 @@ dbDescribe("intents", () => {
   });
 });
 
-dbDescribe("scores in the database", () => {
-  it("recompute writes a snapshot per intent and explain returns the parts", async () => {
+dbDescribe("hours this week", () => {
+  const H = 3600_000;
+  const timer = async (intentId: string, start: Date, hours: number) => {
+    await startManualBlock(sql, { intentId }, ui, start);
+    await stopRunningBlock(sql, ui, new Date(start.getTime() + hours * H));
+  };
+
+  it("counts committed time only, on the intent and on everything it counts toward, with no snapshot written", async () => {
+    const now = new Date("2026-10-14T20:00:00Z"); // 13:00 Wed in Los Angeles
     const goal = await createIntent(sql, { type: "goal", title: "Health", weight: 2, weeklyHourTarget: 5 }, ui);
-    const habit = await createIntent(sql, { type: "habit", title: "Run", frequency: 3, frequencyHorizon: "week", parentId: goal.id }, ui);
-    const metric = await createIntent(sql, { type: "metric", title: "Energy" }, ui);
-    await linkIntents(sql, { fromId: metric.id, toId: habit.id, kind: "measures" }, ui);
-    await commitHabit(sql, habit.id, ui);
-    await commitHabit(sql, habit.id, ui);
-    await commitHabit(sql, habit.id, ui);
-    await commitMetric(sql, metric.id, 3, ui);
+    const project = await createIntent(sql, { type: "project", title: "Half marathon", parentId: goal.id }, ui);
+    const other = await createIntent(sql, { type: "goal", title: "Reading" }, ui);
+    const done = await createIntent(sql, { type: "task", title: "Buy shoes", parentId: project.id }, ui);
+    await createIntent(sql, { type: "task", title: "Pick a race", parentId: project.id }, ui);
+    await completeTask(sql, done.id, ui);
 
-    const stats = await recomputeScores(sql);
-    expect(stats.intents).toBe(3);
-    const explained = await explainScore(sql, habit.id);
-    // adherence 3/6, quality (3-1)/4, α 0.7
-    expect(explained!.score).toBeCloseTo(0.5, 3);
-    expect(explained!.parts.terms).toMatchObject({ completions: 3, expected: 6, adherence: 0.5, quality: 0.5 });
+    const hours = async () => {
+      const { nodes } = await getGraph(sql, now);
+      return Object.fromEntries(nodes.filter((n) => n.type !== "task").map((n) => [n.title, n.week_hours]));
+    };
+    expect(await hours()).toEqual({ Health: 0, "Half marathon": 0, Reading: 0 });
 
-    const node = (await getGraph(sql)).nodes.find((n) => n.id === goal.id)!;
-    expect(node).toMatchObject({ starving: true, week_hours: 0 });
-    expect((await getContext(sql)).markdown).toContain("Starving goals");
+    await timer(project.id, new Date("2026-10-13T16:00:00Z"), 1.5); // yesterday: stopped, so counted
+    await timer(goal.id, new Date("2026-10-12T16:00:00Z"), 1);
+    await timer(project.id, new Date("2026-10-01T16:00:00Z"), 4); // two weeks ago: outside the week
+    expect(await hours()).toEqual({ Health: 2.5, "Half marathon": 1.5, Reading: 0 });
 
-    // Recomputing the same day replaces the snapshot instead of adding one.
-    await recomputeScores(sql);
+    // An uncommitted block counts for nothing, whatever its label; labelling it counts it.
+    const [block] = await sql<{ id: string }[]>`
+      INSERT INTO time_block (id, t_start, t_end, origin, intent_id) VALUES (gen_random_uuid(), ${new Date("2026-10-14T15:00:00Z")}, ${new Date("2026-10-14T16:00:00Z")}, 'auto_activity', ${other.id}) RETURNING id`;
+    expect((await hours()).Reading).toBe(0);
+    await recategorizeBlock(sql, block!.id, other.id, ui, {}, now);
+    expect((await hours()).Reading).toBe(1);
+
+    const node = (await getGraph(sql, now)).nodes.find((n) => n.id === project.id)!;
+    expect(node).toMatchObject({ tasks_done: 1, tasks_total: 2 });
+    expect(node).not.toHaveProperty("score");
+    expect(node).not.toHaveProperty("starving");
+    const context = (await getContext(sql)).markdown;
+    expect(context).not.toMatch(/Starving|Pending proposals/);
     const [n] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM score_snapshot`;
-    expect(n!.n).toBe(3);
+    expect(n!.n).toBe(0);
   });
 });
 
 dbDescribe("world model over the API", () => {
-  it("creates a task under a parent, assigns it, closes it with a memo, and explains a score", async () => {
+  it("creates a task under a parent, assigns it, closes it with a memo, and reads the graph", async () => {
     const goal = await createIntent(sql, { type: "goal", title: "Home", weeklyHourTarget: 2 }, ui);
     const created = await api("POST", "/intents", { type: "task", title: "Fix the gate", parent_id: goal.id, assignee: "agent", thread: "main-1" });
     expect(created.status).toBe(200);
@@ -180,13 +195,13 @@ dbDescribe("world model over the API", () => {
     const detail = (await (await api("GET", `/intents/${task.id}`)).json()) as { outcome: { memo: string; source_ref: string } };
     expect(detail.outcome).toMatchObject({ memo: "Replaced the latch", source_ref: "worker-2" });
 
-    const score = await api("GET", `/intents/${goal.id}/score`);
-    expect(score.status).toBe(200);
-    expect(((await score.json()) as { parts: { type: string } }).parts.type).toBe("goal");
+    expect((await api("GET", `/intents/${goal.id}/score`)).status).toBe(404);
 
     const graph = (await (await api("GET", "/graph")).json()) as { results: unknown[]; markdown: string };
     expect(graph.results).toHaveLength(2);
     expect(graph.markdown).toContain("## Goals");
+    expect(graph.markdown).toContain("Home — 0/2h this week");
+    expect(graph.markdown).not.toMatch(/starving|%/);
     expect((await api("GET", "/graph?waiting=1").then((r) => r.json())) as { results: unknown[] }).toMatchObject({ results: [] });
   });
 });

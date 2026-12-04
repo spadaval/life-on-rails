@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
-import { deleteBlock, proposeTime, recategorizeBlock } from "../../src/server/attribution/blocks.js";
+import { deleteBlock, recategorizeBlock } from "../../src/server/attribution/blocks.js";
 import { lockBlocks, syncFill } from "../../src/server/attribution/fill.js";
 import { ingest } from "../../src/server/device.js";
 import { Refused } from "../../src/server/errors.js";
@@ -24,15 +24,15 @@ const fix = (when: Date, lat = 35.8553, lon = -78.8752) => ({
 });
 
 async function lane() {
-  const rows = await sql<{ id: string; origin: string; t_start: Date; t_end: Date; intent: string | null; title: string | null; pending: number }[]>`
+  const rows = await sql<{ id: string; origin: string; t_start: Date; t_end: Date; intent: string | null; title: string | null; ruled: boolean; committed: boolean }[]>`
     SELECT b.id, b.origin, b.t_start, b.t_end, i.title AS intent, b.title,
-      (SELECT count(*)::int FROM proposal p WHERE p.time_block_id = b.id AND p.status = 'pending') AS pending
+      b.rule_id IS NOT NULL AS ruled, b.committed
     FROM time_block b LEFT JOIN intent i ON i.id = b.intent_id ORDER BY b.t_start`;
-  return rows.map((r) => ({ ...r, line: `${r.origin} ${hm(r.t_start)}-${hm(r.t_end)} ${r.intent ?? "-"}${r.pending ? " ?" : ""}` }));
+  return rows.map((r) => ({ ...r, line: `${r.origin} ${hm(r.t_start)}-${hm(r.t_end)} ${r.intent ?? "-"}${r.ruled ? " ?" : ""}` }));
 }
 
 dbDescribe("phone and place fill", () => {
-  it("fills by precedence: own blocks, calendar, phone apps, then places; rules label; the agent's label survives a re-sync", async () => {
+  it("fills by precedence: own blocks, calendar, phone apps, then places; a rule's guess is marked ? and counts for nothing; a label survives a re-sync", async () => {
     const work = await createIntent(sql, { type: "goal", title: "Work" }, ui);
     const lor = await createIntent(sql, { type: "project", title: "Ship LoR" }, ui);
     const rest = await createIntent(sql, { type: "goal", title: "Rest" }, ui);
@@ -59,31 +59,32 @@ dbDescribe("phone and place fill", () => {
       "place 13:50-14:00 Work ?",
       "auto_activity 14:00-14:20 -",
       "place 14:20-15:00 Work ?",
-      "calendar 15:00-15:30 Meetings ?",
+      "calendar 15:00-15:30 Meetings",
       "place 15:30-16:10 Work ?",
     ]);
+
+    // Fill is evidence, not time spent: none of it is committed, guessed label or not.
+    expect((await lane()).filter((b) => b.committed)).toEqual([]);
+    expect(await sql`SELECT 1 FROM commitment`).toHaveLength(0);
 
     // Unlabelled phone time is shown but not asked about.
     const today = await getToday(sql, "2026-10-14", at(23));
     expect(today.phone).toMatchObject({ screen_s: 36 * 60, pickups: 3, glances: 1 });
 
-    // The agent labels the YouTube block; a re-sync keeps the block and the suggestion.
     const youtube = (await lane()).find((b) => b.title === "YouTube 20m")!;
-    await proposeTime(sql, youtube.id, rest.id, { via: "agent", sourceRef: "claude:x" });
-    await sql.begin(async (tx) => {
-      await lockBlocks(tx);
-      await syncFill(tx, at(0), at(24));
-    });
-    const again = (await lane()).find((b) => b.title === "YouTube 20m")!;
-    expect([again.id, again.intent, again.pending]).toEqual([youtube.id, "Rest", 1]);
-
     await expect(deleteBlock(sql, youtube.id)).rejects.toBeInstanceOf(Refused);
 
-    // Confirming with "remember" makes the app a rule.
+    // Labelling with "remember" commits the block and makes the app a rule; a re-sync keeps the block and its label.
     await recategorizeBlock(sql, youtube.id, rest.id, ui, { remember: true });
     expect((await listRules(sql)).map((r) => [r.app ?? r.place, r.intent])).toEqual(
       expect.arrayContaining([["pkg.youtube", "Rest"], ["pkg.t3", "Ship LoR"], ["Office", "Work"]]),
     );
     expect((await listApps(sql, 3650, at(23))).find((a) => a.app === "pkg.youtube")).toMatchObject({ intent: "Rest", sessions: 1 });
+    await sql.begin(async (tx) => {
+      await lockBlocks(tx);
+      await syncFill(tx, at(0), at(24));
+    });
+    const again = (await lane()).find((b) => b.title === "YouTube 20m")!;
+    expect([again.id, again.intent, again.committed]).toEqual([youtube.id, "Rest", true]);
   });
 });

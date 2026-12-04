@@ -8,7 +8,6 @@ import { sql } from "../src/db/client.js";
 import { systemIntentId } from "../src/db/seed.js";
 import { uuidv7 } from "../src/shared/ids.js";
 import { validateTitleRegex } from "../src/server/attribution/suggest.js";
-import { recomputeScores } from "../src/server/scoring/recompute.js";
 
 const Seed = z.object({
   name: z.string(),
@@ -75,6 +74,5 @@ await sql.begin(async (tx) => {
       VALUES (${uuidv7()}, ${r.match_app ?? null}, ${r.match_title ?? null}, ${r.match_url ?? null}, ${idOf(r.intent_key)}, ${r.auto_apply ?? false})`;
   }
 });
-await recomputeScores(sql);
 console.log(`seeded "${seed.name}": ${seed.nodes.length} nodes, ${seed.links.length} links, ${seed.rules.length} rules`);
 await sql.end();

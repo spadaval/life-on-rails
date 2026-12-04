@@ -153,7 +153,10 @@ export interface DeviceHome {
   one: { kicker: string; text: string; why: string | null } | null;
   /** The first line of today's brief. */
   brief: string | null;
-  /** Flagged tasks, oldest flag first. A Google task is done in Google Tasks, so the phone offers no Done on it. */
+  /**
+   * Flagged tasks, oldest flag first. `google` is always false: the installed phone app still requires the field
+   * (`DeviceLists.kt`), from when a task could live in Google Tasks. Drop it once the app stops reading it.
+   */
   needs_you: { id: string; title: string; note: string | null; flagged_at: string; google: boolean }[];
   day: {
     wake_start: string;
@@ -204,7 +207,7 @@ export async function deviceHome(now = clockNow(), weatherNow: WeatherCache = we
     timezone: env.LOR_TZ,
     one: oneFrom(now, { today, needs, pin, brief }),
     brief,
-    needs_you: needs.map((n) => ({ id: n.id, title: n.title, note: n.flag_note, flagged_at: n.flagged_at!, google: n.google_task_id !== null })),
+    needs_you: needs.map((n) => ({ id: n.id, title: n.title, note: n.flag_note, flagged_at: n.flagged_at!, google: false })),
     day: {
       wake_start: today.wake_start,
       wake_end: today.wake_end,
@@ -231,10 +234,14 @@ export interface DeviceTasks {
   /** Every open task, including those past the cap. */
   open: number;
   /** The open tasks as the web's Today lists them in Due soon, at most TASKS. */
-  tasks: TaskRow[];
+  tasks: PhoneTaskRow[];
   /** The tasks marked done today, as the web's Due soon draws them struck through under the open ones. */
-  done_today: TaskRow[];
+  done_today: PhoneTaskRow[];
 }
+
+/** A task row with the `google` flag the installed phone app still requires; always false (see `DeviceHome.needs_you`). */
+type PhoneTaskRow = TaskRow & { google: false };
+const forPhone = (t: TaskRow): PhoneTaskRow => ({ ...t, google: false });
 
 /** The phone's Tasks: the open tasks and those done today, from the same functions as the web's Today. */
 export async function deviceTasks(now = clockNow()): Promise<DeviceTasks> {
@@ -242,7 +249,7 @@ export async function deviceTasks(now = clockNow()): Promise<DeviceTasks> {
   const { nodes } = await getGraph(sql, now);
   const all = openTasks(nodes);
   const done = await doneTodayTasks(sql, nodes, today);
-  return { now: now.toISOString(), timezone: env.LOR_TZ, today, open: all.length, tasks: all.slice(0, TASKS), done_today: done };
+  return { now: now.toISOString(), timezone: env.LOR_TZ, today, open: all.length, tasks: all.slice(0, TASKS).map(forPhone), done_today: done.map(forPhone) };
 }
 
 /** How many people each list of /device/people carries, and how far ahead a birthday counts. */

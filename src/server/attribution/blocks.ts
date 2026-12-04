@@ -1,16 +1,17 @@
 // The time-block state machine. A user-visible interval is always a
-// `time_block`; accepting its label inserts a `commitment` and sets the block's
-// denormalized (committed, commitment_id) in the same transaction. Every writer
+// `time_block`; committing it inserts a `commitment` and sets the block's
+// denormalized (committed, commitment_id) in the same transaction. Three things
+// commit: stopping a timer (`closeOpen`), labelling a block (`recategorizeBlock`)
+// and an auto-apply rule (`applyAutoRules`). Nothing waits to be confirmed. Every writer
 // here takes the block lock first and re-syncs calendar fill before it commits,
 // so "no overlapping actual seconds" holds at every commit.
 import type { Sql, Tx } from "../../db/client.js";
 import { systemIntentId } from "../../db/seed.js";
 import { uuidv7 } from "../../shared/ids.js";
-import { type Ymd, addDays, localDayBounds, localDayStart, localYmd } from "../../shared/localTime.js";
+import { addDays, localDayStart, localYmd } from "../../shared/localTime.js";
 import { env } from "../env.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { recordObservation } from "../observations.js";
-import { scheduleRecompute } from "../scoring/recompute.js";
 import { placeOf } from "./activity.js";
 import { loadPlaces, loadRules, lockBlocks, syncFill } from "./fill.js";
 import { clockNow } from "../clock.js";
@@ -36,6 +37,7 @@ interface BlockRow {
   title: string | null;
   committed: boolean;
   commitment_id: string | null;
+  rule_id: string | null;
 }
 
 /** Blocks that follow evidence (the calendar, the phone, a place) rather than the owner's own timing. */
@@ -69,15 +71,10 @@ async function openBlock(tx: Tx): Promise<BlockRow | null> {
   return rows[0] ?? null;
 }
 
-async function pendingProposal(tx: Tx, blockId: string, intentId: string, confidence: number, who: Who, source: string, reason?: string | null): Promise<string> {
-  await tx`UPDATE proposal SET status = 'expired', resolved_at = ${clockNow()} WHERE time_block_id = ${blockId} AND status = 'pending'`;
-  const id = uuidv7();
-  await tx`INSERT INTO proposal (id, confidence, time_block_id, intent_id, payload, reason, via, source_ref)
-    VALUES (${id}, ${confidence}, ${blockId}, ${intentId}, ${tx.json({ source })}, ${reason ?? null}, ${who.via}, ${who.sourceRef ?? null})`;
-  return id;
-}
-
-/** Close the open block at `at`. Returns it, or null if nothing was running or it was too short to keep. */
+/**
+ * Close the open block at `at` and commit it to its label: time the owner ran a timer on counts as it stops.
+ * Returns it, or null if nothing was running or it was too short to keep.
+ */
 async function closeOpen(tx: Tx, at: Date, who: Who): Promise<BlockRow | null> {
   const open = await openBlock(tx);
   if (!open) return null;
@@ -89,8 +86,9 @@ async function closeOpen(tx: Tx, at: Date, who: Who): Promise<BlockRow | null> {
   }
   await tx`UPDATE time_block SET t_end = ${end}, paused_at = NULL, updated_at = ${clockNow()} WHERE id = ${open.id}`;
   const intentId = open.intent_id ?? (await systemIntentId(tx, "Uncategorized"));
-  if (!open.committed) await pendingProposal(tx, open.id, intentId, 1, who, "manual");
-  return { ...open, t_end: end, paused_at: null };
+  const closed = { ...open, t_end: end, paused_at: null };
+  if (!open.committed) await commitBlock(tx, closed, intentId, who, at);
+  return closed;
 }
 
 async function resync(tx: Tx, now: Date, ...around: (Date | null | undefined)[]): Promise<void> {
@@ -161,26 +159,23 @@ export async function resumeRunningBlock(db: Sql, who: Who, now = clockNow()): P
 
 // ---- labelling ----
 
+async function requireLiveIntent(tx: Tx, intentId: string): Promise<void> {
+  const intent = await tx`SELECT 1 FROM intent WHERE id = ${intentId} AND status <> 'archived'`;
+  if (intent.length === 0) throw new NotFound(`no intent ${intentId}`);
+}
+
 /** Commit a block to an intent, replacing any earlier commitment for it. Closes it first if it is running. */
-async function commitBlock(tx: Tx, block: BlockRow, intentId: string, proposalId: string | null, who: Who, now: Date): Promise<void> {
-  const intent = await tx<{ status: string }[]>`SELECT status FROM intent WHERE id = ${intentId}`;
-  if (!intent[0] || intent[0].status === "archived") throw new NotFound(`no intent ${intentId}`);
+async function commitBlock(tx: Tx, block: BlockRow, intentId: string, who: Who, now: Date): Promise<void> {
   let end = block.t_end;
   if (!end) {
     end = block.paused_at ?? now;
     await tx`UPDATE time_block SET t_end = ${end}, paused_at = NULL, updated_at = ${clockNow()} WHERE id = ${block.id}`;
   }
-  if (proposalId) {
-    await tx`UPDATE proposal SET status = 'accepted', resolved_at = ${clockNow()} WHERE id = ${proposalId}`;
-  }
-  // Any other suggestion for this block is now moot.
-  await tx`UPDATE proposal SET status = 'rejected', resolved_at = ${clockNow()}
-    WHERE time_block_id = ${block.id} AND status = 'pending' AND id IS DISTINCT FROM ${proposalId}`;
   await tx`DELETE FROM commitment WHERE kind = 'time_spent' AND time_block_id = ${block.id}`;
   const cid = uuidv7();
-  await tx`INSERT INTO commitment (id, kind, intent_id, t, t_end, value, proposal_id, time_block_id, via, source_ref)
+  await tx`INSERT INTO commitment (id, kind, intent_id, t, t_end, value, time_block_id, via, source_ref)
     VALUES (${cid}, 'time_spent', ${intentId}, ${block.t_start}, ${end}, ${hoursBetween(block.t_start, end)},
-      ${proposalId}, ${block.id}, ${who.via}, ${who.sourceRef ?? null})`;
+      ${block.id}, ${who.via}, ${who.sourceRef ?? null})`;
   await tx`UPDATE time_block SET intent_id = ${intentId}, committed = true, commitment_id = ${cid}, updated_at = ${clockNow()}
     WHERE id = ${block.id}`;
 }
@@ -196,7 +191,8 @@ export async function recategorizeBlock(db: Sql, blockId: string, intentId: stri
   await db.begin(async (tx) => {
     await lockBlocks(tx);
     const block = await getBlock(tx, blockId);
-    await commitBlock(tx, block, intentId, null, who, now);
+    await requireLiveIntent(tx, intentId);
+    await commitBlock(tx, block, intentId, who, now);
     if (opts.rememberTitle && block.origin === "calendar" && block.title) {
       const pattern = `^${block.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
       if (pattern.length <= 200) {
@@ -215,9 +211,7 @@ export async function recategorizeBlock(db: Sql, blockId: string, intentId: stri
       }
     }
     if (opts.remember && block.origin === "place") {
-      const place = await tx<{ place_id: string }[]>`
-        SELECT payload->>'place_id' AS place_id FROM proposal WHERE time_block_id = ${block.id} AND payload ? 'place_id' LIMIT 1`;
-      const placeId = place[0]?.place_id ?? (await placeForBlock(tx, block.id));
+      const placeId = await placeForBlock(tx, block.id);
       if (placeId) {
         await tx`DELETE FROM attribution_rule WHERE match_place = ${placeId}`;
         await tx`INSERT INTO attribution_rule (id, match_place, intent_id) VALUES (${uuidv7()}, ${placeId}, ${intentId})`;
@@ -225,7 +219,6 @@ export async function recategorizeBlock(db: Sql, blockId: string, intentId: stri
     }
     await resync(tx, now, block.t_start, block.t_end);
   });
-  scheduleRecompute();
 }
 
 /** The place a stay block is at: the nearest known place to its first fix. */
@@ -238,33 +231,19 @@ async function placeForBlock(tx: Tx, blockId: string): Promise<string | null> {
   return placeOf({ id: f.id, t: f.t_start.getTime(), lat: f.lat, lon: f.lon, accuracyM: f.accuracy_m ?? 100 }, await loadPlaces(tx))?.id ?? null;
 }
 
-/** Remove a block's commitment: it goes back to being a suggestion. */
+/**
+ * Remove a block's commitment: it keeps its label but counts for nothing until it is labelled again.
+ * It drops its rule too, so an auto-apply rule does not commit it straight back.
+ */
 export async function uncommitBlock(db: Sql, blockId: string, now = clockNow()): Promise<void> {
   await db.begin(async (tx) => {
     await lockBlocks(tx);
     const block = await getBlock(tx, blockId);
     if (!block.committed) return;
     await tx`DELETE FROM commitment WHERE kind = 'time_spent' AND time_block_id = ${blockId}`;
-    await tx`UPDATE time_block SET committed = false, commitment_id = NULL, updated_at = ${clockNow()} WHERE id = ${blockId}`;
-    if (block.intent_id) await pendingProposal(tx, blockId, block.intent_id, 0.7, { via: "ui" }, "undo");
+    await tx`UPDATE time_block SET committed = false, commitment_id = NULL, rule_id = NULL, updated_at = ${clockNow()} WHERE id = ${blockId}`;
     await resync(tx, now, block.t_start, block.t_end);
   });
-  scheduleRecompute();
-}
-
-/** The agent (or a rule) suggests what a block was. One pending suggestion per block. */
-export async function proposeTime(db: Sql, blockId: string, intentId: string, who: Who, reason?: string | null): Promise<{ id: string }> {
-  let id = "";
-  await db.begin(async (tx) => {
-    await lockBlocks(tx);
-    const block = await getBlock(tx, blockId);
-    if (block.committed) throw new Refused("already-committed", "that block is already confirmed; only the owner changes it");
-    const intent = await tx`SELECT 1 FROM intent WHERE id = ${intentId} AND status <> 'archived'`;
-    if (intent.length === 0) throw new NotFound(`no intent ${intentId}`);
-    id = await pendingProposal(tx, blockId, intentId, 0.8, who, who.via, reason);
-    await tx`UPDATE time_block SET intent_id = ${intentId}, updated_at = ${clockNow()} WHERE id = ${blockId}`;
-  });
-  return { id };
 }
 
 // ---- fixing a block ----
@@ -295,7 +274,6 @@ export async function editBlock(db: Sql, blockId: string, patch: { tStart?: Date
     }
     await resync(tx, now, block.t_start, block.t_end, start, end);
   });
-  scheduleRecompute();
 }
 
 export async function deleteBlock(db: Sql, blockId: string, now = clockNow()): Promise<BlockSnapshot> {
@@ -303,13 +281,12 @@ export async function deleteBlock(db: Sql, blockId: string, now = clockNow()): P
   await db.begin(async (tx) => {
     await lockBlocks(tx);
     const block = await getBlock(tx, blockId);
-    if (isFill(block.origin)) throw new Refused("fill-block", `this block follows ${followsWhat(block.origin)}; reject its label instead`);
+    if (isFill(block.origin)) throw new Refused("fill-block", `this block follows ${followsWhat(block.origin)}; relabel it instead`);
     undo = { ...(await snapshotOf(tx, blockId)), after: null };
     await tx`DELETE FROM commitment WHERE time_block_id = ${blockId}`;
     await tx`DELETE FROM time_block WHERE id = ${blockId}`;
     await resync(tx, now, block.t_start, block.t_end);
   });
-  scheduleRecompute();
   return undo!;
 }
 
@@ -320,14 +297,13 @@ type RowJson = JsonObject;
 
 /**
  * What a stop or a delete changed, as it was just before: the block, its
- * proposals, commitments and evidence links. `after` is the block as the
+ * commitments and evidence links. `after` is the block as the
  * change left it, or null when the change removed it; undo refuses if the
  * block is not still in that state. JSON-safe, so the page holds it while it
  * offers Undo and sends it back.
  */
 export interface BlockSnapshot {
   block: RowJson & { id: string };
-  proposals: RowJson[];
   commitments: RowJson[];
   links: RowJson[];
   after: RowJson | null;
@@ -344,7 +320,6 @@ async function snapshotOf(tx: Tx, blockId: string): Promise<Omit<BlockSnapshot, 
   const rows = async (q: Promise<{ row: RowJson }[]>) => (await q).map((r) => r.row);
   return {
     block,
-    proposals: await rows(tx`SELECT to_jsonb(p) AS row FROM proposal p WHERE time_block_id = ${blockId} ORDER BY id`),
     commitments: await rows(tx`SELECT to_jsonb(c) AS row FROM commitment c WHERE time_block_id = ${blockId} ORDER BY id`),
     links: await rows(tx`SELECT to_jsonb(l) AS row FROM time_block_observation l WHERE block_id = ${blockId}`),
   };
@@ -384,7 +359,7 @@ export async function undoBlockChange(db: Sql, snap: BlockSnapshot, now = clockN
       const name = clash[0].intent ?? clash[0].title ?? "another block";
       throw new Refused("overlaps", `Can't undo: ${name} now covers part of that time.`, { block_id: clash[0].id });
     }
-    const intents = [snap.block.intent_id, ...snap.proposals.map((p) => p.intent_id), ...snap.commitments.map((c) => c.intent_id)].filter(
+    const intents = [snap.block.intent_id, ...snap.commitments.map((c) => c.intent_id)].filter(
       (x): x is string => typeof x === "string",
     );
     const known = await tx<{ id: string }[]>`SELECT id FROM intent WHERE id = ANY(${intents}::uuid[])`;
@@ -392,9 +367,13 @@ export async function undoBlockChange(db: Sql, snap: BlockSnapshot, now = clockN
 
     // The block goes back with its own id, so everything that pointed at it points at it again.
     // The cycle block -> commitment -> block means the block goes in first and gets its commitment last.
-    if (current[0]) await tx`DELETE FROM time_block WHERE id = ${id}`; // and the proposal the stop made
+    if (current[0]) {
+      // The commitment the stop made goes with the block it was made for.
+      await tx`UPDATE time_block SET commitment_id = NULL WHERE id = ${id}`;
+      await tx`DELETE FROM commitment WHERE time_block_id = ${id}`;
+      await tx`DELETE FROM time_block WHERE id = ${id}`;
+    }
     await tx`INSERT INTO time_block SELECT * FROM jsonb_populate_record(NULL::time_block, ${json({ ...snap.block, commitment_id: null })}::jsonb)`;
-    if (snap.proposals.length) await tx`INSERT INTO proposal SELECT * FROM jsonb_populate_recordset(NULL::proposal, ${json(snap.proposals)}::jsonb)`;
     if (snap.commitments.length) await tx`INSERT INTO commitment SELECT * FROM jsonb_populate_recordset(NULL::commitment, ${json(snap.commitments)}::jsonb)`;
     await tx`UPDATE time_block SET commitment_id = ${(snap.block.commitment_id as string | null) ?? null} WHERE id = ${id}`;
     if (snap.links.length) {
@@ -405,7 +384,6 @@ export async function undoBlockChange(db: Sql, snap: BlockSnapshot, now = clockN
     const afterEnd = snap.after?.t_end;
     await resync(tx, now, r.t_start, r.t_end, typeof afterEnd === "string" ? new Date(afterEnd) : null);
   });
-  scheduleRecompute();
 }
 
 /** Split a closed block at `at`: the left part keeps the id, the right part is new. */
@@ -419,8 +397,8 @@ export async function splitBlock(db: Sql, blockId: string, at: Date, now = clock
       throw new BadInput("the split point must be inside the block");
     }
     await tx`UPDATE time_block SET t_end = ${at}, updated_at = ${clockNow()} WHERE id = ${blockId}`;
-    await tx`INSERT INTO time_block (id, t_start, t_end, origin, intent_id, calendar_id, calendar_event_id, title)
-      VALUES (${rightId}, ${at}, ${b.t_end}, ${b.origin}, ${b.intent_id}, ${b.calendar_id}, ${b.calendar_event_id}, ${b.title})`;
+    await tx`INSERT INTO time_block (id, t_start, t_end, origin, intent_id, rule_id, calendar_id, calendar_event_id, title)
+      VALUES (${rightId}, ${at}, ${b.t_end}, ${b.origin}, ${b.intent_id}, ${b.rule_id}, ${b.calendar_id}, ${b.calendar_event_id}, ${b.title})`;
     await tx`UPDATE time_block_observation SET block_id = ${rightId}
       WHERE block_id = ${blockId} AND observation_id IN (
         SELECT id FROM observation WHERE t_start + (coalesce(t_end, t_start) - t_start) / 2 >= ${at})`;
@@ -432,85 +410,24 @@ export async function splitBlock(db: Sql, blockId: string, at: Date, now = clock
       await tx`INSERT INTO commitment (id, kind, intent_id, t, t_end, value, time_block_id, via, source_ref)
         VALUES (${cid}, 'time_spent', ${c.intent_id}, ${at}, ${b.t_end}, ${hoursBetween(at, b.t_end)}, ${rightId}, ${c.via}, ${c.source_ref})`;
       await tx`UPDATE time_block SET committed = true, commitment_id = ${cid} WHERE id = ${rightId}`;
-    } else {
-      // Each half carries its own pending suggestion.
-      const p = await tx<{ intent_id: string | null; confidence: number; via: string; source_ref: string | null; payload: unknown; reason: string | null }[]>`
-        SELECT intent_id, confidence, via, source_ref, payload, reason FROM proposal
-        WHERE time_block_id = ${blockId} AND status = 'pending' LIMIT 1`;
-      if (p[0]?.intent_id) {
-        await tx`INSERT INTO proposal (id, confidence, time_block_id, intent_id, payload, reason, via, source_ref)
-          VALUES (${uuidv7()}, ${p[0].confidence}, ${rightId}, ${p[0].intent_id}, ${tx.json((p[0].payload ?? {}) as never)}, ${p[0].reason}, ${p[0].via}, ${p[0].source_ref})`;
-      }
     }
     // A split fill block is two fragments the evidence did not ask for; fill sync would merge them back.
     if (!isFill(b.origin)) await resync(tx, now, b.t_start, b.t_end);
   });
-  scheduleRecompute();
   return { rightId };
 }
 
-// ---- the evening confirm ----
-
-export interface ConfirmInput {
-  date: Ymd;
-  /** Proposal ids. */
-  accept?: string[];
-  reject?: string[];
-  /** Accept every other pending proposal for that date. */
-  all?: boolean;
-}
-
-export async function confirmDay(db: Sql, input: ConfirmInput, who: Who, now = clockNow()): Promise<{ accepted: number; rejected: number }> {
-  const { start, end } = localDayBounds(env.LOR_TZ, input.date);
-  let accepted = 0;
-  let rejected = 0;
-  await db.begin(async (tx) => {
-    await lockBlocks(tx);
-    const reject = input.reject ?? [];
-    if (reject.length > 0) {
-      const r = await tx`UPDATE proposal SET status = 'rejected', resolved_at = ${clockNow()}
-        WHERE id = ANY(${reject}::uuid[]) AND status = 'pending' RETURNING id`;
-      rejected = r.length;
-    }
-    const ids = new Set(input.accept ?? []);
-    if (input.all) {
-      // Only blocks that have ended: nobody confirms a meeting that has not happened.
-      const pending = await tx<{ id: string }[]>`
-        SELECT p.id FROM proposal p JOIN time_block b ON b.id = p.time_block_id
-        WHERE p.status = 'pending' AND b.t_start >= ${start} AND b.t_start < ${end}
-          AND b.t_end IS NOT NULL AND b.t_end <= ${now}`;
-      for (const p of pending) ids.add(p.id);
-    }
-    for (const pid of ids) {
-      const rows = await tx<{ time_block_id: string; intent_id: string | null }[]>`
-        SELECT time_block_id, intent_id FROM proposal WHERE id = ${pid} AND status = 'pending'`;
-      const p = rows[0];
-      if (!p || !p.intent_id) continue;
-      const block = await getBlock(tx, p.time_block_id);
-      await commitBlock(tx, block, p.intent_id, pid, who, now);
-      accepted++;
-    }
-    await resync(tx, now, start, end);
-  });
-  if (accepted > 0) scheduleRecompute();
-  return { accepted, rejected };
-}
-
 /**
- * After a poll: commit ended calendar blocks whose label came from a rule the
- * owner marked auto-apply. A rule the owner set up is the owner's confirmation.
+ * After a poll: commit ended fill blocks whose label came from a rule the
+ * owner marked auto-apply. A rule the owner set up is the owner's say-so.
  */
 export async function applyAutoRules(tx: Tx, from: Date, to: Date, now = clockNow()): Promise<number> {
-  const rules = (await loadRules(tx)).filter((r) => r.autoApply);
-  if (rules.length === 0) return 0;
-  const ruleIds = rules.map((r) => r.id);
-  const rows = await tx<{ block_id: string; proposal_id: string; intent_id: string }[]>`
-    SELECT b.id AS block_id, p.id AS proposal_id, p.intent_id
-    FROM time_block b JOIN proposal p ON p.time_block_id = b.id AND p.status = 'pending'
+  const rows = await tx<BlockRow[]>`
+    SELECT b.* FROM time_block b
+    JOIN attribution_rule r ON r.id = b.rule_id AND r.auto_apply
+    JOIN intent i ON i.id = b.intent_id AND i.status <> 'archived'
     WHERE NOT b.committed AND b.t_end IS NOT NULL AND b.t_end <= ${now} AND b.t_start >= ${from} AND b.t_start < ${to}
-      AND p.intent_id IS NOT NULL AND p.payload->>'rule_id' = ANY(${ruleIds}::text[])`;
-  for (const r of rows) {
-    await commitBlock(tx, await getBlock(tx, r.block_id), r.intent_id, r.proposal_id, { via: "rule", sourceRef: null }, now);
-  }
+    FOR UPDATE OF b`;
+  for (const b of rows) await commitBlock(tx, b, b.intent_id!, { via: "rule", sourceRef: null }, now);
   return rows.length;
 }

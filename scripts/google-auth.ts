@@ -2,7 +2,7 @@
 //
 // One-off consent for LoR's own Google login. Writes the refresh token to
 // GOOGLE_TOKEN_FILE (0600, outside the repo). Read-only scopes only:
-//   calendar.readonly, tasks.readonly, contacts.readonly   (always)
+//   calendar.readonly, contacts.readonly   (always)
 //   gmail.metadata                                         (with --mail)
 //
 // The box has no browser, so this prints a URL to open on any device. After
@@ -15,7 +15,7 @@ import { SCOPES, readClient, writeToken } from "../src/server/google/auth.js";
 import { env } from "../src/server/env.js";
 
 const mail = process.argv.includes("--mail");
-const scopes = [SCOPES.calendar, SCOPES.tasks, SCOPES.contacts, ...(mail ? [SCOPES.gmail] : [])];
+const scopes = [SCOPES.calendar, SCOPES.contacts, ...(mail ? [SCOPES.gmail] : [])];
 
 const SETUP = `
 LoR needs its own Google OAuth client (it does not use gog's login).

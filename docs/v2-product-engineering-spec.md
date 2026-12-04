@@ -16,8 +16,8 @@ This is a personal project on one box with one user. There is no staged rollout.
 
 Life on Rails (LoR) closes the loop between what the owner intends and what the owner actually does. It has two jobs:
 
-1. **A time tracker that knows intent.** It replaces Toggl. It knows the calendar, the goals, and which goals are starving. The agent works out where the time went from what was recorded; nobody is asked to account for it, and the dashboard is where a wrong guess gets fixed.
-2. **The memory, senses and voice of a persistent personal agent.** An assistant reads and writes LoR through a `lor` CLI: a wiki of what it knows, the owner's tasks and goals, the people in the owner's life, and a record of what happened. LoR notices things (calendar, tasks, contacts, mail arriving, phone activity), holds mail until the agent's mail run takes it, and carries the WhatsApp channel the owner and the agent reach each other on.
+1. **A time tracker that knows intent.** It replaces Toggl. It knows the calendar, the goals, and how many hours each goal got this week. The agent works out where the time went from what was recorded; nobody is asked to account for it, and the dashboard is where a wrong guess gets fixed.
+2. **The memory, senses and voice of a persistent personal agent.** An assistant reads and writes LoR through a `lor` CLI: a wiki of what it knows, the owner's tasks and goals, the people in the owner's life, and a record of what happened. LoR notices things (calendar, contacts, mail arriving, phone activity), holds mail until the agent's mail run takes it, and carries the WhatsApp channel the owner and the agent reach each other on.
 
 The owner has executive dysfunction, so the system must cost less to keep up than to abandon. That drives the product rules below.
 
@@ -46,8 +46,7 @@ Do not add a general chat screen or an approval queue to LoR: T3 is the chat, th
 
 - **Stack:** TanStack Start, React 19, Tailwind, Postgres 18 (apt, Unix socket, peer auth, non-superuser role), Drizzle with postgres.js, Zod, Vitest, pnpm. Versions pinned exact. No Docker, no bun.
 - **The 2023 app** is frozen under `archive/2023/`. Never import from it. No data is migrated from it.
-- **Evidence split:** Observation → Proposal → Commitment. Sensors write observations. LoR suggests proposals. Commitments are what counts: the owner's, or for time, the nightly run's confident inference, which the owner can undo or override. Scores read commitments only. Scores deserve a serious rework; that is a later job.
-- **A proposal means one thing:** LoR suggesting what the owner's time, habits, or metrics were, for the owner to confirm. It is never the agent asking permission.
+- **Evidence split:** Observation → Commitment. Sensors write observations. Commitments are what counts: the owner's (a timer he stopped, a block he labelled), a rule he marked auto-apply, or for time the nightly run's confident label, which the owner can undo or override. Hours read commitments only. There is no proposal and no confirm step: a fill block that nobody has committed carries at most a guessed label and counts for nothing.
 - **The agent has one rule:** do anything you can take back; ask, wherever he will see it, before anything you cannot take back, or that speaks to other people as the owner (sending mail, paying, deleting, pushing to a repo he does not own). In his own projects human review happens after merge: automated checks and agent review, then merge. It is an instruction, not a mechanism. It will occasionally be broken, and that is accepted in exchange for an agent that can just do things.
 - **If code branches on it, it is schema; if only a model reads it, it is prose** on a wiki page. There is no generic fact table.
 - **LoR does not mirror the mailbox.** It records that a message arrived and queues it for the agent, which reads mail in Gmail.
@@ -107,11 +106,9 @@ manual timer (UI)       ────────┘        ▲
 | Job | When | Does |
 | --- | --- | --- |
 | `calendar_poll` | every 300 s | `events.list` for each calendar ticked in Google Calendar, `singleEvents=true`, from the start of local yesterday to the end of local +2 days. Upserts `google_event` and a `source=calendar` observation, then runs calendar fill. The full-window poll is also how moved and cancelled events are retracted. |
-| `tasks_poll` | every 900 s | Upserts `task` intents by `google_task_id`. See "Google Tasks". |
 | `contacts_poll` | every 6 h | Google Contacts → entities, incrementally with a sync token. See "People". |
 | `mail_check` | every 60 s, once `--mail` is signed in | See "Mail". |
-| `score_tick` | hourly | Recomputes scores. |
-| `overnight_close` | 01:30 local | Merges adjacent blocks, creates missing proposals, snapshots scores, wakes snoozed tasks. Does not confirm anything and calls no model. |
+| `wake_snoozed` | hourly | Puts tasks whose snooze date has passed back to `active`. |
 | `heartbeat` | every 300 s | Proves the clock is alive. |
 | `phone_watch` | every 300 s | Records when the phone goes silent and when it reports again, and sends the one message LoR writes itself. See "The channel". |
 
@@ -136,9 +133,7 @@ LOR_LAN_BACKUP_TOKEN=         # the secret both ends sign with, 32 characters or
 LOR_TZ=America/New_York
 LOR_WAKE_START=08:00          # the owner's waking day
 LOR_WAKE_END=22:00
-LOR_SCORING_WEEKS=2
 LOR_CALENDAR_POLL_S=300
-LOR_TASKS_POLL_S=900
 LOR_CONTACTS_POLL_S=21600
 LOR_MAIL_POLL_S=60
 LOR_PHONE_COUNTRY_CODE=1      # for numbers written without one
@@ -150,11 +145,6 @@ GOOGLE_OAUTH_CLIENT=/home/supadava/.config/life-on-rails/google-client.json
 GOOGLE_TOKEN_FILE=/home/supadava/.config/life-on-rails/google-token.json
 # the Weather API key behind /device/home's weather; empty: no weather
 GOOGLE_MAPS_KEY=
-PLAID_ENV=sandbox             # or production
-PLAID_CLIENT_ID=
-PLAID_SECRET=                 # the secret for PLAID_ENV
-PLAID_ITEMS_FILE=/home/supadava/.config/life-on-rails/plaid-items.json
-LOR_PLAID_POLL_S=10800
 ```
 
 The comments above are for this document: in the real file every comment is on its own line, because systemd does not strip trailing ones. postgres.js treats an empty host as TCP localhost, so `src/db/client.ts` forces the socket directory when the URL has none.
@@ -167,26 +157,27 @@ Single user, so no owner column anywhere. Ids are UUIDv7. Timestamps are `timest
 
 | Table | Holds |
 | --- | --- |
-| `intent`, `intent_link`, `tag`, `intent_tag` | The world model. `intent` also carries `status` (including `waiting`), `waiting_on_entity_id`, `google_task_id`, `assignee`, `thread_ref`. |
-| `observation` | Sensor facts, one envelope for every source. Never scored. Generated columns: `search`; `kind` (`app`, `launch`, `location`, `steps`, `call`, `sms`, `whatsapp`, `mail`; null for calendar, agent and manual rows); `parties`, who a call, text, WhatsApp message or mail was with, as identifiers (`phone:+1415…`, `email:a@b.com`, `domain:b.com`, `whatsapp_group:…@g.us`; a group message is with the group); and `author`, who wrote an incoming message or mail. `parties` and `author` come from the SQL functions `observation_parties` and `observation_author`. |
-| `time_block`, `time_block_observation` | The actual lane. |
-| `proposal` | A suggested label for a block. One kind (`time_attribution`); `time_block_id` is never null. |
-| `commitment` | What the owner confirmed: `time_spent`, `habit_completion`, `metric_value`, `task_done`, `note`. The only input to scores. |
+| `intent`, `intent_link`, `tag`, `intent_tag` | The world model. `intent` also carries `status` (including `waiting`), `waiting_on_entity_id`, `assignee`, `thread_ref`. |
+| `observation` | Sensor facts, one envelope for every source. Never counted as hours. Generated columns: `search`; `kind` (`app`, `launch`, `location`, `steps`, `call`, `sms`, `whatsapp`, `mail`; null for calendar, agent and manual rows); `parties`, who a call, text, WhatsApp message or mail was with, as identifiers (`phone:+1415…`, `email:a@b.com`, `domain:b.com`, `whatsapp_group:…@g.us`; a group message is with the group); and `author`, who wrote an incoming message or mail. `parties` and `author` come from the SQL functions `observation_parties` and `observation_author`. |
+| `time_block`, `time_block_observation` | The actual lane. On an uncommitted fill block `intent_id` is a guessed label and `rule_id` the rule that guessed it. |
+| `commitment` | What counts: `time_spent`, `habit_completion`, `metric_value`, `task_done`, `note`. The only input to hours. |
 | `attribution_rule` | App, title, or URL patterns that label blocks. |
 | `google_sync_state`, `google_event` | The calendar window, with what decides fill (`transparency`, `event_type`, `self_response`) and who else attended (`attendees`). |
 | `entity`, `entity_identifier`, `entity_member` | People, organisations, places, things and groups, how they are recognised (email, phone in E.164, domain, WhatsApp group id), and who is in a group (by identifier, matched at read time). `entity` also carries `google_contact_id`, the birthday, `keep_in_touch_days`, and `priority` (skips the mail wait). |
 | `sync_cursor` | Where an incremental sync got to (the Google Contacts sync token). |
 | `page`, `page_version` | The wiki. |
 | `mail_state`, `wake_queue` | Where the mail check got to, and arrivals waiting for the agent's mail run. |
-| `job_run`, `score_snapshot` | What ran, and each intent's score per local date with its explanation. |
+| `job_run` | What ran. |
 
-`intent`, `intent_link`, `proposal`, and `commitment` carry `via` (`ui` | `agent` | `rule` | `job`) and `source_ref` (for agent writes, the T3 thread id).
+`intent`, `intent_link`, and `commitment` carry `via` (`ui` | `agent` | `rule` | `job`) and `source_ref` (for agent writes, the T3 thread id).
 
-**Intent graph.** Node types: goal, project, habit, task, metric. Links (`intent_link.kind`): `measures`, `blocks`, `derived_from`. **`from_id` is the child or source; `to_id` is the parent or target.** Calendar title patterns live on `attribution_rule.match_title`, not as links. Tags are filters, never score inputs. The migration seeds two system intents that cannot be deleted: `Uncategorized` (manual and activity default) and `Meetings` (calendar default).
+**Historical tables and columns.** Four features were removed in the December 2026 reset: the Google Tasks sync, proposals and the confirm step, decay scores, and Plaid money. Their tables (`proposal`, `score_snapshot`, `money_item`, `money_account`, `money_txn`) and columns (`intent.google_task_id`, `intent.completion_weight`, `intent.goal_mix`, `commitment.proposal_id`) stay in Postgres and stay declared in `src/db/schema.ts`, so no migration drops them, but no code reads or writes them. Tasks that came from Google Tasks were archived by migration 0015, not deleted.
 
-**Deletes.** `commitment.intent_id`, `commitment.time_block_id`, and `time_block.intent_id` are `RESTRICT` (history cannot vanish; archive instead). `proposal.time_block_id` is `CASCADE` (retracting a fill block takes its proposals with it). `proposal.intent_id`, `commitment.proposal_id`, `time_block.commitment_id`, and `observation.intent_hint` are `SET NULL`. The cycle proposal → time_block → commitment → proposal is created nullable-first, with the constraints added afterwards; writers insert block, proposal, commitment in that order and set `time_block.commitment_id` last, in one transaction.
+**Intent graph.** Node types: goal, project, habit, task, metric. Links (`intent_link.kind`): `measures`, `blocks`, `derived_from`. **`from_id` is the child or source; `to_id` is the parent or target.** Calendar title patterns live on `attribution_rule.match_title`, not as links. Tags are filters, never inputs to hours. The migration seeds two system intents that cannot be deleted: `Uncategorized` (manual and activity default) and `Meetings` (calendar default).
 
-**Observation envelope** (`src/shared/observation.ts`): `id`, `t_start`, `t_end`, `device`, `source` (`calendar` | `google_tasks` | `gmail` | `android` | `linux_activity` | `windows_activity` | `manual` | `agent` | `system`), `app`, `calendar_id`, `title`, `url`, `payload`, `intent_hint`. Every sensor uses it. Ingest is idempotent on `id`; resending an id with a later `t_end` extends the row and never shortens it.
+**Deletes.** `commitment.intent_id`, `commitment.time_block_id`, and `time_block.intent_id` are `RESTRICT` (history cannot vanish; archive instead). `time_block.commitment_id`, `time_block.rule_id`, and `observation.intent_hint` are `SET NULL`. `time_block` and `commitment` point at each other, so both columns are nullable; writers insert the block, then the commitment, and set `time_block.commitment_id` last, in one transaction.
+
+**Observation envelope** (`src/shared/observation.ts`): `id`, `t_start`, `t_end`, `device`, `source` (`calendar` | `google_tasks` (unused now) | `gmail` | `android` | `linux_activity` | `windows_activity` | `manual` | `agent` | `system`), `app`, `calendar_id`, `title`, `url`, `payload`, `intent_hint`. Every sensor uses it. Ingest is idempotent on `id`; resending an id with a later `t_end` extends the row and never shortens it.
 
 ---
 
@@ -194,27 +185,26 @@ Single user, so no owner column anywhere. Ids are UUIDv7. Timestamps are `timest
 
 ### Evidence
 
-- **Observation:** a sensor fact. Never scored.
-- **Proposal:** a suggested label for a block. It always has a non-null `time_block_id` and `intent_id`.
-- **Commitment:** confirmed by the owner, or by an `attribution_rule` with `auto_apply=true`. Only commitments are scored.
+- **Observation:** a sensor fact. Never counted.
+- **Commitment:** written directly, by one of three things: stopping a timer that ran a minute or more, labelling a block (`recategorizeBlock`, by the owner or the agent), or an `attribution_rule` with `auto_apply=true` once its block has ended. Only commitments count as hours.
 
-A user-visible interval is always a `time_block`. Accepting its proposal inserts a `commitment kind=time_spent` and sets the denormalized `time_block.committed` and `commitment_id`. `commitment` is the truth; writers update both in one transaction.
+A user-visible interval is always a `time_block`. Committing it inserts a `commitment kind=time_spent` and sets the denormalized `time_block.committed` and `commitment_id`. `commitment` is the truth; writers update both in one transaction. A fill block (calendar, phone, place) that nobody has committed stays an uncommitted row: it may carry a guessed label, shown dashed on Today, and it counts for nothing until someone labels it.
 
 ### Today
 
 - **Running block:** what is happening now, with elapsed time. Tap to recategorize or split. Pause and resume.
 - **Fixing a block:** change its start or end, or delete it. A timer left running overnight is repaired this way.
-- **Timeline:** two lanes, planned (calendar) and actual (`time_block` rows). With no activity sensor, the actual lane is pre-filled from the calendar as uncommitted blocks with pending proposals.
+- **Timeline:** two lanes, planned (calendar) and actual (`time_block` rows). With no activity sensor, the actual lane is pre-filled from the calendar as uncommitted blocks with a guessed label.
 - **Remaining day:** a bar from now to the end of the waking day.
-- **Gap chips:** empty stretches between events, sized in minutes, optionally with "fits: <starving habit or task>".
+- **Gap chips:** empty stretches between events, sized in minutes, optionally with a task that fits.
 - **Recategorize:** last five intents plus search (`r`, then type).
 - **This morning:** the brief (`briefs/<date>`), when there is one.
 - **Ask the agent:** a box that sends a question into the channel's thread; the answer comes to WhatsApp.
-- **Fixing time:** there is no confirm step. A block the nightly run got wrong is relabelled or undone in its panel; low-confidence blocks stay grey. One optional mood or energy prompt.
+- **Fixing time:** there is no confirm step. A guessed label is accepted or changed by labelling the block; a block that counts and should not is relabelled, or set back to not counted, in its panel.
 - **Reset Visibility:** moves overdue active tasks and projects (and any task the owner selects) to `status=later` or sets `snoozed_until`. Goals, habits, and metrics are never moved. Nothing is deleted.
 - **Needs you:** tasks the agent flagged (`--flag`), each with why, until the owner marks it Done or Seen. The channel sends each flag once.
 - **With the agent:** tasks assigned to the agent and their state.
-- What the agent wrote says so, and can be deleted like anything else: deleting and undoing an addition are the same act. (Reverting a page edit and un-confirming a block are different, and keep their own controls.)
+- What the agent wrote says so, and can be deleted like anything else: deleting and undoing an addition are the same act. (Reverting a page edit and un-counting a block are different, and keep their own controls.)
 
 ### State machine
 
@@ -224,24 +214,22 @@ Invariants:
 - Every writer of time blocks takes one advisory transaction lock first (`lockBlocks`), so they run one at a time: two rapid taps on Start leave one open block. Fill is re-synced inside the same transaction, so the invariant below holds at every commit.
 - **A pause is never inside a block.** Pausing marks the open block; resuming ends it at the pause and starts a new block with the same label. Hours can therefore always be computed from intervals.
 - A timer stopped within a minute was a mis-tap and is dropped.
-- **One pending suggestion per block.** A newer one (from the agent, say) expires the older.
 - **No overlapping actual seconds.** Calendar blocks are fill only: they occupy time not already taken (see "Calendar fill").
-- `time_block.committed` is set only by recategorize, confirm, or an `auto_apply` rule. Never by a poll, ingest, or the overnight close.
+- `time_block.committed` is set only by stopping a timer, recategorize, or an `auto_apply` rule. Never by a poll or an ingest on its own.
 
 | Event | Rows written |
 | --- | --- |
 | `startManualBlock` | One transaction: lock and close any open block; insert `time_block` (`origin=manual`, `intent_id` = chosen or `Uncategorized`, uncommitted) and a `source=manual` observation. Then sync fill. |
-| `stopRunningBlock` | Set `t_end=now` (or the pause time, if paused). Insert a pending proposal (confidence 1.0). Then sync fill. |
+| `stopRunningBlock` | Set `t_end=now` (or the pause time, if paused). If the block ran a minute or more, insert `commitment time_spent` for its intent and mark it committed; a shorter one is dropped. Then sync fill. |
 | `pauseRunningBlock` | Set `paused_at`. `t_end` stays null. |
-| `resumeRunningBlock` | End the paused block at `paused_at`; insert a new open block with the same intent and title. |
-| `uncommitBlock` | Delete the block's commitment and put its label back as a pending suggestion. This is the undo for a confirmation, including one the agent made. |
+| `resumeRunningBlock` | End the paused block at `paused_at` and commit it the same way; insert a new open block with the same intent and title. |
+| `uncommitBlock` | Delete the block's commitment. The label stays as a guess, and `rule_id` is cleared so an auto-apply rule does not commit it again. This is the undo for any commitment, including one the agent or a rule made. |
 | `editBlock({blockId, tStart?, tEnd?})` | Move a closed non-calendar block's start or end. A `time_spent` commitment on it moves with it. Then sync fill. |
 | `deleteBlock` | Delete a non-calendar block, and its commitment first if it has one. Then sync fill. |
 | Calendar poll | Upsert events and observations, then sync fill. Calendar blocks always have `t_end` set. |
-| `recategorizeBlock` | Close if open. Reject other pending proposals for the block. Insert `commitment time_spent` (`intent_id` required; `value` is a display copy of the hours). Set `time_block.intent_id`, `committed`, `commitment_id`. An earlier `time_spent` for the block is replaced. Then sync fill if the block is a calendar block. |
-| `splitBlock({blockId, at})` | Left keeps the id and ends at `at`; right is a new block with the same origin, intent, and committed state. Observations are re-pointed by midpoint. A commitment is split the same way. Two halves of an unconfirmed calendar block are joined again by the next fill sync unless one of them is relabelled. |
-| `confirmDay` | Each accepted proposal runs the `recategorizeBlock` transaction with the proposal's intent. Each rejected proposal becomes `rejected`. `all` accepts every other pending proposal for that date whose block has ended. Gaps stay gaps. |
-| Overnight close | Merge adjacent uncommitted timer blocks (`manual`, `merged`) with the same intent and a gap of at most 120 s (`origin=merged`). Create missing proposals. |
+| `recategorizeBlock` | Close if open. Insert `commitment time_spent` (`intent_id` required and not archived; `value` is a display copy of the hours). Set `time_block.intent_id`, `committed`, `commitment_id`. An earlier `time_spent` for the block is replaced. Then sync fill if the block is a calendar block. |
+| `splitBlock({blockId, at})` | Left keeps the id and ends at `at`; right is a new block with the same origin, intent, and committed state. Observations are re-pointed by midpoint. A commitment is split the same way. Two halves of an uncommitted calendar block are joined again by the next fill sync unless one of them is relabelled. |
+| `applyAutoRules` | Inside every fill sync: each ended, uncommitted block whose `rule_id` names an `auto_apply` rule with a live intent gets its commitment (`via=rule`). |
 
 Phone and place blocks are fill like calendar blocks: they cannot be moved or deleted, only labelled; see "The phone".
 
@@ -250,40 +238,34 @@ Phone and place blocks are fill like calendar blocks: they cannot be moved or de
 - **Taken time** is every timer or manual block plus every committed block. Phone and place fill rank below the calendar, so they never take time from it. An open block is taken from its start with no end, so while a timer runs there is no fill ahead of it; stopping the timer brings the fill back.
 - **Events that fill:** timed events that are not cancelled, not declined by the owner, not marked free (`transparency=transparent`), and of type `default` or `fromGmail`. All-day events, focus time, out-of-office, and working-location entries show in the planned lane only.
 - **Two events at once:** the shorter event gets the overlapping time (ties go to the earlier start). A one-hour meeting inside an afternoon-long hold keeps its hour.
-- **Wanted blocks:** for each event, shortest first, its span minus taken time minus what shorter events already got. Each remaining fragment of a minute or more is one closed, uncommitted `origin=calendar` block with a pending proposal (`intent_id` from a matching rule, else `Meetings`).
+- **Wanted blocks:** for each event, shortest first, its span minus taken time minus what shorter events already got. Each remaining fragment of a minute or more is one closed, uncommitted `origin=calendar` block with a guessed label (`intent_id` from a matching rule, with that rule in `rule_id`, else `Meetings`).
 - **Auto-apply rules** commit their blocks after the event has ended, never before.
-- **Changing only what differs:** an existing uncommitted calendar block whose event and exact start and end are still wanted is left untouched, with its id and its proposals (including a rejected one). Others are deleted, and their proposals with them. Missing ones are inserted. A poll that finds nothing changed writes nothing.
+- **Changing only what differs:** an existing uncommitted calendar block whose event and exact start and end are still wanted is left untouched, with its id and its label. Others are deleted. Missing ones are inserted. A poll that finds nothing changed writes nothing.
 - **Committed calendar blocks are never rewritten.** If their event moved or was cancelled, Today shows a mismatch chip.
 
 Google gives every instance of a recurring event its own id, so `google_event` is keyed on `(calendar_id, event_id)` and a moved event is an update, not a new row. Fragments of one event share `(calendar_id, calendar_event_id)` on `time_block`, so there is no unique index on that pair.
 
-**Whose label wins,** highest first: (1) the owner's commitment; (2) an `auto_apply` rule, which also commits; (3) an activity rule match (app, exact title, or URL glob), proposal only; (4) the calendar event covering at least half the block, proposal only; (5) unattributed, shown as a gap. The calendar never overwrites (1) or (2).
+**Whose label wins,** highest first: (1) a commitment, the owner's or the agent's; (2) an `auto_apply` rule, which also commits; (3) a rule match (app, exact title, URL glob, or place), a guess only; (4) the calendar event the block was filled from, a guess only; (5) unattributed, shown grey or as a gap. Fill never overwrites (1) or (2), and a re-sync changes a guessed label only when it came from a rule.
 
 ### Success measures
 
 All counts are unique wall-clock seconds after merging overlapping intervals, never a sum of block durations.
 
-- **Calendar-confirm rate** (counts the nightly run's labels too) = `(|C ∩ E| + |M \ E|) / (|E| + |M \ E|)`, where `E` is timed non-cancelled events in the waking day, `C` is committed seconds, and `M` is committed manual seconds. Undefined (shown as `—`) on an empty day. Target: 0.8 confirmed the same evening.
 - **Attribution coverage** = committed seconds linked to an intent ÷ waking seconds. Shown as `—` until an activity sensor exists. Target then: 0.7 on weekdays.
-- **Goal hours adequacy** = committed hours on a goal ÷ its weekly target. Every goal with `weight ≥ 2` has a target and a starve flag below 50%.
+- **Goal hours** = committed hours on a goal and everything under it this week, beside its weekly target. Nothing is flagged from it.
 
 ---
 
-## Scoring
+## Weekly hours
 
-Pure functions in `src/server/scoring/formulas.ts`. Recomputed on every commitment write, hourly, and overnight; one `score_snapshot` per intent per local date, with the parts stored so `lor score explain` and the UI show the same numbers. `W` = `LOR_SCORING_WEEKS`; the window is the last `7W` local days.
+There are no scores. The one number computed for a goal or project is its committed hours this week, in `src/server/hours.ts` (pure functions, and `weekHours` to read them).
 
-- **Metric:** mean of committed values normalized to 0–1 between `metric_min` and `metric_max` (five-point: 1 and 5). No values in the window means **undefined**, not zero.
-- **Habit:** `adherence = min(C / E, 1)`, where `E = W ×` (expected completions per week) and `C` is committed completions. `quality` = mean raw score of metrics linked to it by `measures`. `score = α·adherence + (1−α)·quality`, with `α = completion_weight` (default 0.7). With no linked metrics, the score is adherence.
-- **Task:** 1 if a `task_done` commitment exists, else 0. Overdue is a flag, not a score.
-- **Project:** `0.6 × tasks done ÷ tasks + 0.4 × min(committed hours ÷ estimate_hours, 1)`. A missing term is dropped. Hours are those committed directly to the project, counted from its start rather than the window, because an estimate is a total.
-- **Goal:** `β·children + (1−β)·hours`, with `β = goal_mix` (default 0.7; not `completion_weight`). `children` is the weighted mean of raw child scores over `measures` links into the goal; undefined children are skipped, and no children means the term is dropped. `hours = min(unique hours ÷ (weekly_hour_target × W), 1)` over the goal and all its descendants. A missing term is dropped and the other takes the full weight. Nothing to mix means undefined.
-- **Descendant walk:** follow `measures` links from parent to children with a visiting set; an edge that would re-enter it is dropped and logged, so cycles terminate.
-- **Hours are recomputed from `[t, t_end]` intervals with a sweep-line merge.** `commitment.value` is display only.
-- **Known and intended:** a project whose hours all sit on child tasks scores 0 on its hours term while its parent goal counts them. The explanation shows both.
-- **Decay on silence:** `d` = whole local days since the last relevant commitment, or since the intent was created if there is none. `δ = 1` for `d ≤ 2`, else `exp(−(d−2)/7)`. Applied **once, last, on the node being displayed**. Parents always mix raw child scores.
-- **Starving:** a goal with `weight ≥ 2` whose hours over the last 7 days are under half its weekly target.
-- **Confidence chip:** high if the last commitment is under 2 days old and the trailing 7-day confirm rate is at least 0.5; medium if there is any commitment in the window; low otherwise.
+- **The week** is today and the six local days before it, up to now.
+- **What counts:** `commitment` rows of kind `time_spent`, through their block's `[t, t_end]` interval. Observations and uncommitted blocks never count.
+- **Hours are recomputed from intervals with a sweep-line merge,** so overlapping blocks are counted once. `commitment.value` is display only.
+- **Descendant walk:** an intent's hours include every intent under it, following `measures` links from parent to children with a visiting set, so cycles terminate. `blocks` and `derived_from` links are not followed.
+- **Computed when read:** `getGraph` (which Goals and Today read) and the wall display compute it live. Nothing is stored and no job recomputes anything.
+- **Beside the target:** the screens show the hours next to `weekly_hour_target`. Nothing is flagged, ranked or decayed from the comparison, and `intent.weight` is still stored and settable through the API, but nothing reads it and the editor has no field for it.
 
 ---
 
@@ -350,9 +332,8 @@ lor page history <slug>
 lor entity show <id|name|email|phone>   # its page, identifiers, last in touch, recent mail both ways
 lor people [--overdue | --birthdays | --groups | --all] [<search>]
 lor day [<date>]                        # planned, actual, commitments, and the day page
-lor graph [--starving] [--waiting]
+lor graph [--waiting]
 lor intent show <id>
-lor score explain <intent_id>
 
 # write: free for the agent
 lor page create <slug> --title "..." [--entity <id> | --intent <id>] < body.md
@@ -366,17 +347,15 @@ lor intent create --type T --title "..." [--parent <id>] [--due <t>] [--waiting-
 lor link --from <id> --to <id> --kind measures|blocks|derived_from
 lor task assign <id> owner|agent
 lor done <task_id> [--memo "..."]       # the agent closes its own tasks; the memo is the outcome
-lor propose time --block <id> --intent <id> [--reason "..."]
 
 # the owner's evidence: only when the owner asks in the current thread
 lor timer start|stop|pause|resume [--intent <id>] [--title "..."]
 lor recategorize <block_id> <intent_id>
-lor confirm <date> [--all | --accept <ids> --reject <ids>]
 lor habit <intent_id> [--date <date>]
 lor metric <intent_id> <value> [--date <date>]
 ```
 
-- **`lor context`** returns the `in_digest` pages, today's plan and running block, starving goals, the agent's open tasks, waiting tasks, pending proposals, and the titles of recently changed pages. Keep it short; add a size budget when a digest is actually too long. `--task <id>` returns the `agent` page, the task, its parent and linked intents, and the pages for the entities and projects it touches.
+- **`lor context`** returns the `in_digest` pages, today's plan and running block, the agent's open tasks, waiting tasks, and the titles of recently changed pages. Keep it short; add a size budget when a digest is actually too long. `--task <id>` returns the `agent` page, the task, its parent and linked intents, and the pages for the entities and projects it touches.
 - **`lor search`** runs `websearch_to_tsquery` against each requested table's `search` column plus trigram matches on entity names and page titles, merges by rank with a recency boost, and returns ids and snippets, never full bodies.
 - **`lor changes`** keys on arrival time, so something recorded late is not missed. The caller remembers its own last run time.
 - Every write takes `--thread <id>` (or `LOR_THREAD` in the environment). In a T3 thread the CLI falls back to `T3CODE_THREAD_ID`, which T3 sets in every thread's shell; the runner sets `LOR_THREAD=claude:<session id>` for headless runs.
@@ -388,8 +367,8 @@ lor metric <intent_id> <value> [--date <date>]
 
 ### Who may write what
 
-- **Free for the agent:** pages, entities, `source=agent` observations, intents, links, and proposals about the owner's time.
-- **Time:** the nightly run labels blocks it is confident about, as commitments credited to it; `uncommitBlock` undoes one and the owner's label overrides it. **The owner's:** habit completions and metric values, only when he asks. Unattended runs do not write these.
+- **Free for the agent:** pages, entities, `source=agent` observations, intents, and links.
+- **Time:** the nightly run labels blocks it is confident about, with `lor recategorize`, as commitments credited to it; `uncommitBlock` undoes one and the owner's label overrides it. **The owner's:** habit completions and metric values, only when he asks. Unattended runs do not write these.
 - **Tasks assigned to the agent** are the agent's to close with `lor done`.
 
 The API cannot tell an instructed call from an uninstructed one, so this is auditable rather than enforced: every agent write records `via` and the thread, the UI says who made each row, and anything can be deleted (or archived, when time or check-ins were recorded against it).
@@ -400,19 +379,10 @@ The API cannot tell an instructed call from an uninstructed one, so this is audi
 
 LoR has its own OAuth client (desktop type) in a Google Cloud project the owner controls, saved as `GOOGLE_OAUTH_CLIENT`. With no client yet, `pnpm google:auth` prints the steps to create one.
 
-- **Scopes:** `calendar.readonly`, `tasks.readonly`, `contacts.readonly`, `gmail.metadata` (headers and labels, never bodies). LoR cannot write to Google or read a mail body even by mistake.
+- **Scopes:** `calendar.readonly`, `contacts.readonly`, `gmail.metadata` (headers and labels, never bodies). LoR cannot write to Google or read a mail body even by mistake.
 - **Consent:** `pnpm google:auth` (add `--mail` for the Gmail scope), run once at a terminal, writes the refresh token to `GOOGLE_TOKEN_FILE` (0600, outside the repo). The box has no browser, so the command prints the consent URL to open on another device and asks for the redirected URL to be pasted back. The consent screen is set to "In production" so the token does not expire after seven days (to be confirmed).
-- **Code:** `src/server/google/client.ts` holds auth and the calls behind `CalendarPort`, `TasksPort`, and `MailPort`, so sync and mail logic are tested against recorded responses with no network.
+- **Code:** `src/server/google/client.ts` holds auth and the calls behind `CalendarPort` and `MailPort`, so sync and mail logic are tested against recorded responses with no network.
 - **Failure:** a refused token shows "Google auth required: run `pnpm google:auth`" in the cockpit and the job records an error. The app keeps running.
-
-### Google Tasks
-
-One-way, Google → LoR. `tasks_poll` upserts `type=task` intents keyed on `google_task_id`, mirroring title and due date. New tasks arrive unlinked and the agent links them.
-
-- Completed in Google: `status=done` and a `task_done` commitment with `via=job`. This is the one place a job writes a commitment; the owner ticking the box is the confirmation.
-- Reopened in Google: the commitment is removed and the task is `active` again.
-- Deleted in Google: `archived`.
-- LoR's UI shows "complete in Google" on imported tasks instead of a checkbox. The agent completes or creates tasks in Google with `gog` when asked.
 
 ### Mail
 
@@ -469,16 +439,6 @@ Every run uses the owner's one `gog` login.
 
 ---
 
-## Money
-
-LoR knows the owner's US accounts through **Plaid**, called directly with the team's keys (`PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` in the env file). Plaid is a sensor: LoR records what it reports and never moves money. Indian accounts are not in Plaid; their bank texts are already observations.
-
-- **Linking.** `/plaid/link` on the owner-only listener opens Plaid Link. Each login at an institution is an Item; the public token is exchanged on the server, the access token goes into `PLAID_ITEMS_FILE` (0600) by item id, and the Item becomes a `money_item` row (institution, sync cursor, last error). A login whose error is `ITEM_LOGIN_REQUIRED` gets "Sign in again" there, which runs Link in update mode on the same Item. The trial plan allows a fixed number of Items ever created, so development uses Sandbox, and each real login is linked once.
-- **Sync.** `money_sync` (every `LOR_PLAID_POLL_S`, 3 h) calls `/transactions/sync` from each Item's cursor through all pages, restarting the pass if Plaid reports a change during paging, then applies accounts with their balances, added and modified transactions, and removals in one transaction with the new cursor. A pending charge that posts arrives as a removal plus an addition. Plaid's webhooks need a public endpoint, which LoR does not have, so it polls. A failing Item records its error code and the job reports it; the other Items still sync.
-- **Tables.** `money_item`, `money_account` (balances as Plaid last reported them), `money_txn` (Plaid's sign: positive is money out; its personal finance category as `category` and `category_detail`; the whole transaction in `payload`). These are not `observation` rows: Plaid changes and removes transactions, and money is read by account, date and category, not on the timeline.
-- **Reading.** `lor money` (accounts, balances, a net figure: cards and loans count against), `lor money txns`, `lor money spend` (outflows less refunds, without transfers, card and loan payments, borrowing or income), `lor money sync`.
-- **Not yet.** Investments and Liabilities (holdings, statement balances and due dates) wait on what the trial plan includes. Then: bills and balances in the brief, a Money screen, spending against goals.
-
 ## UI
 
 Desktop first, with a left rail; on a phone the rail becomes a top strip and the screens stack. Dark only. The look is "Elite: Mostly Harmless" (`docs/design/README.md`): a star atlas in Elite: Dangerous's menu language, turned down.
@@ -486,7 +446,7 @@ Desktop first, with a left rail; on a phone the rail becomes a top strip and the
 | Route | What |
 | --- | --- |
 | `/` Today | See "Today" above. A day gone by also shows the nightly `days/<date>` page and the Timeline: every observation recorded that day (`/?obs=<id>` opens the day of one); a launch from the phone's launcher reads `YouTube · opened from search "you"`. The waking day is an arc from rising to setting with the remaining time under it (a straight bar on a phone); planned and actual lanes; Needs you, Due soon (check and un-check), and Goals this week. |
-| `/tasks` | Every task, Linear-style. Views: Open, Waiting, With the agent, Later, Done. Filters: what it counts toward (a goal includes its projects' tasks), due, who added it, needs you, text. Group by due, what it counts toward, status, or nothing; sort by due, newest, recently changed, title. Keys: `j`/`k`, `Enter`, `x` select, `d` done, `/` filter, `Esc`. Several selected change together: done, due, Later (until a date), what it counts toward, whose, delete. The side panel edits in place and says who added the task and when. Tasks from Google Tasks keep their title, notes, due date and deletion in Google. |
+| `/tasks` | Every task, Linear-style. Views: Open, Waiting, With the agent, Later, Done. Filters: what it counts toward (a goal includes its projects' tasks), due, who added it, needs you, text. Group by due, what it counts toward, status, or nothing; sort by due, newest, recently changed, title. Keys: `j`/`k`, `Enter`, `x` select, `d` done, `/` filter, `Esc`. Several selected change together: done, due, Later (until a date), what it counts toward, whose, delete. The side panel edits in place and says who added the task and when. |
 | Quick add | `q` on any screen, or the box at the top of Tasks, after Todoist: one line, with the understood parts marked as they are typed. `#name` what it counts toward (suggested as typed), `@agent` gives it to the agent, `@person` makes it waiting on them, and a date in words (`today`, `fri`, `next fri`, `in 2 weeks`, `oct 20`, `10/20`; `sat`, `sun` and `wed` only after `on`/`by`/`due`/`next`). Each understood part is a chip whose × keeps it as text. `src/shared/quickAdd.ts`, pure. |
 | `/goals` | What the time is for: each goal with its week's hours against target, and the projects, habits and metrics under it. Tasks show only as counts that open Tasks filtered to that goal or project. A side panel for the selected one: its facts, Did it, and the editor. |
 | `/people` | A table of who matters, keeping in touch, due a hello, birthdays soon, everyone, and groups: when the owner was last in touch and how, the birthday, a cadence picker, and the `priority` flag. Each person has a hub (`/people?id=`): their page, last in touch by channel, what waits on them, their latest messages and mail headers, and their groups or members. |
@@ -552,11 +512,11 @@ There is no chat screen: the conversation is the channel and a T3 thread.
 
 **Building and installing.** `cd android && ./gradlew assembleDebug`, then `adb install -r app/build/outputs/apk/debug/app-debug.apk` over wireless debugging: the phone is paired with this box and reachable over Tailscale at `100.83.51.27` (the port changes each time wireless debugging is switched on; `nmap -p 30000-50000` finds it). `testDebugUnitTest` runs the session-building tests on the JVM. The T3 emulator image (`start-t3-emulator`, run under `sg kvm`) works for trying it against the test database at `http://10.0.2.2:3857`.
 
-**Activity blocks** (`src/server/attribution/activity.ts`, pure; `fill.ts`, the sync). The actual lane fills itself, in order of precedence: the owner's own blocks (timer, manual, anything confirmed), then calendar events, then phone app use, then stays at known places. `syncFill` runs the three fills in that order; each sees what outranks it as taken, keeps a block's id while its span is unchanged, and applies a rule's label only where nobody has suggested another. It runs after every phone upload (over the time the upload covers), after every calendar poll, and inside every block write.
+**Activity blocks** (`src/server/attribution/activity.ts`, pure; `fill.ts`, the sync). The actual lane fills itself, in order of precedence: the owner's own blocks (timer, manual, anything committed), then calendar events, then phone app use, then stays at known places. `syncFill` runs the three fills in that order; each sees what outranks it as taken, keeps a block's id while its span is unchanged, and changes a label only where it came from a rule. It runs after every phone upload (over the time the upload covers), after every calendar poll, and inside every block write.
 
 - **Phone blocks** (`origin = auto_activity`). Each app session takes the label of the first rule matching its package (`attribution_rule.match_app`). Same-label sessions under 10 minutes apart join; a session under 2 minutes that starts within 2 minutes of a block's end belongs to it (a reply in the middle of work), so a blink on home after the phone sat locked doesn't stretch the block; a block with under 3 minutes on screen is a glance and is dropped. The title is the breakdown ("T3 Code 14m · Reddit 1m"), and the block links to its sessions.
-- **Place blocks** (`origin = place`). Places are entities of kind `place` with `lat`, `lon`, `radius_m` (default 150 m). A stay is a run of fixes at one place no more than 75 minutes apart, padded 10 minutes at each end but never past a fix somewhere else; fixes vaguer than 250 m are ignored. A stay becomes blocks only where nothing else claims the time, so an afternoon at the office minus the Reddit is "probably working". A rule on the place (`match_place`) labels it, at confidence 0.4. `lor places` also lists unnamed places the phone keeps visiting, with rough hours, so the agent can ask what they are.
-- **Unlabelled is grey.** A phone or place block with no rule has no intent and no proposal: it shows on Today, never counts toward "to confirm", and can be labelled by hand, with "remember" making a rule for the app or the place.
+- **Place blocks** (`origin = place`). Places are entities of kind `place` with `lat`, `lon`, `radius_m` (default 150 m). A stay is a run of fixes at one place no more than 75 minutes apart, padded 10 minutes at each end but never past a fix somewhere else; fixes vaguer than 250 m are ignored. A stay becomes blocks only where nothing else claims the time, so an afternoon at the office minus the Reddit is "probably working". A rule on the place (`match_place`) labels it. `lor places` also lists unnamed places the phone keeps visiting, with rough hours, so the agent can ask what they are.
+- **Unlabelled is grey.** A phone or place block with no rule has no intent: it shows on Today, counts for nothing, and can be labelled by hand, with "remember" making a rule for the app or the place.
 - **Glances** are not blocks but are counted: Today and `lor day` show screen time, pickups (a session after 2 minutes of nothing), and glances (pickups over within 2 minutes). They measure distraction, not time.
 - **Not yet:** waking hours from sleep, a desktop sensor.
 ---
@@ -578,7 +538,7 @@ LoR's egress is Google's APIs and `api.whatsapp.com`.
 
 ## Tests and backup
 
-- `pnpm test`: pure functions (scoring, intervals, fill, parsers, zod). No database, no network.
+- `pnpm test`: pure functions (weekly hours, intervals, fill, parsers, zod). No database, no network.
 - `pnpm test:db`: runs against `life_on_rails_test` over the socket (`LOR_TEST_DATABASE_URL`), migrations applied once, tables truncated between tests. (Not a rolled-back transaction per test: the code under test opens its own transactions, and the two-rapid-taps case needs two connections that commit.) Skips loudly when the variable is unset. The invariants live in Postgres (the `--base` check, the one-open-block index, the delete rules, generated search columns), so write paths are tested here.
 - Google code is tested against API responses in `tests/google/fixtures/`. They are hand-written in the API's shape until LoR's login exists to record real ones.
 - `scripts/ui-check.mjs` drives the screens in headless Chrome against a server on the test database (`scripts/ui-server.sh`).
@@ -591,10 +551,10 @@ LoR's egress is Google's APIs and `api.whatsapp.com`.
 src/shared/            envelope, ids, local time, line diff
 src/db/                schema, client, migrate, seed (and the seed pages)
 src/server/            env, logging, status, boot
-src/server/jobs/       scheduler, the job list, overnight close
-src/server/google/     LoR's login, Calendar/Tasks/Contacts/Gmail calls, the syncs
+src/server/jobs/       scheduler, the job list
+src/server/google/     LoR's login, Calendar/Contacts/Gmail calls, the syncs
 src/server/attribution/ fill, the block state machine, rules, interval math
-src/server/scoring/    formulas (pure) and recompute
+src/server/hours.ts     committed weekly hours (pure, and the read)
 src/server/memory/     pages, entities, search, the digest, changes
 src/server/mail/       check, bulk rules, the wake queue
 runner/                the unattended runs (not LoR): headless Claude Code
@@ -616,13 +576,13 @@ Built on 2026-10-14, in this order, each checked as described.
 | --- | --- | --- |
 | 1 | Postgres 18, migrations, the production server, the scheduler, backups | The service survives `kill -9`, exits non-zero with no database, and a nightly dump restores. Not yet checked: an actual reboot. |
 | 2 | Memory API, `lor`, the skill, the `assistant` T3 project | Two fresh T3 threads: one stored and updated a person with a thread citation; the other found the page by search, had a stale write refused, and ran a task end to end. |
-| 3 | Calendar and tasks sync | Tests against hand-written API responses. **Not yet run against Google:** needs the owner's OAuth client. |
+| 3 | Calendar sync (the Google Tasks sync built with it was removed in the reset) | Tests against hand-written API responses. **Not yet run against Google:** needs the owner's OAuth client. |
 | 4 | The owner-only listener behind `tailscale serve` on port 3847 | A request through Serve from this box got the identity header and the page; without the header it is refused; `/api/` is not routed there. Not yet checked from the phone. |
-| 5 | World model, scores, Graph | Tests, and a browser pass that added a goal, a habit, and a task and checked the numbers. |
-| 6 | Today | Tests for every state-machine row and fill rule, and a browser pass: timer, fill, relabel, remember a title, accept all. Not yet: a week of real use. |
+| 5 | World model, Graph (the scores built with it were replaced by weekly hours in the reset) | Tests, and a browser pass that added a goal, a habit, and a task and checked the numbers. |
+| 6 | Today | Tests for every state-machine row and fill rule, and a browser pass: timer, fill, relabel, remember a title. Not yet: a week of real use. |
 | 7 | Mail notifications | Tests with a fake mailbox. **Not yet run against Google.** |
 | 8 | Memory screen | A browser pass: read, undo the agent's edit, a conflicting save, history, revert, people, timeline, search. |
-| 9 | Overnight close | Tests; it ran once on the boot after it was added. |
+| 9 | Overnight close (removed in the reset; `wake_snoozed` keeps its one lasting duty) | Tests; it ran once on the boot after it was added. |
 | 10 | People: contacts import, last in touch, keep-in-touch cadences, birthdays | Tests with a fake Contacts account (import, merge, edits, deletions, expired token) and for every channel of "last in touch"; a browser pass over the People screen. **Not yet run against Google.** |
 | 14 | Messages: texts keep their words (whole SMS store on first run); WhatsApp's encrypted backup uploaded by the phone, decrypted and imported by `whatsapp_import`; message text searchable; `recent_messages` on entities; group chats left out of last in touch | Pure tests for crypt15 (format checked against wa-crypt-tools' source: varint header size, IV in field 3, HKDF key) and for reading msgstore (groups, @lid, system notices); database tests for search, recent messages and a repeat import; a 300 MB upload streamed to disk; on the emulator against the test server, a sync uploaded a text with its words and a backup that the job imported. Installed on the phone; the first real backup (14 Oct) imported 164,982 messages from 248 chats. |
 | 15 | One model for who an exchange was with: generated `observation.kind`, `parties` and `author`, indexed; last in touch, recent mail and recent messages read them. WhatsApp groups as `group` entities with members (`entity_member`); `lor people --groups`; the timeline groups messages by conversation | Database tests for groups (members, @lid, pending invites, rename), the timeline and mail parties; the people tests unchanged and passing. |
@@ -632,7 +592,8 @@ Built on 2026-10-14, in this order, each checked as described.
 
 | 16 | The persistent agent: the WhatsApp channel, `lor message`, history, flags over the channel, the brief on Today and the wall, the Ask box, nightly as a T3 thread with time inference and flag follow-up, the work queue; the phone's notifications and the evening confirm removed | Tests for receive, hand-off failure, recipient changes, what other runs sent, flags, history and the dashboard; a systemd unit ran `t3 thread start --wait`. |
 | 17 | The wall display redrawn: Today as the day arc inked by goal with one thing inside it (`lor wall pin` over the automatic choice), Goals as a ledger with each goal's next task, Tasks by when due; goal short titles; Next Screen from the firmware 1.8.18 menu | Pure tests for the choice of the one thing, screens, and each page; DB tests for the pin and short titles; frames rendered from live data and looked at |
-| 18 | Money: Plaid Link at `/plaid/link`, `money_sync` from each login's cursor, `lor money` accounts, transactions and spending | DB tests with a fake bank (paging, pending to posted, refunds, removals, a login needing re-link, a change during paging, the token kept out of tables); against Plaid's Sandbox on the test server, a linked bank synced two years (393 transactions, 7 accounts) and Link opened in Chrome. **Not yet linked to a real account.** |
+| 18 | Money through Plaid (removed in the reset; its tables are kept) | DB tests with a fake bank, and Plaid's Sandbox on the test server. Never linked to a real account. |
+| 19 | The reset's pruning: no Google Tasks sync, no proposals or confirm step, no decay scores, no Plaid; timers and labels commit directly; weekly hours computed when read | Tests for every state-machine row, auto-apply rules and the hours functions; a browser pass over Today, Tasks and Goals on the test server. |
 
 **Waiting on the owner**
 
@@ -655,7 +616,7 @@ Not scheduled. Each is written when its absence is felt.
 
 ## Not doing
 
-A scoring rework is a later job, not this one. Multi-user, billing, or hosting for anyone else. A mail client. A contacts editor (contacts are edited in Google). Two-way Tasks sync. Writing to Google from LoR. Calendar push. Calendar autopilot. iOS. Keystroke, clipboard, or microphone capture for now. Local-first sync, CRDTs, Flutter. Any agent framework in LoR.
+Scores of any kind: goals show committed hours. Money and bank feeds. Multi-user, billing, or hosting for anyone else. A mail client. A contacts editor (contacts are edited in Google). Google Tasks sync. Writing to Google from LoR. Calendar push. Calendar autopilot. iOS. Keystroke, clipboard, or microphone capture for now. Local-first sync, CRDTs, Flutter. Any agent framework in LoR.
 
 ## Open questions
 

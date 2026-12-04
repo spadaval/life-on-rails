@@ -6,7 +6,6 @@ import { uuidv7 } from "../shared/ids.js";
 import { type Ymd, localTimeOnDay, localYmd } from "../shared/localTime.js";
 import { env } from "./env.js";
 import { BadInput, NotFound, Refused } from "./errors.js";
-import { scheduleRecompute } from "./scoring/recompute.js";
 import { clockNow } from "./clock.js";
 
 export const INTENT_TYPES = ["goal", "project", "habit", "task", "metric"] as const;
@@ -33,8 +32,6 @@ export interface IntentView {
   weekly_hour_target: number | null;
   frequency: number | null;
   frequency_horizon: "day" | "week" | null;
-  completion_weight: number | null;
-  goal_mix: number | null;
   system: boolean;
   metric_kind: string | null;
   metric_min: number | null;
@@ -45,7 +42,6 @@ export interface IntentView {
   waiting_on_entity_id: string | null;
   waiting_on: string | null;
   waiting_since: string | null;
-  google_task_id: string | null;
   assignee: "owner" | "agent";
   thread_ref: string | null;
   /** Tasks the agent flagged for the owner's attention, and why. */
@@ -72,10 +68,10 @@ function toView(r: IntentRow): IntentView {
   return {
     id: r.id, type: r.type, title: r.title, short_title: r.short_title, description: r.description, status: r.status, weight: r.weight,
     weekly_hour_target: r.weekly_hour_target, frequency: r.frequency, frequency_horizon: r.frequency_horizon,
-    completion_weight: r.completion_weight, goal_mix: r.goal_mix, system: r.system, metric_kind: r.metric_kind,
+    system: r.system, metric_kind: r.metric_kind,
     metric_min: r.metric_min, metric_max: r.metric_max, estimate_hours: r.estimate_hours,
     due_at: iso(r.due_at), snoozed_until: iso(r.snoozed_until), waiting_on_entity_id: r.waiting_on_entity_id,
-    waiting_on: r.waiting_on, waiting_since: iso(r.waiting_since), google_task_id: r.google_task_id,
+    waiting_on: r.waiting_on, waiting_since: iso(r.waiting_since),
     assignee: r.assignee, thread_ref: r.thread_ref, flagged_at: iso(r.flagged_at), flag_note: r.flag_note, via: r.via, source_ref: r.source_ref,
     created_at: r.created_at.toISOString(), updated_at: r.updated_at.toISOString(),
   };
@@ -83,9 +79,9 @@ function toView(r: IntentRow): IntentView {
 
 const SELECT_INTENT = (tx: Tx) => tx`
   SELECT i.id, i.type, i.title, i.short_title, i.description, i.status, i.weight, i.weekly_hour_target, i.frequency,
-         i.frequency_horizon, i.completion_weight, i.goal_mix, i.system, i.metric_kind, i.metric_min, i.metric_max,
+         i.frequency_horizon, i.system, i.metric_kind, i.metric_min, i.metric_max,
          i.estimate_hours, i.due_at, i.snoozed_until, i.waiting_on_entity_id, e.name AS waiting_on, i.waiting_since,
-         i.google_task_id, i.assignee, i.thread_ref, i.flagged_at, i.flag_note, i.via, i.source_ref, i.created_at, i.updated_at
+         i.assignee, i.thread_ref, i.flagged_at, i.flag_note, i.via, i.source_ref, i.created_at, i.updated_at
   FROM intent i LEFT JOIN entity e ON e.id = i.waiting_on_entity_id`;
 
 export async function getIntent(tx: Tx, id: string): Promise<IntentView> {
@@ -111,8 +107,6 @@ export interface IntentInput {
   weeklyHourTarget?: number | null;
   frequency?: number | null;
   frequencyHorizon?: "day" | "week" | null;
-  completionWeight?: number | null;
-  goalMix?: number | null;
   metricKind?: string | null;
   metricMin?: number | null;
   metricMax?: number | null;
@@ -130,9 +124,6 @@ export interface IntentInput {
 function checkInput(i: Partial<IntentInput>): void {
   if (i.title !== undefined && !i.title.trim()) throw new BadInput("an intent needs a title");
   if (i.weight !== undefined && !(i.weight >= 0)) throw new BadInput("weight must be 0 or more");
-  for (const [name, v] of [["completion weight", i.completionWeight], ["goal mix", i.goalMix]] as const) {
-    if (v !== undefined && v !== null && !(v >= 0 && v <= 1)) throw new BadInput(`${name} must be between 0 and 1`);
-  }
 }
 
 export async function createIntent(db: Sql, input: IntentInput, who: Provenance): Promise<IntentView> {
@@ -145,18 +136,17 @@ export async function createIntent(db: Sql, input: IntentInput, who: Provenance)
   await db.begin(async (tx) => {
     await tx`
       INSERT INTO intent (id, type, title, description, status, weight, weekly_hour_target, frequency,
-        frequency_horizon, completion_weight, goal_mix, metric_kind, metric_min, metric_max, estimate_hours,
+        frequency_horizon, metric_kind, metric_min, metric_max, estimate_hours,
         due_at, waiting_on_entity_id, waiting_since, assignee, thread_ref, via, source_ref, created_at, updated_at)
       VALUES (${id}, ${input.type}, ${input.title.trim()}, ${input.description ?? null}, ${status},
         ${input.weight ?? 1}, ${input.weeklyHourTarget ?? null}, ${input.frequency ?? null},
-        ${input.frequencyHorizon ?? "day"}, ${input.completionWeight ?? 0.7}, ${input.goalMix ?? 0.7},
+        ${input.frequencyHorizon ?? "day"},
         ${input.metricKind ?? (input.type === "metric" ? "five_point" : null)}, ${input.metricMin ?? null},
         ${input.metricMax ?? null}, ${input.estimateHours ?? null}, ${input.dueAt ?? null},
         ${input.waitingOnEntityId ?? null}, ${status === "waiting" ? at : null},
         ${input.assignee ?? "owner"}, ${input.threadRef ?? null}, ${who.via}, ${who.sourceRef ?? null}, ${at}, ${at})`;
     if (input.parentId) await linkInTx(tx, { fromId: id, toId: input.parentId, kind: "measures" }, who);
   });
-  scheduleRecompute();
   return getIntent(db, id);
 }
 
@@ -180,8 +170,6 @@ export async function updateIntent(db: Sql, id: string, patch: IntentPatch): Pro
       weekly_hour_target = ${has("weeklyHourTarget") ? (patch.weeklyHourTarget ?? null) : current.weekly_hour_target},
       frequency = ${has("frequency") ? (patch.frequency ?? null) : current.frequency},
       frequency_horizon = ${patch.frequencyHorizon ?? current.frequency_horizon},
-      completion_weight = ${has("completionWeight") ? (patch.completionWeight ?? null) : current.completion_weight},
-      goal_mix = ${has("goalMix") ? (patch.goalMix ?? null) : current.goal_mix},
       metric_kind = ${has("metricKind") ? (patch.metricKind ?? null) : current.metric_kind},
       metric_min = ${has("metricMin") ? (patch.metricMin ?? null) : current.metric_min},
       metric_max = ${has("metricMax") ? (patch.metricMax ?? null) : current.metric_max},
@@ -195,7 +183,6 @@ export async function updateIntent(db: Sql, id: string, patch: IntentPatch): Pro
       archived_at = ${status === "archived" ? clockNow() : null},
       updated_at = ${clockNow()}
     WHERE id = ${id}`;
-  scheduleRecompute();
   return getIntent(db, id);
 }
 
@@ -203,7 +190,6 @@ export async function archiveIntent(db: Sql, id: string): Promise<void> {
   const current = await getIntent(db, id);
   if (current.system) throw new Refused("system-intent", `${current.title} is a system intent and cannot be archived`);
   await db`UPDATE intent SET status = 'archived', archived_at = ${clockNow()}, updated_at = ${clockNow()} WHERE id = ${id}`;
-  scheduleRecompute();
 }
 
 // ---- links ----
@@ -246,13 +232,11 @@ async function linkInTx(tx: Tx, input: LinkInput, who: Provenance): Promise<stri
 /** from = child or source, to = parent or target. */
 export async function linkIntents(db: Sql, input: LinkInput, who: Provenance): Promise<{ id: string }> {
   const id = await linkInTx(db, input, who);
-  scheduleRecompute();
   return { id };
 }
 
 export async function unlinkIntents(db: Sql, linkId: string): Promise<void> {
   await db`DELETE FROM intent_link WHERE id = ${linkId}`;
-  scheduleRecompute();
 }
 
 /** Remove the link between two intents; refused if there is none. */
@@ -260,7 +244,6 @@ export async function unlinkEnds(db: Sql, ends: { fromId: string; toId: string; 
   const r = await db<{ id: string }[]>`
     DELETE FROM intent_link WHERE from_id = ${ends.fromId} AND to_id = ${ends.toId} AND kind = ${ends.kind} RETURNING id`;
   if (!r[0]) throw new NotFound(`no ${ends.kind} link from ${ends.fromId} to ${ends.toId}`);
-  scheduleRecompute();
   return { removed: r[0].id };
 }
 
@@ -301,9 +284,6 @@ export async function completeTask(db: Sql, id: string, opts: { memo?: string | 
   const current = await getIntent(db, id);
   if (current.type !== "task") throw new BadInput("only a task can be marked done");
   if (current.system) throw new Refused("system-intent", "system intents are not tasks to complete");
-  if (current.google_task_id) {
-    throw new Refused("google-task", "this task lives in Google Tasks: complete it there and the next poll marks it done here");
-  }
   await db.begin(async (tx) => {
     const existing = await tx`SELECT id FROM commitment WHERE kind = 'task_done' AND intent_id = ${id}`;
     if (existing.length === 0) {
@@ -314,18 +294,15 @@ export async function completeTask(db: Sql, id: string, opts: { memo?: string | 
     }
     await tx`UPDATE intent SET status = 'done', flagged_at = NULL, flag_note = NULL, updated_at = ${clockNow()} WHERE id = ${id}`;
   });
-  scheduleRecompute();
   return getIntent(db, id);
 }
 
 export async function reopenTask(db: Sql, id: string): Promise<IntentView> {
   const current = await getIntent(db, id);
-  if (current.google_task_id) throw new Refused("google-task", "this task lives in Google Tasks: reopen it there");
   await db.begin(async (tx) => {
     await tx`DELETE FROM commitment WHERE kind = 'task_done' AND intent_id = ${id}`;
     await tx`UPDATE intent SET status = 'active', updated_at = ${clockNow()} WHERE id = ${id}`;
   });
-  scheduleRecompute();
   return getIntent(db, id);
 }
 
@@ -379,7 +356,6 @@ export async function commitHabit(db: Sql, id: string, opts: { date?: Ymd; memo?
   const cid = uuidv7();
   await db`INSERT INTO commitment (id, kind, intent_id, t, memo, via, source_ref)
     VALUES (${cid}, 'habit_completion', ${id}, ${entryTime(opts.date)}, ${opts.memo ?? null}, ${opts.via}, ${opts.sourceRef ?? null})`;
-  scheduleRecompute();
   return { id: cid };
 }
 
@@ -390,7 +366,6 @@ export async function commitMetric(db: Sql, id: string, value: number, opts: { d
   const cid = uuidv7();
   await db`INSERT INTO commitment (id, kind, intent_id, t, value, memo, via, source_ref)
     VALUES (${cid}, 'metric_value', ${id}, ${entryTime(opts.date)}, ${value}, ${opts.memo ?? null}, ${opts.via}, ${opts.sourceRef ?? null})`;
-  scheduleRecompute();
   return { id: cid };
 }
 
@@ -398,13 +373,11 @@ export async function commitMetric(db: Sql, id: string, value: number, opts: { d
 
 /**
  * Delete an intent, whoever wrote it. With history (time or commitments on it)
- * it is archived instead, because history cannot vanish. A Google task is
- * deleted in Google: the next poll would bring it back.
+ * it is archived instead, because history cannot vanish.
  */
 export async function deleteIntent(db: Sql, id: string): Promise<{ removed: "deleted" | "archived" }> {
   const current = await getIntent(db, id);
   if (current.system) throw new Refused("system-intent", "system intents cannot be removed");
-  if (current.google_task_id) throw new Refused("google-task", `“${current.title}” lives in Google Tasks: delete it there`);
   const history = await db<{ n: number }[]>`
     SELECT (SELECT count(*) FROM commitment WHERE intent_id = ${id})::int
          + (SELECT count(*) FROM time_block WHERE intent_id = ${id})::int AS n`;
@@ -413,7 +386,6 @@ export async function deleteIntent(db: Sql, id: string): Promise<{ removed: "del
     return { removed: "archived" };
   }
   await db`DELETE FROM intent WHERE id = ${id}`;
-  scheduleRecompute();
   return { removed: "deleted" };
 }
 
@@ -432,7 +404,6 @@ export async function undoCommitment(db: Sql, commitmentId: string): Promise<voi
       await tx`UPDATE intent SET status = 'active', updated_at = ${clockNow()} WHERE id = ${c.intent_id} AND status = 'done'`;
     }
   });
-  scheduleRecompute();
 }
 
 // ---- Reset Visibility ----

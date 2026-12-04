@@ -9,7 +9,6 @@ import { fillWindow } from "./attribution/blocks.js";
 import { loadFixes, loadPlaces, lockBlocks, syncFill } from "./attribution/fill.js";
 import { globMatch, validateTitleRegex } from "./attribution/suggest.js";
 import { BadInput, NotFound } from "./errors.js";
-import { scheduleRecompute } from "./scoring/recompute.js";
 import { clockNow } from "./clock.js";
 
 /** How far back a new place or rule relabels blocks. */
@@ -22,7 +21,6 @@ async function relabel(db: Sql): Promise<void> {
     await lockBlocks(tx);
     await syncFill(tx, from, to);
   });
-  scheduleRecompute();
 }
 
 export interface PlaceView {

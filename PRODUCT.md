@@ -15,13 +15,13 @@ Desktop browser first (the PC, `legend`); the phone app's Dashboard tab shows th
 When he opens the dashboard he is doing one of four jobs:
 
 1. **See today:** what is happening now and next, the remaining waking day as a quantity, and what the agent flagged as needing him.
-2. **Manage tasks and goals:** create, complete, un-complete, snooze, and reorganize tasks, habits, projects, and goals; see which goals are starving.
+2. **Manage tasks and goals:** create, complete, un-complete, snooze, and reorganize tasks, habits, projects, and goals; see how many hours each goal got this week.
 3. **Browse memory:** read and edit the wiki pages the agent keeps, the people in his life, and a day's timeline of everything the sensors saw.
 4. **Fix time when he cares to:** the agent labels the day; he relabels or undoes a block, and sees hours against goals over the week.
 
 ## Product Purpose
 
-Life on Rails closes the loop between what the owner intends and what he actually does. It is a time tracker that knows intent (calendar, goals, which goals are starving; about 30 seconds of confirmation each evening) and the memory and senses of a personal agent that reads and writes it through the `lor` CLI.
+Life on Rails closes the loop between what the owner intends and what he actually does. It is a time tracker that knows intent (calendar, goals, the hours each goal got this week; nothing to confirm) and the memory and senses of a personal agent that reads and writes it through the `lor` CLI.
 
 Success: he keeps using it because looking at it is cheaper and calmer than not looking.
 
@@ -39,8 +39,8 @@ It is not a to-do app or a time tracker with a dashboard: it is one person's who
 ## Capabilities and Constraints
 
 - Screens today: Today (`/`), Graph (`/graph`), Memory (`/memory`: pages, people, timeline), Capture (`/capture`: jobs, sources, Google auth, mail).
-- Confirmed gaps to fill: a dedicated tasks surface (create, check, un-check), and the intent graph shown both as a real visual map (goals → projects → habits/tasks, pannable, starving goals visible) and as an outline for editing.
-- Terminology: intents are goal, project, habit, task, metric. Observation → proposal → commitment. A proposal is only LoR suggesting what a block of time was. Blocks are planned (calendar) and actual (timer, calendar fill, phone, place).
+- Confirmed gaps to fill: a dedicated tasks surface (create, check, un-check), and the intent graph shown both as a real visual map (goals → projects → habits/tasks, pannable, each goal's hours visible) and as an outline for editing.
+- Terminology: intents are goal, project, habit, task, metric. Observation → commitment. A commitment is what counts; an uncommitted block's label is only a guess. Blocks are planned (calendar) and actual (timer, calendar fill, phone, place).
 - Agent-written rows are badged and have one-tap undo.
 - Stack: TanStack Start, React 19, Tailwind v4. Single user, no auth UI, loopback plus Tailscale identity.
 

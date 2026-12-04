@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fillsActual, mapEvent, pollWindow } from "../../src/server/google/calendarSync.js";
-import { GCalendar, GEvent, GTask } from "../../src/server/google/client.js";
-import { dueAt } from "../../src/server/google/tasksSync.js";
+import { GCalendar, GEvent } from "../../src/server/google/client.js";
 
 const LA = "America/Los_Angeles";
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8")) as { items: unknown[] };
@@ -53,17 +52,5 @@ describe("calendar mapping", () => {
     const w = pollWindow(new Date("2026-10-14T18:00:00Z"), LA);
     expect(w.from.toISOString()).toBe("2026-10-13T07:00:00.000Z");
     expect(w.to.toISOString()).toBe("2026-10-17T07:00:00.000Z");
-  });
-});
-
-describe("tasks mapping", () => {
-  it("parses tasks and reads `due` as the end of that local day", () => {
-    const tasks = fixture("tasks-listA").items.map((t) => GTask.parse(t));
-    expect(tasks.map((t) => [t.id, t.status, t.deleted])).toEqual([
-      ["t-open", "needsAction", false], ["t-done", "completed", false], ["t-deleted", "needsAction", true],
-      ["t-empty", "needsAction", false], ["t-sub", "needsAction", false],
-    ]);
-    expect(dueAt("2026-10-20T00:00:00.000Z", LA)?.toISOString()).toBe("2026-10-21T06:59:00.000Z");
-    expect(dueAt(undefined, LA)).toBeNull();
   });
 });

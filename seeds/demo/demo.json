@@ -91,12 +91,10 @@
     { "title": "Look into a standing desk", "created": "d-4 23:10" },
     { "title": "Read the essay Daniel sent", "created": "d-2 12:30" },
     { "title": "Back up the laptop", "created": "d-1 22:40", "agent": true, "queued": "d0 07:50" },
-    { "title": "Return the library books", "due": "d0", "created": "d-6 18:00" }
-  ],
-  "google_tasks": [
-    { "id": "demo-gt-1", "title": "Pick up dry cleaning", "due": "d+1", "notes": "Ticket 4471" },
-    { "id": "demo-gt-2", "title": "Buy a birthday card for Sam", "due": "d+2" },
-    { "id": "demo-gt-3", "title": "Renew the parking permit", "due": "d-1" }
+    { "title": "Return the library books", "due": "d0", "created": "d-6 18:00" },
+    { "title": "Pick up dry cleaning", "due": "d+1", "created": "d-3 09:10" },
+    { "title": "Buy a birthday card for Sam", "due": "d+2", "created": "d-2 19:30" },
+    { "title": "Renew the parking permit", "due": "d-1", "created": "d-8 08:15" }
   ],
   "people": [
     { "key": "maya", "name": "Maya Okafor", "emails": ["maya.okafor@example.com"], "phones": ["+1 415 555 0101"], "cadence": 7, "priority": true, "page": true },
@@ -180,7 +178,6 @@
     { "place": "home", "from": "d-1 06:40", "to": "d-1 09:30" },
     { "place": "track", "from": "d-1 18:00", "to": "d-1 19:00" }
   ],
-  "proposal": { "app": "YouTube", "intent": "lesson", "reason": "a Portuguese listening video, by its title" },
   "messages": [
     { "person": "maya", "at": "d-3 19:02", "kind": "sms", "direction": "in", "text": "Are we still on for climbing Thursday?" },
     { "person": "maya", "at": "d-3 19:10", "kind": "sms", "direction": "out", "text": "Yes! 6:30 at the gym, I'll bring the spare harness" },

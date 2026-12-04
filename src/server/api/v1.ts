@@ -7,7 +7,7 @@ import { z, ZodError } from "zod";
 import { sql } from "../../db/client.js";
 import type { Json } from "../../shared/json.js";
 import {
-  confirmDay, pauseRunningBlock, proposeTime, recategorizeBlock, resumeRunningBlock, startManualBlock, stopRunningBlock,
+  pauseRunningBlock, recategorizeBlock, resumeRunningBlock, startManualBlock, stopRunningBlock,
 } from "../attribution/blocks.js";
 import { env } from "../env.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
@@ -28,13 +28,9 @@ import { ENTITY_KINDS, findEntity, mergeEntities, showEntity, updateEntity, upse
 import { createPage, pageHistory, readPage, searchPages, updatePage } from "../memory/pages.js";
 import { SEARCH_KINDS, search } from "../memory/search.js";
 import "../memory/worldSections.js";
-import { explainScore, recomputeScores } from "../scoring/recompute.js";
 import { markMailHandled, pendingMail } from "../mail/wake.js";
 import { messageHistory, sendMessage } from "../channel/channel.js";
 import { whatsappChannel } from "../channel/client.js";
-import { listAccounts, listTxns, spend } from "../money/read.js";
-import { plaid } from "../money/plaid.js";
-import { syncMoney } from "../money/sync.js";
 import { addPlace, addRule, deleteRule, listApps, listPlaces, listRules } from "../places.js";
 import { getStatus } from "../status.js";
 import { getToday, renderToday } from "../today.js";
@@ -310,12 +306,6 @@ route("POST", /^\/places$/, async ({ body }) => {
   return addPlace(sql, { name: d.name, lat: d.lat, lon: d.lon, radiusM: d.radius_m, intentId: d.intent_id });
 });
 
-route("GET", /^\/money\/accounts$/, async () => listAccounts(sql));
-route("GET", /^\/money\/txns$/, async ({ query }) => listTxns(sql, query));
-route("GET", /^\/money\/spend$/, async ({ query }) => spend(sql, query));
-// Fetching from Plaid now, outside the schedule; it writes nothing of the agent's, so no thread.
-route("POST", /^\/money\/sync$/, async () => syncMoney(sql, plaid));
-
 route("GET", /^\/apps$/, async ({ query }) => listApps(sql, Number(query.get("days") ?? 14) || 14));
 
 route("GET", /^\/rules$/, async () => listRules(sql));
@@ -384,16 +374,12 @@ route("GET", /^\/messages$/, async ({ query }) => {
 // ---- the world model ----
 
 route("GET", /^\/graph$/, async ({ query }) => {
-  // Scores are recomputed shortly after a write; a read straight after one must not see the old number.
-  await recomputeScores(sql);
   let { nodes } = await getGraph(sql);
-  if (query.get("starving")) nodes = nodes.filter((n) => n.starving);
   if (query.get("waiting")) nodes = nodes.filter((n) => n.status === "waiting");
   return { results: nodes, markdown: renderGraph(nodes) };
 });
 
 route("GET", /^\/intents\/([0-9a-f-]{36})$/, async ({ params }) => {
-  await recomputeScores(sql);
   return getIntentDetail(sql, params[0]!);
 });
 
@@ -491,13 +477,6 @@ route("POST", /^\/intents\/([0-9a-f-]{36})\/done$/, async ({ params, body }) => 
   return completeTask(sql, params[0]!, { memo: d.memo, via: "agent", sourceRef: d.thread });
 });
 
-route("GET", /^\/intents\/([0-9a-f-]{36})\/score$/, async ({ params }) => {
-  await recomputeScores(sql);
-  const s = await explainScore(sql, params[0]!);
-  if (!s) throw new NotFound(`no score for ${params[0]}`);
-  return s;
-});
-
 const Dated = z.object({ date: z.string().nullish(), memo: z.string().nullish(), thread: Thread });
 
 route("POST", /^\/intents\/([0-9a-f-]{36})\/habit$/, async ({ params, body }) => {
@@ -532,16 +511,6 @@ route("POST", /^\/blocks\/([0-9a-f-]{36})\/recategorize$/, async ({ params, body
   const d = z.object({ intent_id: Uuid, thread: Thread }).parse(body);
   await recategorizeBlock(sql, params[0]!, d.intent_id, agentWho(d.thread));
   return { ok: true };
-});
-
-route("POST", /^\/confirm$/, async ({ body }) => {
-  const d = z.object({ date: z.string(), all: z.boolean().optional(), accept: z.array(Uuid).optional(), reject: z.array(Uuid).optional(), thread: Thread }).parse(body);
-  return confirmDay(sql, { date: resolveDate(d.date), all: d.all, accept: d.accept, reject: d.reject }, agentWho(d.thread));
-});
-
-route("POST", /^\/proposals$/, async ({ body }) => {
-  const d = z.object({ block_id: Uuid, intent_id: Uuid, reason: z.string().nullish(), thread: Thread }).parse(body);
-  return proposeTime(sql, d.block_id, d.intent_id, agentWho(d.thread), d.reason);
 });
 
 // ---- dispatch ----

@@ -9,9 +9,9 @@ import { TaskCheck } from "../components/IntentEditor.js";
 import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
 import { Markdown } from "../components/Markdown.js";
 import { Empty, Meter, Notice, PAGE_ACTION, PageHead, Panel, Star } from "../components/ui.js";
-import { metricFn, resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
+import { resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
 import {
-  askAgentFn, confirmFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, splitBlockFn, timerFn, uncommitFn, undoBlockFn,
+  askAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, splitBlockFn, timerFn, uncommitFn, undoBlockFn,
 } from "../server/functions/today.js";
 import { GlobalActions } from "./__root.js";
 
@@ -33,7 +33,7 @@ type Act = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
 type BlockSnapshot = NonNullable<Awaited<ReturnType<typeof deleteBlockFn>>["undo"]>;
 
 /** Phone or place time nobody has labelled: shown, never asked about. */
-const isBare = (b: Block) => (b.origin === "auto_activity" || b.origin === "place") && !b.intent && !b.committed && !b.proposal;
+const isBare = (b: Block) => (b.origin === "auto_activity" || b.origin === "place") && !b.intent && !b.committed;
 const blockName = (b: Block) => b.intent ?? (b.origin === "auto_activity" ? "Phone" : b.origin === "place" ? (b.title ?? "Somewhere") : "Unlabelled");
 const fromWhere = (origin: string) =>
   origin === "calendar" ? "from the calendar" : origin === "auto_activity" ? "from your phone" : origin === "place" ? "from where you were" : "timer";
@@ -215,19 +215,7 @@ function Today() {
 
       <AskAgent about={`Today, ${t.date}`} busy={busy} act={act} setNotice={setNotice} />
 
-      {data.metricPrompt && (!t.is_today || data.localHour >= 17) ? (
-        <Panel title={`${data.metricPrompt.title}?`}>
-          <div className="flex flex-wrap gap-2">
-            {[1, 2, 3, 4, 5].map((v) => (
-              <button key={v} className="btn btn-secondary min-w-10" disabled={busy} onClick={() => act(() => metricFn({ data: { id: data.metricPrompt!.id, value: v } }), "Noted.")}>
-                {v}
-              </button>
-            ))}
-          </div>
-        </Panel>
-      ) : null}
-
-      {/* The day's two measures, calendar confirmed and time accounted for, are on /status. */}
+      {/* The day's measure, time accounted for, is on /status. */}
       <footer className="flex justify-end border-t border-line pt-3">
         <button
           className="btn btn-quiet btn-sm"
@@ -329,8 +317,7 @@ function Lanes({ t, now, selected, onSelect, hm, clock }: {
   for (let h = from; h <= to; h += 4 * 3_600_000) ticks.push(h);
   const timed = t.planned.filter((e) => !e.all_day);
   const allDay = t.planned.filter((e) => e.all_day);
-  // One free slot: the next stretch from now with a suggestion. The server gives the first stretch to a goal behind on
-  // its hours when there is one, and each other stretch its own task.
+  // One free slot: the next stretch from now that an open task fits. The server gives each stretch its own task.
   const slot = t.gaps.find((g) => g.fits);
   const unlabelled = t.actual.some((b) => !b.intent);
   const showNow = t.is_today && now >= from && now <= to;
@@ -386,7 +373,7 @@ function Lanes({ t, now, selected, onSelect, hm, clock }: {
               ? "bg-or-deep text-txt"
               : !b.t_end
                 ? "border border-or bg-or/15 text-or"
-                : isBare(b) || b.rejected
+                : isBare(b)
                   ? "border border-dashed border-[#7a5530] text-dim"
                   : "border border-dashed border-or/80 text-mute";
             return (
@@ -420,7 +407,7 @@ function Lanes({ t, now, selected, onSelect, hm, clock }: {
         <p className="pl-[66px]">
           <span className="chip max-w-full flex-wrap whitespace-normal" data-free-slot>
             {duration(slot.minutes * 60)} free at {clock(slot.t_start)}
-            <span className="text-dim">{slot.behind ? `· for ${slot.fits}, behind on its hours` : `· fits ${slot.fits}`}</span>
+            <span className="text-dim">· fits {slot.fits}</span>
           </span>
         </p>
       ) : null}
@@ -470,7 +457,7 @@ function LegendMark() {
         role="note"
         className={`absolute bottom-full left-0 z-20 mb-1.5 w-max max-w-[min(520px,80vw)] rounded-sm border border-edge bg-raised px-2.5 py-1.5 text-small text-mute shadow-lg ${open ? "block" : dismissed ? "hidden" : "hidden group-hover:block group-has-[:focus-visible]:block"}`}
       >
-        Solid: counted · dashed: a suggestion · faint: unlabelled phone or place · outlined: running.
+        Solid: counted · dashed: a guess, not counted · faint: unlabelled phone or place · outlined: running.
       </span>
     </span>
   );
@@ -574,13 +561,9 @@ function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) 
             </p>
             {n.note ? <p className="mt-0.5 mb-2 ml-[19px] text-body text-mute">{n.note}</p> : null}
             <div className="ml-[19px] flex items-center gap-2">
-              {n.google ? (
-                <span className="text-small text-dim">Complete it in Google Tasks</span>
-              ) : (
-                <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(() => taskDoneFn({ data: { id: n.id, done: true } }))}>
-                  Done
-                </button>
-              )}
+              <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(() => taskDoneFn({ data: { id: n.id, done: true } }))}>
+                Done
+              </button>
               <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act(() => unflagFn({ data: { id: n.id } }))}>
                 Seen
               </button>
@@ -622,11 +605,11 @@ function DueSoon({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
       <ul>
         {shown.map((task) => (
           <li key={task.id} className="flex items-start gap-3 py-2">
-            <TaskCheck id={task.id} title={task.title} done={task.done} google={task.google} act={act} />
+            <TaskCheck id={task.id} title={task.title} done={task.done} act={act} />
             <span className="min-w-0">
               <span className={task.done ? "text-dim line-through" : ""}>{task.title}</span>
               <small className="block text-small text-mute">
-                {[task.done ? "done today" : task.due ? `due ${shortDate(task.due)}` : null, task.waiting_on ? `waiting on ${task.waiting_on}` : null, task.parent, task.google ? "Google Tasks" : null]
+                {[task.done ? "done today" : task.due ? `due ${shortDate(task.due)}` : null, task.waiting_on ? `waiting on ${task.waiting_on}` : null, task.parent]
                   .filter(Boolean)
                   .join(" · ")}
               </small>
@@ -735,14 +718,12 @@ function BlockPanel({ block: b, data, busy, act, clock, onClose }: {
       <p className="text-body text-mute">
         {clock(b.t_start)}–{b.t_end ? clock(b.t_end) : "now"} · {fromWhere(b.origin)} ·{" "}
         {b.committed
-          ? `confirmed${b.committed_via && b.committed_via !== "ui" ? ` by ${b.committed_via}` : ""}`
-          : b.proposal
-            ? `suggested${b.proposal.via === "agent" ? " by the agent" : ""}${b.proposal.reason ? `: ${b.proposal.reason}` : ""}`
-            : b.rejected
-              ? "you said this label was wrong; pick the right one, or leave it"
-              : isBare(b)
-                ? "nothing to confirm; label it if it was for something"
-                : "not confirmed"}
+          ? `counted${b.committed_via && b.committed_via !== "ui" ? `, labelled by ${b.committed_via === "rule" ? "a rule" : `the ${b.committed_via}`}` : ""}`
+          : !closed
+            ? "running; it counts when you stop it"
+            : isBare(b)
+              ? "not counted; label it if it was for something"
+              : "a guess, not counted until you label it"}
         {b.mismatch ? <span className="ml-2 chip border-or/60 text-or">{b.mismatch}</span> : null}
       </p>
 
@@ -750,19 +731,14 @@ function BlockPanel({ block: b, data, busy, act, clock, onClose }: {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-body font-medium">{b.committed ? "Change it to" : "It was"}</span>
-            {b.proposal && closed ? (
-              <>
-                <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(() => confirmFn({ data: { date, accept: [b.proposal!.id] } }))}>
-                  Yes, {b.intent}
-                </button>
-                <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => confirmFn({ data: { date, reject: [b.proposal!.id] } }))}>
-                  Not this
-                </button>
-              </>
+            {!b.committed && closed && b.intent_id ? (
+              <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(() => recategorizeFn({ data: { blockId: b.id, intentId: b.intent_id! } }))}>
+                {b.intent}
+              </button>
             ) : null}
             {b.committed ? (
-              <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => uncommitFn({ data: { blockId: b.id } }), "Unconfirmed.")}>
-                Undo confirm
+              <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => uncommitFn({ data: { blockId: b.id } }), "Not counted any more.")}>
+                Don't count it
               </button>
             ) : null}
           </div>

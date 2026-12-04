@@ -7,22 +7,14 @@ import { lockBlocks, syncFill } from "../attribution/fill.js";
 import { env } from "../env.js";
 import { syncCalendars } from "../google/calendarSync.js";
 import { SCOPES, hasScope } from "../google/auth.js";
-import { googleCalendar, googleTasks } from "../google/client.js";
+import { googleCalendar } from "../google/client.js";
 import { googleContacts } from "../google/contactsClient.js";
 import { syncContacts } from "../google/contactsSync.js";
 import { googleMail } from "../google/mailClient.js";
-import { syncTasks } from "../google/tasksSync.js";
 import { wakeSnoozed } from "../intents.js";
 import { mailCheck } from "../mail/check.js";
-import { plaid, plaidConfigured } from "../money/plaid.js";
 import { phoneWatch } from "../phoneWatch.js";
-import { syncMoney } from "../money/sync.js";
-import { recomputeScores, scheduleRecompute, setConfirmRateProvider } from "../scoring/recompute.js";
-import { trailingConfirmRate } from "../today.js";
-
-setConfirmRateProvider(trailingConfirmRate);
 import { importWhatsapp, whatsappPending } from "../whatsapp/import.js";
-import { overnightClose } from "./overnight.js";
 import type { Job } from "./scheduler.js";
 
 const startedAt = Date.now();
@@ -75,17 +67,7 @@ export const JOBS: Job[] = [
         const f = await syncFill(tx, from, to);
         return { ...f, auto_committed: await applyAutoRules(tx, from, to) };
       });
-      if (fill.auto_committed > 0) scheduleRecompute();
       return { ...stats, fill };
-    },
-  },
-  {
-    name: "tasks_poll",
-    everyS: env.LOR_TASKS_POLL_S,
-    run: async () => {
-      const { touched, ...stats } = await syncTasks(sql, googleTasks);
-      if (touched.length > 0) scheduleRecompute();
-      return stats;
     },
   },
   {
@@ -106,20 +88,10 @@ export const JOBS: Job[] = [
     run: async () => importWhatsapp(sql),
   },
   {
-    name: "money_sync",
-    everyS: env.LOR_PLAID_POLL_S,
-    shouldRun: async () => plaidConfigured(),
-    run: async () => syncMoney(sql, plaid),
-  },
-  {
-    name: "overnight_close",
-    dailyAt: "01:30",
-    run: async () => overnightClose(sql),
-  },
-  {
-    name: "score_tick",
+    // Tasks and projects put off until a date come back when it arrives.
+    name: "wake_snoozed",
     everyS: 3600,
-    run: async () => ({ woken: await wakeSnoozed(sql), ...(await recomputeScores(sql)) }),
+    run: async () => ({ woken: await wakeSnoozed(sql) }),
   },
 ];
 

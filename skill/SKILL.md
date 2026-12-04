@@ -201,28 +201,10 @@ in LoR yet.
 Mail itself is not in LoR: LoR only knows that a message arrived. Read mail with the
 `google` skill (`gog`), and cite it as `mail:<gmail-id>`.
 
-## Money
-
-His US bank, card and brokerage logins are linked through Plaid and synced every few hours.
-Amounts are Plaid's sign: positive is money out, negative is money in (pay, refunds).
-
-```bash
-lor money --md                                 # accounts, balances, net worth; logins needing a re-link
-lor money spend --from 2026-10-01 --to 2026-10-31 --by category --md   # also --by detail|merchant|account
-lor money txns --search "uber" --from 2026-09-01 --md                  # also --category, --account <mask>
-lor money sync                                 # fetch now instead of waiting
-```
-
-`spend` leaves out transfers, card and loan payments, borrowing and income. A login with an
-error (`ITEM_LOGIN_REQUIRED`) needs him to sign in again at `/plaid/link` on the dashboard;
-tell him, don't retry. Indian accounts (HDFC) are not in Plaid; their texts are in
-`lor search --in obs`. Money is sensitive: don't send amounts or balances over WhatsApp
-unless he asks (see `messaging-rules`).
-
 ## Goals, tasks, and time
 
 ```bash
-lor graph --starving                          # goals short of their weekly hours
+lor graph                                     # goals and projects with their hours this week, and open tasks
 lor intent create --type task --title "Renew passport" --parent <project_id> --due 2026-11-01T00:00:00-07:00
 lor link --from <habit_id> --to <goal_id> --kind measures
 lor unlink --from <task_id> --to <project_id> --kind measures   # a link made by mistake
@@ -238,16 +220,18 @@ lor task queue <task_id>                      # for the agent to do on its own; 
 lor done <task_id> --memo "Booked for Nov 3; confirmation in mail:18c2..."
 lor intent status <id> paused                 # only when Sumeet asks: paused | later | archived | active
 lor intent due <id> 2026-11-02T09:00:00-05:00 # only when Sumeet asks; off clears it
-lor propose time --block <block_id> --intent <intent_id> --reason "calendar says dentist"
 ```
 
 The wall display picks its one thing by itself, so pin only when that choice is wrong for the
 next few hours: something time-critical the calendar does not show, or the brief's action once
 it is done. Give a pin an `--until`; an open-ended one stays until you unpin it.
 
-The actual lane fills itself, in order of precedence: Sumeet's own timers and anything confirmed,
-then calendar events, then phone app use, then stays at known places. Phone and place blocks
-with no matching rule are grey: shown, never asked about. A rule makes them suggestions:
+The actual lane fills itself, in order of precedence: Sumeet's own timers and anything already
+counted, then calendar events, then phone app use, then stays at known places. Time counts
+toward a goal only once its block is labelled: stopping a timer counts it at once, and so does
+`lor recategorize`. There is no confirm step and nothing waits for Sumeet's approval. Calendar,
+phone and place blocks nobody has labelled are grey: shown, never asked about, never counted.
+A rule gives them a guessed label, still grey until someone picks it:
 
 ```bash
 lor apps                                       # apps by time in the last 14 days, and their labels
@@ -258,7 +242,7 @@ lor place add "Office" --at 35.8553,-78.8752 --intent <goal_id>
 ```
 
 You may create and link tasks, goals, and projects freely; they are marked as yours and
-Sumeet can delete them. You may propose what a block of his time was.
+Sumeet can delete them.
 
 **Labelling time is the nightly run's job** (`lor recategorize`, where it is confident; he
 fixes it on the dashboard). Never ask him what he was doing. Other runs, and the rest of what
@@ -266,8 +250,7 @@ he did, only when he asks:
 
 ```bash
 lor timer start --intent <id> --title "Deep work"      # also stop | pause | resume
-lor recategorize <block_id> <intent_id>
-lor confirm 2026-10-13 --all
+lor recategorize <block_id> <intent_id>                # the block counts toward that intent at once
 lor habit <habit_id>
 lor metric <metric_id> 4
 ```

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sql } from "../../db/client.js";
 import { type Ymd, addDays, localDayBounds, localTimeOnDay, localYmd } from "../../shared/localTime.js";
 import {
-  confirmDay, deleteBlock, editBlock, pauseRunningBlock, recategorizeBlock, resumeRunningBlock, splitBlock,
+  deleteBlock, editBlock, pauseRunningBlock, recategorizeBlock, resumeRunningBlock, splitBlock,
   startManualBlock, stopRunningBlock, uncommitBlock, undoBlockChange, type BlockSnapshot,
 } from "../attribution/blocks.js";
 import { askFromDashboard, channelConfigured, t3Handoff } from "../channel/channel.js";
@@ -43,11 +43,6 @@ export const getTodayFn = createServerFn({ method: "GET" })
       SELECT i.id, i.title FROM intent i
       JOIN (SELECT intent_id, max(t_start) AS last FROM time_block WHERE origin <> 'calendar' OR committed GROUP BY intent_id) b ON b.intent_id = i.id
       WHERE NOT i.system AND i.status IN ('active', 'waiting') ORDER BY b.last DESC LIMIT 5`;
-    const prompt = await sql<{ id: string; title: string }[]>`
-      SELECT i.id, i.title FROM intent i
-      WHERE i.type = 'metric' AND i.status = 'active'
-        AND NOT EXISTS (SELECT 1 FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'metric_value' AND c.t >= ${start} AND c.t < ${end})
-      ORDER BY i.weight DESC, i.created_at LIMIT 1`;
     const doneToday = await doneTodayTasks(sql, graph.nodes, date);
     const system = await sql<{ id: string; title: string }[]>`SELECT id, title FROM intent WHERE system ORDER BY title`;
     // Time goes to goals, projects, habits, and tasks; a metric is a measurement, not somewhere time goes.
@@ -61,19 +56,17 @@ export const getTodayFn = createServerFn({ method: "GET" })
       recent: recent.map((r) => ({ id: r.id, title: r.title })),
       goals: graph.nodes
         .filter((n) => n.type === "goal" && n.status === "active" && n.weekly_hour_target)
-        .map((n) => ({ id: n.id, title: n.title, hours: n.week_hours ?? 0, target: n.weekly_hour_target ?? 0, starving: n.starving })),
+        .map((n) => ({ id: n.id, title: n.title, hours: n.week_hours, target: n.weekly_hour_target ?? 0 })),
       // Open tasks by due date, then those finished today, so a mis-tap can be taken back.
       tasks: [
         ...openTasks(graph.nodes).map((t) => ({ ...t, done: false })),
         ...doneToday.map((t) => ({ ...t, done: true })),
       ],
       brief: (await sql<{ body: string }[]>`SELECT body FROM page WHERE slug = ${`briefs/${date}`}`)[0]?.body ?? null,
-      needsYou: (await needsOwner(sql)).map((n) => ({ id: n.id, title: n.title, note: n.flag_note ?? "", google: n.google_task_id !== null })),
+      needsYou: (await needsOwner(sql)).map((n) => ({ id: n.id, title: n.title, note: n.flag_note ?? "" })),
       agentTasks: graph.nodes
         .filter((n) => n.type === "task" && n.assignee === "agent" && (n.status === "active" || n.status === "waiting"))
         .map((n) => ({ id: n.id, title: n.title, status: n.status as string })),
-      metricPrompt: prompt[0] ? { id: prompt[0].id, title: prompt[0].title } : null,
-      localHour: Number(new Intl.DateTimeFormat("en-GB", { timeZone: env.LOR_TZ, hour: "2-digit", hourCycle: "h23" }).format(now)),
       yesterday: addDays(localYmd(env.LOR_TZ, now), -1),
       // A day gone by: what the nightly run wrote about it, and everything recorded on it.
       record: today.is_today ? null : await dayRecord(date),
@@ -98,12 +91,6 @@ export const recategorizeFn = createServerFn({ method: "POST" })
     await recategorizeBlock(sql, data.blockId, data.intentId, ui, { rememberTitle: data.rememberTitle, remember: data.remember });
     return { ok: true };
   });
-
-export const confirmFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) =>
-    z.object({ date: DateInput, all: z.boolean().optional(), accept: z.array(z.string().uuid()).optional(), reject: z.array(z.string().uuid()).optional() }).parse(d),
-  )
-  .handler(async ({ data }) => confirmDay(sql, data, ui));
 
 export const uncommitFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ blockId: z.string().uuid() }).parse(d))
@@ -138,7 +125,7 @@ export const deleteBlockFn = createServerFn({ method: "POST" })
 export const undoBlockFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => {
     const row = z.record(z.string(), z.unknown());
-    const snap = z.object({ block: row.and(z.object({ id: z.string().uuid() })), proposals: z.array(row), commitments: z.array(row), links: z.array(row), after: row.nullable() });
+    const snap = z.object({ block: row.and(z.object({ id: z.string().uuid() })), commitments: z.array(row), links: z.array(row), after: row.nullable() });
     return snap.parse(d) as BlockSnapshot;
   })
   .handler(async ({ data }) => {
