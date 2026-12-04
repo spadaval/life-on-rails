@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-8lf8
 title: 'Phase 1b: Android Cloudflare Service Token, LAN-only WhatsApp backup, and reconnect-on-network-change'
-status: in_review
+status: approved
 mission: lor-5soc
 labels:
 - reset
