@@ -39,10 +39,16 @@ class WidgetTest {
     /** The default grid with two widgets in home's stack and one in the page to its right, as the phone writes it. */
     private val phone: LayoutFile by lazy {
         val grid = Layout.grid("default", listOf(ref("com.whatsapp")), listOf(listOf(ref("org.example"))))
-        LayoutFile("default", listOf(grid))
-            .addWidget(Layout.HOME, 42, clockProvider, 160)
-            .addWidget(Layout.HOME, 43, "com.teslamotors.tesla/.widget.TeslaWidget", 220)
-            .addWidget(Cell(2, 0), 44, "com.google.android.calendar/com.android.calendar.widget.CalendarAppWidgetProvider", 400)
+        val panels = grid.panels.map { panel ->
+            if (panel !is Panel.Stack) panel else {
+                val widgets = if (panel.at == Layout.HOME) listOf(
+                    StackBlock.Widget(42, clockProvider, 160),
+                    StackBlock.Widget(43, "com.teslamotors.tesla/com.teslamotors.tesla.widget.TeslaWidget", 220),
+                ) else listOf(StackBlock.Widget(44, "com.google.android.calendar/com.android.calendar.widget.CalendarAppWidgetProvider", 400))
+                panel.copy(blocks = widgets + panel.blocks)
+            }
+        }
+        LayoutFile("default", listOf(grid.copy(panels = panels)))
     }
 
     @Test

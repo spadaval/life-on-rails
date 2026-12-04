@@ -7,7 +7,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-/* The Android half of HomeScreen.kt's open folder and minimap glass: the window's blur. */
+/* The Android half of HomeScreen.kt's open folder: the window's blur. */
 
 /**
  * Blurs the wallpaper behind home's window by [shown] of DESIGN.md's 24 dp while [on], and clears

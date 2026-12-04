@@ -63,7 +63,7 @@ interface HomePlatform : HomeActions {
 
     /** One of LoR's blocks in a stack: `today`, `needs_you`, `running` or `t3_queue`. */
     @Composable
-    fun LorBlock(block: StackBlock, grid: GridPlace)
+    fun LorBlock(block: StackBlock, grid: LauncherPages)
 
     // ---- Widgets ----
 
@@ -73,15 +73,9 @@ interface HomePlatform : HomeActions {
     /** The label of [provider]'s app, a disabled one too; its package name when it isn't installed. */
     fun appLabel(provider: String): String
 
-    /** The widgets the picker offers, by app, each preview fitted to [previewWidthPx] by [previewHeightPx]. Slow: off the main thread. */
-    suspend fun widgetProviders(previewWidthPx: Int, previewHeightPx: Int, density: Float): List<PickerApp>
-
-    /**
-     * The widget's own view, filling [modifier], told [widthDp] by its block's height; a long press
-     * on it calls [onLongPress] when not null. [press] is where that press was.
-     */
+    /** The bound widget drawn at its saved size. */
     @Composable
-    fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, onLongPress: (() -> Unit)?, press: WidgetPress, modifier: Modifier)
+    fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, modifier: Modifier)
 
     // ---- The header and quick dial: the clock, the alarm, LoR's reply ----
 
@@ -150,35 +144,8 @@ data class LorRead(val home: DeviceHome? = null, val current: Boolean = false, v
 /** A bound widget's facts from its provider: its label, and its limits in px, as Android gives them. */
 open class WidgetFacts(
     val label: String,
-    val minHeight: Int,
-    val minResizeHeight: Int,
-    val maxResizeHeight: Int,
     val maxResizeWidth: Int,
-    /** Its configure screen can be opened again (the menu's Settings). */
-    val reconfigurable: Boolean,
 )
-
-/** Where the last long press on a widget was, in the window; set by the widget's view. */
-class WidgetPress {
-    var at: () -> Bounds? = { null }
-}
-
-/**
- * A widget provider the picker offers. The app's version holds Android's
- * `AppWidgetProviderInfo`, which binding it needs.
- */
-open class WidgetProvider(
-    /** `package/class`. */
-    val provider: String,
-    val packageName: String,
-)
-
-/** A widget the picker offers: its provider, label, preview (else its app's icon) and minimum size in dp. */
-class PickerWidget(val info: WidgetProvider, val label: String, val image: ImageBitmap?, val minWidth: Int, val minHeight: Int)
-
-/** An app's widgets in the picker. */
-class PickerApp(val label: String, val icon: ImageBitmap?, val widgets: List<PickerWidget>)
-
 /** The platform home's screens draw with; the lab's placeholder until a screen provides one. */
 val LocalHomePlatform = staticCompositionLocalOf<HomePlatform> { PlaceholderPlatform() }
 
@@ -224,17 +191,16 @@ open class PlaceholderPlatform(
     override fun SetupCard(modifier: Modifier) {}
 
     @Composable
-    override fun LorBlock(block: StackBlock, grid: GridPlace) = Box(Modifier.padding(12.dp)) { Note("LoR's ${block.type} block (lor-rgx4)") }
+    override fun LorBlock(block: StackBlock, grid: LauncherPages) = Box(Modifier.padding(12.dp)) { Note("LoR's ${block.type} block (lor-rgx4)") }
 
     override fun widget(id: Int, provider: String): WidgetFacts? =
-        WidgetFacts(provider.substringAfterLast('.').ifEmpty { provider }, 40, 40, 1_000, 10_000, reconfigurable = false)
+        WidgetFacts(provider.substringAfterLast('.').ifEmpty { provider }, 10_000)
 
     override fun appLabel(provider: String): String = provider.substringBefore('/')
 
-    override suspend fun widgetProviders(previewWidthPx: Int, previewHeightPx: Int, density: Float): List<PickerApp> = emptyList()
 
     @Composable
-    override fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, onLongPress: (() -> Unit)?, press: WidgetPress, modifier: Modifier) {
+    override fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, modifier: Modifier) {
         Box(modifier.border(1.dp, Mute), contentAlignment = Alignment.Center) { Note("${facts.label}, ${block.height} dp") }
     }
 
@@ -287,8 +253,6 @@ open class PlaceholderPlatform(
     override fun elsewhere(way: Elsewhere, query: String) = say("elsewhere: ${way.kind}")
     override fun restore() = say("restore the layout")
     override fun quickSend() = say("quick send")
-    override fun addWidget(at: Cell, provider: WidgetProvider) = say("add widget ${provider.provider} at $at")
-    override fun widgetSettings(id: Int) = say("widget settings $id")
 }
 
 @Composable
