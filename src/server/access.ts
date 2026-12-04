@@ -13,6 +13,7 @@
 // (no enums, no parameter properties).
 import { createHmac, createPublicKey, timingSafeEqual, verify as verifySignature } from "node:crypto";
 import type { KeyObject, webcrypto } from "node:crypto";
+import { isIP } from "node:net";
 
 type JsonWebKey = webcrypto.JsonWebKey;
 
@@ -264,18 +265,38 @@ export const LAN_TOKEN_MIN = 32;
 /** How far the upload's `X-Lor-Backup-Ts` may be from our clock, in seconds. */
 export const LAN_TS_WINDOW_S = 300;
 
-const WILDCARD_BINDS = new Set(["0.0.0.0", "::", "[::]", "::0", "[::0]", "0:0:0:0:0:0:0:0", "[0:0:0:0:0:0:0:0]", "*"]);
+function isAllowedLanIpv4(ip: string): boolean {
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = parts as [number, number, number, number];
+  // 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, and 127.0.0.0/8 (for local testing).
+  // Explicitly excludes 0.0.0.0, Tailscale CGNAT 100.64.0.0/10, and public IPv4.
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a === 127;
+}
+
+function isAllowedLanIpv6(raw: string): boolean {
+  const ip = raw.toLowerCase().replace(/^\[|\]$/g, "").split("%")[0] ?? "";
+  if (isIP(ip) !== 6) return false;
+  if (ip === "::1" || /^0{1,4}(:0{1,4}){6}:0{0,3}1$/.test(ip)) return true;
+  // Exclude Tailscale ULA prefix fd7a:115c:a1e0::/48.
+  if (ip.startsWith("fd7a:115c:a1e0:")) return false;
+  // Allow link-local fe80::/10 and non-Tailscale ULA fc00::/7; excludes ::, 0::0, public IPv6.
+  return /^fe[89ab][0-9a-f]:/.test(ip) || /^f[cd][0-9a-f]{2}:/.test(ip);
+}
 
 /**
- * Refuses wildcard bind addresses for LOR_LAN_BACKUP_BIND so the backup
- * listener cannot accidentally bind Tailscale or every interface on the box.
+ * Allowlists explicit home LAN (RFC1918 / ULA / link-local) or loopback
+ * literal IP addresses for LOR_LAN_BACKUP_BIND, refusing wildcards (0.0.0.0,
+ * ::, 0::0, *), Tailscale addresses (100.64.0.0/10, fd7a:115c:a1e0::/48),
+ * hostnames, and public IPs.
  */
 export function assertLanBind(bind: string): string {
-  const b = bind.trim().toLowerCase();
-  if (!b || WILDCARD_BINDS.has(b)) {
-    throw new Error(`LOR_LAN_BACKUP_BIND must be an explicit home LAN interface address (not wildcard ${JSON.stringify(bind)})`);
-  }
-  return bind.trim();
+  const trimmed = bind.trim();
+  const bare = trimmed.replace(/^\[|\]$/g, "");
+  const v = isIP(bare.split("%")[0] ?? "");
+  if (v === 4 && isAllowedLanIpv4(bare)) return trimmed;
+  if (v === 6 && isAllowedLanIpv6(trimmed)) return trimmed;
+  throw new Error(`LOR_LAN_BACKUP_BIND must be an explicit home LAN or loopback IP address (got ${JSON.stringify(bind)})`);
 }
 
 const hmacHex = (token: string, message: string) => createHmac("sha256", token).update(message, "utf8").digest("hex");

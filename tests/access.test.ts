@@ -237,12 +237,28 @@ describe("paths", () => {
     }
   });
 
-  it("refuses wildcard bind addresses for LOR_LAN_BACKUP_BIND", () => {
-    for (const bad of ["", "0.0.0.0", "::", "[::]", "::0", "0:0:0:0:0:0:0:0", "*"]) {
+  it("allowlists only explicit home LAN or loopback IPs for LOR_LAN_BACKUP_BIND", () => {
+    for (const bad of [
+      "",
+      "0.0.0.0",
+      "::",
+      "[::]",
+      "::0",
+      "0::0",
+      "0:0:0:0:0:0:0:0",
+      "*",
+      "localhost",
+      "100.124.153.80",
+      "100.64.0.1",
+      "fd7a:115c:a1e0::1",
+      "8.8.8.8",
+      "2001:db8::1",
+    ]) {
       expect(() => assertLanBind(bad), bad).toThrow(/LOR_LAN_BACKUP_BIND/);
     }
-    expect(assertLanBind("192.168.1.50")).toBe("192.168.1.50");
-    expect(assertLanBind("127.0.0.1")).toBe("127.0.0.1");
+    for (const ok of ["192.168.1.50", "10.0.0.5", "172.16.4.2", "127.0.0.1", "::1", "fd12:3456:789a::1", "fe80::1"]) {
+      expect(assertLanBind(ok), ok).toBe(ok);
+    }
   });
 });
 
