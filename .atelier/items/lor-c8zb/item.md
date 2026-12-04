@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-c8zb
 title: Keep Tasks Group and Sort inside narrow phone widths
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -30,3 +30,7 @@ Found in round 3 of lor-zk52. Evidence: `/tmp/lor-verify/zk52-review-r3/mobile-m
 ## Scope
 
 The filter bar's Group/Sort wrapper and the Tasks verification flow in `src/routes/tasks.tsx` and `scripts/ui-check.mjs`. Keep the 1500px sizing from lor-zk52; do not change grouping, sorting or the task panel.
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

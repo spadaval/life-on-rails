@@ -3,8 +3,8 @@ schema: atelier.item
 schema_version: 3
 id: lor-gn1w
 title: Every sync reports the phone's state, and LoR shows when its link was down
-status: ready
-mission: lor-l9a7
+status: open
+mission: null
 labels:
 - chain
 - feature

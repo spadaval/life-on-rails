@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-tr2s
 title: 'How the phone reaches LoR when Tailscale is off: Always-on VPN, or a route without a VPN'
-status: ready
+status: dropped
 mission: null
 labels:
 - chain
@@ -51,3 +51,7 @@ Open: Sumeet's call, after the status reports have run on the Fold for a few day
 Relationships of the old record that the new format has no field for.
 
 - related: lor-l9a7 (LoR's chain works end to end: the phone's link, one line on the wall, honest numbers)
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

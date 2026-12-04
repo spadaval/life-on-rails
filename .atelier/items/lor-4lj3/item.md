@@ -3,8 +3,8 @@ schema: atelier.item
 schema_version: 3
 id: lor-4lj3
 title: LoR records its own use, and `lor use` prints a week of it
-status: draft
-mission: lor-l9a7
+status: open
+mission: null
 labels:
 - chain
 - feature

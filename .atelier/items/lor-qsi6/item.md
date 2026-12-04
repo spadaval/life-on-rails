@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-qsi6
 title: The minimap reworked so that arranging panels is obvious
-status: draft
+status: dropped
 mission: null
 labels:
 - launcher
@@ -39,3 +39,7 @@ Arranging home's panels is intuitive on the Fold. Sumeet (2026-11-10): the minim
 Relationships of the old record that the new format has no field for.
 
 - discovered_from: lor-92o7 (Real Fold: the minimap and the layout lock)
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

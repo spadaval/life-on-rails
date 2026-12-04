@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4v7x
 title: Whether the split designs for a test page as well as the editor
-status: ready
+status: dropped
 mission: null
 labels:
 - launcher
@@ -47,3 +47,7 @@ Open: Sumeet's call (asked 2026-11-08).
 Relationships of the old record that the new format has no field for.
 
 - related: lor-ncpw (Edit home from LoR's web, drawn as the phone draws it)
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)

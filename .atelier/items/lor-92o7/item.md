@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-92o7
 title: 'Real Fold: the minimap and the layout lock'
-status: ready
+status: dropped
 mission: null
 labels:
 - launcher
@@ -31,3 +31,7 @@ Check on the real Fold that the minimap and the layout lock (lor-f3vn) work on O
 ## Context
 
 Reason it is after merge: a device no agent can reach, installing on Sumeet's phone is his call, and whether the minimap feels like Smart Launcher's is his judgment. The stand-in, run before merge, is lor-f3vn's end-to-end check and its children's checks on `T3_Phone_API35` and `T3_Fold_API35`.
+
+## Report
+
+Dropped: Superseded or retired by lor-5soc (docs/shaping/lor-reset.md)
