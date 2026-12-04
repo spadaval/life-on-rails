@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-syp7
 title: 'Phase 2b: Honest Today with plain weekly hours, non-goal categories, passive habit evidence, and unified manual timer'
-status: in_review
+status: approved
 mission: lor-5soc
 labels:
 - reset
