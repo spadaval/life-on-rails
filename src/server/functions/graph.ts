@@ -4,9 +4,9 @@ import { sql } from "../../db/client.js";
 import { isYmd, localTimeOnDay, localYmd } from "../../shared/localTime.js";
 import { env } from "../env.js";
 import { BadInput } from "../errors.js";
-import { getGraph } from "../graph.js";
+import { getGraph, getProjectCards } from "../graph.js";
 import {
-  INTENT_STATUSES, INTENT_TYPES, LINK_KINDS, assignTask, queueTask, commitHabit, commitMetric, completeTask, createIntent,
+  INTENT_STATUSES, INTENT_TYPES, LINK_KINDS, assignTask, queueTask, commitHabit, commitMetric, completeNextStep, completeTask, createIntent,
   deleteIntent, getIntent, linkIntents, reopenTask, resetVisibility, unflagTask, unlinkIntents, updateIntent,
 } from "../intents.js";
 import { entityNames } from "../memory/entities.js";
@@ -18,7 +18,7 @@ const num = z.number().nullable().optional();
 
 export const getGraphFn = createServerFn({ method: "GET" }).handler(async () => {
   const [graph, entities] = await Promise.all([getGraph(sql), entityNames(sql)]);
-  return { nodes: graph.nodes, entities: entities.map((e) => ({ id: e.id, name: e.name })), today: localYmd(env.LOR_TZ, clockNow()) };
+  return { nodes: graph.nodes, cards: await getProjectCards(sql, graph), entities: entities.map((e) => ({ id: e.id, name: e.name })), today: localYmd(env.LOR_TZ, clockNow()) };
 });
 
 /** What quick add needs from any screen: today, what a task can count toward, and who it can wait on. */
@@ -80,6 +80,25 @@ export const saveIntentFn = createServerFn({ method: "POST" })
     }
     const created = await createIntent(sql, { type, ...rest, dueAt: due ?? null, parentId }, ui);
     return { id: created.id };
+  });
+
+/** A project card's two sentences, edited in place. A field left out stays as it is; blank clears it. */
+export const projectStepsFn = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), lastChange: z.string().nullable().optional(), nextStep: z.string().nullable().optional() }).parse(d))
+  .handler(async ({ data }) => {
+    await updateIntent(sql, data.id, {
+      ...(data.lastChange !== undefined ? { lastChangeSummary: data.lastChange } : {}),
+      ...(data.nextStep !== undefined ? { nextStepSummary: data.nextStep } : {}),
+    });
+    return { ok: true };
+  });
+
+/** The written next step is done: it becomes the last change. */
+export const stepDoneFn = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), expectedText: z.string().optional() }).parse(d))
+  .handler(async ({ data }) => {
+    await completeNextStep(sql, data.id, data.expectedText);
+    return { ok: true };
   });
 
 export const deleteIntentFn = createServerFn({ method: "POST" })

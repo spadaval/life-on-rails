@@ -40,7 +40,6 @@ export type Shell = Awaited<ReturnType<typeof getShellFn>>;
 
 const NAV = [
   { to: "/", label: "Today" },
-  { to: "/tasks", label: "Tasks" },
   { to: "/goals", label: "Goals" },
   { to: "/people", label: "People" },
   { to: "/notes", label: "Notes" },
@@ -68,12 +67,11 @@ function RootComponent() {
               <Link
                 key={n.to}
                 to={n.to}
-                className="cond flex h-[34px] items-center justify-between px-[22px] text-body font-semibold text-mute hover:text-txt"
+                className="cond flex h-[34px] items-center px-[22px] text-body font-semibold text-mute hover:text-txt"
                 activeProps={{ className: "!bg-or !text-[#1a0d02]" }}
                 activeOptions={{ exact: n.to === "/", includeSearch: false }}
               >
                 {n.label}
-                {n.to === "/tasks" && shell.openTasks > 0 ? <span className="font-sans text-small font-medium normal-case opacity-80">{shell.openTasks}</span> : null}
               </Link>
             ))}
           </nav>

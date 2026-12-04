@@ -7,13 +7,3 @@ export function byRef<T extends { id: string }>(rows: readonly T[], ref: string 
   const want = ref.trim().toLowerCase();
   return rows.find((r) => r.id === ref) ?? rows.find((r) => title(r).trim().toLowerCase() === want) ?? null;
 }
-
-/** The rows `pick=` names, comma-separated: a 1-based position among the rows shown, an id, or a title. */
-export function pickRefs<T extends { id: string }>(order: readonly T[], refs: string | undefined, title: (row: T) => string): Set<string> {
-  const out = new Set<string>();
-  for (const ref of (refs ?? "").split(",").map((r) => r.trim()).filter(Boolean)) {
-    const row = /^\d+$/.test(ref) ? order[Number(ref) - 1] : byRef(order, ref, title);
-    if (row) out.add(row.id);
-  }
-  return out;
-}

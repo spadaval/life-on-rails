@@ -1,6 +1,6 @@
 // Quick add, after Todoist's: type the task in one line and the parts light up
 // as they are understood. `#` what it counts toward, `@agent` or `@person`,
-// and a date in words. Press `q` on any screen; inline at the top of Tasks.
+// and a date in words. Press `q` on any screen.
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { getQuickAddFn, saveIntentFn } from "../server/functions/graph.js";

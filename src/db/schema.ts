@@ -95,6 +95,11 @@ export const intent = pgTable(
     notifiedAt: ts("notified_at"),
     // Waiting for the work run to start a thread on it; cleared when one does.
     queuedAt: ts("queued_at"),
+    // Projects: the card's two sentences, written by the owner or the agent. Unset, the card reads them
+    // from the tasks and committed time instead (src/server/projectCards.ts). last_change_at: when it was said.
+    lastChangeSummary: text("last_change_summary"),
+    lastChangeAt: ts("last_change_at"),
+    nextStepSummary: text("next_step_summary"),
     via: text("via").notNull().default("ui"), // ui | agent | job: who created it
     sourceRef: text("source_ref"),
     meta: jsonb("meta").notNull().default({}),

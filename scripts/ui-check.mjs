@@ -82,7 +82,7 @@ const flows = {
     await shot("clock-2-0900-after-tick");
     console.log("09:00 before tick:", JSON.stringify(before), "after:", JSON.stringify(after));
     if (!before.hero || JSON.stringify(before) !== JSON.stringify(after) || !/09:00/.test(before.stamp) || !/in 30m/.test(before.next ?? "")) throw new Error("the clock moved, or is not 09:00");
-    await page.getByRole("link", { name: "Tasks" }).first().click();
+    await page.getByRole("link", { name: "Goals" }).first().click();
     await settle();
     console.log("after a link:", page.url(), "stamp", await stamp());
     if (!/at=09%3A00|at=09:00/.test(page.url()) || !/09:00/.test(await stamp())) throw new Error("the link dropped the tab's clock");
@@ -95,176 +95,6 @@ const flows = {
     if (!/00:05/.test(early.stamp) || !/14h\s*remaining/i.test(early.text)) throw new Error("00:05 did not draw the whole waking day ahead");
   },
 
-  async tasks() {
-    psql(`DELETE FROM intent_link; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment; DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM attribution_rule; DELETE FROM intent WHERE NOT system; DELETE FROM entity_identifier; DELETE FROM entity;`);
-    const id = (s) => JSON.parse(s).id;
-    const goal = id(lor(["intent", "create", "--type", "goal", "--title", "Neha and the wedding"]));
-    const vendors = id(lor(["intent", "create", "--type", "project", "--title", "Wedding vendors", "--parent", goal]));
-    id(lor(["intent", "create", "--type", "project", "--title", "Life on Rails"]));
-    const portuguese = id(lor(["intent", "create", "--type", "goal", "--title", "Hold a conversation in Portuguese"]));
-    lor(["intent", "create", "--type", "task", "--title", "Book a weekly tutor session", "--parent", portuguese]);
-    lor(["entity", "upsert", "--kind", "person", "--name", "Dad"]);
-    lor(["intent", "create", "--type", "task", "--title", "Shortlist ceremony venues", "--parent", vendors, "--due", new Date(Date.now() + 3 * 86400000).toISOString(), "--flag", "You fly out on the 23rd: a shortlist first means you can visit them."]);
-    lor(["intent", "create", "--type", "task", "--title", "Check the H-1B change of status took effect", "--due", new Date(Date.now() - 2 * 86400000).toISOString()]);
-    lor(["intent", "create", "--type", "task", "--title", "Choose the invitation vendor", "--parent", vendors]);
-
-    await page.setViewportSize({ width: 1500, height: 950 });
-    await page.goto(`${BASE}/tasks`);
-    await settle();
-    await shot("tasks-1-open");
-
-    // A row names what it counts toward in plain dim text, in full.
-    const tutor = page.locator('li[id^=task-]:has-text("Book a weekly tutor session")');
-    const goalName = tutor.locator('span[title="Hold a conversation in Portuguese"]');
-    const fit = await goalName.evaluate((el) => ({ cls: el.className, cut: el.scrollWidth > el.clientWidth, text: el.textContent }));
-    expect(!/\bchip\b/.test(fit.cls) && !fit.cut && fit.text === "Hold a conversation in Portuguese", "the goal name on the row as plain text, not cut at 1500px", fit);
-
-    // The filter bar: how many lines it takes, and whether every control is whole (inside the bar, not
-    // squeezed below its own content, no two overlapping). Lines are counted by vertical centre, since
-    // buttons of different heights on one line share it.
-    const bar = page.locator('input[aria-label="Filter by text"]').locator("..");
-    const layout = () => bar.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const kids = [...el.querySelectorAll(":scope > *, :scope > span > *")].filter((c) => c.tagName !== "SPAN");
-      const rects = kids.map((c) => c.getBoundingClientRect());
-      const overlap = rects.some((a, i) => rects.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
-      return {
-        lines: new Set(rects.map((r) => Math.round(r.top + r.height / 2))).size,
-        whole: !overlap && kids.every((c, i) => rects[i].left >= box.left - 1 && rects[i].right <= box.right + 1 && c.scrollWidth <= c.clientWidth + 1),
-        controls: kids.length,
-      };
-    });
-    const barAt = async (width, query, what, lines) => {
-      await page.setViewportSize({ width, height: 950 });
-      await page.goto(`${BASE}/tasks${query}`);
-      await settle();
-      const l = await layout();
-      expect(l.whole && (lines === undefined || l.lines === lines), what, l);
-      return l;
-    };
-    await barAt(1500, "", "filter, For, Due, From, Needs you, Group and Sort on one line at 1500px", 1);
-    await barAt(1500, `?for=${portuguese}`, "the filter line stays one line at 1500px with a long For value and Clear", 1);
-    await shot("tasks-1b-for-chosen");
-    await barAt(1500, `?for=${portuguese}&group=for&sort=updated`, "with Group and Sort changed too, the bar wraps whole controls at 1500px");
-    await shot("tasks-1c-all-chosen");
-    await barAt(1280, "", "the bar whole at 1280px, where the panel first sits beside the list");
-    await barAt(1280, `?for=${portuguese}&group=for&sort=updated`, "the bar whole at 1280px with everything chosen");
-    await page.setViewportSize({ width: 1500, height: 950 });
-    await page.goto(`${BASE}/tasks`);
-    await settle();
-
-    // Keyboard hints hide behind ? and the help mark; ? in a text field types a ?.
-    const keysShown = () => page.locator("#task-keys").count();
-    expect((await keysShown()) === 0, "no keyboard hints printed at rest");
-    await page.keyboard.press("?");
-    expect((await keysShown()) === 1, "? shows the keyboard hints");
-    await page.keyboard.press("Escape");
-    expect((await keysShown()) === 0, "Escape hides them");
-    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
-    expect((await keysShown()) === 1, "the help mark shows them");
-    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
-    await page.locator('input[aria-label="Filter by text"]').click();
-    await page.keyboard.press("?");
-    expect((await keysShown()) === 0 && (await page.locator('input[aria-label="Filter by text"]').inputValue()) === "?", "? in the filter field types a ? and opens nothing");
-    await page.locator('input[aria-label="Filter by text"]').fill("");
-    await page.keyboard.press("Escape");
-
-    // Quick add: parent, date and agent in one line, with a suggestion picked by keyboard.
-    const qa = page.getByRole("combobox", { name: "Add a task" });
-    const hint = page.getByText("counts toward ·");
-    expect((await hint.count()) === 0, "no syntax hint under the add field at rest");
-    await qa.click();
-    expect(await hint.isVisible(), "the syntax hint once the add field has focus");
-    await qa.pressSequentially("Ask the florist about peonies #wedd");
-    await page.waitForSelector("#quick-add-choices");
-    await shot("tasks-2-suggest");
-    await qa.press("Enter");
-    await qa.pressSequentially("next fri @agent");
-    await shot("tasks-3-parsed");
-    const chips = await page.locator(".chip").allInnerTexts();
-    console.log("chips:", chips.join(" | "));
-    expect(chips.some((c) => /For\s+Wedding vendors/.test(c)) && chips.some((c) => /Due/.test(c)) && chips.some((c) => /With the agent/.test(c)), "chips for the parent, the date and the agent", chips.join(" | "));
-    await qa.press("Enter");
-    // Given to the agent, it leaves the Open view, so wait for the field's own word that it saved.
-    await page.getByText("Added “Ask the florist about peonies”.").waitFor();
-    await settle();
-    const row = psql(`SELECT title, assignee, to_char(due_at AT TIME ZONE 'America/New_York', 'Dy') FROM intent WHERE title LIKE 'Ask the florist%'`);
-    console.log("created:", row.trim());
-    expect(/\|agent\|Fri$/.test(row.trim()), "the quick-added task given to the agent and due on a Friday", row.trim());
-    const linked = psql(`SELECT p.title FROM intent_link l JOIN intent p ON p.id = l.to_id JOIN intent t ON t.id = l.from_id WHERE t.title LIKE 'Ask the florist%'`);
-    console.log("counts toward:", linked.trim());
-    expect(linked.trim() === "Wedding vendors", "the quick-added task under Wedding vendors", linked.trim());
-
-    // Waiting on a person, and a dismissed date word.
-    await qa.pressSequentially("Get the deposit back @Dad tomorrow");
-    await qa.press("Enter");
-    await page.getByText("Added “Get the deposit back”.").waitFor();
-    await qa.pressSequentially("Watch Friday Night Lights");
-    await page.locator('.chip:has-text("Due") button').click();
-    await qa.press("Enter");
-    await page.getByText("Added “Watch Friday Night Lights”.").waitFor();
-    const waiting = psql(`SELECT title, status FROM intent WHERE title LIKE 'Get the deposit%'`).trim();
-    console.log("waiting:", waiting);
-    expect(/\|waiting$/.test(waiting), "@Dad made the task waiting", waiting);
-    const literal = psql(`SELECT title, due_at IS NULL FROM intent WHERE title LIKE 'Watch%'`).trim();
-    console.log("literal:", literal);
-    expect(literal === "Watch Friday Night Lights|t", "the dismissed date kept as text", literal);
-
-    // Tick a row off.
-    await page.getByRole("checkbox", { name: "Choose the invitation vendor" }).check();
-    await settle();
-    const ticked = psql(`SELECT status FROM intent WHERE title = 'Choose the invitation vendor'`).trim();
-    expect(ticked === "done", "ticking a row marks it done", ticked);
-
-    // The global dialog from another screen.
-    await page.goto(`${BASE}/`);
-    await settle();
-    await page.keyboard.press("q");
-    await page.getByRole("dialog").waitFor();
-    await shot("tasks-4-dialog");
-    await page.keyboard.press("Escape");
-
-    // Filters, keyboard, the panel.
-    await page.goto(`${BASE}/tasks?for=${goal}`);
-    await settle();
-    await shot("tasks-5-filter-goal");
-    const under = (await page.locator("li[id^=task-]").allInnerTexts()).map((t) => t.split("\n")[0]);
-    console.log("under the goal:", under.join(" | "));
-    // Open view: the florist task went to the agent and the invitation one was ticked, so Shortlist is the one left.
-    expect(under.length === 1 && /Shortlist ceremony venues/.test(under[0]), "only the goal's tasks, its project's included", under);
-    await page.goto(`${BASE}/tasks?group=for`);
-    await settle();
-    await page.keyboard.press("j");
-    await page.keyboard.press("j");
-    await page.keyboard.press("Enter");
-    await settle();
-    await shot("tasks-6-panel");
-    const second = (await page.locator("li[id^=task-]").nth(1).innerText()).split("\n")[0];
-    const panelTitle = await page.getByRole("textbox", { name: "Title" }).inputValue();
-    expect(panelTitle === second, "j j Enter opens the second row in the panel", { second, panelTitle });
-
-    // Bulk: select two with x, reschedule them.
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("x");
-    await page.keyboard.press("j");
-    await page.keyboard.press("x");
-    await shot("tasks-7-bulk");
-    await page.locator('label:has(select[aria-label="Due"])').last().locator("select").selectOption({ label: "Tomorrow" });
-    await settle();
-    const notice = await page.getByRole("status").innerText().catch(() => "(none)");
-    console.log("notice:", notice);
-    expect(/Rescheduled: 2\./.test(notice), "the bulk bar rescheduled the two picked rows", notice);
-    await shot("tasks-8-after-bulk");
-
-    await page.goto(`${BASE}/tasks?view=agent`);
-    await settle();
-    await shot("tasks-9-agent");
-
-    // At 1100px the filter bar wraps whole controls, and nothing spills past the list.
-    await barAt(1100, `?for=${portuguese}`, "the filter bar wraps cleanly at 1100px");
-    await shot("tasks-10-1100");
-    await page.setViewportSize({ width: 1500, height: 950 });
-  },
   async people() {
     psql(`DELETE FROM page WHERE slug NOT IN ('agent', 'me', 'inbox'); UPDATE intent SET waiting_on_entity_id = NULL; DELETE FROM entity_identifier; DELETE FROM entity; DELETE FROM observation WHERE source = 'gmail';`);
     const priya = JSON.parse(lor(["entity", "upsert", "--kind", "person", "--name", "Priya Raman", "--email", "priya@example.com"]));
@@ -554,11 +384,11 @@ const flows = {
     const main = await page.locator("main").textContent();
     expect(!/Calendar confirmed|time accounted for/i.test(main) && /Too much\? Reset visibility/.test(main), "the footer without a percentage, with Reset visibility", main.slice(-200));
     expect(!/starving|behind on its hours|under target/i.test(main), "no goal called starving, behind or under target on Today", main.slice(0, 400));
-    // With the agent: one task a line, each a link to it in Tasks.
+    // With the agent: one task a line, each a link that opens it on Goals.
     const withAgent = page.locator("div", { has: page.locator(".tag-agent") }).last().locator("li a");
     const agentLinks = await withAgent.evaluateAll((as) => as.map((a) => `${a.textContent} ${a.getAttribute("href")}`));
     expect(
-      agentLinks.length === 2 && agentLinks.some((l) => l.startsWith("Find a physio near work ") && l.includes(`id=${agentTask}`) && l.includes("view=agent")),
+      agentLinks.length === 2 && agentLinks.some((l) => l.startsWith("Find a physio near work ") && l.includes("/goals?") && l.includes(`id=${agentTask}`)),
       "\"with the agent\" as a list of two task links, each opening its task",
       agentLinks,
     );
@@ -600,9 +430,9 @@ const flows = {
     // The running timer once on Today: the card, and no chip in the page head. Other pages keep the chip, a link to Today.
     const chip = page.locator("main header a", { hasText: "Ship Life on Rails" });
     expect((await chip.count()) === 0, "no timer chip in Today's page head while the card shows the timer", await page.locator("main header").first().innerText());
-    await page.goto(`${BASE}/tasks?at=${day}T15:45`);
+    await page.goto(`${BASE}/goals?at=${day}T15:45`);
     await settle();
-    expect((await chip.count()) === 1 && new URL(await chip.getAttribute("href"), BASE).pathname === "/", "the timer chip in the Tasks page head, linking to Today", await page.locator("main header").first().innerText());
+    expect((await chip.count()) === 1 && new URL(await chip.getAttribute("href"), BASE).pathname === "/", "the timer chip in the Goals page head, linking to Today", await page.locator("main header").first().innerText());
 
     // Pause half an hour later.
     await page.goto(`${BASE}/?at=${day}T16:00`);
@@ -811,38 +641,137 @@ const flows = {
     await page.setViewportSize({ width: 1500, height: 950 });
   },
 
+  // Goals holds the tasks too (lor-rn0a): project cards under each goal, One-offs / Admin, Needs you,
+  // With the agent, Reset visibility, a task open beside the list, and quick add from any screen.
   async goals() {
-    psql(`DELETE FROM intent_link; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment; DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM attribution_rule; DELETE FROM intent WHERE NOT system;`);
+    psql(`DELETE FROM intent_link; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment; DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM attribution_rule; DELETE FROM page WHERE slug = 'projects/wedding-vendors'; DELETE FROM intent WHERE NOT system;`);
     const id = (s) => JSON.parse(s).id;
+    const days = (n) => new Date(Date.now() + n * 86400000).toISOString();
     const wedding = id(lor(["intent", "create", "--type", "goal", "--title", "Neha and the wedding", "--hours", "6"]));
     const vendors = id(lor(["intent", "create", "--type", "project", "--title", "Wedding vendors", "--parent", wedding]));
-    lor(["intent", "create", "--type", "task", "--title", "Shortlist venues", "--parent", vendors]);
+    const venues = id(lor(["intent", "create", "--type", "task", "--title", "Shortlist venues", "--parent", vendors, "--due", days(3)]));
     lor(["intent", "create", "--type", "task", "--title", "Call the florist", "--parent", vendors]);
+    lor(["intent", "create", "--type", "task", "--title", "Reply to the caterer", "--parent", vendors, "--flag", "They hold the date until Friday."]);
     lor(["intent", "create", "--type", "task", "--title", "Book flights", "--parent", wedding]);
     const callNeha = id(lor(["intent", "create", "--type", "habit", "--title", "Call Neha", "--parent", wedding, "--frequency", "1"]));
     lor(["intent", "create", "--type", "task", "--title", "Buy Neha a card", "--parent", callNeha]);
     lor(["intent", "create", "--type", "project", "--title", "Health admin"]);
+    lor(["intent", "create", "--type", "task", "--title", "Renew the passport", "--due", days(-2)]);
+    lor(["intent", "create", "--type", "task", "--title", "Find a physio near work", "--assign", "agent"]);
+    lor(["page", "create", "projects/wedding-vendors", "--title", "Wedding vendors", "--intent", vendors], "# Wedding vendors\n\nEvery vendor booked and paid a deposit by March, so the summer is free.\n\n## Shortlist\n- Florist: [[people/the-florist]]\n");
+    // An hour and a half yesterday on a task of the project, committed: hours on the card, on the goal, and the card's last change.
+    psql(`WITH b AS (INSERT INTO time_block (id, t_start, t_end, origin, intent_id, committed)
+            VALUES (gen_random_uuid(), now() - interval '26 hours', now() - interval '24.5 hours', 'manual', '${venues}', true) RETURNING id, t_start, t_end, intent_id),
+          c AS (INSERT INTO commitment (id, kind, intent_id, t, t_end, value, time_block_id, via)
+            SELECT gen_random_uuid(), 'time_spent', intent_id, t_start, t_end, 1.5, id, 'ui' FROM b RETURNING id, time_block_id)
+          UPDATE time_block SET commitment_id = c.id FROM c WHERE time_block.id = c.time_block_id`);
 
+    const text = async (loc) => (await loc.innerText()).replace(/\s+/g, " ").trim();
+    const card = (title) => page.locator(`section[data-project][aria-label="${title}"]`);
+    const panel = (title) => page.locator("section.panel", { has: page.getByRole("heading", { name: title, exact: true }) });
+    const intent = (title, cols) => psql(`SELECT ${cols} FROM intent WHERE title = '${title}' AND status <> 'archived'`).trim();
+
+    // An old link: /tasks lands on Goals, and /tasks?id= opens that task there.
     await page.setViewportSize({ width: 1500, height: 950 });
+    await page.goto(`${BASE}/tasks`);
+    await settle();
+    expect(new URL(page.url()).pathname === "/goals", "/tasks to land on /goals", page.url());
+    await page.goto(`${BASE}/tasks?id=${encodeURIComponent("Renew the passport")}&view=open`);
+    await settle();
+    expect(new URL(page.url()).pathname === "/goals" && (await page.getByRole("textbox", { name: "Title" }).inputValue()) === "Renew the passport", "/tasks?id= to open that task beside Goals", page.url());
+    const nav = await page.locator('nav[aria-label="Main"] a').allInnerTexts();
+    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "goals", "people", "notes"]), "the rail to read Today, Goals, People, Notes, with no Tasks", nav);
+
     await page.goto(`${BASE}/goals`);
     await settle();
     await shot("goals-1");
-    const card = (await page.locator('section:has-text("Neha and the wedding")').first().innerText()).replace(/\s+/g, " ");
-    console.log("goal card:", card);
-    expect(/0 \/ 6h this week/.test(card) && /Wedding vendors/.test(card) && /Call Neha/.test(card), "the wedding card with 0 / 6h, Wedding vendors and Call Neha", card);
-    // Each row says its kind; a habit says how often it is due beside Did it. innerText carries the CSS uppercase.
-    expect(/Project Wedding vendors 2 tasks/i.test(card) && /Habit Call Neha 1 per day Did it/i.test(card), "rows labelled Project (with its 2 tasks) and Habit (1 per day, beside Did it)", card);
-    // Tasks are said once and none goes unsaid: the project row counts its two, the foot the other two,
-    // Book flights on the goal itself and Buy Neha a card under the habit. No 4-task total.
-    expect(/2 tasks outside its projects/.test(card) && !/4 tasks/.test(card), "the foot counting the 2 tasks outside the project (on the goal, under the habit), no 4-task total", card);
 
+    // The screen at rest: no filter bar, no add field, no tabs, and no column waiting for a selection.
+    const chrome = {
+      selects: await page.locator("main select").count(),
+      textFields: await page.locator('main input:not([type="checkbox"]):not([aria-label="Search everything"])').count(),
+      tabs: await page.locator('nav[aria-label="Which tasks"]').count(),
+      aside: await page.locator("main aside").count(),
+    };
+    expect(Object.values(chrome).every((n) => n === 0), "no selects, text fields, task tabs or side panel on Goals at rest", chrome);
+
+    // The goal: its hours as a fact. The card: outcome, last change, one next action, hours. No completion ratio or chart.
+    const goalHead = await text(page.locator('section[aria-label="Neha and the wedding"] > header'));
+    expect(/1\.5 \/ 6h this week/.test(goalHead), "the wedding goal at 1.5 / 6h this week", goalHead);
+    const vendorsCard = await text(card("Wedding vendors"));
+    console.log("project card:", vendorsCard);
+    expect(/Every vendor booked and paid a deposit by March, so the summer is free\./.test(vendorsCard) && !/Shortlist Florist/i.test(vendorsCard), "the card's outcome: the page's first paragraph and no more", vendorsCard);
+    expect(/1\.5h this week/.test(vendorsCard), "the card's hours: 1.5h this week", vendorsCard);
+    expect(/Last Worked 1h 30m on Shortlist venues/i.test(vendorsCard), "the last change read from the committed time", vendorsCard);
+    expect(/Next Reply to the caterer/i.test(vendorsCard) && /2 more open/.test(vendorsCard), "one next action, the flagged task, and a count of the 2 others", vendorsCard);
+    const charts = await card("Wedding vendors").locator("svg circle, progress, meter, [role=progressbar]").count();
+    expect(charts === 0 && !/\d+\s*\/\s*\d+\s*(tasks|done)|\d+\s*%/i.test(vendorsCard), "no completion pie, bar, ratio or percentage on the card", vendorsCard);
+    const empty = await text(card("Health admin"));
+    expect(/No data yet/.test(empty) && /Last Nothing yet/i.test(empty) && /Next No next action yet/i.test(empty), "a project with nothing: No data yet, Nothing yet, No next action yet", empty);
+    expect(/Habit Call Neha 1 per day Did it/i.test(await text(page.locator('section[aria-label="Neha and the wedding"]'))), "the habit as a row under the goal, 1 per day beside Did it");
+
+    // Every open task has one home: a project's card, or One-offs / Admin; the agent's are with the agent.
+    const loose = (await panel("One-offs / Admin").locator("li[data-task]").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    console.log("one-offs:", loose.join(" | "));
+    expect(
+      loose.length === 3 && /^Renew the passport/.test(loose[0]) && loose.some((t) => /^Book flights Neha and the wedding/.test(t)) && loose.some((t) => /^Buy Neha a card Call Neha/.test(t)),
+      "One-offs / Admin: the three tasks under no project, the dated one first, each naming what it counts toward",
+      loose,
+    );
+    const needs = await text(panel("Needs you"));
+    expect(/Reply to the caterer They hold the date until Friday\. Done Seen/.test(needs), "Needs you: the flagged task, why, Done and Seen", needs);
+    const agent = await text(panel("With the agent"));
+    expect(/agent Find a physio near work Take back/.test(agent), "With the agent: the task given to the agent, with Take back", agent);
+
+    // Quick-complete the next action: the card moves on to the next one, and says what changed.
+    await card("Wedding vendors").getByRole("checkbox", { name: "Reply to the caterer" }).check();
+    await card("Wedding vendors").getByText("Done: Reply to the caterer").waitFor();
+    const moved = await text(card("Wedding vendors"));
+    expect(intent("Reply to the caterer", "status") === "done" && /Next Shortlist venues/i.test(moved) && /1 more open/.test(moved), "ticking the next action marks it done; the card's last change says so and Shortlist venues is next", moved);
+    expect((await panel("Needs you").count()) === 0, "Needs you gone once nothing is flagged");
+
+    // + Next action, on the card.
+    await card("Wedding vendors").getByRole("button", { name: "+ Next action" }).click();
+    await card("Wedding vendors").getByLabel("Next action", { exact: true }).fill("Taste the cake");
+    await page.keyboard.press("Enter");
+    await page.getByText("Added “Taste the cake”.").waitFor();
+    await settle();
+    const linked = psql(`SELECT p.title FROM intent_link l JOIN intent p ON p.id = l.to_id JOIN intent t ON t.id = l.from_id WHERE t.title = 'Taste the cake'`).trim();
+    expect(linked === "Wedding vendors" && /2 more open/.test(await text(card("Wedding vendors"))), "+ Next action adds a task under the project", linked);
+    await page.keyboard.press("Escape");
+
+    // The agent writes the two sentences (lor intent set): they win over the tasks and the time.
+    lor(["intent", "set", vendors, "--last-change", "Florist booked for the 14th.", "--next-step", "Send the florist's deposit"]);
+    await page.reload();
+    await settle();
+    const written = await text(card("Wedding vendors"));
+    expect(/Last Florist booked for the 14th\./i.test(written) && /Next Send the florist's deposit/i.test(written) && /3 open tasks/.test(written), "the written last change and next step on the card, the 3 tasks counted beside them", written);
+    await shot("goals-2-written");
+    // The written step ticked off becomes the last change, and the next action falls back to the first task.
+    await card("Wedding vendors").getByRole("checkbox", { name: "Done: Send the florist's deposit" }).check();
+    await page.getByText("It is now Wedding vendors's last change.").waitFor();
+    await settle();
+    const stepped = intent("Wedding vendors", "last_change_summary || '|' || coalesce(next_step_summary, 'none')");
+    expect(stepped === "Send the florist's deposit|none" && /Next Shortlist venues/i.test(await text(card("Wedding vendors"))), "the written step done: it is the last change, and Shortlist venues is next again", stepped);
+    // Edit on the card.
+    await card("Wedding vendors").getByRole("button", { name: /^Edit Wedding vendors/ }).click();
+    await card("Wedding vendors").getByLabel("Next step").fill("Confirm the venue visit");
+    await card("Wedding vendors").getByRole("button", { name: "Save" }).click();
+    await page.getByText("Saved.").waitFor();
+    await settle();
+    expect(intent("Wedding vendors", "next_step_summary") === "Confirm the venue visit" && /Next Confirm the venue visit/i.test(await text(card("Wedding vendors"))), "Edit on the card saves the next step", await text(card("Wedding vendors")));
+    lor(["intent", "set", vendors, "--next-step", "off"]);
+
+    // A new goal, from the foot of the page.
     await page.click('button:has-text("New goal, project or habit")');
     await page.selectOption('select[aria-label="Kind"]', "goal");
     await page.fill('input[aria-label="Title"]', "Ship Life on Rails");
     await page.fill('input[aria-label="Hours a week"]', "10");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.waitForSelector('button:has-text("Ship Life on Rails")');
-    expect(psql("SELECT weekly_hour_target FROM intent WHERE title = 'Ship Life on Rails' AND type = 'goal'").trim() === "10", "a goal Ship Life on Rails at 10 h a week");
+    expect(intent("Ship Life on Rails", "weekly_hour_target") === "10", "a goal Ship Life on Rails at 10 h a week");
+    const fresh = await text(page.locator('section[aria-label="Ship Life on Rails"] > header'));
+    expect(/No data yet · 10h a week/.test(fresh) && !/0 \/ 10/.test(fresh), "a goal with no hours reads No data yet, not 0 / 10h", fresh);
 
     // Did it: the notice, and one habit completion in the table.
     await page.locator("li", { hasText: "Call Neha" }).getByRole("button", { name: "Did it" }).first().click();
@@ -850,36 +779,95 @@ const flows = {
     const logged = psql("SELECT count(*) FROM commitment c JOIN intent i ON i.id = c.intent_id WHERE c.kind = 'habit_completion' AND i.title = 'Call Neha'").trim();
     expect(logged === "1", "one habit_completion for Call Neha", logged);
 
-    // Select a row: the row highlights, the link names it, and the side panel opens on it.
-    await page.click('button:has-text("Wedding vendors")');
+    // Select the project: the link names it, the card is marked, and it opens beside the list with its tasks.
+    await card("Wedding vendors").getByRole("button", { name: "Wedding vendors", exact: true }).click();
     await page.waitForURL(new RegExp(`id=${vendors}`));
     await settle();
-    const aside = page.locator("aside").last();
-    const row = page.locator("li > div", { has: page.locator('button:has-text("Wedding vendors")') }).first();
-    expect((await row.getAttribute("class")).includes("row-sel"), "the Wedding vendors row drawn as selected", await row.getAttribute("class"));
+    const aside = page.locator("main aside");
+    const facts = await text(aside);
     // innerText carries the CSS uppercase of titles and labels, so these match without case.
-    const facts = (await aside.innerText()).replace(/\s+/g, " ");
-    expect(/^Wedding vendors/i.test(facts) && /Kind Project/i.test(facts) && /Counts toward Neha and the wedding/i.test(facts) && /Tasks 2 tasks/i.test(facts), "the side panel on Wedding vendors: Project, under the wedding, 2 tasks", facts);
-    await shot("goals-2-selected");
-
-    // Open the editor.
+    expect(/^Wedding vendors/i.test(facts) && /Kind Project/i.test(facts) && /Counts toward Neha and the wedding/i.test(facts), "the side panel on Wedding vendors: Project, under the wedding", facts);
+    const listed = await aside.locator("li[data-task]").allInnerTexts();
+    expect(listed.length === 3 && /^Shortlist venues/.test(listed[0]), "the panel lists the project's 3 open tasks, the next one first", listed);
+    expect((await card("Wedding vendors").getAttribute("class")).includes("ring-or"), "the selected card marked", await card("Wedding vendors").getAttribute("class"));
+    await shot("goals-3-selected");
     await aside.getByRole("button", { name: "Edit", exact: true }).click();
     await aside.getByRole("button", { name: "Stop editing" }).waitFor();
     const title = await aside.getByLabel("Title", { exact: true }).inputValue();
     expect(title === "Wedding vendors" && (await aside.getByLabel("Hours a week").count()) === 1, "the editor open on Wedding vendors with an Hours a week field", title);
     expect((await aside.getByLabel(/^Weight/).count()) === 0, "no Weight field, which only the removed scorer read", "a Weight field");
-    await shot("goals-3-editor");
+    await shot("goals-4-editor");
 
-    // The task count opens Tasks filtered to the project: its two tasks, not Book flights under the goal.
-    await page.click('aside a:has-text("2 tasks")');
-    await page.waitForURL(/\/tasks\?for=/);
+    // A task opens in the same place, and Escape closes it.
+    await aside.locator("li[data-task]", { hasText: "Call the florist" }).getByRole("button", { name: "Call the florist" }).click();
+    await page.getByRole("textbox", { name: "Title" }).waitFor();
+    expect((await page.getByRole("textbox", { name: "Title" }).inputValue()) === "Call the florist" && (await aside.count()) === 1, "a task opens beside the list, in place of the project");
+    await shot("goals-5-task");
+    await page.locator("main h1").click();
+    await page.keyboard.press("Escape");
+    await aside.waitFor({ state: "detached" });
+    expect(!/[?&]id=/.test(page.url()), "Escape closes it and clears the link", page.url());
+
+    // Reset visibility: the past-due task goes to Later, out of sight, and comes back from there.
+    await page.getByRole("button", { name: "Reset visibility" }).click();
+    await page.getByText("Moved 1 past due to Later. Nothing was deleted.").waitFor();
     await settle();
-    const rows = page.locator('li[id^="task-"] button[aria-label^="Select "]');
-    await rows.first().waitFor({ state: "attached" });
-    const listed = (await rows.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label").replace(/^Select /, "")))).sort();
-    console.log("tasks for vendors:", listed.join(", "));
-    expect(JSON.stringify(listed) === JSON.stringify(["Call the florist", "Shortlist venues"]), "Tasks for Wedding vendors to list Call the florist and Shortlist venues, nothing else", listed);
-    await shot("goals-4-tasks");
+    expect(intent("Renew the passport", "status") === "later" && (await panel("One-offs / Admin").getByText("Renew the passport").count()) === 0, "Reset visibility moves the past-due task to Later and off the list");
+    expect((await panel("Later").count()) === 0, "no Later list until asked for");
+    await page.getByLabel("Show later, paused and done").check();
+    await panel("Later").getByText("Renew the passport").waitFor();
+    expect(/Reply to the caterer/.test(await text(panel("Done lately"))), "Done lately lists the task ticked off earlier");
+    await shot("goals-6-later");
+    await panel("Later").getByRole("button", { name: "Bring back" }).click();
+    await page.getByText("Brought back “Renew the passport”.").waitFor();
+    expect(intent("Renew the passport", "status") === "active", "Bring back makes it active again");
+    await page.getByLabel("Show later, paused and done").uncheck();
+
+    // Take back from the agent.
+    await panel("With the agent").getByRole("button", { name: "Take back" }).click();
+    await page.getByText("“Find a physio near work” is yours again.").waitFor();
+    await settle();
+    expect(intent("Find a physio near work", "assignee") === "owner" && (await panel("One-offs / Admin").getByText("Find a physio near work").count()) === 1, "Take back makes it the owner's, under One-offs / Admin");
+
+    // Quick add from anywhere: q on People, then on Goals, with a project and a date typed.
+    await page.goto(`${BASE}/people`);
+    await settle();
+    await page.keyboard.press("q");
+    const qa = page.getByRole("dialog").getByRole("combobox", { name: "Add a task" });
+    await qa.waitFor();
+    await qa.pressSequentially("Pay the water bill");
+    await qa.press("Enter");
+    await page.getByText("Added “Pay the water bill”.").waitFor();
+    await page.keyboard.press("Escape");
+    await page.goto(`${BASE}/goals`);
+    await settle();
+    expect((await panel("One-offs / Admin").getByText("Pay the water bill").count()) === 1, "q on People added a one-off, listed on Goals");
+    await page.keyboard.press("q");
+    await qa.waitFor();
+    await qa.pressSequentially("Ask the florist about peonies #wedd");
+    await page.waitForSelector("#quick-add-choices");
+    await qa.press("Enter");
+    await qa.pressSequentially("next fri");
+    const chips = await page.locator(".chip").allInnerTexts();
+    expect(chips.some((c) => /For\s+Wedding vendors/.test(c)) && chips.some((c) => /Due/.test(c)), "quick add's chips for the project and the date", chips.join(" | "));
+    await shot("goals-7-quick-add");
+    await qa.press("Enter");
+    await page.getByText("Added “Ask the florist about peonies”.").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await settle();
+    const peonies = psql(`SELECT p.title FROM intent_link l JOIN intent p ON p.id = l.to_id JOIN intent t ON t.id = l.from_id WHERE t.title LIKE 'Ask the florist%'`).trim();
+    expect(peonies === "Wedding vendors", "the quick-added task under Wedding vendors", peonies);
+
+    // Narrower: two columns of cards at 1100px, one at phone width, and nothing wider than the page.
+    for (const width of [1100, 412]) {
+      await page.setViewportSize({ width, height: 950 });
+      await settle();
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(over <= 1, `nothing wider than the page at ${width}px`, over);
+      await shot(`goals-8-${width}`);
+    }
+    await page.setViewportSize({ width: 1500, height: 950 });
   },
 };
 
