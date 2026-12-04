@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: lor-tijy
 title: Can a model account for a recorded day? Five days, read by Sumeet
-status: ready
+status: building
 mission: null
 labels:
 - chain
 - spike
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- mcp:launch:481f3c77f8f5788f27b86ed4385e8df6ec5655ae595813e2459eef25f4642d69
 ready:
   by: conversion
   at: 2026-11-10T06:11:16.059957388Z
