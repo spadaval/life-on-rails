@@ -93,6 +93,13 @@ class T3Connection(private val store: T3Store) {
         if (holds == 0) halt()
     }
 
+    @Synchronized
+    fun onNetworkRecovery() {
+        if (holds == 0 || store.session == null || _status.value is Status.Rejected) return
+        halt()
+        run()
+    }
+
     private fun run() {
         if (job?.isActive == true) return
         val gen = ++generation

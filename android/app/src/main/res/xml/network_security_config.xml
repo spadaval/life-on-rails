@@ -1,0 +1,4 @@
+<network-security-config>
+    <!-- The LAN IP is chosen in Settings. LorClient validates each destination before opening it. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

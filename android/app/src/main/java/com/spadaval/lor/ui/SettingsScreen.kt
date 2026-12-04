@@ -23,6 +23,7 @@ import com.spadaval.lor.BuildInfo
 import com.spadaval.lor.R
 import com.spadaval.lor.tile.AskTileService
 import com.spadaval.lor.data.Prefs
+import com.spadaval.lor.net.ServerSettings
 import com.spadaval.lor.net.LorClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,7 +35,14 @@ fun SettingsScreen() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
-    var server by remember { mutableStateOf(prefs.serverUrl) }
+    val saved = remember { prefs.serverSettings }
+    var server by remember { mutableStateOf(saved.baseUrl) }
+    var cfAccessClientId by remember { mutableStateOf(saved.cfAccessClientId) }
+    var cfAccessClientSecret by remember { mutableStateOf(saved.cfAccessClientSecret) }
+    var whatsappBackupUrl by remember { mutableStateOf(saved.whatsappBackupUrl) }
+    var whatsappBackupToken by remember { mutableStateOf(saved.whatsappBackupToken) }
+    fun settings() = ServerSettings(server.trim().trimEnd('/'), cfAccessClientId.trim(), cfAccessClientSecret.trim(),
+        whatsappBackupUrl.trim().trimEnd('/'), whatsappBackupToken.trim())
     var device by remember { mutableStateOf(prefs.deviceName) }
     var result by remember { mutableStateOf<String?>(null) }
     var showT3 by remember { mutableStateOf(false) }
@@ -46,12 +54,17 @@ fun SettingsScreen() {
 
     val live = rememberLiveUpdates()
     SettingsTab(
-        SettingsUi(server, device, result, canAddTile = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU, live.ui, BuildInfo.VERSION),
+        SettingsUi(server, device, result, canAddTile = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU, live.ui, BuildInfo.VERSION,
+            cfAccessClientId, cfAccessClientSecret, whatsappBackupUrl, whatsappBackupToken),
         SettingsActions(
             server = { server = it },
             device = { device = it },
+            cfAccessClientId = { cfAccessClientId = it },
+            cfAccessClientSecret = { cfAccessClientSecret = it },
+            whatsappBackupUrl = { whatsappBackupUrl = it },
+            whatsappBackupToken = { whatsappBackupToken = it },
             save = {
-                prefs.serverUrl = server
+                prefs.serverSettings = settings()
                 prefs.deviceName = device
                 server = prefs.serverUrl
                 device = prefs.deviceName
@@ -61,7 +74,7 @@ fun SettingsScreen() {
                 scope.launch {
                     result = "Checking…"
                     result = withContext(Dispatchers.IO) {
-                        runCatching { LorClient(server.trim()).state(device) }
+                        runCatching { LorClient(settings()).state(device) }
                             .fold({ "Connected. LoR sees you as ${it.optString("login")}." }, { "Cannot connect: ${it.message}" })
                     }
                 }

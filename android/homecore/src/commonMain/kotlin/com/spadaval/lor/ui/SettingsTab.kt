@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -29,6 +30,10 @@ data class SettingsUi(
     val canAddTile: Boolean = true,
     val liveUpdates: LiveUpdatesUi = LiveUpdatesUi(),
     val version: String = "",
+    val cfAccessClientId: String = "",
+    val cfAccessClientSecret: String = "",
+    val whatsappBackupUrl: String = "",
+    val whatsappBackupToken: String = "",
 )
 
 /** Whether LoR may post notifications ([notify]) and promote them to Live Updates ([promote]). */
@@ -37,6 +42,10 @@ data class LiveUpdatesUi(val notify: Boolean = true, val promote: Boolean = true
 class SettingsActions(
     val server: (String) -> Unit = {},
     val device: (String) -> Unit = {},
+    val cfAccessClientId: (String) -> Unit = {},
+    val cfAccessClientSecret: (String) -> Unit = {},
+    val whatsappBackupUrl: (String) -> Unit = {},
+    val whatsappBackupToken: (String) -> Unit = {},
     val save: () -> Unit = {},
     val test: () -> Unit = {},
     val openT3: () -> Unit = {},
@@ -51,11 +60,14 @@ fun SettingsTab(ui: SettingsUi, on: SettingsActions) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Section("Server") {
             OutlinedTextField(value = ui.server, onValueChange = on.server, label = { Text("LoR address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text(
-                "Your box over Tailscale. The phone needs Tailscale switched on; LoR checks that requests come from your account.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
+            OutlinedTextField(value = ui.cfAccessClientId, onValueChange = on.cfAccessClientId, label = { Text("Cloudflare client ID") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = ui.cfAccessClientSecret, onValueChange = on.cfAccessClientSecret, label = { Text("Cloudflare client secret") },
+                visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = ui.whatsappBackupUrl, onValueChange = on.whatsappBackupUrl, label = { Text("WhatsApp backup LAN address") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = ui.whatsappBackupToken, onValueChange = on.whatsappBackupToken, label = { Text("WhatsApp backup token") },
+                visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = ui.device, onValueChange = on.device, label = { Text("This phone's name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("Recorded on everything this phone sends.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

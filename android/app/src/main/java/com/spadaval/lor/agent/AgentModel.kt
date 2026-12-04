@@ -114,7 +114,7 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
 
     /** The intents timed most recently (`GET /device/state`'s `recent`), for the timer's Start menu. Throws when LoR can't be read. */
     suspend fun recentIntents(): List<DeviceState.Intent> =
-        withContext(Dispatchers.IO) { DeviceState.parse(LorClient(prefs.serverUrl).state(prefs.deviceName)).recent }
+        withContext(Dispatchers.IO) { DeviceState.parse(LorClient(prefs.serverSettings).state(prefs.deviceName)).recent }
 
     /** Runs a card's call once; on success the request is hidden, on failure the card says why. */
     fun act(key: String, request: PendingRequest?, call: suspend () -> Unit) {
