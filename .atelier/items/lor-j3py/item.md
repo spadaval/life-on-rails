@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: lor-j3py
 title: 'Phase 1a: Cloudflare Access verification and LAN-only WhatsApp backup listener'
-status: open
+status: building
 mission: lor-5soc
 labels:
 - reset
 - phase-1
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3A174b2535-8af9-4377-8b72-59de6944b8a0
 ready: null
 trivial: null
 caused_by: null
