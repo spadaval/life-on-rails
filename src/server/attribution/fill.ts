@@ -3,7 +3,9 @@
 // confirmed), then calendar events, then phone app use, then stays at known
 // places. Each kind has one function that decides which of its blocks should
 // exist and changes only what differs, so a run that finds nothing changed
-// writes nothing and block ids (and the proposals on them) stay put.
+// writes nothing and block ids stay put. A block's `intent_id` is the label a
+// rule guessed (calendar blocks default to Meetings) and `rule_id` the rule it
+// came from; the block counts for nothing until it is committed.
 import type { Tx } from "../../db/client.js";
 import { systemIntentId } from "../../db/seed.js";
 import { uuidv7 } from "../../shared/ids.js";
@@ -101,14 +103,14 @@ export async function syncCalendarFill(tx: Tx, from: Date, to: Date): Promise<Fi
   for (const b of existing) {
     const k = key(b.calendar_id, b.calendar_event_id, b.t_start.getTime(), b.t_end.getTime());
     if (wantedKeys.has(k)) {
-      wantedKeys.delete(k); // already there: leave it, its id, and its proposals alone
+      wantedKeys.delete(k); // already there: leave it and its id alone
       stats.kept++;
     } else {
       stale.push(b.id);
     }
   }
   if (stale.length > 0) {
-    await tx`DELETE FROM time_block WHERE id = ANY(${stale}::uuid[])`; // proposals go with them
+    await tx`DELETE FROM time_block WHERE id = ANY(${stale}::uuid[])`;
     stats.deleted = stale.length;
   }
   if (wantedKeys.size === 0) return stats;
@@ -119,11 +121,8 @@ export async function syncCalendarFill(tx: Tx, from: Date, to: Date): Promise<Fi
     const rule = matchRule(rules, { app: null, title: w.title, url: null, device: null, place: null });
     const intentId = rule?.intentId ?? meetings;
     const id = uuidv7();
-    await tx`INSERT INTO time_block (id, t_start, t_end, origin, intent_id, calendar_id, calendar_event_id, title)
-      VALUES (${id}, ${new Date(w.tStart)}, ${new Date(w.tEnd)}, 'calendar', ${intentId}, ${w.calendarId}, ${w.eventId}, ${w.title})`;
-    await tx`INSERT INTO proposal (id, confidence, time_block_id, intent_id, payload, via)
-      VALUES (${uuidv7()}, ${rule ? 0.9 : 0.7}, ${id}, ${intentId},
-        ${tx.json({ source: "calendar", calendar_event_id: w.eventId, rule_id: rule?.id ?? null })}, ${rule ? "rule" : "job"})`;
+    await tx`INSERT INTO time_block (id, t_start, t_end, origin, intent_id, rule_id, calendar_id, calendar_event_id, title)
+      VALUES (${id}, ${new Date(w.tStart)}, ${new Date(w.tEnd)}, 'calendar', ${intentId}, ${rule?.id ?? null}, ${w.calendarId}, ${w.eventId}, ${w.title})`;
     stats.inserted++;
   }
   return stats;
@@ -150,22 +149,20 @@ interface Derived {
   tEnd: number;
   title: string;
   observationIds: string[];
-  payload: Record<string, string | null>;
-  confidence: number;
 }
 
 /**
  * Make the uncommitted blocks of one evidence kind starting in [from, to)
  * match `wanted`. A block keeps its id while its span is unchanged; its title
- * and evidence are refreshed, and a rule's label is applied only if nobody
- * (the agent, the owner) has suggested something else for it.
+ * and evidence are refreshed, and a rule's label replaces only a label that
+ * came from a rule (or none): one the owner left on a block they uncommitted stays.
  */
 async function syncDerived(tx: Tx, origin: "auto_activity" | "place", from: Date, to: Date, wanted: Derived[]): Promise<FillStats> {
   const lo = from.getTime();
   const hi = to.getTime();
   const want = new Map(wanted.filter((w) => w.tStart >= lo && w.tStart < hi).map((w) => [`${w.tStart}\n${w.tEnd}`, w]));
-  const existing = await tx<{ id: string; t_start: Date; t_end: Date; intent_id: string | null; title: string | null }[]>`
-    SELECT id, t_start, t_end, intent_id, title FROM time_block
+  const existing = await tx<{ id: string; t_start: Date; t_end: Date; intent_id: string | null; rule_id: string | null; title: string | null }[]>`
+    SELECT id, t_start, t_end, intent_id, rule_id, title FROM time_block
     WHERE origin = ${origin} AND NOT committed AND t_start >= ${from} AND t_start < ${to}`;
   const stats: FillStats = { kept: 0, inserted: 0, deleted: 0 };
   const stale: string[] = [];
@@ -182,13 +179,9 @@ async function syncDerived(tx: Tx, origin: "auto_activity" | "place", from: Date
       await tx`UPDATE time_block SET title = ${w.title}, updated_at = now() WHERE id = ${b.id}`;
       await linkEvidence(tx, b.id, w.observationIds);
     }
-    if (w.intentId && b.intent_id !== w.intentId) {
-      const other = await tx`SELECT 1 FROM proposal WHERE time_block_id = ${b.id} AND status = 'pending' AND via IN ('agent', 'ui')`;
-      if (other.length === 0) {
-        await tx`UPDATE proposal SET status = 'expired', resolved_at = now() WHERE time_block_id = ${b.id} AND status = 'pending'`;
-        await tx`UPDATE time_block SET intent_id = ${w.intentId}, updated_at = now() WHERE id = ${b.id}`;
-        await insertProposal(tx, b.id, w);
-      }
+    const fromRule = b.intent_id === null || b.rule_id !== null;
+    if (w.intentId && fromRule && (b.intent_id !== w.intentId || b.rule_id !== w.ruleId)) {
+      await tx`UPDATE time_block SET intent_id = ${w.intentId}, rule_id = ${w.ruleId}, updated_at = now() WHERE id = ${b.id}`;
     }
   }
   if (stale.length > 0) {
@@ -197,10 +190,9 @@ async function syncDerived(tx: Tx, origin: "auto_activity" | "place", from: Date
   }
   for (const w of want.values()) {
     const id = uuidv7();
-    await tx`INSERT INTO time_block (id, t_start, t_end, origin, intent_id, title)
-      VALUES (${id}, ${new Date(w.tStart)}, ${new Date(w.tEnd)}, ${origin}, ${w.intentId}, ${w.title})`;
+    await tx`INSERT INTO time_block (id, t_start, t_end, origin, intent_id, rule_id, title)
+      VALUES (${id}, ${new Date(w.tStart)}, ${new Date(w.tEnd)}, ${origin}, ${w.intentId}, ${w.intentId ? w.ruleId : null}, ${w.title})`;
     await linkEvidence(tx, id, w.observationIds);
-    if (w.intentId) await insertProposal(tx, id, w);
     stats.inserted++;
   }
   return stats;
@@ -211,11 +203,6 @@ async function linkEvidence(tx: Tx, blockId: string, observationIds: string[]): 
   if (observationIds.length === 0) return;
   await tx`INSERT INTO time_block_observation (block_id, observation_id)
     SELECT ${blockId}, unnest(${observationIds}::uuid[]) ON CONFLICT DO NOTHING`;
-}
-
-async function insertProposal(tx: Tx, blockId: string, w: Derived): Promise<void> {
-  await tx`INSERT INTO proposal (id, confidence, time_block_id, intent_id, payload, via)
-    VALUES (${uuidv7()}, ${w.confidence}, ${blockId}, ${w.intentId}, ${tx.json({ ...w.payload, rule_id: w.ruleId })}, 'rule')`;
 }
 
 /** How far back to read evidence, so a block that started before the window is rebuilt the same way. */
@@ -231,9 +218,7 @@ export async function syncActivityFill(tx: Tx, from: Date, to: Date): Promise<Fi
     id: r.id, t: r.t_start.getTime(), tEnd: r.t_end.getTime(), app: r.app ?? "", name: r.title ?? r.app ?? "app", device: r.device,
   }));
   const taken = await takenSpans(tx, "auto_activity", lo, to);
-  const wanted = wantedActivity(sessions, await loadRules(tx), taken).map((w) => ({
-    ...w, payload: { source: "phone" }, confidence: 0.6,
-  }));
+  const wanted = wantedActivity(sessions, await loadRules(tx), taken);
   return syncDerived(tx, "auto_activity", from, to, wanted);
 }
 
@@ -266,7 +251,7 @@ export async function syncPlaceFill(tx: Tx, from: Date, to: Date): Promise<FillS
       if (f.tEnd - f.t < MIN_FRAGMENT_MS * 5) continue;
       wanted.push({
         intentId: rule?.intentId ?? null, ruleId: rule?.id ?? null, tStart: f.t, tEnd: f.tEnd, title: `At ${place.name}`,
-        observationIds: s.observationIds, payload: { source: "place", place_id: place.id }, confidence: 0.4,
+        observationIds: s.observationIds,
       });
     }
   }

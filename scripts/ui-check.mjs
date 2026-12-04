@@ -96,7 +96,7 @@ const flows = {
   },
 
   async tasks() {
-    psql(`DELETE FROM intent_link; DELETE FROM proposal; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment; DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM attribution_rule; DELETE FROM intent WHERE NOT system; DELETE FROM entity_identifier; DELETE FROM entity;`);
+    psql(`DELETE FROM intent_link; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment; DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM attribution_rule; DELETE FROM intent WHERE NOT system; DELETE FROM entity_identifier; DELETE FROM entity;`);
     const id = (s) => JSON.parse(s).id;
     const goal = id(lor(["intent", "create", "--type", "goal", "--title", "Neha and the wedding"]));
     const vendors = id(lor(["intent", "create", "--type", "project", "--title", "Wedding vendors", "--parent", goal]));
@@ -107,20 +107,17 @@ const flows = {
     lor(["intent", "create", "--type", "task", "--title", "Shortlist ceremony venues", "--parent", vendors, "--due", new Date(Date.now() + 3 * 86400000).toISOString(), "--flag", "You fly out on the 23rd: a shortlist first means you can visit them."]);
     lor(["intent", "create", "--type", "task", "--title", "Check the H-1B change of status took effect", "--due", new Date(Date.now() - 2 * 86400000).toISOString()]);
     lor(["intent", "create", "--type", "task", "--title", "Choose the invitation vendor", "--parent", vendors]);
-    psql(`INSERT INTO intent (id, type, title, google_task_id, via) VALUES (gen_random_uuid(), 'task', 'Renew passport (from Google)', 'g-ui', 'job')`);
 
     await page.setViewportSize({ width: 1500, height: 950 });
     await page.goto(`${BASE}/tasks`);
     await settle();
     await shot("tasks-1-open");
 
-    // A row names what it counts toward in plain dim text, in full; the Google mark stays boxed.
+    // A row names what it counts toward in plain dim text, in full.
     const tutor = page.locator('li[id^=task-]:has-text("Book a weekly tutor session")');
     const goalName = tutor.locator('span[title="Hold a conversation in Portuguese"]');
     const fit = await goalName.evaluate((el) => ({ cls: el.className, cut: el.scrollWidth > el.clientWidth, text: el.textContent }));
     expect(!/\bchip\b/.test(fit.cls) && !fit.cut && fit.text === "Hold a conversation in Portuguese", "the goal name on the row as plain text, not cut at 1500px", fit);
-    const g = await page.locator('li[id^=task-]:has-text("Renew passport") [title="From Google Tasks"]').getAttribute("class");
-    expect(/\bchip\b/.test(g ?? ""), "the Google Tasks mark boxed", g);
 
     // The filter bar: how many lines it takes, and whether every control is whole (inside the bar, not
     // squeezed below its own content, no two overlapping). Lines are counted by vertical centre, since
@@ -452,7 +449,7 @@ const flows = {
   async today() {
     const day = DAY();
     psql(`
-      DELETE FROM intent_link; DELETE FROM proposal; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment;
+      DELETE FROM intent_link; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment;
       DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM google_event; DELETE FROM attribution_rule; DELETE FROM intent WHERE NOT system;
       INSERT INTO google_sync_state (calendar_id, summary) VALUES ('cal', 'cal') ON CONFLICT DO NOTHING;
       INSERT INTO google_event (calendar_id, event_id, title, t_start, t_end, all_day) VALUES
@@ -522,7 +519,7 @@ const flows = {
     // The strip under the lanes: the legend behind its help mark, the label hint while a block has no label, one free slot.
     const legendMark = page.getByRole("button", { name: "What the lanes mean" });
     const legend = page.locator("#lanes-legend");
-    const legendText = "Solid: counted · dashed: a suggestion";
+    const legendText = "Solid: counted · dashed: a guess, not counted";
     expect(!(await legend.isVisible()), "the legend not printed on the page until asked for");
     await legendMark.hover();
     expect((await legend.isVisible()) && (await legend.innerText()).startsWith(legendText), "the legend shown on hovering its help mark", await legend.innerText());
@@ -554,24 +551,9 @@ const flows = {
       "one free slot, at 17:00 after the afternoon hold, offering the task due soonest that fits it",
       slotText,
     );
-    // A goal behind on its hours takes the slot ahead of any task. The goal already has today's snapshot from the
-    // server's scorer; a starving one dated tomorrow becomes its latest, and deleting it puts the day back.
-    psql(`INSERT INTO score_snapshot (intent_id, as_of, score, parts)
-      SELECT id, '${day}'::date + 1, 0.2, '{"terms":{"last_7_days":{"starving":true,"adequacy":0.2}}}' FROM intent WHERE title = 'Ship Life on Rails'`);
-    await page.reload();
-    await settle();
-    const goalSlot = (await slots.allInnerTexts()).join(" | ");
-    expect(
-      (await slots.count()) === 1 && /free at 17:00/.test(goalSlot) && /for Ship Life on Rails, behind on its hours/.test(goalSlot),
-      "the free slot offered to the goal behind on its hours, before the task",
-      goalSlot,
-    );
-    await shot("today-1d-slot-goal");
-    psql(`DELETE FROM score_snapshot WHERE as_of > '${day}'`);
-    await page.reload();
-    await settle();
     const main = await page.locator("main").textContent();
-    expect(!/Calendar confirmed|time accounted for/i.test(main) && /Too much\? Reset visibility/.test(main), "the footer without the two percentages, with Reset visibility", main.slice(-200));
+    expect(!/Calendar confirmed|time accounted for/i.test(main) && /Too much\? Reset visibility/.test(main), "the footer without a percentage, with Reset visibility", main.slice(-200));
+    expect(!/starving|behind on its hours|under target/i.test(main), "no goal called starving, behind or under target on Today", main.slice(0, 400));
     // With the agent: one task a line, each a link to it in Tasks.
     const withAgent = page.locator("div", { has: page.locator(".tag-agent") }).last().locator("li a");
     const agentLinks = await withAgent.evaluateAll((as) => as.map((a) => `${a.textContent} ${a.getAttribute("href")}`));
@@ -671,11 +653,12 @@ const flows = {
     expect((await undo.count()) === 0, "no Undo after a navigation", await page.locator("main").innerText().then((t) => t.slice(0, 200)));
     await page.goto(`${BASE}/?at=${day}T16:10`);
     await settle();
-    // Delete the stopped block from its panel, without a confirm; Undo brings it back with its suggestion still pending.
-    const suggestions = () =>
-      psql(`SELECT p.id || ' ' || p.status FROM proposal p JOIN time_block b ON b.id = p.time_block_id WHERE b.origin = 'manual' AND b.title = 'Writing the spec' ORDER BY p.id`).trim();
-    const suggested = suggestions();
-    expect(/ pending$/m.test(suggested), "the stopped block with a pending suggestion", suggested);
+    // Stopping counted the half hour at once: one time_spent commitment on the block, by the owner, with nothing to confirm.
+    const counted = () =>
+      psql(`SELECT c.id || ' ' || c.kind || ' ' || c.via || ' ' || round(c.value::numeric, 2) FROM commitment c JOIN time_block b ON b.id = c.time_block_id WHERE b.origin = 'manual' AND b.title = 'Writing the spec' ORDER BY c.id`).trim();
+    const wasCounted = counted();
+    expect(/^\S+ time_spent ui 0\.50$/.test(wasCounted) && /Writing the spec -> Ship Life on Rails \[committed\]/.test(stopped), "the stopped block committed, with one time_spent commitment of half an hour", { wasCounted, stopped });
+    // Delete the stopped block from its panel, without a confirm; Undo brings it back with its commitment.
     await actual("Ship Life on Rails").click();
     await page.waitForSelector("#relabel-search");
     await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -686,7 +669,7 @@ const flows = {
     await undo.click();
     await notice.getByText("Put back.").waitFor();
     await settle();
-    expect(blocks() === stopped && suggestions() === suggested, "Undo puts the block and the fill back, its suggestion still pending", { blocks: blocks(), suggestions: suggestions() });
+    expect(blocks() === stopped && counted() === wasCounted, "Undo puts the block and the fill back, its commitment with it", { blocks: blocks(), counted: counted() });
     await shot("today-4d-delete-undone");
     // The page head's Start timer is an action too: it ends the offer. A timer stopped in the minute it
     // started is dropped, so these leave the blocks as they were.
@@ -760,11 +743,11 @@ const flows = {
     expect((await page.locator("h1").first().textContent()).trim() === "Day", "the previous day headed Day", await page.locator("h1").first().textContent());
     await shot("today-7-yesterday");
 
-    // The day's two measures moved to /status, each with what it measures.
+    // The day's measure is on /status, with what it measures.
     await page.goto(`${BASE}/status?at=${day}T16:10`);
     await settle();
     const status = await page.locator("main").textContent();
-    expect(/Calendar confirmed/.test(status) && /Time accounted for/.test(status) && /calendar time is counted/.test(status), "Calendar confirmed and Time accounted for on /status, each with a sentence", status.slice(0, 600));
+    expect(!/Calendar confirmed/.test(status) && /Time accounted for/.test(status) && /has a counted block/.test(status), "Time accounted for on /status with its sentence, and no confirm rate", status.slice(0, 600));
     await shot("today-8-status");
 
     // A one-sentence brief cut off at phone width still opens, by touch or keyboard, to the whole sentence.
@@ -829,7 +812,7 @@ const flows = {
   },
 
   async goals() {
-    psql(`DELETE FROM intent_link; DELETE FROM proposal; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment; DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM attribution_rule; DELETE FROM intent WHERE NOT system;`);
+    psql(`DELETE FROM intent_link; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment; DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM attribution_rule; DELETE FROM intent WHERE NOT system;`);
     const id = (s) => JSON.parse(s).id;
     const wedding = id(lor(["intent", "create", "--type", "goal", "--title", "Neha and the wedding", "--hours", "6"]));
     const vendors = id(lor(["intent", "create", "--type", "project", "--title", "Wedding vendors", "--parent", wedding]));
@@ -884,8 +867,7 @@ const flows = {
     await aside.getByRole("button", { name: "Stop editing" }).waitFor();
     const title = await aside.getByLabel("Title", { exact: true }).inputValue();
     expect(title === "Wedding vendors" && (await aside.getByLabel("Hours a week").count()) === 1, "the editor open on Wedding vendors with an Hours a week field", title);
-    const weight = (await aside.getByLabel(/^Weight/).locator("xpath=..").innerText()).replace(/\s+/g, " ");
-    expect(/Not used in scoring for a project yet/.test(weight), "the Weight field saying what it does for a project", weight);
+    expect((await aside.getByLabel(/^Weight/).count()) === 0, "no Weight field, which only the removed scorer read", "a Weight field");
     await shot("goals-3-editor");
 
     // The task count opens Tasks filtered to the project: its two tasks, not Book flights under the goal.

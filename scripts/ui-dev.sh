@@ -55,7 +55,6 @@ if [[ -n "$DRY" ]]; then echo "ui-dev: would start vite dev on 127.0.0.1:$PORT w
 export LOR_VITE_CACHE_DIR="${LOR_VITE_CACHE_DIR:-/tmp/lor-ui-dev/$(basename "$PWD")/vite}"
 
 unset LOR_RUN_JOBS
-export DATABASE_URL="$DB_URL" LOR_NO_JOBS=1 LOR_OWNER_LOGIN= LOR_TRMNL_BIND= LOR_CHANNEL_KEY= LOR_CHANNEL_THREAD= \
-  PLAID_ENV=sandbox PLAID_ITEMS_FILE=/tmp/lor-ui-plaid-items.json
+export DATABASE_URL="$DB_URL" LOR_NO_JOBS=1 LOR_OWNER_LOGIN= LOR_TRMNL_BIND= LOR_CHANNEL_KEY= LOR_CHANNEL_THREAD=
 echo "ui-dev: http://127.0.0.1:$PORT on $TEST_DB (hot reload; Ctrl-C stops it)"
 exec node_modules/.bin/vite dev --host 127.0.0.1 --port "$PORT" --strictPort

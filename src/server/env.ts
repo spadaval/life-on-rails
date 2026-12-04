@@ -37,9 +37,7 @@ const Env = z.object({
   LOR_TZ: z.string().default("America/New_York"),
   LOR_WAKE_START: hm.default("08:00"),
   LOR_WAKE_END: hm.default("22:00"),
-  LOR_SCORING_WEEKS: z.coerce.number().int().min(1).default(2),
   LOR_CALENDAR_POLL_S: z.coerce.number().int().min(30).default(300),
-  LOR_TASKS_POLL_S: z.coerce.number().int().min(30).default(900),
   LOR_CONTACTS_POLL_S: z.coerce.number().int().min(60).default(21600),
   LOR_MAIL_POLL_S: z.coerce.number().int().min(30).default(60),
   // Country calling code for numbers written without one ("(415) 555-0100").
@@ -62,12 +60,6 @@ const Env = z.object({
   LOR_CHANNEL_DIR: z.string().default(path.join(homedir(), ".local/share/life-on-rails/channel")),
   LOR_T3_BIN: z.string().default(path.join(homedir(), ".local/bin/t3")),
   LOR_ASSISTANT_DIR: z.string().default(path.join(homedir(), "google/assistant")),
-  // Plaid, the money sensor: which environment, the team's keys (empty: off), where LoR keeps each login's access token (0600), and how often it syncs.
-  PLAID_ENV: z.enum(["sandbox", "production"]).default("sandbox"),
-  PLAID_CLIENT_ID: z.string().default(""),
-  PLAID_SECRET: z.string().default(""),
-  PLAID_ITEMS_FILE: z.string().default(path.join(homedir(), ".config/life-on-rails/plaid-items.json")),
-  LOR_PLAID_POLL_S: z.coerce.number().int().min(300).default(10800),
   GOOGLE_ACCOUNT: z.string().default(""),
   GOOGLE_OAUTH_CLIENT: z.string().default(path.join(homedir(), ".config/life-on-rails/google-client.json")),
   GOOGLE_TOKEN_FILE: z.string().default(path.join(homedir(), ".config/life-on-rails/google-token.json")),

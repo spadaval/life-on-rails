@@ -10,7 +10,6 @@ import {
   deleteIntent, getIntent, linkIntents, reopenTask, resetVisibility, unflagTask, unlinkIntents, updateIntent,
 } from "../intents.js";
 import { entityNames } from "../memory/entities.js";
-import { explainScore, recomputeScores } from "../scoring/recompute.js";
 import { clockNow } from "../clock.js";
 
 const ui = { via: "ui" as const };
@@ -18,7 +17,6 @@ const Id = z.object({ id: z.string().uuid() });
 const num = z.number().nullable().optional();
 
 export const getGraphFn = createServerFn({ method: "GET" }).handler(async () => {
-  await recomputeScores(sql);
   const [graph, entities] = await Promise.all([getGraph(sql), entityNames(sql)]);
   return { nodes: graph.nodes, entities: entities.map((e) => ({ id: e.id, name: e.name })), today: localYmd(env.LOR_TZ, clockNow()) };
 });
@@ -99,8 +97,7 @@ const BulkOp = z.discriminatedUnion("op", [
 ]);
 
 /**
- * One action over several tasks. What Google Tasks owns (done, due, deletion)
- * is skipped for tasks imported from it, and counted as skipped.
+ * One action over several tasks. An id that is not a task is skipped, and counted as skipped.
  */
 export const bulkTasksFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1), action: BulkOp }).parse(d))
@@ -110,7 +107,7 @@ export const bulkTasksFn = createServerFn({ method: "POST" })
     let skipped = 0;
     for (const id of data.ids) {
       const t = await getIntent(sql, id);
-      if (t.type !== "task" || (t.google_task_id && (a.op === "done" || a.op === "due" || a.op === "delete"))) {
+      if (t.type !== "task") {
         skipped++;
         continue;
       }
@@ -175,10 +172,3 @@ export const metricFn = createServerFn({ method: "POST" })
 export const resetVisibilityFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ taskIds: z.array(z.string().uuid()).optional() }).parse(d))
   .handler(async ({ data }) => resetVisibility(sql, { alsoTaskIds: data.taskIds }));
-
-export const explainFn = createServerFn({ method: "GET" })
-  .inputValidator((d: unknown) => Id.parse(d))
-  .handler(async ({ data }) => {
-    const s = await explainScore(sql, data.id);
-    return { json: s ? JSON.stringify(s.parts, null, 2) : "No score yet." };
-  });

@@ -58,26 +58,6 @@ export function intersectSeconds(a: Span[], b: Span[]): number {
   return total;
 }
 
-export interface CalendarConfirmRate {
-  /** Undefined on empty days (|E| + |M\E| = 0) — display —. */
-  rate: number | undefined;
-}
-
-/**
- * no_session calendar-confirm rate:
- * (|C ∩ E| + |M \ E|) / (|E| + |M \ E|), all wall-clock second sets.
- * C = committed seconds, E = non-cancelled timed events, M = committed manual.
- */
-export function calendarConfirmRate(args: { committed: Span[]; events: Span[]; manual: Span[] }): CalendarConfirmRate {
-  const { committed, events, manual } = args;
-  const e = totalSeconds(events);
-  const mMinusE = totalSeconds(subtractSpans(manual, events));
-  const denom = e + mMinusE;
-  if (denom <= 0) return { rate: undefined };
-  const cAndE = intersectSeconds(committed, events);
-  return { rate: (cAndE + mMinusE) / denom };
-}
-
 /** Tracking-mode attribution coverage: unique committed waking seconds / waking seconds. */
 export function attributionCoverage(committed: Span[], wakeStartMs: number, wakeEndMs: number): number | undefined {
   if (!(wakeEndMs > wakeStartMs)) return undefined;

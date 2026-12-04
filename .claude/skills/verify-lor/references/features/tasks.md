@@ -5,7 +5,7 @@ Every task in one Linear-style list, so the owner can see what is open, filter i
 ## Reach it
 
 - `/tasks` opens the Open view. Route: `src/routes/tasks.tsx`, data from `getGraphFn` in `src/server/functions/graph.ts`.
-- Query params (all optional): `view=open|waiting|agent|later|done`, `for=<intent id>` (a goal also matches its projects' tasks), `due=overdue|today|week|dated|none`, `from=agent|you|google`, `flagged=true`, `q=<text>`, `group=due|for|status|none`, `sort=due|created|updated|title`, `id=<task id>` (opens the side panel).
+- Query params (all optional): `view=open|waiting|agent|later|done`, `for=<intent id>` (a goal also matches its projects' tasks), `due=overdue|today|week|dated|none`, `from=agent|you`, `flagged=true`, `q=<text>`, `group=due|for|status|none`, `sort=due|created|updated|title`, `id=<task id>` (opens the side panel).
 - Keys on this screen, only when no field has focus: `j`/`ArrowDown` and `k`/`ArrowUp` move, `Enter` or `o` opens the panel, `x` selects, `d` marks done (or the selection), `/` focuses the filter box, `?` shows or hides the keyboard hints (`#task-keys`; also the help mark, aria-label "Keyboard shortcuts", at the foot), `Esc` closes the hints, then the panel, then clears the selection.
 - `q` on any screen opens the quick-add dialog (`QuickAddDialog` in `src/components/QuickAdd.tsx`, mounted in `src/routes/__root.tsx`).
 
@@ -16,13 +16,13 @@ Every task in one Linear-style list, so the owner can see what is open, filter i
 - Filter bar: text box (aria-label "Filter by text"), then hidden selects with aria-labels "For", "Due", "From", a "Needs you" toggle, "Clear", and "Group" and "Sort" on the right. Group and Sort name their value only when it is not the view's default. The bar wraps whole controls; it is sized so the defaults, or one chosen filter with Clear, fit one line at 1500px. A chosen value is cut at 120px, whole in the button's title.
 - Rows are `li[id^=task-]`. Clicking a row's title opens the side panel; the 5px left edge button (aria-label "Select <title>") or shift/cmd/ctrl-click selects it.
 - With rows selected, a bulk bar shows "<n> selected" with Done, Due (Today, Tomorrow, Next week, No date), Later, For, "Give to the agent", "Take back", Delete and Clear. Its notice reads e.g. "Rescheduled: 2." in `role="status"`.
-- The side panel edits title, Status (Open, Waiting, Later), Due (date input plus Today/Tomorrow/Next week), For, Whose ("Mine" / "The agent's"), Waiting on, and Notes, and says who added it. Tasks from Google Tasks cannot be renamed, re-dated or deleted here.
+- The side panel edits title, Status (Open, Waiting, Later), Due (date input plus Today/Tomorrow/Next week), For, Whose ("Mine" / "The agent's"), Waiting on, and Notes, and says who added it.
 - "Move everything past due to Later" at the foot of the Open view.
 
 ## Drive it
 
 - `node .claude/skills/verify-lor/verify.mjs screen tasks <out-dir>` runs the `tasks` flow in `scripts/ui-check.mjs` against the test server on port 3857. It prints JSON (`ok`, `shots`, `log`, `browser_errors`) and saves the flow's console output to `<out-dir>/tasks.log`. `verify.mjs screen /tasks <out-dir>` instead takes one 1500x950 screenshot of that path without touching data.
-- The flow first runs psql on `life_on_rails_test`: DELETE FROM `intent_link`, `proposal`, `commitment`, `time_block_observation`, `time_block`, `attribution_rule`, `intent` (non-system rows), `entity_identifier`, `entity`, after clearing `time_block.commitment_id`. It then seeds a goal "Neha and the wedding", project "Wedding vendors", project "Life on Rails", person "Dad", three tasks (one flagged, one past due) and a Google task "Renew passport (from Google)".
+- The flow first runs psql on `life_on_rails_test`: DELETE FROM `intent_link`, `commitment`, `time_block_observation`, `time_block`, `attribution_rule`, `intent` (non-system rows), `entity_identifier`, `entity`, after clearing `time_block.commitment_id`. It then seeds a goal "Neha and the wedding", project "Wedding vendors", project "Life on Rails", person "Dad", three tasks (one flagged, one past due) and a Google task "Renew passport (from Google)".
 - Screenshots: `tasks-1-open`, `tasks-1b-for-chosen`, `tasks-1c-all-chosen`, `tasks-2-suggest`, `tasks-3-parsed`, `tasks-4-dialog`, `tasks-5-filter-goal`, `tasks-6-panel`, `tasks-7-bulk`, `tasks-8-after-bulk`, `tasks-9-agent`, `tasks-10-1100` (all `.png`).
 - Console lines: `chips:`, `created:`, `counts toward:`, `waiting:`, `literal:`, `under the goal:`, `notice:`, plus `shot <name>` after each screenshot and an `ok: <what>` line for each assertion. The flow fails on the first assertion that does not hold.
 - Set data up through the API instead (the API refuses writes without a `thread` field; `verify.mjs api` adds `"thread":"verify-lor"` when the body has none):
@@ -38,7 +38,7 @@ Every task in one Linear-style list, so the owner can see what is open, filter i
 - `tasks-4-dialog` shows the quick-add dialog over Today. `tasks-5-filter-goal` and `under the goal:` list only tasks under the goal, including the project's tasks.
 - `tasks-7-bulk` shows the bulk bar with 2 selected; `notice:` prints "Rescheduled: 2." and `tasks-8-after-bulk` shows them moved.
 - `tasks-9-agent` shows the "With the agent" view with the florist task.
-- The `ok:` lines also cover: the goal name on a row is plain text and not cut at 1500px, the Google mark is boxed, the filter bar is one line at 1500px and wraps without spilling at 1100px, the hints behind `?` (and `?` typed into a field opens nothing), ticking a row marks it done, and `j j Enter` opens the second row.
+- The `ok:` lines also cover: the goal name on a row is plain text and not cut at 1500px, the filter bar is one line at 1500px and wraps without spilling at 1100px, the hints behind `?` (and `?` typed into a field opens nothing), ticking a row marks it done, and `j j Enter` opens the second row.
 
 ## Gotchas
 

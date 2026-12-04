@@ -79,13 +79,6 @@ function Status() {
 
       <Panel title="Today so far" aside="over the waking time that has passed">
         <dl className="grid gap-x-6 gap-y-3 text-body md:grid-cols-[auto_1fr]">
-          <dt className="cond text-small font-semibold text-mute">Calendar confirmed</dt>
-          <dd>
-            <span className="font-medium">{status.today.confirm_rate !== null ? pct(status.today.confirm_rate) : "Nothing to confirm yet"}</span>
-            <span className="block text-small text-mute">
-              How much of today's calendar time is counted as spent, with time you recorded outside the calendar counting as confirmed.
-            </span>
-          </dd>
           <dt className="cond text-small font-semibold text-mute">Time accounted for</dt>
           <dd>
             <span className="font-medium">{status.today.coverage !== null ? pct(status.today.coverage) : "Not measured until the phone reports activity"}</span>

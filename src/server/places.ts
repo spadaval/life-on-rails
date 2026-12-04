@@ -5,24 +5,17 @@
 import type { Sql, Tx } from "../db/client.js";
 import { uuidv7 } from "../shared/ids.js";
 import { DEFAULT_RADIUS_M, type UnknownPlace, unknownPlaces } from "./attribution/activity.js";
-import { fillWindow } from "./attribution/blocks.js";
+import { fillWindow, replaceRule } from "./attribution/blocks.js";
 import { loadFixes, loadPlaces, lockBlocks, syncFill } from "./attribution/fill.js";
 import { globMatch, validateTitleRegex } from "./attribution/suggest.js";
 import { BadInput, NotFound } from "./errors.js";
-import { scheduleRecompute } from "./scoring/recompute.js";
 import { clockNow } from "./clock.js";
 
 /** How far back a new place or rule relabels blocks. */
 const RELABEL_DAYS = 14;
 
-async function relabel(db: Sql): Promise<void> {
-  const now = clockNow();
-  const { from, to } = fillWindow(now, new Date(now.getTime() - RELABEL_DAYS * 86_400_000));
-  await db.begin(async (tx) => {
-    await lockBlocks(tx);
-    await syncFill(tx, from, to);
-  });
-  scheduleRecompute();
+function relabelWindow(now = clockNow()) {
+  return fillWindow(now, new Date(now.getTime() - RELABEL_DAYS * 86_400_000));
 }
 
 export interface PlaceView {
@@ -55,6 +48,7 @@ export async function addPlace(db: Sql, input: { name: string; lat: number; lon:
   if (!(radius >= 20 && radius <= 5000)) throw new BadInput("--radius must be between 20 and 5000 metres");
   let id = "";
   await db.begin(async (tx) => {
+    await lockBlocks(tx);
     const existing = await tx<{ id: string }[]>`SELECT id FROM entity WHERE kind = 'place' AND lower(name) = lower(${name}) LIMIT 1`;
     id = existing[0]?.id ?? uuidv7();
     if (existing[0]) {
@@ -64,11 +58,11 @@ export async function addPlace(db: Sql, input: { name: string; lat: number; lon:
     }
     if (input.intentId) {
       await checkIntent(tx, input.intentId);
-      await tx`DELETE FROM attribution_rule WHERE match_place = ${id}`;
-      await tx`INSERT INTO attribution_rule (id, match_place, intent_id) VALUES (${uuidv7()}, ${id}, ${input.intentId})`;
+      await replaceRule(tx, { placeId: id }, input.intentId);
     }
+    const { from, to } = relabelWindow();
+    await syncFill(tx, from, to);
   });
-  await relabel(db);
   const view = (await listPlaces(db)).places.find((p) => p.id === id);
   if (!view) throw new NotFound(`no place ${id}`);
   return view;
@@ -109,21 +103,29 @@ export async function addRule(db: Sql, input: { app?: string | null; title?: str
     placeId = p[0].id;
   }
   await checkIntent(db, input.intentId);
-  const id = uuidv7();
+  let id = "";
   await db.begin(async (tx) => {
-    if (input.app) await tx`DELETE FROM attribution_rule WHERE match_app = ${input.app} AND match_title IS NULL AND match_place IS NULL`;
-    if (placeId) await tx`DELETE FROM attribution_rule WHERE match_place = ${placeId}`;
-    await tx`INSERT INTO attribution_rule (id, match_app, match_title, match_place, intent_id)
-      VALUES (${id}, ${input.app ?? null}, ${input.title ?? null}, ${placeId}, ${input.intentId})`;
+    await lockBlocks(tx);
+    id = await replaceRule(tx, { app: input.app ?? null, title: input.title ?? null, placeId }, input.intentId);
+    const { from, to } = relabelWindow();
+    await syncFill(tx, from, to);
   });
-  await relabel(db);
   return (await listRules(db)).find((r) => r.id === id)!;
 }
 
 export async function deleteRule(db: Sql, id: string): Promise<{ deleted: boolean }> {
-  const rows = await db`DELETE FROM attribution_rule WHERE id = ${id} RETURNING id`;
-  if (rows.length > 0) await relabel(db);
-  return { deleted: rows.length > 0 };
+  const deleted = await db.begin(async (tx) => {
+    await lockBlocks(tx);
+    const { from, to } = relabelWindow();
+    // Clear uncommitted guesses of any age before deleting the rule so ON DELETE SET NULL
+    // never turns older rule guesses into permanent owner labels; explicit owner labels have rule_id IS NULL.
+    await tx`UPDATE time_block SET intent_id = NULL, rule_id = NULL, updated_at = now()
+      WHERE NOT committed AND rule_id = ${id}`;
+    const rows = await tx`DELETE FROM attribution_rule WHERE id = ${id} RETURNING id`;
+    if (rows.length > 0) await syncFill(tx, from, to);
+    return rows.length > 0;
+  });
+  return { deleted };
 }
 
 export interface AppUse {

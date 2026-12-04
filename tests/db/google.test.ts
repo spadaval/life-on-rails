@@ -2,8 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { syncCalendars } from "../../src/server/google/calendarSync.js";
-import { type CalendarPort, GCalendar, GEvent, GTask, GTaskList, type TasksPort } from "../../src/server/google/client.js";
-import { syncTasks } from "../../src/server/google/tasksSync.js";
+import { type CalendarPort, GCalendar, GEvent } from "../../src/server/google/client.js";
 import { dbDescribe } from "./helpers.js";
 
 const fixture = (name: string) =>
@@ -15,13 +14,6 @@ function calendarPort(events: Record<string, unknown>[], calendars = fixture("ca
   return {
     listCalendars: async () => calendars.map((c) => GCalendar.parse(c)),
     listEvents: async (calendarId) => (calendarId === "owner@example.com" ? events.map((e) => GEvent.parse(e)) : []),
-  };
-}
-
-function tasksPort(listA: Record<string, unknown>[], lists = fixture("tasklists").items): TasksPort {
-  return {
-    listTaskLists: async () => lists.map((l) => GTaskList.parse(l)),
-    listTasks: async (id) => (id === "listA" ? listA.map((t) => GTask.parse(t)) : []),
   };
 }
 
@@ -84,64 +76,5 @@ dbDescribe("calendar poll", () => {
     const withoutPrimary = fixture("calendarList").items.filter((c) => c.id !== "owner@example.com");
     const stats = await syncCalendars(sql, calendarPort(items, withoutPrimary), NOW);
     expect(stats.cancelled).toBe(9);
-  });
-});
-
-dbDescribe("tasks poll", () => {
-  const taskRows = () => sql<{ gid: string; title: string; status: string; via: string; due: Date | null; done: number }[]>`
-    SELECT i.google_task_id AS gid, i.title, i.status::text AS status, i.via, i.due_at AS due,
-           (SELECT count(*)::int FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'task_done') AS done
-    FROM intent i WHERE i.google_task_id IS NOT NULL ORDER BY i.google_task_id`;
-
-  it("imports tasks, marks completed ones done with a job commitment, skips deleted and empty rows", async () => {
-    const stats = await syncTasks(sql, tasksPort(fixture("tasks-listA").items));
-    expect(stats).toMatchObject({ lists: 2, tasks: 5, created: 3, completed: 1, archived: 0 });
-    const rows = await taskRows();
-    expect(rows.map((r) => [r.gid, r.title, r.status, r.via, r.done])).toEqual([
-      ["t-done", "Book dentist", "done", "job", 1],
-      ["t-open", "Renew passport", "active", "job", 0],
-      ["t-sub", "Get passport photo", "active", "job", 0],
-    ]);
-    expect(rows[1]!.due?.toISOString()).toBe("2026-10-21T06:59:00.000Z");
-    const [c] = await sql<{ via: string; source_ref: string; t: Date }[]>`SELECT via, source_ref, t FROM commitment`;
-    expect(c).toMatchObject({ via: "job", source_ref: "google_task:t-done" });
-    expect(c!.t.toISOString()).toBe("2026-10-13T21:15:00.000Z");
-  });
-
-  it("a second identical poll changes nothing", async () => {
-    await syncTasks(sql, tasksPort(fixture("tasks-listA").items));
-    const again = await syncTasks(sql, tasksPort(fixture("tasks-listA").items));
-    expect(again).toMatchObject({ created: 0, updated: 0, completed: 0, reopened: 0, archived: 0, touched: [] });
-  });
-
-  it("ticking a task in Google completes it; unticking reverses that; deleting archives it", async () => {
-    const items = fixture("tasks-listA").items;
-    await syncTasks(sql, tasksPort(items));
-    const ticked = items.map((t) => (t.id === "t-open" ? { ...t, status: "completed", completed: "2026-10-14T17:00:00.000Z" } : t));
-    expect(await syncTasks(sql, tasksPort(ticked))).toMatchObject({ completed: 1 });
-    expect((await taskRows()).find((r) => r.gid === "t-open")).toMatchObject({ status: "done", done: 1 });
-
-    expect(await syncTasks(sql, tasksPort(items))).toMatchObject({ reopened: 1 });
-    expect((await taskRows()).find((r) => r.gid === "t-open")).toMatchObject({ status: "active", done: 0 });
-
-    const deleted = items.map((t) => (t.id === "t-open" ? { ...t, deleted: true } : t));
-    expect(await syncTasks(sql, tasksPort(deleted))).toMatchObject({ archived: 1 });
-    expect((await taskRows()).find((r) => r.gid === "t-open")).toMatchObject({ status: "archived" });
-  });
-
-  it("leaves LoR's own `later` alone while the task is still open in Google, and renames follow", async () => {
-    const items = fixture("tasks-listA").items;
-    await syncTasks(sql, tasksPort(items));
-    await sql`UPDATE intent SET status = 'later' WHERE google_task_id = 't-open'`;
-    const renamed = items.map((t) => (t.id === "t-open" ? { ...t, title: "Renew passport (expedited)" } : t));
-    expect(await syncTasks(sql, tasksPort(renamed))).toMatchObject({ updated: 1, reopened: 0 });
-    expect((await taskRows()).find((r) => r.gid === "t-open")).toMatchObject({ status: "later", title: "Renew passport (expedited)" });
-  });
-
-  it("archives the tasks of a list that was deleted in Google", async () => {
-    await syncTasks(sql, tasksPort(fixture("tasks-listA").items));
-    const onlyB = fixture("tasklists").items.filter((l) => l.id === "listB");
-    const stats = await syncTasks(sql, tasksPort([], onlyB));
-    expect(stats.archived).toBe(3);
   });
 });

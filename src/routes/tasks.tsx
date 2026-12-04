@@ -32,7 +32,6 @@ const DUE = [
 const FROM = [
   { id: "agent", label: "Added by the agent" },
   { id: "you", label: "Added by you" },
-  { id: "google", label: "From Google Tasks" },
 ] as const;
 const GROUPS = [
   { id: "due", label: "Due date" },
@@ -51,7 +50,7 @@ const Search = z.object({
   view: z.enum(["open", "waiting", "agent", "later", "done"]).optional(),
   for: z.string().optional(),
   due: z.enum(["overdue", "today", "week", "dated", "none"]).optional(),
-  from: z.enum(["agent", "you", "google"]).optional(),
+  from: z.enum(["agent", "you"]).optional(),
   flagged: z.boolean().optional(),
   q: z.string().optional(),
   group: z.enum(["due", "for", "status", "none"]).optional(),
@@ -172,7 +171,7 @@ function Tasks() {
     } else if (e.key === "d" && (pickedIds.length || at)) {
       handled();
       if (pickedIds.length) void act(() => bulkTasksFn({ data: { ids: pickedIds, action: { op: "done" } } }), `Done: ${pickedIds.length}.`).then(() => setPicked(new Set()));
-      else if (at && !at.google_task_id) void act(() => taskDoneFn({ data: { id: at.id, done: at.status !== "done" } }));
+      else if (at) void act(() => taskDoneFn({ data: { id: at.id, done: at.status !== "done" } }));
     } else if (e.key === "/") (handled(), filterBox.current?.focus());
     else if (e.key === "?") (handled(), setHelp((h) => !h));
     else if (e.key === "Escape") {
@@ -356,7 +355,6 @@ function dueMatches(f: NonNullable<Filters["due"]>, due: string | null, today: s
 }
 
 function fromMatches(f: NonNullable<Filters["from"]>, n: GraphNode): boolean {
-  if (f === "google") return n.google_task_id !== null;
   if (f === "agent") return n.via === "agent";
   return n.via === "ui";
 }
@@ -459,7 +457,7 @@ function TaskRow({ node: n, today, showParent, open, cursor, picked, onOpen, onP
         aria-label={picked ? `Unselect ${n.title}` : `Select ${n.title}`}
         aria-pressed={picked}
       />
-      <TaskCheck id={n.id} title={n.title} done={done} google={n.google_task_id !== null} act={act} className="size-[15px]" />
+      <TaskCheck id={n.id} title={n.title} done={done} act={act} className="size-[15px]" />
       <button
         className="flex min-w-0 flex-1 items-center gap-2 text-left"
         onClick={(e) => (e.shiftKey || e.metaKey || e.ctrlKey ? onPick() : onOpen())}
@@ -474,7 +472,6 @@ function TaskRow({ node: n, today, showParent, open, cursor, picked, onOpen, onP
         {n.status === "waiting" ? <span className="text-mute">waiting on {n.waiting_on ?? "someone"}</span> : null}
         {n.assignee === "agent" ? <span className="text-cy/85">agent</span> : null}
         {showParent && n.parents[0] ? <span className="block max-w-[140px] truncate text-dim sm:max-w-[320px]" title={n.parents[0].title}>{n.parents[0].title}</span> : null}
-        {n.google_task_id ? <span className="chip px-1 font-medium" title="From Google Tasks" aria-label="From Google Tasks">G</span> : null}
         <span className={`w-[68px] text-right ${n.due_local === today && !done ? "text-or" : past ? "text-txt" : "text-mute"}`}>
           {n.due_local ? dueLabel(n.due_local, today) : ""}
         </span>
@@ -497,7 +494,7 @@ function BulkBar({ ids, parents, today, act, onClear }: { ids: string[]; parents
   const run = (action: BulkAction, said: string) =>
     act(async () => {
       const r = await bulkTasksFn({ data: { ids, action } });
-      if (r.skipped) throw new Error(`${said}: ${r.changed}. ${r.skipped} skipped (Google Tasks owns those).`);
+      if (r.skipped) throw new Error(`${said}: ${r.changed}. ${r.skipped} skipped (not tasks).`);
     }, `${said}: ${ids.length}.`).then(action.op === "delete" || action.op === "done" ? onClear : () => undefined);
   const dates = QUICK_DATES(today);
   return (
@@ -517,7 +514,6 @@ function BulkBar({ ids, parents, today, act, onClear }: { ids: string[]; parents
 
 /** Who made a task, in words. */
 function madeBy(n: GraphNode): string {
-  if (n.google_task_id) return "Imported from Google Tasks";
   if (n.via === "agent") return n.source_ref?.startsWith("claude:") ? "Added by the agent in an unattended run" : "Added by the agent in a T3 thread";
   if (n.via === "ui") return "Added by you";
   return "Added by LoR";
@@ -526,7 +522,6 @@ function madeBy(n: GraphNode): string {
 function TaskPanel({ node: n, parents, entities, today, act, onClose }: {
   node: GraphNode; parents: GraphNode[]; entities: { id: string; name: string }[]; today: string; act: Act; onClose: () => void;
 }) {
-  const google = n.google_task_id !== null;
   const done = n.status === "done";
   const [title, setTitle] = useState(n.title);
   const [notes, setNotes] = useState(n.description ?? "");
@@ -536,12 +531,11 @@ function TaskPanel({ node: n, parents, entities, today, act, onClose }: {
   return (
     <Panel framed title="Task" aside={<button className="btn btn-quiet btn-sm" onClick={onClose}>Close</button>}>
       <div className="mt-1 flex items-start gap-3">
-        <TaskCheck id={n.id} title={n.title} done={done} google={google} act={act} className="mt-[9px] size-[16px]" />
+        <TaskCheck id={n.id} title={n.title} done={done} act={act} className="mt-[9px] size-[16px]" />
         <textarea
           className="min-h-0 w-full resize-none border border-transparent bg-transparent px-1 py-1 text-lead leading-snug font-medium text-txt hover:border-edge focus:border-or/70 focus:outline-none disabled:hover:border-transparent"
           rows={Math.max(1, Math.ceil(title.length / 34))}
           value={title}
-          disabled={google}
           aria-label="Title"
           onChange={(e) => setTitle(e.target.value.replace(/\n/g, ""))}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
@@ -588,18 +582,14 @@ function TaskPanel({ node: n, parents, entities, today, act, onClose }: {
           </Prop>
         ) : null}
         <Prop label="Due">
-          {google ? (
-            <span className="text-mute">{n.due_local ? longDate(n.due_local) : "No date"} · set in Google</span>
-          ) : (
-            <span className="flex flex-wrap items-center gap-1.5">
-              <input className="input w-[150px] py-1" type="date" value={n.due_local ?? ""} onChange={(e) => save({ dueAt: e.target.value || null })} aria-label="Due" />
-              {QUICK_DATES(today).map((d) => (
-                <button key={d.label} className="btn btn-quiet btn-sm" onClick={() => save({ dueAt: d.ymd })}>
-                  {d.label}
-                </button>
-              ))}
-            </span>
-          )}
+          <span className="flex flex-wrap items-center gap-1.5">
+            <input className="input w-[150px] py-1" type="date" value={n.due_local ?? ""} onChange={(e) => save({ dueAt: e.target.value || null })} aria-label="Due" />
+            {QUICK_DATES(today).map((d) => (
+              <button key={d.label} className="btn btn-quiet btn-sm" onClick={() => save({ dueAt: d.ymd })}>
+                {d.label}
+              </button>
+            ))}
+          </span>
         </Prop>
         <Prop label="For">
           <select
@@ -652,12 +642,11 @@ function TaskPanel({ node: n, parents, entities, today, act, onClose }: {
       </dl>
 
       <label className="mt-4 block text-small text-mute">
-        <span className="mb-1 block">Notes{google ? " · from Google Tasks" : ""}</span>
+        <span className="mb-1 block">Notes</span>
         <textarea
           className="input leading-relaxed"
           rows={Math.min(14, Math.max(4, notes.split("\n").length + Math.ceil(notes.length / 60)))}
           value={notes}
-          disabled={google}
           placeholder="Anything worth remembering about it"
           onChange={(e) => setNotes(e.target.value)}
           onBlur={() => notes !== (n.description ?? "") && void save({ description: notes || null })}
@@ -674,15 +663,13 @@ function TaskPanel({ node: n, parents, entities, today, act, onClose }: {
       </ul>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {done && !google ? (
+        {done ? (
           <button className="btn btn-secondary" onClick={() => act(() => taskDoneFn({ data: { id: n.id, done: false } }), "Reopened.")}>
             Reopen
           </button>
         ) : null}
         <button
           className="btn btn-secondary btn-danger ml-auto"
-          disabled={google}
-          title={google ? "Lives in Google Tasks: delete it there" : undefined}
           onClick={() =>
             confirm(`Delete “${n.title}”?`) &&
             act(async () => {

@@ -1,5 +1,5 @@
 // What the world model adds to the agent's digest and to `lor changes`.
-import { type GraphNode, getGraph, starvingLine, taskLine } from "../graph.js";
+import { type GraphNode, getGraph, taskLine } from "../graph.js";
 import { needsOwner } from "../intents.js";
 import { registerChangeProvider } from "./changes.js";
 import { registerContextSection } from "./context.js";
@@ -13,13 +13,6 @@ registerContextSection(async (db) => {
     title: "Needs Sumeet",
     markdown: flagged.map((t) => `- ${t.title}: ${t.flag_note} (flagged ${t.flagged_at!.slice(0, 16).replace("T", " ")} UTC, id ${t.id})`).join("\n"),
   };
-});
-
-registerContextSection(async (db, now) => {
-  const { nodes } = await getGraph(db, now);
-  const starving = nodes.filter((n) => n.starving);
-  if (starving.length === 0) return null;
-  return { title: "Starving goals", markdown: starving.map((n) => `- ${starvingLine(n)}`).join("\n") };
 });
 
 registerContextSection(async (db, now) => {

@@ -11,7 +11,7 @@ The `/api/v1` surface is the backend of the `lor` CLI (`cli/lor.mjs`): one endpo
 
 ## What it does
 
-Paths are relative to `/api/v1`. Every write except `money/sync` must carry a non-empty `thread` string in the JSON body; `lor` fills it from `--thread`, `LOR_THREAD` or `T3CODE_THREAD_ID` and refuses with exit 2 before sending if none is set. Writes are stamped `via=agent` with the thread as the source.
+Paths are relative to `/api/v1`. Every write must carry a non-empty `thread` string in the JSON body; `lor` fills it from `--thread`, `LOR_THREAD` or `T3CODE_THREAD_ID` and refuses with exit 2 before sending if none is set. Writes are stamped `via=agent` with the thread as the source.
 
 | lor verb | METHOD path | Returns or changes |
 |---|---|---|
@@ -29,10 +29,9 @@ Paths are relative to `/api/v1`. Every write except `money/sync` must carry a no
 | `entity show x` | GET `/entities/<id or name or email>` | The entity |
 | `people` | GET `/people?filter=&q=&days=&limit=` | `{results, total, markdown}`; filter defaults to `important` |
 | `day [date]` | GET `/day?date=` | That day plus its `days/<date>` page and `markdown` |
-| `graph` | GET `/graph[?starving=1][&waiting=1]` | `{results, markdown}` of intents |
-| `intent show id` / `score explain id` | GET `/intents/<uuid>` / `/intents/<uuid>/score` | Intent detail / score breakdown |
+| `graph` | GET `/graph[?waiting=1]` | `{results, markdown}` of intents |
+| `intent show id` | GET `/intents/<uuid>` | Intent detail |
 | `places`, `apps`, `rules` | GET `/places`, `/apps?days=`, `/rules` | Named places, app time (default 14 days), rules |
-| `money [accounts\|txns\|spend]` | GET `/money/accounts`, `/money/txns`, `/money/spend` | Accounts, transactions, spending |
 | `message history` | GET `/messages?since=&q=&around=&limit=` | `{results}` of channel messages |
 | **Write** | | |
 | `page create` / `page update` | POST `/pages` / PUT `/pages/<slug>` | Creates or edits a page; update takes `base`, `body`, `find`/`replace`, `append`, `dry_run` |
@@ -46,12 +45,9 @@ Paths are relative to `/api/v1`. Every write except `money/sync` must carry a no
 | `mail done ids` | POST `/mail/done` | Takes mail off the queue |
 | `message "text"` | POST `/messages` | Sends to Sumeet on WhatsApp |
 | `wall pin` / `wall unpin` | POST `/wall/pin` / `/wall/unpin` | The wall display pin |
-| `propose time` | POST `/proposals` | A time proposal for a block |
-| `money sync` | POST `/money/sync` | Fetches from Plaid now; `{items, added, modified, removed}`; no thread |
 | **Owner evidence** (only when the owner asks) | | |
 | `timer start\|stop\|pause\|resume` | POST `/timer/<action>` | The running block |
 | `recategorize block intent` | POST `/blocks/<uuid>/recategorize` | `{ok: true}` |
-| `confirm date` | POST `/confirm` | Accepts or rejects a day's blocks |
 | `habit id` / `metric id value` | POST `/intents/<uuid>/habit` / `/metric` | A habit check or metric value |
 
 Status codes from `handleApi`: 200 with the JSON result; 400 `bad-json` or `bad-input` (zod or `BadInput`, the message names the field); 401 `unauthorized`; 404 `not-found` or `no-such-endpoint`; 409 for a `Refused` write rule, with `code` and `detail`; 500 `server-error`. Errors are `{error: {code, message, detail?}}`.
@@ -82,9 +78,7 @@ It prints `{method, path, status, body}` JSON; the `--out` file adds `at`, `comm
 - Server functions return JSON-safe values: times are ISO strings, not Dates.
 - `lor` drops null fields from non-page write responses, and page writes echo only `slug`, `version`, `head_version`, `changed`, `dry_run`, `diff` and `warnings`. The raw `{status, body}` from `verify.mjs api` shows everything.
 - `lor` exits 3 on an empty `results` list (search, page search, people, graph, message history). That is not a failure.
-- `GET /graph`, `GET /intents/<uuid>` and `GET /intents/<uuid>/score` recompute scores first, so these reads write score rows.
-- `POST /money/sync` calls Plaid. `scripts/ui-server.sh` runs the test server with `PLAID_ENV=sandbox` and its own items file (`/tmp/lor-ui-plaid-items.json`), so on the test server it is Sandbox. A failed item makes the call 500.
 - `POST /messages` goes to WhatsApp. The test server starts with `LOR_CHANNEL_KEY` and `LOR_CHANNEL_THREAD` empty, so it answers 409 `channel-off`. The WhatsApp message for a flagged task is sent by the channel loop, which the test server does not run.
 - The test server runs with `LOR_NO_JOBS=1`, so no scheduler runs there and job states in `status` say nothing about your change.
 - `DELETE /rules/<uuid>` does not check `thread` on the server; `lor` still sends one.
-- Owner-evidence verbs (timer, recategorize, confirm, habit, metric) and `intent status` / `intent due` are for when Sumeet asks; on the test database they are fine to exercise.
+- Owner-evidence verbs (timer, recategorize, habit, metric) and `intent status` / `intent due` are for when Sumeet asks; on the test database they are fine to exercise.

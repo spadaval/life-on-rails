@@ -83,42 +83,4 @@ export const googleCalendar: CalendarPort = {
     ),
 };
 
-// ---- Tasks ----
-
-export const GTaskList = z.object({ id: z.string(), title: z.string().default("") });
-export type GTaskList = z.infer<typeof GTaskList>;
-
-export const GTask = z.object({
-  id: z.string(),
-  title: z.string().default(""),
-  notes: z.string().optional(),
-  status: z.enum(["needsAction", "completed"]).default("needsAction"),
-  /** Date only, as midnight UTC of the due day. */
-  due: z.string().optional(),
-  completed: z.string().optional(),
-  deleted: z.boolean().default(false),
-  hidden: z.boolean().default(false),
-  parent: z.string().optional(),
-  updated: z.string().optional(),
-});
-export type GTask = z.infer<typeof GTask>;
-
-export interface TasksPort {
-  listTaskLists(): Promise<GTaskList[]>;
-  /** Every task in the list, including completed, hidden, and deleted ones. */
-  listTasks(taskListId: string): Promise<GTask[]>;
-}
-
-const TASKS = "https://tasks.googleapis.com/tasks/v1";
-
-export const googleTasks: TasksPort = {
-  listTaskLists: () => paged(`${TASKS}/users/@me/lists`, { maxResults: "100" }, GTaskList),
-  listTasks: (taskListId) =>
-    paged(
-      `${TASKS}/lists/${encodeURIComponent(taskListId)}/tasks`,
-      { maxResults: "100", showCompleted: "true", showHidden: "true", showDeleted: "true" },
-      GTask,
-    ),
-};
-
 export { googleGet };

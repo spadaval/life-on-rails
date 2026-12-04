@@ -29,59 +29,25 @@ read
   lor entity show <id|name|email|phone>
   lor people [<search>] [--overdue | --birthdays [--days N] | --groups | --all] [--limit N]
   lor day [<YYYY-MM-DD>]
-  lor graph [--starving] [--waiting]
+  lor graph [--waiting]                   goals and projects with their hours this week, habits, metrics, tasks
   lor intent show <id>
-  lor score explain <intent_id>
   lor places                              named places, and places the phone keeps visiting that have no name
   lor apps [--days N]                     which phone apps took the time, and what each is labelled as
   lor rules                               which app, calendar title, or place stands for which goal
-  lor money [accounts] [--md]             linked accounts, balances, net worth, and logins that need re-linking
-  lor money txns [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--search "..."] [--category X] [--account <id|mask|name>] [--limit N] [--md]
-                                          transactions, newest first (default: the last 30 days); amounts > 0 are money out
-  lor money spend [--from <d>] [--to <d>] [--by category|detail|merchant|account] [--md]
-                                          spending less refunds, without transfers, card payments or income (default: this month)
-  lor money sync                          fetch from Plaid now instead of waiting for the next run
 
-write (free for the agent; every write needs --thread <your T3 thread id>)
-  lor page create <slug> --title "..." [--entity <id> | --intent <id>] [--note "..."] < body.md
-  lor page update <slug> --base <N> [--note "..."] [--dry-run] < body.md
-  lor page update <slug> --base <N> --find "..." --replace "..."
-  lor page update <slug> --append < fragment.md
-  lor entity upsert --kind person|org|place|thing|group --name "..." [--email a@b]... [--alias "..."]...
-  lor entity set <id|name|email> [--keep-in-touch <days>|off] [--birthday MM-DD|off] [--priority on|off]
-        [--name "..."] [--alias "..."]... [--unalias "..."]...   a --name stays even when Google calls them something else
-  lor entity merge <keep> <merge-in>       fold the second into the first (identifiers, messages, page, tasks); the second is deleted
-  lor log "<text>" [--intent <id>]        - reads the text from stdin
-  lor mail done <observation_id>...       take handled mail off the queue
-  lor message "<text>" [--attach <file>] [--intent <id>]   reaches Sumeet on WhatsApp; - reads the text from stdin
-  lor message history [--since <t|24h|7d>] [--search "..."] [--around <id>] [--limit N]   what was said, newest last
-  lor intent create --type goal|project|habit|task|metric --title "..." [--parent <id>]
-        [--due <t>] [--waiting-on <entity_id>] [--assign agent] [--weight N] [--hours N] [--description "..."]
-        [--flag "<why it needs Sumeet>"]
-  lor link --from <id> --to <id> --kind measures|blocks|derived_from [--weight N]
-  lor unlink --from <id> --to <id> --kind measures|blocks|derived_from
-  lor intent status <id> active|paused|later|archived   only when Sumeet asks
-  lor intent due <id> <t>|off             only when Sumeet asks
-  lor intent short <id> "<few words>"|off a goal's name on the wall display, where its title would not fit
-  lor task assign <id> owner|agent        you are doing it now, or hand it back
-  lor task queue <id>                     for the agent to do later on its own: the work run starts a thread on it
-  lor work next                           the oldest queued task
-  lor work claim <id>                     this thread has started it
   lor task flag <id> "<why it needs Sumeet>"   Needs you on Today, and one WhatsApp message
   lor task unflag <id>                    off Needs you; the task stays
   lor wall                                the one thing the wall display shows on Today, and any pin
   lor wall pin "<text>" [--why "..."] [--until <HH:MM|t>]   put this there instead, until then or until unpinned
   lor wall unpin                          back to the automatic choice
   lor done <task_id> [--memo "..."]
-  lor propose time --block <id> --intent <id> [--reason "..."]
   lor place add "<name>" --at <lat>,<lon> [--radius <m>] [--intent <id>]
   lor rule add (--app <package> | --title <regex> | --place <name>) --intent <id>
   lor rule delete <rule_id>
 
 the owner's evidence (only when the owner asks in the current thread)
   lor timer start|stop|pause|resume [--intent <id>] [--title "..."]
-  lor recategorize <block_id> <intent_id>
-  lor confirm <date> [--all | --accept <ids> --reject <ids>]
+  lor recategorize <block_id> <intent_id>   label a block; it counts toward that intent at once
   lor habit <intent_id> [--date <date>]
   lor metric <intent_id> <value> [--date <date>]
 
@@ -89,7 +55,7 @@ A body comes from stdin, or from --file <path>.
 --thread defaults to LOR_THREAD, then to T3CODE_THREAD_ID (set in every T3 thread).
 `;
 
-const BOOLEAN_FLAGS = new Set(["md", "history", "append", "dry-run", "all", "starving", "waiting", "help", "overdue", "birthdays", "groups"]);
+const BOOLEAN_FLAGS = new Set(["md", "history", "append", "dry-run", "all", "waiting", "help", "overdue", "birthdays", "groups"]);
 const REPEATABLE_FLAGS = new Set(["email", "alias", "unalias", "id"]);
 
 class Usage extends Error {}
@@ -199,7 +165,6 @@ const need = (value, what) => {
   return value;
 };
 
-const list = (value) => (typeof value === "string" ? value.split(",").map((s) => s.trim()).filter(Boolean) : []);
 
 /** Turn a command line into one HTTP call. */
 function plan(positionals, flags) {
@@ -225,17 +190,6 @@ function plan(positionals, flags) {
       return { method: "GET", path: `/apps${q({ days: int(flags.days, "days") })}` };
     case "rules":
       return { method: "GET", path: "/rules" };
-    case "money":
-      if (b === "accounts" || b === undefined) return { method: "GET", path: "/money/accounts", md: true };
-      if (b === "txns")
-        return {
-          method: "GET",
-          path: `/money/txns${q({ from: flags.from, to: flags.to, q: flags.search, category: flags.category, account: flags.account, limit: int(flags.limit, "limit") })}`,
-          md: true,
-        };
-      if (b === "spend") return { method: "GET", path: `/money/spend${q({ from: flags.from, to: flags.to, by: flags.by })}`, md: true };
-      if (b === "sync") return { method: "POST", path: "/money/sync", body: {}, fetchOnly: true };
-      break;
     case "place":
       if (b === "add") {
         const at = need(flags.at, "--at <lat>,<lon>").split(",").map(Number);
@@ -379,7 +333,7 @@ function plan(positionals, flags) {
       }
       break;
     case "graph":
-      return { method: "GET", path: `/graph${q({ starving: flags.starving, waiting: flags.waiting })}`, md: true };
+      return { method: "GET", path: `/graph${q({ waiting: flags.waiting })}`, md: true };
     case "intent":
       switch (b) {
         case "show":
@@ -440,19 +394,11 @@ function plan(positionals, flags) {
       break;
     case "done":
       return { method: "POST", path: `/intents/${need(b, "<task_id>")}/done`, body: write({ memo: flags.memo }) };
-    case "score":
-      if (b === "explain") return { method: "GET", path: `/intents/${need(c, "<intent_id>")}/score`, md: true };
-      break;
     case "habit":
       return { method: "POST", path: `/intents/${need(b, "<intent_id>")}/habit`, body: write({ date: flags.date, memo: flags.memo }) };
     case "metric":
       return { method: "POST", path: `/intents/${need(b, "<intent_id>")}/metric`, body: write({ value: num(need(c, "<value>"), "value"), date: flags.date, memo: flags.memo }) };
 
-    case "propose":
-      if (b === "time") {
-        return { method: "POST", path: "/proposals", body: write({ block_id: need(flags.block, "--block"), intent_id: need(flags.intent, "--intent"), reason: flags.reason }) };
-      }
-      break;
     case "timer":
       if (["start", "stop", "pause", "resume"].includes(b)) {
         return { method: "POST", path: `/timer/${b}`, body: write({ intent_id: flags.intent, title: flags.title }) };
@@ -460,12 +406,6 @@ function plan(positionals, flags) {
       break;
     case "recategorize":
       return { method: "POST", path: `/blocks/${need(b, "<block_id>")}/recategorize`, body: write({ intent_id: need(c, "<intent_id>") }) };
-    case "confirm":
-      return {
-        method: "POST",
-        path: "/confirm",
-        body: write({ date: need(b, "<date>"), all: flags.all === true, accept: list(flags.accept), reject: list(flags.reject) }),
-      };
   }
   throw new Usage(`unknown command: ${positionals.join(" ") || "(none)"}`);
 }
@@ -485,7 +425,7 @@ async function main() {
     return positionals.length === 0 && !flags.help ? 2 : 0;
   }
   const call = plan(positionals, flags);
-  if (call.method !== "GET" && !call.fetchOnly && !call.body?.thread) {
+  if (call.method !== "GET" && !call.body?.thread) {
     throw new Usage("writes need --thread <your T3 thread id> (or LOR_THREAD / T3CODE_THREAD_ID)");
   }
   const config = loadConfig();

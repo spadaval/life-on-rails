@@ -2,7 +2,7 @@
 // type allows. Shared by Tasks and Graph.
 import { type ReactNode, useState } from "react";
 import {
-  assignFn, deleteIntentFn, explainFn, type getGraphFn, linkFn, metricFn, saveIntentFn, taskDoneFn, unlinkFn,
+  assignFn, deleteIntentFn, type getGraphFn, linkFn, metricFn, saveIntentFn, taskDoneFn, unlinkFn,
 } from "../server/functions/graph.js";
 
 type GraphData = Awaited<ReturnType<typeof getGraphFn>>;
@@ -22,23 +22,9 @@ function Field({ label, hint, children, wide = false }: { label: string; hint?: 
   );
 }
 
-/**
- * What an intent's own weight changes, read from where it is used: a goal's `starving` flag in
- * src/server/scoring/recompute.ts and the free-time suggestion in src/server/today.ts, and the
- * metric asked for on Today in src/server/functions/today.ts. (A score's mix of its children
- * uses the link's weight, not this one.)
- */
-const WEIGHT_HINT: Partial<Record<GraphNode["type"], string>> = {
-  goal: "At 2 or more, the goal is marked under target when the last 7 days gave it less than half its hours, and the heaviest such goal is offered Today's next free stretch, before any task.",
-  metric: "Today asks for the heaviest metric not yet logged that day.",
-  project: "Not used in scoring for a project yet.",
-  habit: "Not used in scoring for a habit yet.",
-};
-
 export function IntentEditor({ node: n, nodes, entities, act }: { node: GraphNode; nodes: GraphNode[]; entities: Entity[]; act: Act }) {
   const [title, setTitle] = useState(n.title);
   const [description, setDescription] = useState(n.description ?? "");
-  const [weight, setWeight] = useState(String(n.weight));
   const [hours, setHours] = useState(n.weekly_hour_target?.toString() ?? "");
   const [frequency, setFrequency] = useState(n.frequency?.toString() ?? "");
   const [horizon, setHorizon] = useState<"day" | "week">(n.frequency_horizon ?? "day");
@@ -47,7 +33,6 @@ export function IntentEditor({ node: n, nodes, entities, act }: { node: GraphNod
   const [status, setStatus] = useState(n.status);
   const [waitingOn, setWaitingOn] = useState(n.waiting_on_entity_id ?? "");
   const [parent, setParent] = useState("");
-  const [explain, setExplain] = useState<string | null>(null);
 
   const save = () =>
     act(
@@ -59,7 +44,8 @@ export function IntentEditor({ node: n, nodes, entities, act }: { node: GraphNod
             title,
             description: description || null,
             status,
-            weight: Number(weight) || 0,
+            // Nothing reads the weight since the scorer went, so the editor has no field for it.
+            weight: n.weight,
             weeklyHourTarget: numOrNull(hours),
             frequency: numOrNull(frequency),
             frequencyHorizon: horizon,
@@ -92,11 +78,7 @@ export function IntentEditor({ node: n, nodes, entities, act }: { node: GraphNod
           <Field label="Due">
             <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
           </Field>
-        ) : (
-          <Field label="Weight" hint={WEIGHT_HINT[n.type]} wide={n.type === "goal"}>
-            <input className="input" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
-          </Field>
-        )}
+        ) : null}
         {n.type === "goal" || n.type === "project" ? (
           <Field label="Hours a week">
             <input className="input" inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} />
@@ -186,7 +168,7 @@ export function IntentEditor({ node: n, nodes, entities, act }: { node: GraphNod
         </button>
         {n.type === "task" ? (
           <>
-            {n.status === "done" && !n.google_task_id ? (
+            {n.status === "done" ? (
               <button className="btn btn-secondary" onClick={() => act(() => taskDoneFn({ data: { id: n.id, done: false } }), "Reopened.")}>
                 Reopen
               </button>
@@ -195,21 +177,15 @@ export function IntentEditor({ node: n, nodes, entities, act }: { node: GraphNod
               {n.assignee === "agent" ? "Take it back" : "Give to the agent"}
             </button>
           </>
-        ) : (
-          <button className="btn btn-secondary" onClick={async () => setExplain((await explainFn({ data: { id: n.id } })).json)}>
-            Explain score
-          </button>
-        )}
+        ) : null}
         <button
           className="btn btn-secondary btn-danger ml-auto"
-          disabled={n.google_task_id !== null}
-          title={n.google_task_id ? "Lives in Google Tasks: delete it there" : "Deleted, or archived if time or check-ins were recorded against it"}
+          title="Deleted, or archived if time or check-ins were recorded against it"
           onClick={() => confirm(`Delete “${n.title}”?`) && act(() => deleteIntentFn({ data: { id: n.id } }), `Deleted “${n.title}”.`)}
         >
           Delete
         </button>
       </div>
-      {explain ? <pre className="overflow-x-auto rounded-sm border border-line bg-well p-3 text-small text-mute">{explain}</pre> : null}
     </div>
   );
 }
@@ -230,8 +206,8 @@ export const parentChoices = (nodes: GraphNode[]) =>
   nodes.filter((p) => p.type !== "task" && p.type !== "metric" && (p.status === "active" || p.status === "waiting"));
 
 /** A task's checkbox. It flips at once; the reload that follows confirms it. */
-export function TaskCheck({ id, title, done, google, act, className = "mt-[5px] size-[15px]" }: {
-  id: string; title: string; done: boolean; google: boolean; act: Act; className?: string;
+export function TaskCheck({ id, title, done, act, className = "mt-[5px] size-[15px]" }: {
+  id: string; title: string; done: boolean; act: Act; className?: string;
 }) {
   const [checked, setChecked] = useState(done);
   const [seen, setSeen] = useState(done);
@@ -244,8 +220,7 @@ export function TaskCheck({ id, title, done, google, act, className = "mt-[5px] 
       type="checkbox"
       className={`shrink-0 ${className}`}
       checked={checked}
-      disabled={google}
-      title={google ? "Lives in Google Tasks: check it off there" : checked ? "Not done after all" : "Done"}
+      title={checked ? "Not done after all" : "Done"}
       onChange={(e) => {
         const next = e.target.checked;
         setChecked(next);

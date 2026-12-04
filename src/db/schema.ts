@@ -3,11 +3,15 @@
 //
 // Deletes (spec: Data model):
 //   RESTRICT  commitment.intent_id, commitment.time_block_id, time_block.intent_id
-//   CASCADE   proposal.time_block_id
-//   SET NULL  proposal.intent_id, commitment.proposal_id, time_block.commitment_id,
-//             observation.intent_hint
-// proposal → time_block → commitment → proposal is a cycle; drizzle-kit emits
-// the constraints after all three tables exist.
+//   SET NULL  time_block.commitment_id, time_block.rule_id, observation.intent_hint
+// time_block → commitment → time_block is a cycle; drizzle-kit emits the
+// constraints after both tables exist.
+//
+// Kept for their rows, with no code that reads or writes them (lor-00gq):
+// the tables `proposal`, `score_snapshot` and `money_*`, and the columns
+// `intent.completion_weight`, `intent.goal_mix`, `intent.google_task_id` and
+// `commitment.proposal_id`. They stay declared here so `pnpm db:generate`
+// never writes a DROP for them.
 import {
   type AnyPgColumn,
   boolean,
@@ -65,8 +69,8 @@ export const intent = pgTable(
     frequency: integer("frequency"),
     frequencyHorizon: horizon("frequency_horizon").default("day"),
     // Habit mix α only.
+    // Historical: the decay scorer's mixes. Nothing reads them.
     completionWeight: real("completion_weight").default(0.7),
-    // Goal mix β (children vs hours). Not completion_weight.
     goalMix: real("goal_mix").default(0.7),
     // Uncategorized / Meetings: cannot be archived or deleted.
     system: boolean("system").notNull().default(false),
@@ -188,6 +192,7 @@ export const observation = pgTable(
   ],
 );
 
+// Historical: the suggestions the evening confirm accepted or rejected. Nothing reads or writes it.
 export const proposal = pgTable(
   "proposal",
   {
@@ -224,7 +229,7 @@ export const commitment = pgTable(
       .references(() => intent.id, { onDelete: "restrict" }),
     t: ts("t").notNull(),
     tEnd: ts("t_end"),
-    // Display-only for time_spent; the scorer recomputes from [t, t_end].
+    // Display-only for time_spent; hours are recomputed from [t, t_end].
     value: real("value"),
     memo: text("memo"),
     proposalId: uuid("proposal_id").references((): AnyPgColumn => proposal.id, { onDelete: "set null" }),
@@ -257,6 +262,8 @@ export const timeBlock = pgTable(
     // Denormalized; the truth is `commitment`.
     committed: boolean("committed").notNull().default(false),
     commitmentId: uuid("commitment_id").references((): AnyPgColumn => commitment.id, { onDelete: "set null" }),
+    // The rule that gave an uncommitted fill block its label; `applyAutoRules` commits the block when that rule is auto-apply.
+    ruleId: uuid("rule_id").references((): AnyPgColumn => attributionRule.id, { onDelete: "set null" }),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
@@ -343,6 +350,7 @@ export const jobRun = pgTable(
   (t) => [index("job_run_name_started_idx").on(t.name, t.startedAt)],
 );
 
+// Historical: the decay scorer's daily snapshots. Nothing reads or writes it.
 export const scoreSnapshot = pgTable(
   "score_snapshot",
   {
@@ -351,7 +359,7 @@ export const scoreSnapshot = pgTable(
       .references(() => intent.id, { onDelete: "cascade" }),
     asOf: date("as_of").notNull(), // local date
     score: real("score"), // null = undefined (nothing to score yet)
-    parts: jsonb("parts").notNull(), // what `lor score explain` shows
+    parts: jsonb("parts").notNull(), // the terms the score was mixed from
   },
   (t) => [primaryKey({ columns: [t.intentId, t.asOf] })],
 );
@@ -513,7 +521,7 @@ export const wallPin = pgTable(
   (t) => [check("wall_pin_one_row", sql`${t.id}`)],
 );
 
-// ---- Money: what Plaid reports. Observations of the owner's accounts, never decisions ----
+// ---- Money: what Plaid reported. Historical: the Plaid code is gone, and nothing reads or writes these ----
 
 // One login at one institution. The access token is not here: it is in
 // PLAID_ITEMS_FILE (0600), which LoR writes when the login is linked.

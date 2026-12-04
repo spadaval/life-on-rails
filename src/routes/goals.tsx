@@ -253,7 +253,7 @@ function Details({ node: n, edit, nodes, entities, openTasks, act, onSelect, onC
   const kids = nodes.filter((k) => k.type !== "task" && k.parents.some((p) => p.id === n.id) && isOpen(k));
   const facts: [string, ReactNode][] = [
     ["Kind", TYPE_NAME[n.type]],
-    ...(n.type === "goal" || n.weekly_hour_target ? [["This week", `${round1(n.week_hours ?? 0)} / ${round1(n.weekly_hour_target ?? 0)}h${n.starving ? " · under target" : overBy(n.week_hours, n.weekly_hour_target)}`] as [string, string]] : []),
+    ...(n.type === "goal" || n.weekly_hour_target ? [["This week", `${round1(n.week_hours ?? 0)} / ${round1(n.weekly_hour_target ?? 0)}h${overBy(n.week_hours, n.weekly_hour_target)}`] as [string, string]] : []),
     ["Status", n.status],
     ...(n.due_local ? [["Due", shortDate(n.due_local)] as [string, string]] : []),
     ...(n.parents.length
@@ -354,8 +354,7 @@ function NewIntent({ nodes, defaultParent, onDone, act }: { nodes: GraphNode[]; 
                 weeklyHourTarget: type === "goal" || type === "project" ? numOrNull(hours) : null,
                 frequency: type === "habit" ? numOrNull(frequency) : null,
                 frequencyHorizon: horizon,
-                // A goal that has an hour target matters enough to be flagged when it starves.
-                weight: type === "goal" && numOrNull(hours) ? 2 : 1,
+                weight: 1,
               },
             }),
           `Added “${title.trim()}”.`,

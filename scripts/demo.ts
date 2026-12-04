@@ -11,21 +11,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Sql, sql as defaultSql } from "../src/db/client.js";
 import { SEED_PAGES, ensureSeed } from "../src/db/seed.js";
-import { proposeTime, recategorizeBlock, startManualBlock, stopRunningBlock } from "../src/server/attribution/blocks.js";
+import { startManualBlock, stopRunningBlock } from "../src/server/attribution/blocks.js";
 import { TEST_DATABASE, clockNow, isTestDatabase, withClock } from "../src/server/clock.js";
 import { ingest } from "../src/server/device.js";
 import { env } from "../src/server/env.js";
-import { GCalendar, GEvent, GTask, GTaskList } from "../src/server/google/client.js";
+import { GCalendar, GEvent } from "../src/server/google/client.js";
 import { syncCalendars } from "../src/server/google/calendarSync.js";
 import type { GMessage, MailPort } from "../src/server/google/mailClient.js";
-import { syncTasks } from "../src/server/google/tasksSync.js";
 import { commitHabit, commitMetric, completeTask, createIntent, flagTask, queueTask } from "../src/server/intents.js";
 import { JOBS } from "../src/server/jobs/registry.js";
 import { mailCheck } from "../src/server/mail/check.js";
 import { updateEntity, upsertEntity } from "../src/server/memory/entities.js";
 import { createPage, setInDigest, updatePage } from "../src/server/memory/pages.js";
 import { addPlace, addRule } from "../src/server/places.js";
-import { recomputeScores } from "../src/server/scoring/recompute.js";
 import { uuidv7 } from "../src/shared/ids.js";
 import { type Ymd, addDays, localTimeOnDay, localYmd, weekStart } from "../src/shared/localTime.js";
 
@@ -54,7 +52,6 @@ interface Demo {
     title: string; parent?: string; due?: string; created: string; status?: "waiting" | "later"; waiting?: string; waiting_since?: string;
     agent?: boolean; queued?: string; thread?: string; flag?: string; flagged?: string; done?: string;
   }[];
-  google_tasks: { id: string; title: string; due?: string; notes?: string }[];
   people: { key: string; name: string; emails?: string[]; phones?: string[]; cadence?: number; priority?: boolean; birthday_in?: number; born?: number; page?: boolean }[];
   orgs: { key: string; name: string; emails?: string[]; domains?: string[] }[];
   short_codes: { name: string; phone: string }[];
@@ -63,7 +60,6 @@ interface Demo {
   timers: { intent: string; start: string; end: string }[];
   apps: { name: string; pkg: string; start: string; end: string; goal?: string }[];
   fixes: { place: string; from: string; to: string }[];
-  proposal: { app: string; intent: string; reason: string };
   messages: {
     person?: string; group?: string; from?: string; short_code?: string; at: string; kind: "sms" | "whatsapp" | "call"; direction: "in" | "out"; text?: string; duration_s?: number;
   }[];
@@ -225,11 +221,6 @@ export async function loadDemo(opts: { db?: Sql; databaseUrl?: string; now?: Dat
     if (t.done) await when(at(t.done), () => completeTask(db, task.id, ui));
   }
 
-  // ---- Google Tasks, through the sync ----
-  const lists = [GTaskList.parse({ id: "demo-list", title: "My Tasks" })];
-  const gtasks = demo.google_tasks.map((t) => GTask.parse({ id: t.id, title: t.title, notes: t.notes, due: t.due ? `${day(t.due)}T00:00:00.000Z` : undefined, updated: now.toISOString() }));
-  await when(at("d0 06:00"), () => syncTasks(db, { listTaskLists: async () => lists, listTasks: async () => gtasks }));
-
   // ---- the calendar, through the sync: polled a few days ago and this morning ----
   const calendars = [GCalendar.parse({ id: "demo@example.com", summary: "demo@example.com", primary: true, selected: true, accessRole: "owner" })];
   const events = demo.events.map((e) => {
@@ -250,13 +241,12 @@ export async function loadDemo(opts: { db?: Sql; databaseUrl?: string; now?: Dat
   };
   for (const poll of ["d-3 06:00", "d0 06:00"]) await when(at(poll), () => syncCalendars(db, calendarPort, at(poll)));
 
-  // ---- the timer: blocks started and stopped, then confirmed ----
+  // ---- the timer: blocks started and stopped; a stop commits the time ----
   for (const b of demo.timers) {
     const intentId = ids.get(b.intent);
     if (!intentId) throw new Error(`a timer names ${b.intent}, which the set does not have`);
-    const { id } = await when(at(b.start), () => startManualBlock(db, { intentId }, ui, at(b.start)));
+    await when(at(b.start), () => startManualBlock(db, { intentId }, ui, at(b.start)));
     await when(at(b.end), () => stopRunningBlock(db, ui, at(b.end)));
-    await when(at(b.end), () => recategorizeBlock(db, id, intentId, ui, {}, at(b.end)));
   }
 
   // ---- the phone: app use, where it was, texts and calls ----
@@ -286,11 +276,6 @@ export async function loadDemo(opts: { db?: Sql; databaseUrl?: string; now?: Dat
   }
   const ingested = await when(at("d0 16:20"), () => ingest({ device: demo.device, observations: sensed }));
   if (ingested.rejected.length) throw new Error(`the phone's observations were refused: ${JSON.stringify(ingested.rejected.slice(0, 3))}`);
-
-  // ---- one suggestion from the agent, on a phone block ----
-  const [phoneBlock] = await db<{ id: string }[]>`
-    SELECT id FROM time_block WHERE origin = 'auto_activity' AND title LIKE ${`${demo.proposal.app}%`} AND NOT committed ORDER BY t_start DESC LIMIT 1`;
-  if (phoneBlock) await when(at("d0 16:25"), () => proposeTime(db, phoneBlock.id, ids.get(demo.proposal.intent)!, agent("demo-thread-day"), demo.proposal.reason));
 
   // ---- mail headers, through the mail check: the first check starts watching, the second sees what came ----
   const messages: GMessage[] = demo.mail.map((m) => ({
@@ -361,8 +346,6 @@ export async function loadDemo(opts: { db?: Sql; databaseUrl?: string; now?: Dat
       VALUES (${uuidv7()}, ${job.name}, ${reported}, ${reported}, 'ok', ${db.json({ demo: true })})`;
   }
 
-  await when(now, () => recomputeScores(db, now));
-
   const [counts] = await db<Record<string, number>[]>`
     SELECT (SELECT count(*)::int FROM intent WHERE type = 'goal') AS goals,
            (SELECT count(*)::int FROM intent WHERE type = 'task') AS tasks,
@@ -374,8 +357,6 @@ export async function loadDemo(opts: { db?: Sql; databaseUrl?: string; now?: Dat
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  // Scores are computed once, at the end, at the demo clock.
-  process.env.LOR_SYNC_RECOMPUTE = "off";
   try {
     const result = await loadDemo();
     console.log(JSON.stringify({ ok: true, ...result }));

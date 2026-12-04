@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   attributionCoverage,
-  calendarConfirmRate,
   intersectSeconds,
   subtractSpans,
   totalSeconds,
@@ -29,35 +28,10 @@ describe("subtractSpans (calendar remainder fill)", () => {
   });
 });
 
-describe("calendarConfirmRate", () => {
-  it("counts a meeting also covered by manual timer once", () => {
-    // E = 9-10 (1h). C = 9-10 committed calendar + 9:30-10:30 manual.
-    // |C∩E| = 1h, |M\E| = 0.5h manual outside E... manual 9:30-10:30 minus E = 10-10:30 = 0.5h.
-    const { rate } = calendarConfirmRate({
-      committed: [
-        { t: 9 * H, tEnd: 10 * H },
-        { t: 9.5 * H, tEnd: 10.5 * H },
-      ],
-      events: [{ t: 9 * H, tEnd: 10 * H }],
-      manual: [{ t: 9.5 * H, tEnd: 10.5 * H }],
-    });
-    // (1 + 0.5) / (1 + 0.5) = 1
-    expect(rate).toBeCloseTo(1, 9);
-  });
-  it("merge overlapping committed intervals before counting (ms spans)", () => {
+describe("seconds", () => {
+  it("merge overlapping intervals before counting (ms spans)", () => {
     expect(totalSeconds([{ t: 0, tEnd: 10_000 }, { t: 5_000, tEnd: 15_000 }])).toBe(15);
     expect(intersectSeconds([{ t: 0, tEnd: 10_000 }], [{ t: 5_000, tEnd: 20_000 }])).toBe(5);
-  });
-  it("empty day is undefined (display —)", () => {
-    expect(calendarConfirmRate({ committed: [], events: [], manual: [] }).rate).toBeUndefined();
-  });
-  it("manual-only day counts manual in denominator", () => {
-    const { rate } = calendarConfirmRate({
-      committed: [{ t: 9 * H, tEnd: 10 * H }],
-      events: [],
-      manual: [{ t: 9 * H, tEnd: 10 * H }],
-    });
-    expect(rate).toBeCloseTo(1, 9);
   });
 });
 

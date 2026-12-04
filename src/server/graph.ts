@@ -1,20 +1,16 @@
-// Read side of the world model: every intent with its latest score, its
-// parents, and the flags Today and the agent care about.
+// Read side of the world model: every intent with its committed hours this
+// week, its parents, and the flags Today and the agent care about.
 import type { Tx } from "../db/client.js";
-import type { JsonObject } from "../shared/json.js";
 import { type Ymd, localDayBounds, localYmd } from "../shared/localTime.js";
 import { env } from "./env.js";
 import { NotFound } from "./errors.js";
 import { type IntentView, type LinkView, getIntent, listIntents, listLinks, taskOutcome } from "./intents.js";
-import { latestScores } from "./scoring/recompute.js";
+import { weekHours } from "./hours.js";
 import { clockNow } from "./clock.js";
 
 export interface GraphNode extends IntentView {
-  score: number | null;
-  confidence: string | null;
-  /** Goals: hours in the last 7 days against the weekly target. */
-  week_hours: number | null;
-  starving: boolean;
+  /** Hours committed to it, and to everything that counts toward it, in the last 7 local days. */
+  week_hours: number;
   overdue: boolean;
   /** The due date as a local calendar date, for display and editing. */
   due_local: string | null;
@@ -31,25 +27,22 @@ export interface Graph {
 }
 
 export async function getGraph(db: Tx, now = clockNow()): Promise<Graph> {
-  const [intents, links, scores] = await Promise.all([listIntents(db), listLinks(db), latestScores(db)]);
+  const [intents, links, hours] = await Promise.all([listIntents(db), listLinks(db), weekHours(db, now)]);
   const byId = new Map(intents.map((i) => [i.id, i]));
-  const scoreBy = new Map(scores.map((s) => [s.intent_id, s]));
   const nodes = intents
     .filter((i) => !i.system)
     .map((i): GraphNode => {
-      const s = scoreBy.get(i.id);
-      const terms = (s?.parts.terms ?? {}) as JsonObject;
-      const week = (terms.last_7_days ?? null) as { hours?: number; starving?: boolean } | null;
+      // A project's tasks: the tasks that count toward it and are not archived.
+      const tasks = i.type === "project"
+        ? links.filter((l) => l.to_id === i.id && l.kind === "measures" && byId.get(l.from_id)?.type === "task").map((l) => byId.get(l.from_id)!)
+        : [];
       return {
         ...i,
-        score: s?.score ?? null,
-        confidence: typeof s?.parts.confidence === "string" ? s.parts.confidence : null,
-        week_hours: typeof week?.hours === "number" ? week.hours : null,
-        starving: i.type === "goal" && i.status === "active" && week?.starving === true,
+        week_hours: hours.get(i.id) ?? 0,
         overdue: i.due_at !== null && new Date(i.due_at).getTime() < now.getTime() && i.status !== "done",
         due_local: i.due_at ? localYmd(env.LOR_TZ, new Date(i.due_at)) : null,
-        tasks_done: typeof terms.tasks_done === "number" ? terms.tasks_done : 0,
-        tasks_total: typeof terms.tasks_total === "number" ? terms.tasks_total : 0,
+        tasks_done: tasks.filter((t) => t.status === "done").length,
+        tasks_total: tasks.length,
         parents: links
           .filter((l) => l.from_id === i.id && byId.has(l.to_id))
           .map((l) => ({ link_id: l.id, id: l.to_id, title: byId.get(l.to_id)!.title, kind: l.kind, via: l.via })),
@@ -73,13 +66,12 @@ export interface TaskRow {
   flagged: boolean;
   /** Made by the agent. */
   agent: boolean;
-  google: boolean;
 }
 
 export function taskRow(n: GraphNode): TaskRow {
   return {
     id: n.id, title: n.title, due: n.due_local, overdue: n.overdue, waiting_on: n.status === "waiting" ? (n.waiting_on ?? "someone") : null,
-    parent: n.parents[0]?.title ?? null, flagged: n.flagged_at !== null, agent: n.via === "agent", google: n.google_task_id !== null,
+    parent: n.parents[0]?.title ?? null, flagged: n.flagged_at !== null, agent: n.via === "agent",
   };
 }
 
@@ -100,10 +92,9 @@ export async function doneTodayTasks(db: Tx, nodes: GraphNode[], date: Ymd): Pro
   return nodes.filter((n) => n.type === "task" && n.status === "done" && done.has(n.id)).map(taskRow);
 }
 
-const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
-
-export function starvingLine(n: GraphNode): string {
-  return `${n.title}: ${n.week_hours ?? 0}h of ${n.weekly_hour_target}h in the last 7 days (id ${n.id})`;
+/** Hours this week as a fact, against the target when there is one. Nothing says how the owner should feel about it. */
+export function weekLine(n: GraphNode): string {
+  return n.weekly_hour_target ? `${n.week_hours}/${n.weekly_hour_target}h this week` : `${n.week_hours}h this week`;
 }
 
 export function taskLine(n: GraphNode): string {
@@ -124,12 +115,11 @@ export function renderGraph(nodes: GraphNode[]): string {
     for (const n of rows) out.push(`- ${line(n)}`);
     out.push("");
   };
-  section("Goals", "goal", (n) =>
-    `${n.title} — ${pct(n.score)}${n.weekly_hour_target ? `, ${n.week_hours ?? 0}/${n.weekly_hour_target}h this week` : ""}${n.starving ? " **starving**" : ""} (id ${n.id})`);
+  section("Goals", "goal", (n) => `${n.title} — ${weekLine(n)} (id ${n.id})`);
   section("Projects", "project", (n) =>
-    `${n.title} — ${pct(n.score)}${n.tasks_total ? `, ${n.tasks_done}/${n.tasks_total} tasks done` : ""}${n.parents.length ? ` · for ${n.parents.map((p) => p.title).join(", ")}` : ""} (id ${n.id})`);
-  section("Habits", "habit", (n) => `${n.title} — ${pct(n.score)} (id ${n.id})`);
-  section("Metrics", "metric", (n) => `${n.title} — ${pct(n.score)} (id ${n.id})`);
+    `${n.title} — ${weekLine(n)}${n.tasks_total ? `, ${n.tasks_done}/${n.tasks_total} tasks done` : ""}${n.parents.length ? ` · for ${n.parents.map((p) => p.title).join(", ")}` : ""} (id ${n.id})`);
+  section("Habits", "habit", (n) => `${n.title} (id ${n.id})`);
+  section("Metrics", "metric", (n) => `${n.title} (id ${n.id})`);
   section("Tasks", "task", taskLine);
   return out.join("\n") || "Nothing in the graph yet.\n";
 }
@@ -138,8 +128,6 @@ export interface IntentDetail {
   intent: IntentView;
   parents: { id: string; title: string; type: string; kind: string }[];
   children: { id: string; title: string; type: string; kind: string; status: string }[];
-  score: number | null;
-  parts: JsonObject | null;
   /** Slug of the page about this intent, if one exists. */
   page: string | null;
   /** For a finished task: what was recorded when it was closed. */
@@ -153,15 +141,11 @@ export async function getIntentDetail(db: Tx, id: string): Promise<IntentDetail>
   const children = await db<{ id: string; title: string; type: string; kind: string; status: string }[]>`
     SELECT i.id, i.title, i.type, l.kind, i.status FROM intent_link l JOIN intent i ON i.id = l.from_id
     WHERE l.to_id = ${id} AND i.status <> 'archived' ORDER BY i.type, lower(i.title)`;
-  const score = await db<{ score: number | null; parts: JsonObject }[]>`
-    SELECT score, parts FROM score_snapshot WHERE intent_id = ${id} ORDER BY as_of DESC LIMIT 1`;
   const page = await db<{ slug: string }[]>`SELECT slug FROM page WHERE intent_id = ${id}`;
   return {
     intent,
     parents: parents.map((p) => ({ ...p })),
     children: children.map((c) => ({ ...c })),
-    score: score[0]?.score ?? null,
-    parts: score[0]?.parts ?? null,
     page: page[0]?.slug ?? null,
     outcome: intent.type === "task" ? await taskOutcome(db, id) : null,
   };

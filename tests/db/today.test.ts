@@ -1,10 +1,11 @@
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { handleApi } from "../../src/server/api/v1.js";
-import { confirmDay, startManualBlock, stopRunningBlock } from "../../src/server/attribution/blocks.js";
+import { recategorizeBlock, startManualBlock, stopRunningBlock, uncommitBlock } from "../../src/server/attribution/blocks.js";
 import { lockBlocks, syncCalendarFill } from "../../src/server/attribution/fill.js";
+import { systemIntentId } from "../../src/db/seed.js";
 import { createIntent } from "../../src/server/intents.js";
-import { getToday, renderToday, trailingConfirmRate } from "../../src/server/today.js";
+import { getToday, renderToday } from "../../src/server/today.js";
 import { dbDescribe } from "./helpers.js";
 
 const ui = { via: "ui" as const };
@@ -25,7 +26,7 @@ const api = (method: string, path: string, body?: unknown) =>
   }));
 
 dbDescribe("the Today view", () => {
-  it("shows planned and actual, what is left of the day, free stretches, and the confirm rate so far", async () => {
+  it("shows planned and actual, what is left of the day and free stretches, and counts a block once it is labelled", async () => {
     await event("standup", 9, 10);
     await event("review", 14, 15);
     await event("focus", 10, 12, { event_type: "focusTime" });
@@ -35,108 +36,74 @@ dbDescribe("the Today view", () => {
     let t = await getToday(sql, "2026-10-14", noon);
     expect(t.is_today).toBe(true);
     expect(t.planned.map((e) => [e.title, e.fills])).toEqual([["standup", true], ["focus", false], ["review", true]]);
-    expect(t.actual.map((b) => [b.title, b.committed, b.proposal !== null])).toEqual([["standup", false, true], ["review", false, true]]);
-    expect(t.to_confirm).toBe(1); // only the meeting that has ended
+    expect(t.actual.map((b) => [b.title, b.intent, b.committed])).toEqual([["standup", "Meetings", false], ["review", "Meetings", false]]);
+    expect(renderToday(t)).toContain("[calendar] Meetings — standup (not counted; block ");
     expect(t.remaining_s).toBe(10 * 3600);
     expect(t.gaps.map((g) => g.minutes)).toEqual([120, 420]); // 12–14, then 15–22
-    expect(t.confirm_rate).toBe(0);
 
-    await confirmDay(sql, { date: "2026-10-14", all: true }, ui, noon);
+    await recategorizeBlock(sql, t.actual[0]!.id, await systemIntentId(sql, "Meetings"), ui, {}, noon);
     t = await getToday(sql, "2026-10-14", noon);
-    expect(t.confirm_rate).toBe(1);
-    expect(t.to_confirm).toBe(0);
     expect(t.actual[0]).toMatchObject({ committed: true, committed_via: "ui", intent: "Meetings" });
-    expect(renderToday(t)).toContain("[calendar] Meetings — standup (confirmed; block ");
+    expect(renderToday(t)).toContain("[calendar] Meetings — standup (counted; block ");
   });
 
-  it("a block that runs past midnight is confirmed with the day it started", async () => {
-    await startManualBlock(sql, {}, ui, at(23, 30));
+  it("a stopped timer is counted and drawn on both days it touches; uncommitted, it says so", async () => {
+    const { id } = await startManualBlock(sql, {}, ui, at(23, 30));
     await stopRunningBlock(sql, ui, at(0, 30, 15));
-    expect((await getToday(sql, "2026-10-14", at(12, 0, 15))).to_confirm).toBe(1);
-    const next = await getToday(sql, "2026-10-15", at(12, 0, 15));
-    expect(next.actual).toHaveLength(1); // drawn on both days
-    expect(next.to_confirm).toBe(0); // confirmed on one
-    expect(await confirmDay(sql, { date: "2026-10-14", all: true }, ui, at(12, 0, 15))).toEqual({ accepted: 1, rejected: 0 });
+    const first = await getToday(sql, "2026-10-14", at(12, 0, 15));
+    expect(first.actual).toMatchObject([{ id, committed: true, committed_via: "ui", intent: "Uncategorized" }]);
+    expect((await getToday(sql, "2026-10-15", at(12, 0, 15))).actual).toHaveLength(1);
+    await uncommitBlock(sql, id, at(12, 0, 15));
+    const after = await getToday(sql, "2026-10-14", at(12, 0, 15));
+    expect(after.actual).toMatchObject([{ id, committed: false, committed_via: null, intent: "Uncategorized" }]);
+    expect(renderToday(after)).toContain("(not counted; block ");
   });
 
-  it("a confirmed block whose event later moved carries a mismatch", async () => {
+  it("a committed block whose event later moved carries a mismatch", async () => {
     await event("review", 9, 10);
     await fill();
-    await confirmDay(sql, { date: "2026-10-14", all: true }, ui, at(12));
+    const [b] = (await getToday(sql, "2026-10-14", at(12))).actual;
+    await recategorizeBlock(sql, b!.id, await systemIntentId(sql, "Meetings"), ui, {}, at(12));
     await sql`UPDATE google_event SET t_start = ${at(15)}, t_end = ${at(16)} WHERE event_id = 'review'`;
     const t = await getToday(sql, "2026-10-14", at(13));
     expect(t.actual.find((b) => b.committed)!.mismatch).toBe("the event moved");
   });
 
-  it("manual time outside meetings counts toward the confirm rate, and the trailing rate covers the last seven days", async () => {
-    const deep = await createIntent(sql, { type: "project", title: "Deep work" }, ui);
-    await event("m", 9, 10, {}, 13);
-    await fill(13);
-    await startManualBlock(sql, { intentId: deep.id }, ui, at(10, 0, 13));
-    await stopRunningBlock(sql, ui, at(11, 0, 13));
-    // Yesterday: one hour of meeting unconfirmed, one hour of timer unconfirmed.
-    expect(await trailingConfirmRate(sql, at(12))).toBe(0);
-    await confirmDay(sql, { date: "2026-10-13", all: true }, ui, at(12));
-    expect(await trailingConfirmRate(sql, at(12))).toBe(1);
-    expect(await trailingConfirmRate(sql, at(12, 0, 25))).toBeNull(); // nothing in that week
-  });
 });
 
 dbDescribe("time over the API", () => {
-  it("timer, propose, confirm, and the day as markdown", async () => {
+  it("timer and recategorize, the day as markdown, and no confirm or propose endpoints", async () => {
     const deep = await createIntent(sql, { type: "project", title: "Deep work" }, ui);
     expect((await api("POST", "/timer/start", { intent_id: deep.id, title: "spec", thread: "t-1" })).status).toBe(200);
     // Backdate the start so the block is long enough to keep.
     await sql`UPDATE time_block SET t_start = now() - interval '30 minutes' WHERE t_end IS NULL`;
     const stopped = (await (await api("POST", "/timer/stop", { thread: "t-1" })).json()) as { id: string };
-    const other = await createIntent(sql, { type: "project", title: "Admin" }, ui);
-    const proposed = await api("POST", "/proposals", { block_id: stopped.id, intent_id: other.id, reason: "you were in the bank's site", thread: "t-1" });
-    expect(proposed.status).toBe(200);
+    const counted = async () => sql<{ via: string; source_ref: string; intent: string }[]>`
+      SELECT c.via, c.source_ref, i.title AS intent FROM commitment c JOIN intent i ON i.id = c.intent_id`;
+    // The stop counted the time, as the agent's write in that thread.
+    expect(await counted()).toEqual([{ via: "agent", source_ref: "t-1", intent: "Deep work" }]);
 
     // The block belongs to the local day it started on, which near midnight is not today.
     const started = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(Date.now() - 30 * 60_000));
-    const day = (await (await api("GET", `/day?date=${started}`)).json()) as { markdown: string; to_confirm: number };
-    expect(day.to_confirm).toBe(1);
-    expect(day.markdown).toContain("suggested by agent, proposal ");
+    const day = (await (await api("GET", `/day?date=${started}`)).json()) as { markdown: string };
+    expect(day.markdown).toContain("Deep work — spec (counted, by agent; block ");
 
-    const confirmed = (await (await api("POST", "/confirm", { date: started, all: true, thread: "t-1" })).json()) as { accepted: number };
-    expect(confirmed.accepted).toBe(1);
-    const [c] = await sql<{ via: string; source_ref: string; intent: string }[]>`
-      SELECT c.via, c.source_ref, i.title AS intent FROM commitment c JOIN intent i ON i.id = c.intent_id`;
-    expect(c).toEqual({ via: "agent", source_ref: "t-1", intent: "Admin" });
+    const other = await createIntent(sql, { type: "project", title: "Admin" }, ui);
+    expect((await api("POST", `/blocks/${stopped.id}/recategorize`, { intent_id: other.id, thread: "t-2" })).status).toBe(200);
+    expect(await counted()).toEqual([{ via: "agent", source_ref: "t-2", intent: "Admin" }]);
 
     expect((await api("POST", "/timer/start", { thread: "" })).status).toBe(400);
-    expect((await api("POST", `/blocks/${stopped.id}/recategorize`, { intent_id: deep.id, thread: "t-1" })).status).toBe(200);
+    expect((await api("POST", "/confirm", { date: started, all: true, thread: "t-1" })).status).toBe(404);
+    expect((await api("POST", "/proposals", { block_id: stopped.id, intent_id: deep.id, thread: "t-1" })).status).toBe(404);
   });
 
-  it("the first free stretch goes to the heaviest goal behind on its hours, the rest to tasks", async () => {
-    const snapshot = async (id: string, asOf: string, starving: boolean, adequacy: number) =>
-      sql`INSERT INTO score_snapshot ${sql({ intent_id: id, as_of: asOf, score: adequacy, parts: sql.json({ terms: { last_7_days: { starving, adequacy } } }) })}`;
+  it("free stretches go to open tasks; a goal short of its hours is never put in one", async () => {
     await event("review", 14, 15);
     await createIntent(sql, { type: "task", title: "Renew the passport" }, ui);
-    const light = await createIntent(sql, { type: "goal", title: "Read more" }, ui);
-    const heavy = await createIntent(sql, { type: "goal", title: "Ship Life on Rails" }, ui);
-    const heavier = await createIntent(sql, { type: "goal", title: "Run twice a week" }, ui);
-    const paused = await createIntent(sql, { type: "goal", title: "Learn Italian" }, ui);
-    await sql`UPDATE intent SET weight = 2 WHERE id = ${light.id}`;
-    await sql`UPDATE intent SET weight = 3 WHERE id IN ${sql([heavy.id, heavier.id])}`;
-    await sql`UPDATE intent SET weight = 5, status = 'paused' WHERE id = ${paused.id}`;
-    await snapshot(light.id, "2026-10-13", true, 0.1);
-    await snapshot(heavy.id, "2026-10-13", true, 0.2);
-    // Equal weight: the less adequate goal comes first, judged by its latest snapshot only.
-    await snapshot(heavier.id, "2026-10-12", true, 0.1);
-    await snapshot(heavier.id, "2026-10-13", true, 0.3);
-    await snapshot(paused.id, "2026-10-13", true, 0);
+    await createIntent(sql, { type: "goal", title: "Ship Life on Rails", weight: 3, weeklyHourTarget: 10 }, ui);
     await fill();
-
-    let t = await getToday(sql, "2026-10-14", at(12));
-    expect(t.gaps.map((g) => [g.minutes, g.fits, g.behind])).toEqual([[120, "Ship Life on Rails", true], [420, "Renew the passport", false]]);
-
-    // A day with no goal starving: the first stretch gets the task.
-    await sql`DELETE FROM score_snapshot`;
-    await snapshot(heavy.id, "2026-10-13", false, 0.9);
-    t = await getToday(sql, "2026-10-14", at(12));
-    expect(t.gaps.map((g) => [g.minutes, g.fits, g.behind])).toEqual([[120, "Renew the passport", false], [420, null, false]]);
+    const t = await getToday(sql, "2026-10-14", at(12));
+    expect(t.gaps.map((g) => [g.minutes, g.fits])).toEqual([[120, "Renew the passport"], [420, null]]);
   });
 
   it("a free stretch finds a task that fits even behind many that do not", async () => {
