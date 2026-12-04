@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-00gq
 title: 'Phase 1c: Prune Google Tasks sync, Proposal->Confirm ceremony, decay scoring, and Plaid Money'
-status: in_review
+status: changes_requested
 mission: lor-5soc
 labels:
 - reset
