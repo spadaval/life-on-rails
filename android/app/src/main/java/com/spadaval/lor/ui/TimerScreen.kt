@@ -35,7 +35,7 @@ fun TimerScreen() {
     fun act(block: (LorClient) -> JSONObject) {
         scope.launch {
             busy = true
-            val result = withContext(Dispatchers.IO) { runCatching { timerReply(block(LorClient(prefs.serverUrl))) } }
+            val result = withContext(Dispatchers.IO) { runCatching { timerReply(block(LorClient(prefs.serverSettings))) } }
             result.onSuccess { state = it; error = null }.onFailure { error = "Cannot reach LoR: ${it.message}" }
             busy = false
         }

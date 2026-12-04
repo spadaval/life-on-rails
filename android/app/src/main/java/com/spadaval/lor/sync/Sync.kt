@@ -70,7 +70,7 @@ object Sync {
         from(Sensor.LOCATION, { location.foregroundPermitted() }) { location.collect(now) }
 
         var uploaded = 0
-        val client = LorClient(prefs.serverUrl)
+        val client = LorClient(prefs.serverSettings)
         try {
             while (true) {
                 val batch = queue.take(BATCH)

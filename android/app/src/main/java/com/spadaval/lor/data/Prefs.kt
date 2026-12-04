@@ -1,5 +1,6 @@
 package com.spadaval.lor.data
 
+import com.spadaval.lor.net.ServerSettings
 import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
@@ -8,9 +9,26 @@ import androidx.core.content.edit
 class Prefs(context: Context) {
     private val p = context.getSharedPreferences("lor", Context.MODE_PRIVATE)
 
-    var serverUrl: String
-        get() = p.getString("server_url", null) ?: DEFAULT_SERVER
-        set(value) = p.edit { putString("server_url", value.trim().trimEnd('/')) }
+    val serverUrl: String get() = p.getString("server_url", null) ?: DEFAULT_SERVER
+
+    var serverSettings: ServerSettings
+        get() {
+            val saved = p.all
+            return ServerSettings(
+                saved["server_url"] as? String ?: DEFAULT_SERVER,
+                saved["cfAccessClientId"] as? String ?: "",
+                saved["cfAccessClientSecret"] as? String ?: "",
+                saved["whatsappBackupUrl"] as? String ?: "",
+                saved["whatsappBackupToken"] as? String ?: "",
+            )
+        }
+        set(value) = p.edit {
+            putString("server_url", value.baseUrl)
+            putString("cfAccessClientId", value.cfAccessClientId)
+            putString("cfAccessClientSecret", value.cfAccessClientSecret)
+            putString("whatsappBackupUrl", value.whatsappBackupUrl)
+            putString("whatsappBackupToken", value.whatsappBackupToken)
+        }
 
     var deviceName: String
         get() = p.getString("device_name", null) ?: defaultDeviceName()

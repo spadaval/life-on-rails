@@ -34,7 +34,7 @@ class TimerTileService : TileService() {
     }
 
     private suspend fun call(block: (LorClient) -> JSONObject): Result<JSONObject> = withContext(Dispatchers.IO) {
-        runCatching { block(LorClient(Prefs(this@TimerTileService).serverUrl)) }
+        runCatching { block(LorClient(Prefs(this@TimerTileService).serverSettings)) }
     }
 
     private fun render(result: Result<JSONObject>) {

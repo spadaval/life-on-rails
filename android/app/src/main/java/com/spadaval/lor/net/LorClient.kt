@@ -9,8 +9,9 @@ import java.net.URL
 import java.net.URLEncoder
 
 /** The server's /device endpoints. Blocking: call from Dispatchers.IO. */
-class LorClient(baseUrl: String) {
-    private val base = baseUrl.trimEnd('/')
+class LorClient(private val settings: ServerSettings, private val openDevice: (URL) -> HttpURLConnection = {
+    it.openConnection() as HttpURLConnection
+}) {
 
     fun state(device: String): JSONObject = request("GET", "/device/state?device=${URLEncoder.encode(device, "UTF-8")}")
 
@@ -40,29 +41,17 @@ class LorClient(baseUrl: String) {
         return request("POST", "/device/ingest", JSONObject().put("device", device).put("observations", array), readTimeoutMs = 120_000)
     }
 
-    /** Streams a file to the server as the request body; for the WhatsApp backup, which can be hundreds of MB. */
-    fun uploadWhatsappBackup(device: String, file: File): JSONObject {
-        val conn = URL("$base/device/whatsapp-backup?device=${URLEncoder.encode(device, "UTF-8")}").openConnection() as HttpURLConnection
-        try {
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 600_000
-            conn.doOutput = true
-            conn.setFixedLengthStreamingMode(file.length())
-            conn.setRequestProperty("content-type", "application/octet-stream")
-            file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it, 1 shl 16) } }
-            val code = conn.responseCode
-            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("$code: ${text.take(200)}")
-            return JSONObject(text)
-        } finally {
-            conn.disconnect()
-        }
-    }
+    fun uploadWhatsappBackup(device: String, file: File, wifi: BackupWifi): JSONObject =
+        uploadBackup(settings, device, file, wifi)
 
     private fun request(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 20_000): JSONObject {
-        val conn = URL(base + path).openConnection() as HttpURLConnection
+        val conn = openDevice(settings.deviceUrl(path))
         try {
+            conn.instanceFollowRedirects = false
+            if (settings.cfAccessClientId.isNotEmpty()) {
+                conn.setRequestProperty("CF-Access-Client-Id", settings.cfAccessClientId)
+                conn.setRequestProperty("CF-Access-Client-Secret", settings.cfAccessClientSecret)
+            }
             conn.requestMethod = method
             conn.connectTimeout = 15_000
             conn.readTimeout = readTimeoutMs
@@ -85,17 +74,13 @@ class LorClient(baseUrl: String) {
         /** A reply that refused, as the exception's message: its code and the server's own message (`{"error": {"message": …}}`) when it sent one. */
         fun refusal(code: Int, text: String): String {
             val message = runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrNull()
-                ?: if (code == 403) "the server did not recognise you: is Tailscale on?" else text.take(200)
+                ?: if (code in setOf(401, 403)) "check the LoR address and access credentials" else text.take(200)
             return "$code: $message"
         }
 
-        /**
-         * Why a call to LoR failed, in plain words (launcher polish 3.3): no answer at all is most
-         * often Tailscale being off; an answer that refused says what the server said.
-         */
         fun describe(e: Throwable): String = when (e) {
             is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException,
-            is java.net.SocketTimeoutException -> "LoR didn't answer. Is Tailscale on?"
+            is java.net.SocketTimeoutException -> "LoR didn't answer. Check the connection and LoR address."
             else -> (e.message ?: e.javaClass.simpleName).let { if (it.endsWith(".") || it.endsWith("?")) it else "$it." }
         }
     }

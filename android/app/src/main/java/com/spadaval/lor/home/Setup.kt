@@ -60,7 +60,7 @@ internal fun SetupCard(modifier: Modifier = Modifier) {
         if (checks == 0) return@LaunchedEffect
         lor = LorReach.Checking
         lor = try {
-            val url = prefs.serverUrl
+            val url = prefs.serverSettings
             val device = prefs.deviceName
             withContext(Dispatchers.IO) { LorClient(url).home(device) }
             LorReach.Reached

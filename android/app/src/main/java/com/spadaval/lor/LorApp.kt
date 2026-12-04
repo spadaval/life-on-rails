@@ -2,6 +2,9 @@ package com.spadaval.lor
 
 import android.app.Activity
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -49,9 +52,9 @@ class LorApp : Application() {
         val prefs = Prefs(this)
         LorReads(
             scope,
-            fetchHome = { withContext(Dispatchers.IO) { LorClient(prefs.serverUrl).home(prefs.deviceName) } },
-            fetchTasks = { withContext(Dispatchers.IO) { LorClient(prefs.serverUrl).tasks() } },
-            fetchPeople = { withContext(Dispatchers.IO) { LorClient(prefs.serverUrl).people() } },
+            fetchHome = { withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).home(prefs.deviceName) } },
+            fetchTasks = { withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).tasks() } },
+            fetchPeople = { withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).people() } },
             describe = { LorClient.describe(it) },
             clock = SystemClock::elapsedRealtime,
             log = { Log.i("LorReads", it) },
@@ -64,8 +67,8 @@ class LorApp : Application() {
         LorWrites(
             scope,
             reads,
-            send = { id, action -> withContext(Dispatchers.IO) { LorClient(prefs.serverUrl).task(id, action, prefs.deviceName) } },
-            sendTimer = { action, intentId -> withContext(Dispatchers.IO) { DeviceState.parse(LorClient(prefs.serverUrl).timer(action, prefs.deviceName, intentId)) } },
+            send = { id, action -> withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).task(id, action, prefs.deviceName) } },
+            sendTimer = { action, intentId -> withContext(Dispatchers.IO) { DeviceState.parse(LorClient(prefs.serverSettings).timer(action, prefs.deviceName, intentId)) } },
             describe = { LorClient.describe(it) },
             log = { Log.i("LorWrites", it) },
         )
@@ -99,6 +102,24 @@ class LorApp : Application() {
     private fun startServices() {
         SyncWorker.schedule(this)
         LiveUpdates.start(this)
+        val handler = Handler(Looper.getMainLooper())
+        val recovered = Runnable {
+            SyncWorker.onNetworkRecovery(this)
+            reads.refresh()
+            T3Connection.get(this).onNetworkRecovery()
+        }
+        val recovery = NetworkRecovery<Network>(
+            cancel = { handler.removeCallbacks(recovered) },
+            schedule = { handler.postDelayed(recovered, 750L) },
+        )
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = recovery.available(network)
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
+                    recovery.capabilities(network, caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                override fun onLost(network: Network) = recovery.lost(network)
+            }, handler,
+        )
     }
 }
 
