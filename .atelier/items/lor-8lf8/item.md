@@ -14,6 +14,7 @@ blocked_by:
 - lor-j3py
 implementers:
 - thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3Ac2d9b3e9-dc73-4a5d-8f62-05eae1be6084
+- mcp:launch:783e96e0438d0eab5d2f8dd6a76a619d0699c7dd5d338c2c4d969e81375e5623
 ready: null
 trivial: null
 caused_by: null
