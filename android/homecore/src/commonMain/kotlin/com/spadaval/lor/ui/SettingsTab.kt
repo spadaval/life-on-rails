@@ -130,9 +130,9 @@ fun T3PairingFields(
     OutlinedTextField(token, tokenChanged, label = { Text("Pairing token or link") }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = pair, enabled = !busy && token.isNotBlank()) { Text("Pair") }
-        OutlinedButton(onClick = scan, enabled = !busy) { Text("Scan QR") }
-        if (paired) OutlinedButton(onClick = forget, enabled = !busy) { Text("Forget") }
+        Button(shape = androidx.compose.ui.graphics.RectangleShape, onClick = pair, enabled = !busy && token.isNotBlank()) { Text("Pair") }
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = scan, enabled = !busy) { Text("Scan QR") }
+        if (paired) OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = forget, enabled = !busy) { Text("Forget") }
     }
     Text(if (busy) "Pairing…" else message ?: if (paired) "Paired." else "Not paired.", style = Type.bodySmall)
 }
