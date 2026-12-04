@@ -54,7 +54,7 @@ const isApiPath = (pathname: string) => {
 };
 
 /** What a Service Token may reach: the phone's endpoints, and nothing of the web UI. */
-export const isDevicePath = (pathname: string) => pathname.startsWith("/device/") || pathname === "/ingest" || pathname.startsWith("/ingest/");
+export const isDevicePath = (pathname: string) => pathname.startsWith("/device/") || pathname === "/ingest";
 
 // ---------------------------------------------------------------------------
 // Tailscale Serve
@@ -97,6 +97,8 @@ export type AccessConfig = {
 
 /** The least time between two key fetches, so a stream of unknown `kid`s cannot make LoR hammer Cloudflare. */
 export const JWKS_MIN_REFRESH_MS = 10_000;
+/** How long a fetched JWKS stays trusted before a refresh is required (even for known `kid`s). */
+export const JWKS_MAX_AGE_MS = 3_600_000;
 /** How far ahead of our clock a token's `nbf` may be. */
 const NBF_LEEWAY_S = 60;
 
@@ -143,6 +145,7 @@ export function accessVerifier(config: AccessConfig): { verify: (token: string) 
 
   let keys = new Map<string, KeyObject>();
   let fetchedAt = -Infinity;
+  let succeededAt = -Infinity;
   let inFlight: Promise<void> | null = null;
 
   const refresh = (): Promise<void> => {
@@ -159,8 +162,9 @@ export function accessVerifier(config: AccessConfig): { verify: (token: string) 
           }
         }
         keys = fresh;
+        succeededAt = now();
       } catch {
-        // Keep what we hold: a token signed by a key we already have still verifies.
+        // Keep what we hold until JWKS_MAX_AGE_MS expires; once expired, keyFor fails closed.
       } finally {
         fetchedAt = now();
         inFlight = null;
@@ -170,9 +174,11 @@ export function accessVerifier(config: AccessConfig): { verify: (token: string) 
   };
 
   const keyFor = async (kid: string): Promise<KeyObject | null> => {
-    const held = keys.get(kid);
+    const expired = now() - succeededAt >= JWKS_MAX_AGE_MS;
+    const held = !expired ? keys.get(kid) : undefined;
     if (held) return held;
     if (inFlight || now() - fetchedAt >= JWKS_MIN_REFRESH_MS) await refresh();
+    if (now() - succeededAt >= JWKS_MAX_AGE_MS) return null;
     return keys.get(kid) ?? null;
   };
 
@@ -257,6 +263,20 @@ export function cloudflareGate(opts: { verify: (token: string) => Promise<Access
 export const LAN_TOKEN_MIN = 32;
 /** How far the upload's `X-Lor-Backup-Ts` may be from our clock, in seconds. */
 export const LAN_TS_WINDOW_S = 300;
+
+const WILDCARD_BINDS = new Set(["0.0.0.0", "::", "[::]", "::0", "[::0]", "0:0:0:0:0:0:0:0", "[0:0:0:0:0:0:0:0]", "*"]);
+
+/**
+ * Refuses wildcard bind addresses for LOR_LAN_BACKUP_BIND so the backup
+ * listener cannot accidentally bind Tailscale or every interface on the box.
+ */
+export function assertLanBind(bind: string): string {
+  const b = bind.trim().toLowerCase();
+  if (!b || WILDCARD_BINDS.has(b)) {
+    throw new Error(`LOR_LAN_BACKUP_BIND must be an explicit home LAN interface address (not wildcard ${JSON.stringify(bind)})`);
+  }
+  return bind.trim();
+}
 
 const hmacHex = (token: string, message: string) => createHmac("sha256", token).update(message, "utf8").digest("hex");
 

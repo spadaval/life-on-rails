@@ -9,11 +9,13 @@ import { request as httpRequest } from "node:http";
 import { serve } from "srvx";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  JWKS_MAX_AGE_MS,
   JWKS_MIN_REFRESH_MS,
   LAN_TS_WINDOW_S,
   accessCertsUrl,
   accessIdentity,
   accessVerifier,
+  assertLanBind,
   canonicalPath,
   cloudflareGate,
   isBackupPath,
@@ -144,7 +146,7 @@ describe("accessVerifier", () => {
     expect(state.fetches).toBe(2);
   });
 
-  it("refuses everything when the keys cannot be fetched, and keeps the keys it has when a refresh fails", async () => {
+  it("refuses everything when the keys cannot be fetched, and keeps unexpired keys when a refresh fails", async () => {
     const down = verifier();
     down.state.fail = true;
     expect(await down.verify(ownerJwt())).toBeNull();
@@ -155,6 +157,25 @@ describe("accessVerifier", () => {
     state.now += JWKS_MIN_REFRESH_MS;
     expect(await verify(ownerJwt({}, K2))).toBeNull();
     expect(await verify(ownerJwt())).not.toBeNull();
+  });
+
+  it("refreshes cached keys after JWKS_MAX_AGE_MS, rejects withdrawn keys, and fails closed if refresh fails", async () => {
+    const { verify, state } = verifier([K1]);
+    expect(await verify(ownerJwt({ exp: state.now / 1000 + 86400 }))).not.toBeNull();
+    expect(state.fetches).toBe(1);
+
+    // Withdraw K1 on Cloudflare without ever presenting an unknown kid.
+    state.keys = [K2];
+    state.now += JWKS_MAX_AGE_MS;
+    expect(await verify(ownerJwt({ exp: state.now / 1000 + 86400 }))).toBeNull();
+    expect(state.fetches).toBe(2);
+
+    // K2 now verifies; if Cloudflare then fails after another JWKS_MAX_AGE_MS, fail closed.
+    expect(await verify(ownerJwt({ exp: state.now / 1000 + 86400 }, K2))).not.toBeNull();
+    state.fail = true;
+    state.now += JWKS_MAX_AGE_MS;
+    expect(await verify(ownerJwt({ exp: state.now / 1000 + 86400 }, K2))).toBeNull();
+    expect(state.fetches).toBe(3);
   });
 
   it("will not be built for a team name that is not one DNS label", () => {
@@ -209,11 +230,19 @@ describe("paths", () => {
     expect(canonicalPath("/%")).toBeNull();
   });
 
-  it("counts only /device/ and /ingest as the phone's", () => {
-    for (const p of ["/device/state", "/device/ingest", "/device/timer", "/ingest", "/ingest/x"]) expect(isDevicePath(p), p).toBe(true);
-    for (const p of ["/", "/tasks", "/lab/", "/device", "/devices/x", "/Device/state", "/ingestion", "/_serverFn/x", "/health", "/x/device/state"]) {
+  it("counts only /device/* and exact /ingest as the phone's", () => {
+    for (const p of ["/device/state", "/device/ingest", "/device/timer", "/ingest"]) expect(isDevicePath(p), p).toBe(true);
+    for (const p of ["/", "/tasks", "/lab/", "/device", "/devices/x", "/Device/state", "/ingest/x", "/ingest/", "/ingestion", "/_serverFn/x", "/health", "/x/device/state"]) {
       expect(isDevicePath(p), p).toBe(false);
     }
+  });
+
+  it("refuses wildcard bind addresses for LOR_LAN_BACKUP_BIND", () => {
+    for (const bad of ["", "0.0.0.0", "::", "[::]", "::0", "0:0:0:0:0:0:0:0", "*"]) {
+      expect(() => assertLanBind(bad), bad).toThrow(/LOR_LAN_BACKUP_BIND/);
+    }
+    expect(assertLanBind("192.168.1.50")).toBe("192.168.1.50");
+    expect(assertLanBind("127.0.0.1")).toBe("127.0.0.1");
   });
 });
 
@@ -301,11 +330,13 @@ describe("the Cloudflare Tunnel listener (:3851)", () => {
     for (const p of DEVICE_POST) expect((await through(gate, p, cf(serviceJwt()), "POST")).status, p).toBe(APP);
   });
 
-  it("refuses the Service Token on the web UI and /lab/ with 403", async () => {
-    for (const p of [...UI, ...LAB, "/device", "/Device/state", "/devices", "/device/../tasks", "/device/%2e%2e/tasks"]) {
+  it("refuses the Service Token on the web UI, /lab/, and /ingest/* descendants with 403 before downstream runs", async () => {
+    const before = seen.length;
+    for (const p of [...UI, ...LAB, "/device", "/Device/state", "/devices", "/device/../tasks", "/device/%2e%2e/tasks", "/ingest/x", "/ingest/"]) {
       expect((await through(gate, p, cf(serviceJwt()))).status, p).toBe(403);
       expect((await through(gate, p, cf(serviceJwt()), "POST")).status, p).toBe(403);
     }
+    expect(seen.length).toBe(before);
   });
 
   it("refuses Tailscale-User-Login: this port never reads it", async () => {

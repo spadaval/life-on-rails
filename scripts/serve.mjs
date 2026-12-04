@@ -25,7 +25,7 @@ import { serve } from "srvx";
 import { serveStatic } from "srvx/static";
 import { labStatic } from "./lab/serve.mjs";
 // TypeScript, loaded as it is: Node strips the types (22.18 and later).
-import { accessVerifier, cloudflareGate, lanBackup, tailscaleGate } from "../src/server/access.ts";
+import { accessVerifier, assertLanBind, cloudflareGate, lanBackup, tailscaleGate } from "../src/server/access.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envFile = process.env.LOR_ENV_FILE ?? path.join(homedir(), ".config/life-on-rails/env");
@@ -100,9 +100,10 @@ const lanBind = (process.env.LOR_LAN_BACKUP_BIND || "").trim();
 if (lanBind) {
   const lanPort = Number(process.env.LOR_LAN_BACKUP_PORT || 3850);
   try {
+    const safeBind = assertLanBind(lanBind);
     const lanFetch = lanBackup({ token: (process.env.LOR_LAN_BACKUP_TOKEN || "").trim(), forward: fetch });
-    serve({ hostname: lanBind, port: lanPort, fetch: lanFetch, silent: true, gracefulShutdown: false });
-    say("info", "listening (lan backup)", { hostname: lanBind, port: lanPort });
+    serve({ hostname: safeBind, port: lanPort, fetch: lanFetch, silent: true, gracefulShutdown: false });
+    say("info", "listening (lan backup)", { hostname: safeBind, port: lanPort });
   } catch (err) {
     say("error", "lan backup listener not started", { err: String(err?.message ?? err) });
   }
