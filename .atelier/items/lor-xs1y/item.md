@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-xs1y
 title: 'Phase 1d: Prune 4 rejected lor-2803 concepts, 2D sparse grid, Minimap, and Edit mode while slimming homecore lab'
-status: open
+status: building
 mission: lor-5soc
 labels:
 - reset
@@ -11,7 +11,8 @@ labels:
 - launcher
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af784906c-c0af-46e5-b8b7-7c4eca019190%3Adelegate-task%3Aaeb2e6fe-a0d4-41ca-aa6e-194d70fae534
 ready: null
 trivial: null
 caused_by: null
