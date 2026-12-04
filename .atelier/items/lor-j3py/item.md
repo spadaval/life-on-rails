@@ -77,3 +77,4 @@ Checks:
 ### Responses
 
 2-3n6b.1: fixed in 8c2bd14e
+3-6ta0.2: fixed in 27cfe0d5
