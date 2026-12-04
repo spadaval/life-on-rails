@@ -42,3 +42,7 @@ A pending approval now has Approve and Deny buttons in its thread's Live Update.
 Boat built the debug APK and passed all 142 debug and 142 release unit tests. The new tests inspect Android notification actions and their intents, check malformed and stale requests, and verify the decision and target passed to the responder.
 
 On boat’s T3_Phone_API35, two notification-shade taps against an isolated T3 protocol fixture sent `accept` for `Approve-req` and `decline` for `Deny-req`. Each shell removal cleared only the corresponding notification. The device hub reported “The device hub could not complete the request.” The bound agent-device command captured the expanded notification at `/tmp/lor-kd3j-boat/approval.png` and the shade snapshots beside it. The emulator pairing and fixture server were removed after verification.
+
+### Responses
+
+1-1zfw.1: fixed in bf318f2d
