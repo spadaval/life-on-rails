@@ -371,9 +371,7 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
                     is Entry.Header -> SectionHeader(e.title, e.sub)
                     is Entry.Card -> QuickCardView(e.card, home.actions::calendar)
                     is Entry.People -> PeopleRow(e.people, at, home)
-                    // An app of either profile can be picked up and dragged onto home (launcher polish 4.6, lor-72c3).
                     is Entry.Tile -> Box(
-                        Modifier.dragSource(home.drag, e.key) { b -> Source(b, Slot.DrawerApp(e.app.key), 2) },
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         // Go's target, while the field has focus (launcher polish 5.1): DESIGN.md's selection.

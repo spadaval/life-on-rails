@@ -159,7 +159,6 @@ private fun HomeSettingsScreen(
         HomeSettingsActions(
             edit = { done, change -> edit(done, change.toFileChange()) },
             restore = restore,
-            panels = { HomeActivity.openMinimap(context) },
             dots = dots.open,
             contacts = contacts.tap,
             homeApp = { open(Intent(Settings.ACTION_HOME_SETTINGS)) },

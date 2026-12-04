@@ -5,7 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.spadaval.lor.agent.AgentPage
 import com.spadaval.lor.agent.InGrid
-import com.spadaval.lor.home.GridPlace
+import com.spadaval.lor.home.LauncherPages
 import com.spadaval.lor.home.SetupActions
 import com.spadaval.lor.home.cellInsetsPadding
 import com.spadaval.lor.home.listTakes
@@ -21,7 +21,6 @@ import androidx.compose.runtime.withFrameNanos
 import com.spadaval.lor.home.AppOpens
 import com.spadaval.lor.home.AppShortcut
 import com.spadaval.lor.home.AppsLoad
-import com.spadaval.lor.home.BlockAt
 import com.spadaval.lor.home.Cell
 import com.spadaval.lor.home.Folder
 import com.spadaval.lor.home.Found
@@ -204,8 +203,8 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
     override fun LorPanel() = com.spadaval.lor.lor.LorPanel(panelUi, panelOn, inGrid)
 
     @Composable
-    override fun LorBlock(block: StackBlock, grid: GridPlace) {
-        fun goTo(t3: Boolean): (() -> Unit)? = grid.panels.firstOrNull { if (t3) it is Panel.T3 else it is Panel.Lor }?.let { p -> { grid.goTo(p.at, animate = true) } }
+    override fun LorBlock(block: StackBlock, grid: LauncherPages) {
+        fun goTo(t3: Boolean): () -> Unit = { grid.openAgent(lor = !t3) }
         val (kind, more) = when (block) {
             StackBlock.Today -> LorBlockKind.TODAY to null
             StackBlock.NeedsYou -> LorBlockKind.NEEDS_YOU to goTo(t3 = true)
@@ -260,9 +259,19 @@ fun keyOfRef(ref: String): String {
     return "${ref.removePrefix("work:")}#${if (work) WORK else MAIN}"
 }
 
-/** Puts home where [where] says: on a cell, with the drawer, search, a folder or the minimap open. */
+/** Puts home where [where] says: on a saved page, with the drawer, search or a folder open. */
 fun HomeUi.applyWhere(where: Where, file: LayoutFile?) {
-    where.cell?.let { (c, r) -> grid.goTo(Cell(c, r), animate = false) }
+    where.cell?.let { (c, r) ->
+        when (val panel = file?.current?.panelAt(Cell(c, r))) {
+            is Panel.T3, is Panel.Lor -> {
+                grid.showLor = panel is Panel.Lor
+                grid.goTo(grid.panels.first().at, animate = false)
+            }
+            is Panel.Drawer -> openDrawer(false)
+            is Panel.Stack -> grid.goTo(panel.at, false)
+            null -> {}
+        }
+    }
     when (where.open) {
         Opened.DRAWER -> {
             openDrawer(animate = false)
@@ -286,7 +295,6 @@ fun HomeUi.applyWhere(where: Where, file: LayoutFile?) {
                 }
             }
         }
-        Opened.MINIMAP -> openMinimap()
         Opened.APP_MENU -> {
             // On the drawer's search when something is typed, else on home's cell.
             if (where.typed.isNotEmpty()) {

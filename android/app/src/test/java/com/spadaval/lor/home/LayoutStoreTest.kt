@@ -180,20 +180,9 @@ class LayoutStoreTest {
             "removeFromFolder" to { it.removeFromFolder(app("b.b")) },
             "removeAt" to { it.removeAt(From.At(Spot.Apps(homeApps, 0), ref("a.a"))) },
             "hide of an app on home" to { it.hide("a.a") },
-            "a drop from the drawer" to { it.drop(From.Drawer(app("z.z"), ref("z.z")), Target.AtEnd(Place.InApps(homeApps))).file },
-            "a move between pages" to { it.drop(From.At(Spot.Apps(homeApps, 0), ref("a.a")), Target.AtEnd(Place.InApps(BlockAt(page, 0)))).file },
-            "a folder made by a drop" to { it.drop(From.At(Spot.Apps(BlockAt(page, 0), 0), ref("e.e")), Target.Onto(Spot.Apps(homeApps, 0))).file },
             "renameFolder" to { it.renameFolder(f, "G") },
             "setCover" to { it.setCover(f, ref("c.c")) },
             "addToFolder" to { it.addToFolder(f, listOf(app("z.z") to ref("z.z"))).file },
-            "addPanel" to { it.addPanel(Cell(3, 0), "stack") },
-            "movePanel" to { it.movePanel(page, it.current.panelAt(page)!!, Cell(3, 0)) },
-            "removePanel" to { it.removePanel(page, it.current.panelAt(page)!!) },
-            "setWide" to { it.setWide(page, it.current.panelAt(page)!!, Wide.FULL) },
-            "setStart" to { it.setStart(page, StartScreen.NARROW) },
-            "addBlock" to { it.addBlock(page, 0, "clock") },
-            "moveBlock" to { it.moveBlock(BlockAt(home, 0), StackBlock.Clock, page, 0) },
-            "removeBlock" to { it.removeBlock(BlockAt(home, 0), StackBlock.Clock) },
         )
         for ((name, edit) in refusals) {
             // Each would change the unlocked file, so the refusal is the lock's.

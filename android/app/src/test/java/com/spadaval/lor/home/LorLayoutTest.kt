@@ -40,14 +40,14 @@ class LorLayoutTest {
         store.file.writeText(text)
         val read = store.read(null).layout
         val edited = store.edit { f ->
-            f.addBlock(Cell(0, 0), 4, "t3-queue").setWide(Cell(1, 0), Panel.Lor(Cell(1, 0)), Wide.HALF)
+            f.newTab("Work")
         }.getOrThrow()
         val written = LayoutFile.parse(store.file.readText())
         assertEquals(
-            listOf(StackBlock.Clock, StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue),
+            listOf(StackBlock.Clock, StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running),
             (written.current.panelAt(Cell(0, 0)) as Panel.Stack).blocks,
         )
-        assertEquals(Panel.Lor(Cell(1, 0), Wide.HALF), written.current.panelAt(Cell(1, 0)))
+        assertEquals(Panel.Lor(Cell(1, 0)), written.current.panelAt(Cell(1, 0)))
         store.undo(edited.undo!!)
         assertEquals(text, store.file.readText())
         assertEquals(read, store.read(null).layout)

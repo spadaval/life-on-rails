@@ -102,7 +102,6 @@ private fun el(id: String): HTMLElement = document.getElementById(id) as HTMLEle
 
 fun main() {
     LabAnchors.on = true
-    Lab.concepts = labConcepts()
     MainScope().launch {
         val saira = bundled("fonts/saira.ttf")
         WebFonts.saira = FontFamily(listOf(400, 500, 600).map { w -> Font("saira-$w", saira, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w))) })
@@ -110,7 +109,6 @@ fun main() {
             Font("saira-condensed-medium", bundled("fonts/saira_condensed_medium.ttf"), FontWeight.Medium),
             Font("saira-condensed-semibold", bundled("fonts/saira_condensed_semibold.ttf"), FontWeight.SemiBold),
         )
-        ConceptFonts.hanken = FontFamily(listOf(400, 500, 600).map { w -> Font("hanken-grotesk-$w", bundled("fonts/hanken-grotesk-$w.ttf"), FontWeight(w)) })
         val wallpapers = Wallpaper.entries.associateWith { image(bundled("wallpapers/${it.id}.png")) }
 
         var hash by mutableStateOf(window.location.hash)
@@ -164,13 +162,10 @@ private fun Frame(hash: String, parsed: Parsed, wallpapers: Map<Wallpaper, Image
     val fixture = remember(link.state) { Lab.fixture(link.state).first }
     Box(Modifier.fillMaxSize()) {
         Image(wallpapers.getValue(link.wallpaper), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        // The fixture's font size (Android's setting, `phone.fontScale`) for every version, and the
-        // wallpaper for a concept to blur behind what floats.
+        // Apply Android's font scale to the fixture.
         val density = LocalDensity.current
         CompositionLocalProvider(
             LocalDensity provides Density(density.density, density.fontScale * fixture.phone.fontScale),
-            LocalWallpaper provides wallpapers.getValue(link.wallpaper),
-            LocalWallpaperKind provides link.wallpaper,
         ) {
             // Keyed on what the scene is, not where it is drawn: a fold, a turn or a new wallpaper keeps
             // the surface's place, as the phone does. Home starts it again.
@@ -244,7 +239,6 @@ private fun closeDialog(dialog: HTMLElement): Unit = js("dialog.close()")
 
 /** The toolbar in index.html: filled from the registry, and writing the hash when changed. */
 private class Controls(val go: (LabLink) -> Unit) {
-    private val version = el("version") as HTMLSelectElement
     private val state = el("state") as HTMLSelectElement
     private val wallpaper = el("wallpaper") as HTMLSelectElement
     private val fold = el("fold") as HTMLButtonElement
@@ -260,10 +254,8 @@ private class Controls(val go: (LabLink) -> Unit) {
     private var current = LabLink.first()
 
     init {
-        fill(version, Lab.versions.map { Triple(it.name, it.name, it.about) })
         fill(state, Lab.states.map { Triple(it.name, it.name, it.about) })
         fill(wallpaper, Wallpaper.entries.map { Triple(it.id, it.label, it.label) })
-        version.addEventListener("change", { go(current.copy(version = version.value)) })
         state.addEventListener("change", { if (state.value != ONE_OFF) go(current.copy(state = state.value)) })
         json.addEventListener("click", { showJson(Fixtures.toJson(Lab.fixture(current.state).first)) })
         wallpaper.addEventListener("change", { go(current.copy(wallpaper = Wallpaper.entries.first { it.id == wallpaper.value })) })
@@ -329,7 +321,6 @@ private class Controls(val go: (LabLink) -> Unit) {
 
     fun show(parsed: Parsed) {
         current = parsed.link
-        version.value = current.version
         val oneOff = Lab.isOneOff(current.state)
         if (oneOff && oneOffOption.parentNode == null) state.appendChild(oneOffOption)
         if (!oneOff) oneOffOption.remove()

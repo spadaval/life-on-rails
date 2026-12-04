@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.dp
 import com.spadaval.lor.collect.LaunchFrom
 import kotlin.math.roundToInt
 
@@ -123,15 +122,6 @@ interface HomeActions {
     /** Opens quick send, as a home press on home does (launcher polish 7.6: double tap on empty home). */
     fun quickSend()
 
-    /**
-     * Adds a widget of [provider] to the stack at [at] (lor-r0f9): an id bound through Android's
-     * bind dialog when it asks, then the widget's own configure screen when it has one, then the
-     * block with Undo. A cancel at either step deletes the id and changes nothing.
-     */
-    fun addWidget(at: Cell, provider: WidgetProvider)
-
-    /** Opens the widget [id]'s configure screen again (its menu's Settings); a cancel changes nothing. */
-    fun widgetSettings(id: Int)
 }
 
 /**
@@ -156,16 +146,9 @@ fun Modifier.iconSpot(spot: IconSpot): Modifier = onGloballyPositioned(spot::pla
 
 /** What a screen of home needs to draw apps and their menus. */
 class HomeContext(val actions: HomePlatform, val file: LayoutFile?, val apps: List<HomeApp>, val ui: HomeUi) {
-    val drag: DragState get() = ui.drag
 
     /** The apps of both profiles in label order, as the edits resolve refs (launcher polish 4.1, lor-72c3). */
     val installed: List<AppId> = apps.map { it.id }
-
-    /** A new folder's name from the drawer tab the two apps share. */
-    fun nameFor(a: AppRef, b: AppRef): String {
-        fun tab(r: AppRef) = r.resolve(installed)?.let { file?.drawer?.tabOf(it)?.name }
-        return folderName(tab(a), tab(b))
-    }
 
     /** How Add writes [app]: its package name when that is its one launchable activity in its profile; `work:` for the work profile's. */
     fun refFor(app: HomeApp): AppRef =
@@ -191,9 +174,6 @@ class HomeContext(val actions: HomePlatform, val file: LayoutFile?, val apps: Li
 fun WithAppMenu(app: HomeApp, at: At, home: HomeContext, spot: From.At? = null, icon: IconSpot, content: @Composable (onLongClick: () -> Unit) -> Unit) {
     var open by rememberFloatingMenu(home.ui)::open
     val haptics = LocalHapticFeedback.current
-    // Picking the app up closes its menu (launcher polish 4.3).
-    val held = home.drag.held
-    LaunchedEffect(held) { if (held != null) open = false }
     // A named state's menu (lor-xdoi): only in a lab, so the phone's tiles carry no such effect.
     if (home.ui.fixtureRequests) LaunchedEffect(home.ui.menuRequest) {
         if (home.ui.menuRequest == app.key) {
@@ -307,24 +287,12 @@ private fun AppMenu(app: HomeApp, at: At, home: HomeContext, spot: From.At?, ico
 /** An [IntRect] in the window as [Bounds]. */
 internal fun IntRect.toBounds() = Bounds(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
 
-/**
- * The menu for a long press on empty home, pointing at the finger, [at] in the window (launcher
- * polish 1.3). [addWidget] is null where the menu offers no Add widget: while home is locked
- * (decision lor-73li).
- */
 @Composable
-fun HomeMenu(at: Offset, home: HomeContext, onEdit: () -> Unit, onPanels: () -> Unit, addWidget: (() -> Unit)?, close: () -> Unit) {
+fun HomeMenu(at: Offset, home: HomeContext, close: () -> Unit) {
     val locked = home.locked
     Popover(home.ui.popovers, { Bounds(at.x, at.y, at.x, at.y) }, close, PopoverRing.NONE) {
-        // Locked, what edits home is left out, as Lawnchair drops edit mode and Widgets; the
-        // caller passes no addWidget then.
-        if (!locked) PopoverItem("Edit home") { close(); onEdit() }
-        if (addWidget != null) PopoverItem("Add widget") { close(); addWidget() }
-        // The minimap (lor-6get) opens locked too: it draws the map, with Show and its padlock.
-        PopoverItem("Panels") { close(); onPanels() }
         PopoverItem("Wallpaper") { close(); home.actions.wallpaper() }
         PopoverItem("Home settings") { close(); home.actions.settings() }
-        // HomeScreen leaves edit mode when the file it draws is locked.
         if (locked) PopoverItem("Unlock home") { close(); home.actions.edit("Home is unlocked.") { it.setLocked(false) } }
         else PopoverItem("Lock home") { close(); home.actions.edit("Home is locked.") { it.setLocked(true) } }
     }
