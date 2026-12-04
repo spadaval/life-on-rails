@@ -90,9 +90,11 @@ const flows = {
     await settle();
     const early = { text: await page.locator("main").innerText(), stamp: await stamp() };
     await shot("clock-3-0005");
-    // Before the waking day starts (08:00), all of it remains, and the next event is hours away.
-    console.log("00:05:", early.stamp, early.text.match(/\d+h( \d+m)?(?=\s*remaining)/i)?.[0], early.text.match(/next [^\n]*/)?.[0]);
-    if (!/00:05/.test(early.stamp) || !/14h\s*remaining/i.test(early.text)) throw new Error("00:05 did not draw the whole waking day ahead");
+    // Before the waking day starts (08:00) nothing of it is "remaining": the page says when it starts.
+    console.log("00:05:", early.stamp, early.text.match(/The waking day starts at [0-9:]+/)?.[0], early.text.match(/next [^\n]*/)?.[0]);
+    if (!/00:05/.test(early.stamp) || !/not yet/i.test(early.text) || !/The waking day starts at 08:00/.test(early.text) || /\bremaining\b/i.test(early.text)) {
+      throw new Error("00:05 did not say the waking day starts at 08:00, or still counted hours remaining");
+    }
   },
 
   async people() {
@@ -273,9 +275,10 @@ const flows = {
 
   // Today as src/routes/index.tsx draws it, on the test server's fixed clock (`?at=`, src/server/clock.ts)
   // so the timer has real minutes in it: the lists come right after the arc and lanes, the brief opens and closes
-  // by mouse and keyboard and stays open across a data refresh, the running timer shows once; start at 15:30 from
-  // the timer card, pause at 16:00, stop at 16:10, then select the Dentist block in the Planned and actual lanes
-  // and relabel it, remembering the title.
+  // by mouse and keyboard and stays open across a data refresh; the goals read as facts ("No data yet", last touched),
+  // the day's breakdown lists Work, Sleep, Leisure and Admin, and the habits show what the phone sensed. The one timer
+  // is in the page head: start at 15:30 from its picker, switch to Work at 16:00, stop at 16:10, then select the
+  // Dentist block in the Planned and actual lanes and relabel it, remembering the title.
   async today() {
     const day = DAY();
     psql(`
@@ -296,6 +299,17 @@ const flows = {
         (gen_random_uuid(), 'task', 'Renew the passport', ${at(day, 33)}, 1);
       -- A timer block nobody labelled, so the strip asks for a label.
       INSERT INTO time_block (id, t_start, t_end, origin) VALUES (gen_random_uuid(), ${at(day, 12)}, ${at(day, 12.5)}, 'manual');
+      -- Four habits, and what the phone sensed this week toward three of them. Nothing logs a habit.
+      INSERT INTO intent (id, type, title, frequency, frequency_horizon) VALUES
+        (gen_random_uuid(), 'habit', 'Walk or work out', 2, 'week'), (gen_random_uuid(), 'habit', 'Call home', 1, 'week'),
+        (gen_random_uuid(), 'habit', 'Message a friend', 1, 'week'), (gen_random_uuid(), 'habit', 'PT exercises', 5, 'week');
+      DELETE FROM observation WHERE payload->>'kind' IN ('steps', 'exercise', 'call', 'sms', 'whatsapp') AND t_start >= ${at(day, -8 * 24)};
+      INSERT INTO observation (id, t_start, t_end, device, source, title, payload) VALUES
+        (gen_random_uuid(), ${at(day, 0)}, ${at(day, 24)}, 'fold', 'android', '4210 steps', '{"kind":"steps","count":4210,"date":"${day}"}'),
+        (gen_random_uuid(), ${at(day, -5)}, ${at(day, -4.3)}, 'fold', 'android', 'Amma', '{"kind":"call","direction":"out","phone":"+14155550100","name":"Amma","duration_s":2520}'),
+        (gen_random_uuid(), ${at(day, -4)}, ${at(day, -4)}, 'fold', 'android', 'Unknown', '{"kind":"call","direction":"missed","phone":"+14155550101","duration_s":0}'),
+        (gen_random_uuid(), ${at(day, -3)}, ${at(day, -3)}, 'fold', 'android', 'Lena', '{"kind":"whatsapp","direction":"out","phone":"+14155550102","group":false,"chat_name":"Lena","text":"icons?"}'),
+        (gen_random_uuid(), ${at(day, -2)}, ${at(day, -2)}, 'fold', 'android', 'Lena', '{"kind":"whatsapp","direction":"in","phone":"+14155550102","group":false,"chat_name":"Lena","text":"sent"}');
       DELETE FROM page WHERE slug = 'briefs/${day}';
     `);
     lor(["intent", "create", "--type", "task", "--title", "Call the dentist back", "--flag", "They need an answer about Thursday."]);
@@ -321,8 +335,14 @@ const flows = {
     const briefToggle = page.locator('button[aria-controls~="brief-lead"]');
     const briefOpen = async () => (await briefToggle.getAttribute("aria-expanded")) === "true" && (await page.locator("#brief-rest").isVisible());
     const actual = (text) => lanes.locator(`button[title*="${text}"]`);
-    const stop = page.getByRole("button", { name: "Stop", exact: true });
-    const card = page.locator("div", { has: stop }).last();
+    // The one timer: the control in the page head, and the picker it opens over the page.
+    const head = page.locator("main header").first();
+    const stop = head.getByRole("button", { name: "Stop", exact: true });
+    const card = head.locator('[data-timer="running"]');
+    const headStart = head.getByRole("button", { name: "Start timer", exact: true });
+    const picker = page.locator("#timer-picker");
+    const titleBox = picker.locator('input[placeholder="What are you doing? (optional)"]');
+    const panelOf = (title) => page.locator("section", { has: page.locator("h2", { hasText: title }) }).last();
     // Whether a click at the element's middle lands on it: nothing else, such as the lanes' hour row, lies over it.
     const onTop = (loc) =>
       loc.evaluate((el) => {
@@ -338,10 +358,30 @@ const flows = {
     await shot("today-1-open");
     const first = await order();
     expect(
-      ["Needs you", "Due soon", "Goals this week", "This morning", "Ask"].every((h, i) => first[i] === h),
-      "Needs you, Due soon and Goals this week right after the lanes, then the brief, then the Ask box",
+      ["Needs you", "Due soon", "Goals this week", "Where today went", "Habits", "This morning", "Ask"].every((h, i) => first[i] === h),
+      "Needs you, Due soon and Goals this week right after the lanes, then where the day went and the habits, then the brief, then the Ask box",
       first,
     );
+    // Honest numbers. A goal with no committed time says so; it is never 0 against its target.
+    const goalRow = () => panelOf("Goals this week").locator("[data-goal]", { hasText: "Ship Life on Rails" }).innerText();
+    expect(/No data yet · 10h a week/i.test(await goalRow()) && !/0 \/ 10|last touched/i.test(await goalRow()), "the goal with no hours to read No data yet · 10h a week, with no 0 / 10h and no last touched", await goalRow());
+    // The day's breakdown: nothing is counted yet, and the four categories that are no goal are listed anyway.
+    const went = panelOf("Where today went");
+    const wentRows = () => went.locator("[data-time-row]").evaluateAll((rows) => rows.map((r) => r.innerText.replace(/\s+/g, " ").trim()));
+    expect(/No data yet/i.test(await went.locator("header").innerText()), "Where today went to say No data yet before anything is counted", await went.locator("header").innerText());
+    expect(JSON.stringify((await wentRows()).slice(0, 4)) === JSON.stringify(["Work —", "Sleep —", "Leisure —", "Admin —"]), "Work, Sleep, Leisure and Admin listed in the breakdown, each with no time yet", await wentRows());
+    expect((await wentRows()).some((r) => /^Not counted \(unlabelled, or a guess\) 30m$/i.test(r)), "the unlabelled half hour named as not counted", await wentRows());
+    // The habits, with what the phone sensed, and no form to fill in.
+    const habits = panelOf("Habits");
+    const habit = (title) => habits.locator(`[data-habit="${title}"]`).innerText();
+    expect(/4,210 steps today · 4,210 this week over 1 day/i.test(await habit("Walk or work out")), "Walk or work out to show today's steps and the week's", await habit("Walk or work out"));
+    expect(/1 call this week · Amma 42m/i.test(await habit("Call home")), "Call home to show the one call that connected, with Amma, and not the missed one", await habit("Call home"));
+    expect(/1 message sent to 1 person this week · Lena/i.test(await habit("Message a friend")), "Message a friend to show the one sent message, to Lena", await habit("Message a friend"));
+    expect(/No sensor for this one/i.test(await habit("PT exercises")), "PT exercises to say no sensor sees it", await habit("PT exercises"));
+    expect((await habits.locator("input, select, textarea").count()) === 0, "no check-in form on the habit rows");
+    // One timer on the page: Start timer in the page head, and no second set of timer buttons under the arc.
+    expect((await page.locator("main").getByRole("button", { name: "Start timer", exact: true }).count()) === 1, "one Start timer button on Today");
+    expect((await page.getByRole("button", { name: /Something else|^Pause$/ }).count()) === 0, "no timer card under the arc: no Something else…, no Pause");
     const needs = page.locator("h2", { hasText: "Needs you" });
     const firstNeed = page.locator("section", { has: needs }).locator("li").first();
     const bottom = await firstNeed.evaluate((el) => (window.scrollY === 0 ? el.getBoundingClientRect().bottom : Infinity));
@@ -408,68 +448,87 @@ const flows = {
     expect(await briefOpen(), "the brief open by keyboard (Enter)");
     await page.keyboard.press("Space");
     expect(!(await briefOpen()), "the brief closed by keyboard (Space)");
-    // Start: "Something else…", a title, and the goal picked by search.
-    await page.getByRole("button", { name: "Something else…" }).click();
-    await page.fill('input[placeholder="What are you doing? (optional)"]', "Writing the spec");
-    const search = page.locator('input[placeholder="Search goals, projects, habits, tasks…"]');
+    // Start: the picker over the page, a title, and the goal picked by search.
+    await headStart.click();
+    await picker.waitFor();
+    expect((await picker.getAttribute("role")) === "dialog" && /Start the timer/i.test(await picker.innerText()), "Start timer to open the picker as a dialog", await picker.innerText());
+    const search = picker.locator('input[placeholder="Search goals, projects, habits, tasks…"]');
+    await search.waitFor();
+    const categories = await picker.locator("[data-category]").allInnerTexts();
+    expect(JSON.stringify(categories.map((c) => c.trim().toLowerCase())) === JSON.stringify(["work", "sleep", "leisure", "admin"]), "the picker to offer Work, Sleep, Leisure and Admin as what is not a goal", categories);
+    expect(await search.evaluate((el) => el === document.activeElement), "the picker's search focused when it opens");
+    await titleBox.fill("Writing the spec");
     await search.fill("ship");
-    // A mouse click on the match starts it: the picker opens under the arc, and nothing lies over its buttons.
-    const pickShip = page.locator("#timer-picker button", { hasText: "Ship Life on Rails" });
+    const pickShip = picker.locator("button", { hasText: "Ship Life on Rails" });
     expect((await pickShip.count()) === 1, "the picker to offer Ship Life on Rails for \"ship\"");
     const shipTop = await onTop(pickShip);
-    expect(shipTop === "on top", "the picker's Ship Life on Rails button not covered by another section at 1500x950", shipTop);
-    const pickerBox = await page.locator("#timer-picker").boundingBox();
-    const lanesBox = await lanes.boundingBox();
-    expect(pickerBox.y + pickerBox.height <= lanesBox.y, "the open picker above the lanes, not over them", { picker: pickerBox, lanes: lanesBox });
+    expect(shipTop === "on top", "the picker's Ship Life on Rails button not covered at 1500x950", shipTop);
     await shot("today-1d-picker");
     await pickShip.click();
     await stop.waitFor();
     await settle();
-    expect(/Ship Life on Rails.*Writing the spec/s.test(await card.innerText()), "the timer card to show Ship Life on Rails — Writing the spec", await card.innerText());
+    expect((await picker.count()) === 0, "the picker closed once the timer started");
+    expect(/Ship Life on Rails.*Writing the spec/s.test(await card.innerText()), "the timer control to show Ship Life on Rails — Writing the spec", await card.innerText());
+    expect((await card.getByRole("button", { name: "Switch", exact: true }).count()) === 1 && (await card.getByRole("button", { name: /Pause|Resume/ }).count()) === 0, "the running timer to offer Switch and Stop, and no Pause", await card.innerText());
     await shot("today-2-running");
-    // The running timer once on Today: the card, and no chip in the page head. Other pages keep the chip, a link to Today.
-    const chip = page.locator("main header a", { hasText: "Ship Life on Rails" });
-    expect((await chip.count()) === 0, "no timer chip in Today's page head while the card shows the timer", await page.locator("main header").first().innerText());
+    // The same control on every page: once on Today, once on Goals, its label a link to the block on Today.
+    const controls = page.locator("[data-timer]");
+    expect((await controls.count()) === 1, "the running timer once on Today", await controls.count());
     await page.goto(`${BASE}/goals?at=${day}T15:45`);
     await settle();
-    expect((await chip.count()) === 1 && new URL(await chip.getAttribute("href"), BASE).pathname === "/", "the timer chip in the Goals page head, linking to Today", await page.locator("main header").first().innerText());
+    const label = card.locator("a");
+    const labelHref = new URL(await label.getAttribute("href"), BASE);
+    expect((await controls.count()) === 1 && labelHref.pathname === "/" && labelHref.searchParams.has("block"), "the same timer in the Goals page head, its label linking to the block on Today", labelHref.href);
+    expect((await card.getByRole("button", { name: "Stop", exact: true }).count()) === 1, "Stop offered from the Goals page head too");
 
-    // Pause half an hour later.
+    // Half an hour later, switch to Work, a category that is no goal: the first block closes and counts at once.
     await page.goto(`${BASE}/?at=${day}T16:00`);
     await settle();
-    expect(/\b30m\b/i.test(await card.innerText()), "the running card to read 30m at 16:00", await card.innerText());
-    // Open the brief first: Pause refreshes the page's data, and the brief stays open across it.
+    expect(/\b30m\b/i.test(await card.innerText()), "the running timer to read 30m at 16:00", await card.innerText());
+    // Open the brief first: the switch refreshes the page's data, and the brief stays open across it.
     await briefToggle.click();
-    await page.getByRole("button", { name: "Pause", exact: true }).click();
-    await page.getByRole("button", { name: "Resume", exact: true }).waitFor();
+    await card.getByRole("button", { name: "Switch", exact: true }).click();
+    await picker.waitFor();
+    expect(/Switch the timer/i.test(await picker.innerText()), "Switch to open the same picker, named for switching", await picker.innerText());
+    await picker.locator("[data-category]", { hasText: "Work" }).click();
+    await card.getByText("Work").waitFor();
     await settle();
-    expect(await briefOpen(), "the brief still open after Pause refreshed the page's data");
+    expect(await briefOpen(), "the brief still open after the switch refreshed the page's data");
     await briefToggle.click();
-    const paused = blocks();
-    expect(/15:30-open manual .* -> Ship Life on Rails \[paused 16:00\]/.test(paused), "an open timer block from 15:30 for Ship Life on Rails, paused at 16:00", paused);
-    await shot("today-3-paused");
+    const switched = blocks();
+    expect(
+      /15:30-16:00 manual Writing the spec -> Ship Life on Rails \[committed\]/.test(switched) && /16:00-open manual  -> Work(?! \[)/.test(switched),
+      "the switch to close and count the Ship Life on Rails block at 16:00 and open one for Work",
+      switched,
+    );
+    expect(/0\.5 \/ 10h/.test(await goalRow()) && /last touched/i.test(await goalRow()), "the goal to read 0.5 / 10h and when it was last touched, once the switch counted its half hour", await goalRow());
+    await shot("today-3-switched");
 
-    // Stop ten minutes into the pause: the block ends when it was paused.
+    // Stop ten minutes later: Work has ten minutes, toward no goal.
     await page.goto(`${BASE}/?at=${day}T16:10`);
     await settle();
-    expect(/\b30m\b/i.test(await card.innerText()), "the paused card to still read 30m at 16:10", await card.innerText());
+    expect(/\b10m\b/i.test(await card.innerText()), "the Work timer to read 10m at 16:10", await card.innerText());
     await stop.click();
-    await page.getByRole("button", { name: "Something else…" }).waitFor();
+    await headStart.waitFor();
     await settle();
     const stopped = blocks();
-    expect(/15:30-16:00 manual Writing the spec -> Ship Life on Rails(?! \[paused)/.test(stopped) && !/-open /.test(stopped), "the timer block closed at 15:30-16:00, nothing left open", stopped);
+    expect(/16:00-16:10 manual  -> Work \[committed\]/.test(stopped) && !/-open /.test(stopped), "the Work block closed at 16:00-16:10 and counted, nothing left open", stopped);
     expect((await actual("Ship Life on Rails").count()) === 1, "one Ship Life on Rails block in the Actual lane", await lanes.locator("button").evaluateAll((bs) => bs.map((b) => b.title)));
+    expect((await wentRows()).includes("Work 10m") && (await wentRows()).includes("Ship Life on Rails 30m"), "the breakdown to give Work 10m and Ship Life on Rails 30m", await wentRows());
+    expect(/40m counted/i.test(await went.locator("header").innerText()), "the breakdown to count 40m in all", await went.locator("header").innerText());
+    expect(/0\.5 \/ 10h/.test(await goalRow()), "the goal still at 0.5 / 10h: Work's ten minutes count toward no goal", await goalRow());
     await shot("today-4-stopped");
 
-    // Stop offers Undo on its notice: the timer comes back paused at 16:00, as it was, and the fill it let in goes again.
+    // Stop offers Undo beside the timer: the Work timer comes back running from 16:00, as it was.
+    const said = head.locator("[data-timer-said]");
     const notice = page.locator('main p[role="status"]');
-    const undo = notice.getByRole("button", { name: "Undo", exact: true });
-    expect(/Stopped\./.test(await notice.innerText()) && (await undo.count()) === 1, "a notice offering Undo after Stop", await notice.innerText());
+    const undo = page.locator('main [role="status"]').getByRole("button", { name: "Undo", exact: true });
+    expect(/Stopped\./.test(await said.innerText()) && (await undo.count()) === 1, "the timer to say Stopped. and offer Undo", await said.innerText());
     await undo.click();
-    await page.getByRole("button", { name: "Resume", exact: true }).waitFor();
+    await stop.waitFor();
     await settle();
-    expect(blocks() === paused, "Undo puts the timer and the fill back as they were before the stop", blocks());
-    expect((await undo.count()) === 0 && /Put back\./.test(await notice.innerText()), "no Undo once it has been used", await notice.innerText());
+    expect(blocks() === switched, "Undo puts the timer back as it was before the stop", blocks());
+    expect((await undo.count()) === 0 && /Put back\./.test(await said.innerText()), "no Undo once it has been used", await said.innerText());
     await shot("today-4b-stop-undone");
     // Stop again; a navigation ends the offer.
     await stop.click();
@@ -501,17 +560,20 @@ const flows = {
     await settle();
     expect(blocks() === stopped && counted() === wasCounted, "Undo puts the block and the fill back, its commitment with it", { blocks: blocks(), counted: counted() });
     await shot("today-4d-delete-undone");
-    // The page head's Start timer is an action too: it ends the offer. A timer stopped in the minute it
+    // Starting a timer is an action too: it ends the offer. A timer stopped in the minute it
     // started is dropped, so these leave the blocks as they were.
-    const headStart = page.locator("main header").getByRole("button", { name: "Start timer", exact: true });
-    await headStart.click();
-    await stop.waitFor();
+    const startUnlabelled = async () => {
+      await headStart.click();
+      await picker.getByRole("button", { name: "No label yet", exact: true }).click();
+      await stop.waitFor();
+    };
+    await startUnlabelled();
+    expect(/Uncategorized/.test(await card.innerText()), "a timer started with no label to read Uncategorized", await card.innerText());
     await stop.click();
     await undo.waitFor();
-    await headStart.click();
-    await stop.waitFor();
+    await startUnlabelled();
     await settle();
-    expect((await undo.count()) === 0, "no Undo once the page head has started another timer", await notice.innerText().catch(() => "no notice"));
+    expect((await undo.count()) === 0, "no Undo once another timer has started", await said.innerText().catch(() => "nothing said"));
     // A Stop whose answer arrives after a navigation offers nothing on the page it lands on.
     const answered = Promise.withResolvers();
     await page.route("**/*", async (route) => {
@@ -529,7 +591,7 @@ const flows = {
     await landed;
     await settle();
     await page.unroute("**/*");
-    expect((await undo.count()) === 0, "no Undo from a Stop that answered after a navigation", await notice.innerText().catch(() => "no notice"));
+    expect((await undo.count()) === 0, "no Undo from a Stop that answered after a navigation", await said.innerText().catch(() => "nothing said"));
     await page.goto(`${BASE}/?at=${day}T16:10`);
     await settle();
     expect(blocks() === stopped, "the dropped timers left the blocks as they were", blocks());
@@ -545,6 +607,9 @@ const flows = {
     const withPanel = await order();
     const needsAt = withPanel.indexOf("Needs you");
     expect(needsAt >= 1 && withPanel.slice(needsAt, needsAt + 3).join() === "Needs you,Due soon,Goals this week", "the open block panel between the lanes and Needs you", withPanel);
+    // Any block can go to a category that is no goal: the panel's picker finds Leisure.
+    await page.fill("#relabel-search", "leis");
+    expect((await panel.locator("button", { hasText: "Leisure" }).count()) === 1, "the block panel's picker to offer Leisure", await panel.innerText());
     await shot("today-5-panel");
     // Relabel it to Health admin and remember the title.
     await page.getByLabel("Label every “Dentist” this way from now on").check();
@@ -571,6 +636,10 @@ const flows = {
     await page.locator("h1", { hasText: /^Day$/ }).waitFor({ timeout: 10_000 }).catch(() => {});
     await settle();
     expect((await page.locator("h1").first().textContent()).trim() === "Day", "the previous day headed Day", await page.locator("h1").first().textContent());
+    // A day with nothing counted says so. Unlabelled time is never a big "recorded" number.
+    const total = await page.locator('section[aria-label="The waking day"]').innerText();
+    expect(/No data yet/i.test(total) && !/\brecorded\b/i.test(total), "a day with nothing counted to read No data yet, with no recorded total", total);
+    expect((await page.locator("h2", { hasText: /^Habits$/ }).count()) === 0 && (await page.locator("h2", { hasText: "Where the day went" }).count()) === 1, "a past day to show where it went, and no habits panel");
     await shot("today-7-yesterday");
 
     // The day's measure is on /status, with what it measures.
@@ -597,14 +666,14 @@ const flows = {
     await shot("today-9-brief-one-sentence-412");
     await briefToggle.click();
     expect((await briefToggle.getAttribute("aria-expanded")) === "false", "the one-sentence brief closed again");
-    // At phone width the picker and the lanes both take clicks, and Enter in the search still picks the first match.
-    await page.getByRole("button", { name: "Something else…" }).click();
+    // At phone width the picker's buttons take clicks, and Enter in the search still picks the first match.
+    await headStart.click();
     await search.fill("health");
-    const pickHealth = page.locator("#timer-picker button", { hasText: "Health admin" });
+    const pickHealth = picker.locator("button", { hasText: "Health admin" });
     const healthTop = await onTop(pickHealth);
     expect(healthTop === "on top", "the picker's Health admin button not covered at 412px", healthTop);
-    const dentistTop = await onTop(actual("Dentist"));
-    expect(dentistTop === "on top", "the Dentist block in the Actual lane not covered at 412px with the picker open", dentistTop);
+    const fitsPhone = await picker.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth && document.documentElement.scrollWidth <= window.innerWidth);
+    expect(fitsPhone, "the picker inside the 412px window, with no sideways scroll");
     await shot("today-10-picker-412");
     await search.press("Enter");
     await stop.waitFor();
@@ -612,32 +681,26 @@ const flows = {
     expect(/Health admin/.test(await card.innerText()), "Enter in the picker's search to start the timer on the first match, Health admin", await card.innerText());
     // Started and stopped at the same fixed instant, the timer leaves no block (MIN_BLOCK_MS).
     await stop.click();
-    await page.getByRole("button", { name: "Something else…" }).waitFor();
+    await headStart.waitFor();
     await settle();
-    // Between desktop and phone the arc's middle is taller than the picture: it must push the picker down, not lie over it.
-    const titleBox = page.locator('#timer-picker input[placeholder="What are you doing? (optional)"]');
-    for (const width of [1100, 800]) {
-      await page.setViewportSize({ width, height: 950 });
-      await page.getByRole("button", { name: "Something else…" }).click();
-      await search.fill("ship");
-      const covered = {};
-      for (const [what, loc] of [["title box", titleBox], ["search box", search], ["Ship Life on Rails button", pickShip]]) covered[what] = await onTop(loc);
-      expect(Object.values(covered).every((v) => v === "on top"), `the picker's title box, search box and result not covered at ${width}px`, covered);
-      await shot(`today-11-picker-${width}`);
-      await page.getByRole("button", { name: "Close", exact: true }).click();
-    }
-    // A recent intent in the card starts with the title typed in the picker, and the picker closes.
-    await page.getByRole("button", { name: "Something else…" }).click();
+    // Escape closes the picker without starting anything.
+    await headStart.click();
+    await picker.waitFor();
+    await page.keyboard.press("Escape");
+    expect((await picker.count()) === 0 && (await stop.count()) === 0, "Escape to close the picker and start nothing");
+    // A recent intent in the picker starts with the title typed above it.
+    await page.setViewportSize({ width: 1100, height: 950 });
+    await headStart.click();
     await titleBox.fill("Booking the dentist");
-    // The card's chip, not the picker's own Health admin, which comes after it on the page.
-    await page.locator('section[aria-label="The waking day"] button:not(#timer-picker button)', { hasText: "Health admin" }).click();
+    await picker.locator("button", { hasText: "Health admin" }).click();
     await stop.waitFor();
     await settle();
-    expect(/Health admin.*Booking the dentist/s.test(await card.innerText()), "a recent intent in the card to start with the picker's title", await card.innerText());
+    expect(/Health admin.*Booking the dentist/s.test(await card.innerText()), "a recent intent in the picker to start with the title typed there", await card.innerText());
+    await shot("today-11-running-1100");
     await stop.click();
-    await page.getByRole("button", { name: "Something else…" }).waitFor();
+    await headStart.waitFor();
     await settle();
-    expect((await page.locator("#timer-picker").count()) === 0, "the picker closed after starting from a recent intent and stopping");
+    expect((await picker.count()) === 0, "no picker left open after stopping");
     await page.setViewportSize({ width: 1500, height: 950 });
   },
 

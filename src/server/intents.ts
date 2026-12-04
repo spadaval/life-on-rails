@@ -2,6 +2,7 @@
 // between them. The UI and the agent both write through here. What the agent
 // writes is stamped (via, source_ref) so the UI can badge it and undo it.
 import type { Sql, Tx } from "../db/client.js";
+import { NON_GOAL_CATEGORIES } from "../db/seed.js";
 import { uuidv7 } from "../shared/ids.js";
 import { type Ymd, localTimeOnDay, localYmd } from "../shared/localTime.js";
 import { env } from "./env.js";
@@ -486,4 +487,34 @@ export async function wakeSnoozed(db: Tx): Promise<number> {
     UPDATE intent SET status = 'active', snoozed_until = NULL, updated_at = ${clockNow()}
     WHERE status = 'later' AND snoozed_until IS NOT NULL AND snoozed_until <= ${clockNow()} RETURNING id`;
   return rows.length;
+}
+
+// ---- what a timer, a block or a rule can be labelled with ----
+
+export interface PickableIntent {
+  id: string;
+  title: string;
+  /** The intent's type, or `system` for a non-goal category (Work, Sleep, Leisure, Admin) and the two defaults. */
+  type: string;
+}
+
+/**
+ * Everything time can go to: the open goals, projects, habits and tasks, then the system intents. A metric is a
+ * measurement, not somewhere time goes.
+ */
+export async function pickableIntents(db: Tx): Promise<PickableIntent[]> {
+  const rows = await db<{ id: string; title: string; type: string; system: boolean }[]>`
+    SELECT id, title, type, system FROM intent
+    WHERE status IN ('active', 'waiting') AND type <> 'metric' ORDER BY system, type, lower(title)`;
+  return rows.map((r) => ({ id: r.id, title: r.title, type: r.system ? "system" : r.type }));
+}
+
+/** The intents time last went to, newest first: the owner's own and the non-goal categories, never the two defaults. */
+export async function recentIntents(db: Tx, limit = 5): Promise<{ id: string; title: string }[]> {
+  const rows = await db<{ id: string; title: string }[]>`
+    SELECT i.id, i.title FROM intent i
+    JOIN (SELECT intent_id, max(t_start) AS last FROM time_block WHERE origin <> 'calendar' OR committed GROUP BY intent_id) b ON b.intent_id = i.id
+    WHERE (NOT i.system OR i.title = ANY(${NON_GOAL_CATEGORIES.map((c) => c.title)})) AND i.status IN ('active', 'waiting')
+    ORDER BY b.last DESC LIMIT ${limit}`;
+  return rows.map((r) => ({ id: r.id, title: r.title }));
 }

@@ -84,7 +84,7 @@ export function hoursByIntent(ids: string[], edges: Edge[], spans: CommittedSpan
   for (const id of ids) {
     const all: Span[] = [];
     for (const d of descendantSet(id, edges)) all.push(...(own.get(d) ?? []));
-    out.set(id, Number(mergedHours(all).toFixed(2)));
+    out.set(id, mergedHours(all));
   }
   return out;
 }

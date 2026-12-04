@@ -377,7 +377,8 @@ route("GET", /^\/graph$/, async ({ query }) => {
   const graph = await getGraph(sql);
   const cards = await getProjectCards(sql, graph);
   const nodes = query.get("waiting") ? graph.nodes.filter((n) => n.status === "waiting") : graph.nodes;
-  return { results: nodes, cards, markdown: renderGraph(nodes, cards) };
+  const categories = await sql<{ id: string; title: string }[]>`SELECT id, title FROM intent WHERE system ORDER BY title`;
+  return { results: nodes, cards, categories: categories.map((c) => ({ id: c.id, title: c.title })), markdown: renderGraph(nodes, cards, categories) };
 });
 
 route("GET", /^\/intents\/([0-9a-f-]{36})$/, async ({ params }) => {

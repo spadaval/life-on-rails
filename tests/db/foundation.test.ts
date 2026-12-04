@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
-import { systemIntentId } from "../../src/db/seed.js";
+import { ensureSeed, systemIntentId } from "../../src/db/seed.js";
 import { recordObservation } from "../../src/server/observations.js";
 import { registerJobs, runJob, startScheduler, stopScheduler } from "../../src/server/jobs/scheduler.js";
 import { uuidv7 } from "../../src/shared/ids.js";
@@ -22,7 +22,7 @@ async function newBlock(opts: { open?: boolean; intentId?: string } = {}): Promi
 }
 
 dbDescribe("migration and seed", () => {
-  it("creates the tables and the two system intents", async () => {
+  it("creates the tables and the system intents: the two defaults and the four non-goal categories", async () => {
     const tables = await sql<{ tablename: string }[]>`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
     const names = tables.map((t) => t.tablename);
     for (const t of ["intent", "observation", "proposal", "commitment", "time_block", "job_run", "score_snapshot"]) {
@@ -32,6 +32,12 @@ dbDescribe("migration and seed", () => {
     expect(names).not.toContain("title_embedding");
     expect(await systemIntentId(sql, "Uncategorized")).toMatch(/^[0-9a-f-]{36}$/);
     expect(await systemIntentId(sql, "Meetings")).toMatch(/^[0-9a-f-]{36}$/);
+    const system = await sql<{ title: string; type: string }[]>`SELECT title, type FROM intent WHERE system ORDER BY title`;
+    expect(system.map((r) => r.title)).toEqual(["Admin", "Leisure", "Meetings", "Sleep", "Uncategorized", "Work"]);
+    expect(new Set(system.map((r) => r.type))).toEqual(new Set(["task"]));
+    // Seeding again adds nothing.
+    await ensureSeed(sql);
+    expect((await sql`SELECT 1 FROM intent WHERE system`).length).toBe(6);
   });
 });
 

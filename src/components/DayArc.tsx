@@ -52,7 +52,7 @@ const arcPath = (f0: number, f1: number) => {
   return d;
 };
 
-export function DayArc({ wakeStart, wakeEnd, now, isToday, blocks, events, hm, children, below }: {
+export function DayArc({ wakeStart, wakeEnd, now, isToday, blocks, events, hm, children }: {
   wakeStart: string;
   wakeEnd: string;
   now: number;
@@ -62,8 +62,6 @@ export function DayArc({ wakeStart, wakeEnd, now, isToday, blocks, events, hm, c
   hm: (ms: number) => string;
   /** What sits in the arc's middle. Above the phone width it is laid over the picture. */
   children: ReactNode;
-  /** What opens from the middle and could outgrow it, like the timer's picker: under the picture, in the page's flow. */
-  below?: ReactNode;
 }) {
   const t0 = new Date(wakeStart).getTime();
   const t1 = new Date(wakeEnd).getTime();
@@ -180,7 +178,6 @@ export function DayArc({ wakeStart, wakeEnd, now, isToday, blocks, events, hm, c
         {/* 8.5% of the width is 34% of the picture's height (300 of 1200): a padding percentage counts from the width. */}
         <div className="mx-auto mt-4 flex w-full max-w-[640px] flex-col items-center self-start text-center sm:mt-0 sm:pt-[8.5%] sm:[grid-area:1/1]">{children}</div>
       </div>
-      {below ? <div className="mx-auto mt-3 flex max-w-[640px] justify-center">{below}</div> : null}
     </section>
   );
 }

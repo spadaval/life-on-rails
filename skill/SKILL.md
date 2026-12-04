@@ -252,6 +252,8 @@ he did, only when he asks:
 ```bash
 lor timer start --intent <id> --title "Deep work"      # also stop | pause | resume
 lor recategorize <block_id> <intent_id>                # the block counts toward that intent at once
+# Time that served no goal goes to a category: Work, Sleep, Leisure or Admin. `lor graph` lists
+# their ids under "Not goals"; use them with `lor timer start --intent` and `lor recategorize`.
 lor habit <habit_id>
 lor metric <metric_id> 4
 ```

@@ -21,6 +21,27 @@ export function duration(seconds: number): string {
   return rest ? `${h}h ${rest}m` : `${h}h`;
 }
 
+const round1 = (n: number) => String(Math.round(n * 10) / 10);
+
+/** Committed hours formatted for display: positive time under 0.05h reads "<0.1", never "0". */
+export function hoursAmount(hours: number): string {
+  if (hours <= 0) return "0";
+  const r = Math.round(hours * 10) / 10;
+  return r > 0 ? String(r) : "<0.1";
+}
+
+/**
+ * Weekly committed hours as a fact. Zero hours reads "No data yet", never 0 against a target:
+ * an empty week is as likely a silent phone as time not spent. Any positive time stays positive.
+ */
+export function weekHoursLabel(hours: number, target: number | null, suffix = ""): string {
+  if (hours > 0) {
+    const h = hoursAmount(hours);
+    return target ? `${h} / ${round1(target)}h${suffix}` : `${h}h${suffix}`;
+  }
+  return target ? `No data yet · ${round1(target)}h a week` : "No data yet";
+}
+
 export function pct(x: number | null | undefined): string {
   return x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`;
 }

@@ -1,12 +1,10 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, Outlet, createRootRoute, HeadContent, Scripts, retainSearchParams, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, Outlet, createRootRoute, HeadContent, Scripts, retainSearchParams, useNavigate } from "@tanstack/react-router";
 import { FixedClockProvider, useNow } from "../components/clock.js";
-import { duration } from "../components/format.js";
 import { Key, QuickAddDialog, openQuickAdd } from "../components/QuickAdd.js";
-import { announcePageAction } from "../components/ui.js";
+import { TimerControl } from "../components/TimerControl.js";
 import { healthLine } from "../shared/phoneSilence.js";
 import { getShellFn } from "../server/functions/shell.js";
-import { timerFn } from "../server/functions/today.js";
 import appCss from "../styles.css?url";
 
 export const Route = createRootRoute({
@@ -120,18 +118,11 @@ function Health({ shell, className }: { shell: Shell; className: string }) {
   );
 }
 
-/**
- * Search and the timer, on the right of every page head. A running timer shows as a chip that links to Today;
- * Today passes `timerChip={false}` because its own card under the arc already shows it, with Pause and Stop.
- */
-export function GlobalActions({ timerChip = true }: { timerChip?: boolean }) {
+/** Add task, search and the timer, on the right of every page head. The timer is the same control on every page, Today included. */
+export function GlobalActions() {
   const shell = Route.useLoaderData();
-  const router = useRouter();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
-  const [busy, setBusy] = useState(false);
-  const now = useNow(shell.running ? 20_000 : null);
-  const run = shell.running;
 
   return (
     <>
@@ -147,31 +138,7 @@ export function GlobalActions({ timerChip = true }: { timerChip?: boolean }) {
       >
         <input className="input w-[300px]" placeholder="Search notes, people, tasks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search everything" />
       </form>
-      {run ? (
-        timerChip ? (
-          <Link to="/" className="flex items-center gap-2 rounded-sm border border-or/60 bg-or/10 px-3 py-1 text-small leading-6 hover:bg-or/15">
-            <span className={`size-1.5 rounded-full bg-or ${run.paused_at ? "opacity-40" : ""}`} />
-            <span className="max-w-[220px] truncate">{run.intent ?? run.title ?? "Timer"}</span>
-            <span className="cond font-semibold text-or" suppressHydrationWarning>
-              {duration(Math.max(0, ((run.paused_at ? new Date(run.paused_at).getTime() : now) - new Date(run.t_start).getTime()) / 1000))}
-            </span>
-          </Link>
-        ) : null
-      ) : (
-        <button
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            announcePageAction();
-            await timerFn({ data: { action: "start", intentId: null, title: null } }).catch(() => undefined);
-            await router.invalidate();
-            setBusy(false);
-          }}
-        >
-          Start timer
-        </button>
-      )}
+      <TimerControl running={shell.running} />
     </>
   );
 }
