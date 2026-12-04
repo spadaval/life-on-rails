@@ -292,10 +292,15 @@ function isAllowedLanIpv6(raw: string): boolean {
  */
 export function assertLanBind(bind: string): string {
   const trimmed = bind.trim();
-  const bare = trimmed.replace(/^\[|\]$/g, "");
+  const hasOpen = trimmed.startsWith("[");
+  const hasClose = trimmed.endsWith("]");
+  if (hasOpen !== hasClose) {
+    throw new Error(`LOR_LAN_BACKUP_BIND must be an explicit home LAN or loopback IP address (got ${JSON.stringify(bind)})`);
+  }
+  const bare = hasOpen ? trimmed.slice(1, -1) : trimmed;
   const v = isIP(bare.split("%")[0] ?? "");
-  if (v === 4 && isAllowedLanIpv4(bare)) return trimmed;
-  if (v === 6 && isAllowedLanIpv6(trimmed)) return trimmed;
+  if (v === 4 && !hasOpen && isAllowedLanIpv4(bare)) return bare;
+  if (v === 6 && isAllowedLanIpv6(bare)) return bare;
   throw new Error(`LOR_LAN_BACKUP_BIND must be an explicit home LAN or loopback IP address (got ${JSON.stringify(bind)})`);
 }
 
