@@ -23,7 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * it, the reader reads `/device/home` once a minute: at once when the first holder comes and the
  * last read began a minute or more ago, else when that minute is up. `/device/tasks` and
  * `/device/people` ([tasks], [people]) are read the same way, but only while a holder asks for
- * them (`hold(lists = true)`, the `lor` panel). When the last holder lets go the reads stop; each
+ * them (`hold(lists = true)`, the agent page and the `lor` panel). When the last holder lets go the reads stop; each
  * [Kept] keeps its last good reply for the process (not on disk). Every read logs one line
  * ([log], tag `LorReads` on the phone).
  *

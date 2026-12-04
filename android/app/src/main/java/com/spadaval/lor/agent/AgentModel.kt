@@ -82,7 +82,7 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
 
     /**
      * Holds what this screen shows while it is started: LoR's reader, with `/device/tasks` and
-     * `/device/people` too when [lists] (the `lor` panel), and the T3 connection when [t3].
+     * `/device/people` too when [lists] (the agent page and the `lor` panel), and the T3 connection when [t3].
      */
     suspend fun whileVisible(t3: Boolean = true, lists: Boolean = false) {
         release?.cancel()
