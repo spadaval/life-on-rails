@@ -173,8 +173,13 @@ export async function updateIntent(db: Sql, id: string, patch: IntentPatch): Pro
   const status = patch.status ?? current.status;
   const waitingOn = has("waitingOnEntityId") ? (patch.waitingOnEntityId ?? null) : current.waiting_on_entity_id;
   const becameWaiting = status === "waiting" && current.status !== "waiting";
-  const lastChange = has("lastChangeSummary") ? (patch.lastChangeSummary?.trim() || null) : current.last_change_summary;
-  const lastChangeAt = lastChange === null ? null : lastChange === current.last_change_summary && current.last_change_at ? new Date(current.last_change_at) : clockNow();
+  const hasLast = has("lastChangeSummary");
+  const hasNext = has("nextStepSummary");
+  const nextLast = hasLast ? (patch.lastChangeSummary?.trim() || null) : null;
+  const nextLastAt = hasLast
+    ? (nextLast === null ? null : nextLast === current.last_change_summary && current.last_change_at ? new Date(current.last_change_at) : clockNow())
+    : null;
+  const nextStep = hasNext ? (patch.nextStepSummary?.trim() || null) : null;
   await db`
     UPDATE intent SET
       title = ${has("title") ? patch.title!.trim() : current.title},
@@ -195,9 +200,9 @@ export async function updateIntent(db: Sql, id: string, patch: IntentPatch): Pro
       waiting_since = ${status === "waiting" ? (becameWaiting ? clockNow() : current.waiting_since ? new Date(current.waiting_since) : clockNow()) : null},
       assignee = ${patch.assignee ?? current.assignee},
       thread_ref = ${has("threadRef") ? (patch.threadRef ?? null) : current.thread_ref},
-      last_change_summary = ${lastChange},
-      last_change_at = ${lastChangeAt},
-      next_step_summary = ${has("nextStepSummary") ? (patch.nextStepSummary?.trim() || null) : current.next_step_summary},
+      last_change_summary = CASE WHEN ${hasLast} THEN ${nextLast} ELSE last_change_summary END,
+      last_change_at = CASE WHEN ${hasLast} THEN ${nextLastAt} ELSE last_change_at END,
+      next_step_summary = CASE WHEN ${hasNext} THEN ${nextStep} ELSE next_step_summary END,
       archived_at = ${status === "archived" ? clockNow() : null},
       updated_at = ${clockNow()}
     WHERE id = ${id}`;
@@ -210,11 +215,32 @@ export async function archiveIntent(db: Sql, id: string): Promise<void> {
   await db`UPDATE intent SET status = 'archived', archived_at = ${clockNow()}, updated_at = ${clockNow()} WHERE id = ${id}`;
 }
 
-/** The written next step is done: it becomes the last change, and the next step is empty until someone writes one. */
-export async function completeNextStep(db: Sql, id: string): Promise<IntentView> {
-  const current = await getIntent(db, id);
-  if (!current.next_step_summary) throw new BadInput(`${current.title} has no written next step`);
-  return updateIntent(db, id, { lastChangeSummary: current.next_step_summary, nextStepSummary: null });
+/**
+ * The written next step is done: it becomes the last change, and the next step
+ * is empty until someone writes one. When `expectedText` is supplied, the move
+ * runs only if `next_step_summary` still equals `expectedText` atomically.
+ */
+export async function completeNextStep(db: Sql, id: string, expectedText?: string): Promise<IntentView> {
+  const now = clockNow();
+  const hasExpected = expectedText !== undefined;
+  const rows = await db<{ id: string }[]>`
+    UPDATE intent
+    SET last_change_summary = next_step_summary,
+        last_change_at = ${now},
+        next_step_summary = NULL,
+        updated_at = ${now}
+    WHERE id = ${id}
+      AND NOT system
+      AND next_step_summary IS NOT NULL
+      AND (${!hasExpected} OR next_step_summary = ${expectedText ?? ""})
+    RETURNING id`;
+  if (rows.length === 0) {
+    const current = await getIntent(db, id);
+    if (current.system) throw new Refused("system-intent", `${current.title} is a system intent and cannot be edited`);
+    if (!current.next_step_summary) throw new BadInput(`${current.title} has no written next step`);
+    throw new Refused("stale-step", `${current.title}'s next step changed since this page loaded. Refresh and try again.`);
+  }
+  return getIntent(db, id);
 }
 
 // ---- links ----

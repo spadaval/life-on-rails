@@ -115,4 +115,28 @@ dbDescribe("project cards", () => {
     const detail = (await (await api("GET", `/intents/${project.id}`)).json()) as { intent: { last_change_summary: string } };
     expect(detail.intent.last_change_summary).toBe("Tiles render offline.");
   });
+
+  it("ignores waiting tasks for next_step fallback, refuses stale completeNextStep, and preserves concurrent summary edits", async () => {
+    const project = await createIntent(sql, { type: "project", title: "Permit" }, ui);
+    const waiting = await createIntent(sql, { type: "task", title: "Waiting for the reply", parentId: project.id, status: "waiting" }, ui);
+
+    // Waiting task stays in card.tasks, but is NOT offered as next_step.
+    const cardWaitingOnly = await cardOf(project.id);
+    expect(cardWaitingOnly.tasks).toEqual([waiting.id]);
+    expect(cardWaitingOnly.next_step).toBeNull();
+
+    // Stale completeNextStep refuses when next_step_summary changed to B, leaving both Last and Next intact.
+    await updateIntent(sql, project.id, { lastChangeSummary: "Submitted form", nextStepSummary: "Step B" });
+    await expect(completeNextStep(sql, project.id, "Step A")).rejects.toThrow(/changed since/);
+    expect(await getIntent(sql, project.id)).toMatchObject({ last_change_summary: "Submitted form", next_step_summary: "Step B" });
+
+    // Matching expectedText succeeds atomically.
+    const done = await completeNextStep(sql, project.id, "Step B");
+    expect(done).toMatchObject({ last_change_summary: "Step B", next_step_summary: null });
+
+    // Updating only Last preserves an independent Next written concurrently.
+    await updateIntent(sql, project.id, { nextStepSummary: "Agent wrote Next" });
+    await updateIntent(sql, project.id, { lastChangeSummary: "Owner edited Last" });
+    expect(await getIntent(sql, project.id)).toMatchObject({ last_change_summary: "Owner edited Last", next_step_summary: "Agent wrote Next" });
+  });
 });

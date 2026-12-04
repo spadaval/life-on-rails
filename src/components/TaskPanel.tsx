@@ -7,7 +7,7 @@ import { Panel, Star } from "./ui.js";
 import { bulkTasksFn, deleteIntentFn, saveIntentFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
 import { addDays } from "../shared/localTime.js";
 
-type Act = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
+type Act = (fn: () => Promise<unknown>, done?: string) => Promise<unknown>;
 
 const QUICK_DATES = (today: string) => [
   { label: "Today", ymd: today },

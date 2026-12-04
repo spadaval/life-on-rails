@@ -95,9 +95,9 @@ export const projectStepsFn = createServerFn({ method: "POST" })
 
 /** The written next step is done: it becomes the last change. */
 export const stepDoneFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => Id.parse(d))
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), expectedText: z.string().optional() }).parse(d))
   .handler(async ({ data }) => {
-    await completeNextStep(sql, data.id);
+    await completeNextStep(sql, data.id, data.expectedText);
     return { ok: true };
   });
 

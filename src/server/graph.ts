@@ -146,14 +146,15 @@ export async function getProjectCards(db: Tx, graph: Graph, now = clockNow()): P
     }
 
     const page = pageOf.get(p.id);
+    const firstActive = tasks.find((t) => t.status === "active") ?? null;
     out[p.id] = {
       page: page?.slug ?? null,
       outcome: page ? firstParagraph(page.body) : null,
       last_change: last,
       next_step: p.next_step_summary
         ? { text: p.next_step_summary, from: "summary", task_id: null }
-        : tasks[0]
-          ? { text: tasks[0].title, from: "task", task_id: tasks[0].id }
+        : firstActive
+          ? { text: firstActive.title, from: "task", task_id: firstActive.id }
           : null,
       tasks: tasks.map((t) => t.id),
     };

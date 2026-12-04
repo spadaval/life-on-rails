@@ -34,8 +34,8 @@ export const Route = createFileRoute("/goals")({
 
 type Data = Awaited<ReturnType<typeof getGraphFn>>;
 type Card = Data["cards"][string];
-/** Run a write, say what it did (`done`, or the sentence the write itself returns), and reload. */
-type Act = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
+/** Run a write, say what it did (`done`, or the sentence the write itself returns), and reload. Returns true iff the write succeeded. */
+type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 type IntentType = GraphNode["type"];
 
 const TYPE_NAME: Record<IntentType, string> = { goal: "Goal", project: "Project", habit: "Habit", task: "Task", metric: "Metric" };
@@ -77,13 +77,16 @@ function Goals() {
   const showDone = search.done ?? false;
 
   const act: Act = async (fn, done) => {
+    let ok = false;
     try {
       const said = await fn();
       setNotice(done ?? (typeof said === "string" ? said : null));
+      ok = true;
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err));
     }
     await router.invalidate();
+    return ok;
   };
   const set = (patch: Partial<z.infer<typeof Search>>) => void navigate({ search: (s) => ({ ...s, ...patch }), replace: true });
 
@@ -399,7 +402,7 @@ function ProjectCard({ project: p, card, ctx }: { project: GraphNode; card: Card
                     className="translate-y-[2px]"
                     aria-label={`Done: ${next.text}`}
                     title="Done: it becomes the last change"
-                    onChange={() => ctx.act(() => stepDoneFn({ data: { id: p.id } }), `Done: “${next.text}”. It is now ${p.title}'s last change.`)}
+                    onChange={() => ctx.act(() => stepDoneFn({ data: { id: p.id, expectedText: next.text } }), `Done: “${next.text}”. It is now ${p.title}'s last change.`)}
                   />
                   <span className="min-w-0 [overflow-wrap:anywhere]">{next.text}</span>
                 </span>
@@ -490,8 +493,9 @@ function AddTask({ parentId, label, act }: { parentId: string | null; label: str
         e.preventDefault();
         const t = title.trim();
         if (!t) return;
-        setTitle("");
-        void act(() => saveIntentFn({ data: { type: "task", title: t, parentId, weight: 1 } }), `Added “${t}”.`);
+        void act(() => saveIntentFn({ data: { type: "task", title: t, parentId, weight: 1 } }), `Added “${t}”.`).then((ok) => {
+          if (ok) setTitle("");
+        });
       }}
     >
       <input
@@ -525,7 +529,15 @@ function StepFields({ project: p, card, act, onDone }: { project: GraphNode; car
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        void act(() => projectStepsFn({ data: { id: p.id, lastChange: last, nextStep: next } }), "Saved.").then(onDone);
+        const lastChanged = last.trim() !== (p.last_change_summary ?? "");
+        const nextChanged = next.trim() !== (p.next_step_summary ?? "");
+        if (!lastChanged && !nextChanged) return;
+        const data: { id: string; lastChange?: string; nextStep?: string } = { id: p.id };
+        if (lastChanged) data.lastChange = last;
+        if (nextChanged) data.nextStep = next;
+        void act(() => projectStepsFn({ data }), "Saved.").then((ok) => {
+          if (ok) onDone?.();
+        });
       }}
     >
       <label className="block text-small text-mute">
