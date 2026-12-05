@@ -66,10 +66,29 @@ export function dueLabel(ymd: string, today: string): string {
 export const longDate = (ymd: string) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(ymdUtc(ymd));
 
-/** A brief's first sentence, and everything after it. The agent writes the one next action as the first line. */
+/** The longest the one next action may be: the wall shows it at its largest size, and Today on one line. */
+export const BRIEF_LEAD_MAX = 60;
+
+/**
+ * The first sentence of a brief's first line, whole. A full stop ends it only after 15 characters,
+ * so "Dr. Lee at 3" is not cut at "Dr.".
+ */
+export function briefSentence(body: string): string {
+  const line = body.trim().split("\n")[0] ?? "";
+  return /^.{15,}?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
+}
+
+/**
+ * A brief's one next action, and everything after it. The agent writes the action as the first
+ * sentence, and Today, the phone and the wall display all show the `lead` from here, so they agree.
+ * It is never longer than BRIEF_LEAD_MAX: a longer sentence (a brief from before the write rule, or the
+ * owner's own edit) is cut at a word, and then `rest` keeps the whole text so nothing is lost.
+ */
 export function splitBrief(body: string): { lead: string; rest: string } {
   const text = body.trim();
-  const line = text.split("\n")[0] ?? "";
-  const lead = /^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
-  return { lead, rest: text.slice(lead.length).trim() };
+  const sentence = briefSentence(text);
+  if (sentence.length <= BRIEF_LEAD_MAX) return { lead: sentence, rest: text.slice(sentence.length).trim() };
+  const cut = sentence.slice(0, BRIEF_LEAD_MAX - 1);
+  const atWord = cut.slice(0, cut.lastIndexOf(" ") > 20 ? cut.lastIndexOf(" ") : cut.length);
+  return { lead: `${atWord.replace(/[\s,;:]+$/, "")}…`, rest: text };
 }

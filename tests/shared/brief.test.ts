@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitBrief } from "../../src/components/format.js";
+import { BRIEF_LEAD_MAX, briefSentence, splitBrief } from "../../src/components/format.js";
 
 describe("splitBrief", () => {
   it("takes the first sentence of the first line, and leaves the rest of the line in the rest", () => {
@@ -18,5 +18,23 @@ describe("splitBrief", () => {
 
   it("leaves nothing to open on a one-line brief", () => {
     expect(splitBrief("  A quiet day.  \n")).toEqual({ lead: "A quiet day.", rest: "" });
+  });
+
+  it("does not end the action at a short prefix like Dr.", () => {
+    expect(splitBrief("Dr. Lee at 3 about the knee")).toEqual({ lead: "Dr. Lee at 3 about the knee", rest: "" });
+  });
+
+  it("keeps the action to 60 characters: a longer one is cut at a word, and the rest keeps every word", () => {
+    expect(BRIEF_LEAD_MAX).toBe(60);
+    const exact = `${"x".repeat(59)}.`;
+    expect(splitBrief(`${exact} Why.`)).toEqual({ lead: exact, rest: "Why." });
+
+    const long = "Give Hawthorne Property Management written notice of the move-out before Friday. Two days left.\n\n- 09:30 standup";
+    const { lead, rest } = splitBrief(long);
+    expect(lead).toBe("Give Hawthorne Property Management written notice of the…");
+    expect(lead.length).toBeLessThanOrEqual(60);
+    expect(rest).toBe(long);
+    expect(briefSentence(long)).toBe("Give Hawthorne Property Management written notice of the move-out before Friday.");
+    expect(splitBrief("y".repeat(200)).lead).toBe(`${"y".repeat(59)}…`);
   });
 });

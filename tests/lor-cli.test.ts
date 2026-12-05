@@ -106,6 +106,22 @@ describe("the text of lor log and lor message", () => {
   });
 });
 
+// The brief asks for its decisions itself, so its flags must not send a second message (lor-i6wd).
+describe("lor task flag --quiet", () => {
+  const showBody = path.join(dir, "show-flag.mjs");
+  writeFileSync(showBody, 'globalThis.fetch = async (url, init) => { process.stderr.write(`BODY ${init?.body}\\n`); return new Response("{}"); };\n');
+  const body = (args: string[]) => {
+    const r = spawnSync(process.execPath, ["--import", showBody, cli, ...args, "--thread", "t"], { encoding: "utf8", env: { ...process.env, LOR_ENV_FILE: envFile, LOR_PORT: "3857" } });
+    return JSON.parse(r.stderr.slice(5)) as Record<string, unknown>;
+  };
+
+  it("is a switch that takes no value, on a flag and on a task created flagged", () => {
+    expect(body(["task", "flag", "0190", "--quiet", "Renew", "or", "cancel?"])).toEqual({ note: "Renew or cancel?", quiet: true, thread: "t" });
+    expect(body(["task", "flag", "0190", "Renew or cancel?"])).toEqual({ note: "Renew or cancel?", thread: "t" });
+    expect(body(["intent", "create", "--type", "task", "--title", "Pick a dentist", "--flag", "Two options", "--quiet"])).toMatchObject({ flag: "Two options", quiet: true });
+  });
+});
+
 // The 2 Dec 2026 nightly read the 97 KB projects overview through `| tail` and got the first
 // 64 KB: a pipe takes that much at once, and lor exited with the rest still queued (lor-hnua).
 describe("output longer than a pipe holds", () => {

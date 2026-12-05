@@ -1,6 +1,7 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { type PickInput, goalsHtml, nextScreen, pickOne, screenOf, shortTitle, splitBrief, tasksHtml, todayHtml } from "../../src/server/trmnl/frame.js";
+import { type PickInput, goalsHtml, nextScreen, pickOne, screenOf, shortTitle, tasksHtml, todayHtml } from "../../src/server/trmnl/frame.js";
+import { splitBrief } from "../../src/components/format.js";
 import { grayPng2 } from "../../src/server/trmnl/png.js";
 import { at, sample, sampleGoals, sampleTasks } from "./sample.js";
 const text = (html: string) => html.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
@@ -104,8 +105,31 @@ describe("pickOne", () => {
   });
 
   it("splits the brief's line into the action and its reason, but not on a short prefix", () => {
-    expect(splitBrief("Give Hawthorne written notice. Due Fri 6 Nov, two days left.")).toEqual(["Give Hawthorne written notice.", "Due Fri 6 Nov, two days left."]);
-    expect(splitBrief("Dr. Lee at 3 about the knee")).toEqual(["Dr. Lee at 3 about the knee", null]);
+    const brief = (line: string) => pickOne(base({ brief: line }));
+    expect(brief("Give Hawthorne written notice. Due Fri 6 Nov, two days left.")).toMatchObject({ text: "Give Hawthorne written notice.", why: "Due Fri 6 Nov, two days left." });
+    expect(brief("Dr. Lee at 3 about the knee")).toMatchObject({ text: "Dr. Lee at 3 about the knee", why: null });
+  });
+
+  it("shows the same one thing as Today's brief line, 60 characters at most, at the largest size", () => {
+    const bodies = [
+      "Give Hawthorne written notice. Due Fri 6 Nov, two days left.\n\n- 09:30 standup",
+      "Book the flights\n## This week\n- more",
+      "Give Hawthorne Property Management written notice of the move-out before Friday. Two days left.\nMore below.",
+      `${"x".repeat(59)}. And why.`,
+    ];
+    for (const body of bodies) {
+      // The wall is handed the brief's first line (briefLine); Today splits the whole body.
+      const one = pickOne(base({ brief: body.split("\n")[0]! }))!;
+      expect(one.text).toBe(splitBrief(body).lead);
+      expect(one.text.length).toBeLessThanOrEqual(60);
+      expect(todayHtml({ ...sample(), one })).toContain('<p class="t" style="font-size:44px">');
+    }
+    // A sentence too long for the line is cut at a word, and the whole of it follows as the reason.
+    expect(pickOne(base({ brief: bodies[2]!.split("\n")[0]! }))).toEqual({
+      kicker: "From this morning's brief",
+      text: "Give Hawthorne Property Management written notice of the…",
+      why: "Give Hawthorne Property Management written notice of the move-out before Friday. Two days left.",
+    });
   });
 });
 

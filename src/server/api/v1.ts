@@ -400,6 +400,8 @@ const CreateIntent = z.object({
   estimate_hours: z.number().nullish(),
   /** Why it needs Sumeet: also flags it (see flagTask). */
   flag: z.string().trim().min(1).nullish(),
+  /** With `flag`: Needs you only, no WhatsApp message (the brief already says it). */
+  quiet: z.boolean().nullish(),
   thread: Thread,
 });
 
@@ -413,6 +415,7 @@ function parseTime(value: string | null | undefined, name: string): Date | null 
 route("POST", /^\/intents$/, async ({ body }) => {
   const d = CreateIntent.parse(body);
   if (d.flag && d.type !== "task") throw new BadInput("only a task can be flagged");
+  if (d.quiet && !d.flag) throw new BadInput("--quiet goes with --flag");
   const created = await createIntent(
     sql,
     {
@@ -432,7 +435,7 @@ route("POST", /^\/intents$/, async ({ body }) => {
     },
     { via: "agent", sourceRef: d.thread },
   );
-  return d.flag ? flagTask(sql, created.id, d.flag) : created;
+  return d.flag ? flagTask(sql, created.id, d.flag, { quiet: d.quiet === true }) : created;
 });
 
 const CreateLink = z.object({ from_id: Uuid, to_id: Uuid, kind: z.enum(LINK_KINDS), weight: z.number().min(0).nullish(), thread: Thread });
@@ -453,8 +456,8 @@ route("POST", /^\/intents\/([0-9a-f-]{36})\/assign$/, async ({ params, body }) =
 });
 
 route("POST", /^\/intents\/([0-9a-f-]{36})\/flag$/, async ({ params, body }) => {
-  const d = z.object({ note: z.string(), thread: Thread }).parse(body);
-  return flagTask(sql, params[0]!, d.note);
+  const d = z.object({ note: z.string(), quiet: z.boolean().nullish(), thread: Thread }).parse(body);
+  return flagTask(sql, params[0]!, d.note, { quiet: d.quiet === true });
 });
 
 // Only when Sumeet asks in the thread: pause, shelve, archive, or bring back a goal, project, or task.

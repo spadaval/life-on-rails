@@ -7,7 +7,8 @@ vi.mock("../../src/server/env.js", async (original) => {
 });
 
 const { askFromDashboard, messageHistory, pendingFlags, pollOnce, sendFlags, sendMessage } = await import("../../src/server/channel/channel.js");
-const { createIntent, flagTask } = await import("../../src/server/intents.js");
+const { createIntent, flagTask, needsOwner } = await import("../../src/server/intents.js");
+const { handleApi } = await import("../../src/server/api/v1.js");
 import type { ChannelPort, InboundMessage, Outbound } from "../../src/server/channel/client.js";
 import { dbDescribe } from "./helpers.js";
 
@@ -102,6 +103,37 @@ dbDescribe("the channel", () => {
     expect(await pendingFlags(sql)).toEqual([]);
     await flagTask(sql, task.id, "Due tomorrow");
     expect(await sendFlags(sql, f.port)).toEqual({ sent: 1 });
+  });
+
+  // The morning brief is one WhatsApp message that already asks for its decisions (lor-i6wd): flagging
+  // one must put it under Needs you without a second "Needs you: ..." message from lor:flag.
+  it("a quiet flag shows under Needs you and is never sent, through the API as the brief writes it", async () => {
+    const f = fake();
+    f.arrive([text("wamid.1", "hi")], 1);
+    await pollOnce(sql, f.port, f.handoff);
+    const post = (path: string, body: unknown) =>
+      handleApi(new Request(`http://127.0.0.1:3847/api/v1${path}`, {
+        method: "POST", headers: { authorization: "Bearer test-agent-token-000", "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+
+    const existing = await createIntent(sql, { type: "task", title: "Renew the lease" }, { via: "agent", sourceRef: "t" });
+    expect((await post(`/intents/${existing.id}/flag`, { note: "Renew or move out?", quiet: true, thread: "brief-1" })).status).toBe(200);
+    const made = (await (await post("/intents", { type: "task", title: "Pick a dentist", flag: "Two options in the brief", quiet: true, thread: "brief-1" })).json()) as { id: string };
+    await sendMessage(sql, f.port, { text: "Sign the form. Two decisions: the lease, and a dentist.", thread: "brief-1" });
+
+    expect((await needsOwner(sql)).map((n) => [n.title, n.flag_note])).toEqual([["Renew the lease", "Renew or move out?"], ["Pick a dentist", "Two options in the brief"]]);
+    expect(await pendingFlags(sql)).toEqual([]);
+    expect(await sendFlags(sql, f.port)).toEqual({ sent: 0 });
+    expect(f.sent.map((s) => s.m)).toEqual([{ type: "text", text: "Sign the form. Two decisions: the lease, and a dentist." }]);
+    const sent = await sql<{ thread: string }[]>`SELECT payload->>'thread' AS thread FROM observation WHERE kind = 'channel' AND payload->>'direction' = 'out'`;
+    expect(sent.map((r) => r.thread)).toEqual(["brief-1"]);
+
+    // The same task flagged later with no --quiet is news, and goes out once.
+    await flagTask(sql, made.id, "The first one closes Friday");
+    expect(await sendFlags(sql, f.port)).toEqual({ sent: 1 });
+    expect(await sendFlags(sql, f.port)).toEqual({ sent: 0 });
+    // --quiet with nothing to flag is a mistake, not a silent no-op.
+    expect((await post("/intents", { type: "task", title: "x", quiet: true, thread: "brief-1" })).status).toBe(400);
   });
 
   it("finds earlier messages by date, words, and around a hit", async () => {

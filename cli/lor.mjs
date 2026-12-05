@@ -36,7 +36,8 @@ read
   lor apps [--days N]                     which phone apps took the time, and what each is labelled as
   lor rules                               which app, calendar title, or place stands for which goal
 
-  lor task flag <id> "<why it needs Sumeet>"   Needs you on Today, and one WhatsApp message
+  lor task flag <id> "<why it needs Sumeet>" [--quiet]   Needs you on Today, and one WhatsApp message
+                                          --quiet: no message (the brief already says it); also with intent create --flag
   lor task unflag <id>                    off Needs you; the task stays
   lor wall                                the one thing the wall display shows on Today, and any pin
   lor wall pin "<text>" [--why "..."] [--until <HH:MM|t>]   put this there instead, until then or until unpinned
@@ -56,7 +57,7 @@ A body comes from stdin, or from --file <path>.
 --thread defaults to LOR_THREAD, then to T3CODE_THREAD_ID (set in every T3 thread).
 `;
 
-const BOOLEAN_FLAGS = new Set(["md", "history", "append", "dry-run", "all", "waiting", "help", "overdue", "birthdays", "groups"]);
+const BOOLEAN_FLAGS = new Set(["md", "history", "append", "dry-run", "all", "waiting", "help", "overdue", "birthdays", "groups", "quiet"]);
 const REPEATABLE_FLAGS = new Set(["email", "alias", "unalias", "id"]);
 
 class Usage extends Error {}
@@ -372,6 +373,7 @@ function plan(positionals, flags) {
               frequency_horizon: flags.per,
               estimate_hours: num(flags.estimate, "estimate"),
               flag: flags.flag,
+              quiet: flags.quiet,
             }),
           };
       }
@@ -396,7 +398,7 @@ function plan(positionals, flags) {
       if (b === "unflag") return { method: "POST", path: `/intents/${need(c, "<id>")}/unflag`, body: write({}) };
       if (b === "queue") return { method: "POST", path: `/intents/${need(c, "<id>")}/queue`, body: write({}) };
       if (b === "assign") return { method: "POST", path: `/intents/${need(c, "<id>")}/assign`, body: write({ assignee: need(d, "owner|agent") }) };
-      if (b === "flag") return { method: "POST", path: `/intents/${need(c, "<id>")}/flag`, body: write({ note: need(positionals.slice(3).join(" "), '"<why it needs Sumeet>"') }) };
+      if (b === "flag") return { method: "POST", path: `/intents/${need(c, "<id>")}/flag`, body: write({ note: need(positionals.slice(3).join(" "), '"<why it needs Sumeet>"'), quiet: flags.quiet }) };
       break;
     case "done":
       return { method: "POST", path: `/intents/${need(b, "<task_id>")}/done`, body: write({ memo: flags.memo }) };

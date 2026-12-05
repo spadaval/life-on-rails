@@ -33,7 +33,8 @@ What changes by thread is how much you load up front:
 - **A worker thread on one LoR task:** run `lor context --task <id> --md` instead (see
   below). It gives that task's context, not his whole life.
 - **Any other thread** (coding, research, a general question): load nothing up front, and
-  search LoR the moment you need something about him. Writes work here too.
+  search LoR the moment you need something about him. When the work reaches an outcome,
+  write it back before you finish (see "Write back what happened").
 
 ## Start
 
@@ -50,6 +51,29 @@ time zone; use that date, not the machine's UTC clock.
 
 Working on one task for Sumeet (a worker thread)? Run `lor context --task <id> --md`
 instead, and finish with `lor done <id> --memo "<what happened>"`.
+
+## Write back what happened
+
+LoR only knows what a thread tells it. Any thread that moves one of Sumeet's projects, the
+ones that never loaded LoR included, writes the outcome back before it ends: once per
+milestone, not per commit. No session to open, and `lor` finds your thread id itself.
+
+```bash
+lor graph --md                                 # find the project's id; its card shows the current last change and next step
+lor intent set <project_id> --last-change "Tiles render offline on the Pixel" --next-step "Benchmark a region download"
+lor page update projects/offline-maps --base 7 --find "..." --replace "... [^why]"   # a decision and why, a fact that changed
+lor done <task_id> --memo "Merged; region download works offline"                    # a LoR task this finished
+```
+
+- `--last-change` is what is now true that was not before, in one sentence: something
+  shipped, merged, decided, measured or found not to work. `--next-step` is the one concrete
+  action that follows. Sumeet reads both on the project's card on Goals, ahead of any task.
+- A decision and its reason, or a durable fact about the project, goes on the project's page,
+  cited to your thread. A LoR task the work finished gets `lor done` with a memo.
+- Write nothing for routine work with no outcome: a refactor in progress, a question
+  answered, a failed attempt nobody will ask about. If no LoR project matches, do not make
+  one; add a line to `inbox` (`lor page update inbox --append`) and the nightly run files it.
+- These writes can all be taken back, so do not ask first.
 
 ## The one rule
 
@@ -81,6 +105,7 @@ something you don't remember, look it up before you answer.
 | About a person, organisation, place, or group | The page for that entity (`people/...`, `orgs/...`, `places/...`, `groups/...`) |
 | About a goal or project: context, decisions and why | The page for that intent (`projects/...`, `goals/...`) |
 | Any other subject | A `topics/...` page |
+| A project reached a milestone, or its next step changed | Its card: `lor intent set <project_id> --last-change "..." --next-step "..."` |
 | What happened on a day or in a week | `days/YYYY-MM-DD`, `weeks/YYYY-Www` (the nightly run writes these) |
 | Something to do | A task: `lor intent create --type task ...` |
 | Something owed by someone else | A task with `--waiting-on <entity_id>` |
@@ -114,6 +139,9 @@ lor page update inbox --append <<< "- Priya's birthday is in March"
   body, and send the whole body back. The reply lists `warnings` for a footnote marker
   with no definition or a definition nothing uses; fix those before moving on.
 - `--append` continues a list or a footnote block, and otherwise starts a new paragraph.
+- A morning brief (`briefs/YYYY-MM-DD`) opens with the one next action as its first sentence,
+  60 characters at most: Today, the phone and the wall display show that sentence. A longer
+  one is refused (exit 6); shorten it and put the reason in a second sentence.
 - Do not change which pages are in the digest, and in unattended runs do not edit `agent`,
   `me` or `messaging-rules` at all: say what you would change and let Sumeet decide.
 
@@ -211,6 +239,7 @@ lor unlink --from <task_id> --to <project_id> --kind measures   # a link made by
 lor task assign <task_id> agent               # you are doing it; `owner` hands it back (tasks only)
 lor intent create --type task --title "Reply to Priya about Friday" --flag "She needs a yes or no by Thursday (mail:18c2...)"
 lor task flag <task_id> "Due tomorrow and still open"   # Needs you on Today, and one WhatsApp message
+lor task flag <task_id> "Renew or cancel?" --quiet      # Needs you only: a message you are sending anyway (the brief) already says it
 lor task unflag <task_id>                     # off Needs you; the task stays
 lor wall                                      # the one thing the fridge display shows on Today, and any pin
 lor wall pin "Leave for the airport" --why "UA 2623 boards 14:05" --until 13:30   # over the automatic choice
@@ -245,8 +274,8 @@ lor place add "Office" --at 35.8553,-78.8752 --intent <goal_id>
 You may create and link tasks, goals, and projects freely; they are marked as yours and
 Sumeet can delete them.
 
-**Labelling time is the nightly run's job** (`lor recategorize`, where it is confident; he
-fixes it on the dashboard). Never ask him what he was doing. Other runs, and the rest of what
+**Labelling time is the nightly run's job** (`lor recategorize`, to the project where the
+evidence names one; he fixes it on the dashboard). Never ask him what he was doing. Other runs, and the rest of what
 he did, only when he asks:
 
 ```bash
