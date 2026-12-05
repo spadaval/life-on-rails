@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-i6wd
 title: 'Phase 3a: Close T3/skill/nightly loop with project-level attribution, stale-fact audit, and <=60-char brief/wall sync'
-status: changes_requested
+status: in_review
 mission: lor-5soc
 labels:
 - reset
@@ -85,3 +85,5 @@ Results: `pnpm typecheck` passes; `pnpm test` 30 files, 278 tests pass; `pnpm te
 - 1-9k71.1: fixed in f0ac2b251a6e6d577a7b4f2329bac280b228d603
 - 1-9k71.2: fixed in f0ac2b251a6e6d577a7b4f2329bac280b228d603
 - 1-9k71.3: fixed in f0ac2b251a6e6d577a7b4f2329bac280b228d603
+- 2-wcr4.2: fixed in 715290f9f51e8e42f1d5d5f4eb443cac54550237
+- 2-wcr4.4: fixed in 715290f9f51e8e42f1d5d5f4eb443cac54550237
