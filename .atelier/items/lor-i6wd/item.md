@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-i6wd
 title: 'Phase 3a: Close T3/skill/nightly loop with project-level attribution, stale-fact audit, and <=60-char brief/wall sync'
-status: in_review
+status: changes_requested
 mission: lor-5soc
 labels:
 - reset
