@@ -69,13 +69,21 @@ export const longDate = (ymd: string) =>
 /** The longest the one next action may be: the wall shows it at its largest size, and Today on one line. */
 export const BRIEF_LEAD_MAX = 60;
 
+/** Common abbreviations whose trailing period does not end a sentence. */
+const BRIEF_ABBREV = /\b(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|etc|e\.g|i\.e)\.$/i;
+
 /**
- * The first sentence of a brief's first line, whole. A full stop ends it only after 15 characters,
- * so "Dr. Lee at 3" is not cut at "Dr.".
+ * The first sentence of a brief's first line, whole. Short complete sentences like "Call Mom."
+ * end at their punctuation; common abbreviations like "Dr." in "Dr. Lee at 3" do not.
  */
 export function briefSentence(body: string): string {
   const line = body.trim().split("\n")[0] ?? "";
-  return /^.{15,}?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
+  for (const m of line.matchAll(/[.!?](?=\s|$)/g)) {
+    const prefix = line.slice(0, m.index! + 1);
+    if (m[0] === "." && BRIEF_ABBREV.test(prefix)) continue;
+    return prefix;
+  }
+  return line;
 }
 
 /**

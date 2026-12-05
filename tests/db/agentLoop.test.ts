@@ -110,6 +110,16 @@ dbDescribe("the morning brief's first sentence", () => {
     expect((await readPage(sql, "briefs/2026-12-05")).body).toBe(good);
     // A long line further down is the brief's business; only the first sentence is the one thing.
     expect((await lor(["page", "update", "briefs/2026-12-05", "--base", "1"], `${good}\n${long}`)).status).toBe(200);
+    // A short complete action followed by a longer explanation on the same line is accepted and splits cleanly.
+    const shortAction = "Call Mom. She needs your answer before she books her train ticket tomorrow.\n";
+    expect((await lor(["page", "update", "briefs/2026-12-05", "--base", "2"], shortAction)).status).toBe(200);
+    const saved = (await readPage(sql, "briefs/2026-12-05")).body;
+    expect(saved).toBe(shortAction);
+    const { splitBrief } = await import("../../src/components/format.js");
+    expect(splitBrief(saved)).toEqual({
+      lead: "Call Mom.",
+      rest: "She needs your answer before she books her train ticket tomorrow.",
+    });
   });
 
   it("is not a rule for other pages, or for the owner's own edit", async () => {

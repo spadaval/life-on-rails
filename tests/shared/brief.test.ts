@@ -20,8 +20,14 @@ describe("splitBrief", () => {
     expect(splitBrief("  A quiet day.  \n")).toEqual({ lead: "A quiet day.", rest: "" });
   });
 
-  it("does not end the action at a short prefix like Dr.", () => {
+  it("does not end the action at a short prefix like Dr., but recognizes short complete sentences", () => {
     expect(splitBrief("Dr. Lee at 3 about the knee")).toEqual({ lead: "Dr. Lee at 3 about the knee", rest: "" });
+    expect(splitBrief("Dr. Lee at 3. Bring the X-rays.")).toEqual({ lead: "Dr. Lee at 3.", rest: "Bring the X-rays." });
+    expect(splitBrief("Call Mom. She needs your answer before she books her train ticket tomorrow.")).toEqual({
+      lead: "Call Mom.",
+      rest: "She needs your answer before she books her train ticket tomorrow.",
+    });
+    expect(briefSentence("Call Mom. She needs your answer before she books her train ticket tomorrow.")).toBe("Call Mom.");
   });
 
   it("keeps the action to 60 characters: a longer one is cut at a word, and the rest keeps every word", () => {
