@@ -650,7 +650,8 @@ const flows = {
     await shot("today-8-status");
 
     // A one-sentence brief cut off at phone width still opens, by touch or keyboard, to the whole sentence.
-    const sentence = "Finish the spec before the design review at 14:00 and send Lena the icon sizes.";
+    // 60 characters, the longest the agent may write (a longer first sentence is refused, lor-i6wd).
+    const sentence = "Finish the spec before the 14:00 review; send Lena sizes.";
     psql(`DELETE FROM page WHERE slug = 'briefs/${day}'`);
     lor(["page", "create", `briefs/${day}`, "--title", `Brief ${day}`], `${sentence}\n`);
     await page.setViewportSize({ width: 412, height: 915 });

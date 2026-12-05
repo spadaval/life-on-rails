@@ -1,4 +1,4 @@
-Plan the week around the offline maps spec: it is due tomorrow and the beta waits on it. Book the Lisbon flights before the fare goes up.
+Plan the week around the offline maps spec. It is due tomorrow and the beta waits on it. Book the Lisbon flights before the fare goes up.
 
 ## This week
 - **Field Guide**: spec Tuesday, design review Monday 14:00, release notes for 0.4 by Wednesday. Twenty beta invites go out once the notes are written ([[topics/beta-testers]]).

@@ -2,6 +2,7 @@
 // body as a new version; links and citations are text in the body that the
 // server does not parse. The UI and the agent both write through here.
 import type { Sql, Tx } from "../../db/client.js";
+import { BRIEF_LEAD_MAX, briefSentence } from "../../components/format.js";
 import { diffLines, renderDiff } from "../../shared/diff.js";
 import { type Author, blame, takeBack } from "../../shared/merge.js";
 import { uuidv7 } from "../../shared/ids.js";
@@ -11,6 +12,25 @@ import { clockNow } from "../clock.js";
 const SLUG = /^[a-z0-9][a-z0-9/-]*$/;
 
 export type Via = "ui" | "agent" | "seed";
+
+const BRIEF_SLUG = /^briefs\/\d{4}-\d\d-\d\d$/;
+
+/**
+ * A morning brief's first sentence is the one next action: Today, the phone and the wall display show
+ * it, and the wall has room for 60 characters at full size. The agent's write is refused when it is
+ * longer, so the agent shortens the action itself and nothing has to cut it mid-thought. The owner's
+ * own edits are not held to it; splitBrief cuts those at a word when it shows them.
+ */
+function checkBriefLead(slug: string, body: string, via: Via): void {
+  if (via !== "agent" || !BRIEF_SLUG.test(slug)) return;
+  const lead = briefSentence(body);
+  if (lead.length <= BRIEF_LEAD_MAX) return;
+  throw new Refused(
+    "brief-lead-too-long",
+    `the brief's first sentence is the one next action, shown on Today and the wall display, and may be ${BRIEF_LEAD_MAX} characters at most: this one is ${lead.length}. Shorten it (the reason can follow as a second sentence) and write again`,
+    { lead, length: lead.length, max: BRIEF_LEAD_MAX },
+  );
+}
 
 export interface WriteMeta {
   via: Via;
@@ -120,6 +140,7 @@ async function createPageRow(db: Sql, input: CreatePageInput): Promise<PageView>
   }
   if (!input.title.trim()) throw new BadInput("a page needs a title");
   if (input.entityId && input.intentId) throw new BadInput("a page is about an entity or an intent, not both");
+  checkBriefLead(input.slug, input.body, input.via);
 
   return db
     .begin(async (tx) => createInTx(tx, input))
@@ -257,6 +278,7 @@ export async function updatePage(db: Sql, input: UpdatePageInput): Promise<Updat
     }
     const title = input.title ?? page.title;
     const changed = body !== page.body || title !== page.title;
+    if (body !== page.body) checkBriefLead(page.slug, body, input.via);
     const diff = renderDiff(diffLines(page.body, body));
     const head = await loadVersion(tx, page.id, page.head_version);
 

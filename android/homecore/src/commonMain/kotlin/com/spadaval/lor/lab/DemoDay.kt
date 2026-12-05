@@ -15,10 +15,10 @@ object DemoDay {
   "timezone": "America/New_York",
   "one": {
     "kicker": "From this morning's brief",
-    "text": "Finish the offline maps spec before the design review at 14:00.",
+    "text": "Finish the offline maps spec before the 14:00 design review.",
     "why": "Lena is waiting on the icon sizes, and the App Store review notes need your answers."
   },
-  "brief": "Finish the offline maps spec before the design review at 14:00. Lena is waiting on the icon sizes, and the App Store review notes need your answers.",
+  "brief": "Finish the offline maps spec before the 14:00 design review. Lena is waiting on the icon sizes, and the App Store review notes need your answers.",
   "needs_you": [
     {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -174,7 +174,7 @@ object DemoDay {
       "parent": null,
       "flagged": false,
       "agent": false,
-      "google": true
+      "google": false
     },
     {
       "id": "00000000-0000-7000-8000-000000000015",
@@ -218,7 +218,7 @@ object DemoDay {
       "parent": null,
       "flagged": false,
       "agent": false,
-      "google": true
+      "google": false
     },
     {
       "id": "00000000-0000-7000-8000-000000000019",
@@ -240,7 +240,7 @@ object DemoDay {
       "parent": null,
       "flagged": false,
       "agent": false,
-      "google": true
+      "google": false
     },
     {
       "id": "00000000-0000-7000-8000-000000000004",

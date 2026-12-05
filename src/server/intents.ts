@@ -368,14 +368,16 @@ export async function reopenTask(db: Sql, id: string): Promise<IntentView> {
 /**
  * The agent asks for the owner's attention on a task: it shows under "Needs
  * you" on Today and in the digest, and the channel sends it once. Flagging again
- * (with a new reason) sends it again.
+ * (with a new reason) sends it again. A quiet flag is never sent: it is for a
+ * decision the morning brief already asks for, which would otherwise reach him
+ * twice, once in the brief and once as a flag.
  */
-export async function flagTask(db: Sql, id: string, note: string): Promise<IntentView> {
+export async function flagTask(db: Sql, id: string, note: string, opts: { quiet?: boolean } = {}): Promise<IntentView> {
   const current = await getIntent(db, id);
   if (current.type !== "task") throw new BadInput("only a task can be flagged");
   if (current.status !== "active" && current.status !== "waiting") throw new BadInput(`this task is ${current.status}`);
   if (!note.trim()) throw new BadInput("say why it needs Sumeet");
-  await db`UPDATE intent SET flagged_at = ${clockNow()}, flag_note = ${note.trim()}, notified_at = NULL, assignee = 'owner',
+  await db`UPDATE intent SET flagged_at = ${clockNow()}, flag_note = ${note.trim()}, notified_at = ${opts.quiet ? clockNow() : null}, assignee = 'owner',
     updated_at = ${clockNow()} WHERE id = ${id}`;
   return getIntent(db, id);
 }

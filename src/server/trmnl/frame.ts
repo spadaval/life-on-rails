@@ -6,7 +6,7 @@
 // goal to the left of now, what is planned hollow to the right, and the one
 // thing to do inside it. Goals is the week per goal with its next task.
 // Tasks is everything open by when it is due.
-import { dueLabel } from "../../components/format.js";
+import { dueLabel, splitBrief } from "../../components/format.js";
 
 export const FRAME_W = 1040;
 export const FRAME_H = 780;
@@ -109,18 +109,13 @@ export function pickOne(p: PickInput): One | null {
   const soon = p.events.find((e) => span(e)[0] > now && span(e)[0] - now <= SOON_MS);
   if (soon) return { kicker: `At ${hm(new Date(soon.t_start))}`, text: soon.title, why: `${hm(new Date(soon.t_start))} – ${hm(new Date(soon.t_end))}` };
   if (p.brief?.trim()) {
-    const [text, why] = splitBrief(p.brief);
-    return { kicker: "From this morning's brief", text, why };
+    // The same split Today makes, so the wall and the dashboard show the same line, 60 characters at most.
+    const { lead, rest } = splitBrief(p.brief.trim().split("\n")[0]!);
+    return { kicker: "From this morning's brief", text: lead, why: rest || null };
   }
   const f = p.flagged[0];
   if (f) return { kicker: "Flagged", text: f.title, why: f.note };
   return null;
-}
-
-/** "Do X. Due Fri, two days left." → the action, and what follows as its reason. */
-export function splitBrief(line: string): [string, string | null] {
-  const m = /^(.{15,}?[.!?])\s+(\S.*)$/.exec(line.trim());
-  return m ? [m[1]!, m[2]!] : [line.trim(), null];
 }
 
 // ---- shared ----

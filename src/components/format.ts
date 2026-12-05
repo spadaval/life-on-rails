@@ -66,10 +66,44 @@ export function dueLabel(ymd: string, today: string): string {
 export const longDate = (ymd: string) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(ymdUtc(ymd));
 
-/** A brief's first sentence, and everything after it. The agent writes the one next action as the first line. */
+/** The longest the one next action may be: the wall shows it at its largest size, and Today on one line. */
+export const BRIEF_LEAD_MAX = 60;
+
+/** Common abbreviations whose trailing period does not end a sentence. */
+const BRIEF_ABBREV = /\b(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|etc|e\.g|i\.e)\.$/i;
+const MERIDIEM = /\b[ap]\.m\.$/i;
+
+/**
+ * The first sentence of a brief's first line, whole. Short complete sentences like "Call Mom."
+ * end at their punctuation; common abbreviations like "Dr." in "Dr. Lee at 3" do not, and
+ * "a.m." / "p.m." continue the sentence when followed by a lowercase/numeric continuation
+ * ("Meet at 9 a.m. at the station.") while still ending it before a new sentence ("Meet at 9 a.m. Bring ID.").
+ */
+export function briefSentence(body: string): string {
+  const line = body.trim().split("\n")[0] ?? "";
+  for (const m of line.matchAll(/[.!?](?=\s|$)/g)) {
+    const end = m.index! + 1;
+    const prefix = line.slice(0, end);
+    if (m[0] === ".") {
+      if (BRIEF_ABBREV.test(prefix)) continue;
+      if (MERIDIEM.test(prefix) && /^\s+[a-z0-9]/.test(line.slice(end))) continue;
+    }
+    return prefix;
+  }
+  return line;
+}
+
+/**
+ * A brief's one next action, and everything after it. The agent writes the action as the first
+ * sentence, and Today, the phone and the wall display all show the `lead` from here, so they agree.
+ * It is never longer than BRIEF_LEAD_MAX: a longer sentence (a brief from before the write rule, or the
+ * owner's own edit) is cut at a word, and then `rest` keeps the whole text so nothing is lost.
+ */
 export function splitBrief(body: string): { lead: string; rest: string } {
   const text = body.trim();
-  const line = text.split("\n")[0] ?? "";
-  const lead = /^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
-  return { lead, rest: text.slice(lead.length).trim() };
+  const sentence = briefSentence(text);
+  if (sentence.length <= BRIEF_LEAD_MAX) return { lead: sentence, rest: text.slice(sentence.length).trim() };
+  const cut = sentence.slice(0, BRIEF_LEAD_MAX - 1);
+  const atWord = cut.slice(0, cut.lastIndexOf(" ") > 20 ? cut.lastIndexOf(" ") : cut.length);
+  return { lead: `${atWord.replace(/[\s,;:]+$/, "")}…`, rest: text };
 }
