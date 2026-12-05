@@ -71,16 +71,23 @@ export const BRIEF_LEAD_MAX = 60;
 
 /** Common abbreviations whose trailing period does not end a sentence. */
 const BRIEF_ABBREV = /\b(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|etc|e\.g|i\.e)\.$/i;
+const MERIDIEM = /\b[ap]\.m\.$/i;
 
 /**
  * The first sentence of a brief's first line, whole. Short complete sentences like "Call Mom."
- * end at their punctuation; common abbreviations like "Dr." in "Dr. Lee at 3" do not.
+ * end at their punctuation; common abbreviations like "Dr." in "Dr. Lee at 3" do not, and
+ * "a.m." / "p.m." continue the sentence when followed by a lowercase/numeric continuation
+ * ("Meet at 9 a.m. at the station.") while still ending it before a new sentence ("Meet at 9 a.m. Bring ID.").
  */
 export function briefSentence(body: string): string {
   const line = body.trim().split("\n")[0] ?? "";
   for (const m of line.matchAll(/[.!?](?=\s|$)/g)) {
-    const prefix = line.slice(0, m.index! + 1);
-    if (m[0] === "." && BRIEF_ABBREV.test(prefix)) continue;
+    const end = m.index! + 1;
+    const prefix = line.slice(0, end);
+    if (m[0] === ".") {
+      if (BRIEF_ABBREV.test(prefix)) continue;
+      if (MERIDIEM.test(prefix) && /^\s+[a-z0-9]/.test(line.slice(end))) continue;
+    }
     return prefix;
   }
   return line;

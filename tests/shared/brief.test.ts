@@ -30,6 +30,25 @@ describe("splitBrief", () => {
     expect(briefSentence("Call Mom. She needs your answer before she books her train ticket tomorrow.")).toBe("Call Mom.");
   });
 
+  it("keeps a.m./p.m. continuations in the action while still ending a sentence at a time", () => {
+    expect(splitBrief("Meet at 9 a.m. at the station. Bring ID.")).toEqual({
+      lead: "Meet at 9 a.m. at the station.",
+      rest: "Bring ID.",
+    });
+    expect(splitBrief("Meet at 9 a.m. Bring ID.")).toEqual({
+      lead: "Meet at 9 a.m.",
+      rest: "Bring ID.",
+    });
+    expect(splitBrief("Call at 6 p.m. today. Agenda in mail.")).toEqual({
+      lead: "Call at 6 p.m. today.",
+      rest: "Agenda in mail.",
+    });
+    expect(splitBrief("Call at 6 p.m. Agenda in mail.")).toEqual({
+      lead: "Call at 6 p.m.",
+      rest: "Agenda in mail.",
+    });
+  });
+
   it("keeps the action to 60 characters: a longer one is cut at a word, and the rest keeps every word", () => {
     expect(BRIEF_LEAD_MAX).toBe(60);
     const exact = `${"x".repeat(59)}.`;
