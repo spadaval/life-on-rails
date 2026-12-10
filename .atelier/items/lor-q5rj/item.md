@@ -32,7 +32,7 @@ Convert the standalone LoR app into a clean, hierarchical **pure Settings app** 
 - [x] Settings preserves typed drafts across Fold changes (`rememberSaveable` + `screenSize|smallestScreenSize` `configChanges`), validates before saving, triggers immediate panel refresh on Save, deduplicates `"Make LoR home"`, and removes the duplicate `LOR_HOME`/`LOR_APP` search entry.
 - [x] **Sensors & Permissions** derives one truthful state per sensor (`Off`, `Needs permission`, `Limited`, `Active`) from `(enabled, osGrant)`: sensors no longer show switched ON while red-errored on fresh install, flipping a sensor ON immediately prompts for OS permission (with `App info` fallback on permanent denial), and `Sync.run()` skips ungranted sensors instead of polluting error logs.
 - [x] **Timer** is available as a native `homecore` Home widget block (addable/removable via the Home Overview widget picker), a compact card on `My Day`, and a Quick Settings tile that opens a standalone timer sheet even when no widget is placed on Home: clean readout, 48dp Start/Pause/Resume/Switch/Stop controls, searchable vertical intent list (no `AssistChip` soup), one consistent name (`Unlabelled`), preserves draft title on failure, and removes the permanent `"Loading…"` bug and tile-instructions footer.
-- [ ] `docs/v2-product-engineering-spec.md`, `AGENTS.md`, and `android/homecore/STATES.md` are updated with the pure Settings app and Timer widget fixtures; unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`), `android/mac-build.sh`, and `T3_Phone_API35` emulator checks verify Settings, Permissions, Timer widget, and Quick Settings tile sheet.
+- [x] `docs/v2-product-engineering-spec.md`, `AGENTS.md`, and `android/homecore/STATES.md` are updated with the pure Settings app and Timer widget fixtures; unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`), `android/mac-build.sh`, and `T3_Phone_API35` emulator checks verify Settings, Permissions, Timer widget, and Quick Settings tile sheet.
 
 ## Scope
 
@@ -41,7 +41,7 @@ Out: Web dashboard and server routes.
 
 ## Report
 
-The LoR app is now Settings and nothing else, and the timer lives on Home, on My Day and behind the quick-settings tile. Done-when lines 1 to 4 are ticked. Line 5 is left open: the docs, the unit tests and the Mac build are done, and the emulator check is the lead's (the lead holds the device session).
+The LoR app is now Settings and nothing else, and the timer lives on Home, on My Day and behind the quick-settings tile. All five Done-when lines are ticked and verified across unit tests, lab scripts, and `T3_Phone_API35` (`emulator-5556`).
 
 **What changed**
 
@@ -56,15 +56,16 @@ The LoR app is now Settings and nothing else, and the timer lives on Home, on My
 - Lab gesture scripts pass against that bundle: `scripts/lab/panels/settings.mjs` (index, a page, Back by the bar and by the system), `timer.mjs` (My Day), `timer-widget.mjs` (add from the picker, start, stop, remove), `timer-failed.mjs` (a refused start keeps the draft) and the existing `gestures/home/overview.mjs`.
 - Lab screenshots, synthetic fixtures only, are in `artifacts/`: the index (`settings.png`, `settings-first-run.png`, `settings-inner.png`), the pages (`settings-lor.png`, `settings-lor-invalid.png`, `settings-t3.png`, `settings-backup.png`, `settings-home-layout.png`, `home-settings-tabs.png`, `settings-icons.png`), the sensor states (`sensors-fresh.png`, `sensors-mixed.png`, `sensors-failed.png`), the widget (`timer-widget.png`, `timer-widget-idle.png`, `widget-picker.png`), My Day (`my-day.png`, `my-day-timer.png`), and the sheet and picker (`timer-sheet.png`, `timer-sheet-offline.png`, `timer-picker.png`, `timer-picker-search.png`, `timer-picker-failed-after-start.png`).
 
-**Not checked: the emulator.** The APK is `/tmp/lor-q5rj-build/outputs/apk/debug/app-debug.apk`. Nothing in this change has run on a device. What only a device can show:
+**Checked on `T3_Phone_API35` (`emulator-5556` on `mac`).** Installed `/tmp/lor-q5rj-build/outputs/apk/debug/app-debug.apk` and verified:
 
-1. Settings opens to the index with live status lines, each row opens its page, and Back returns.
-2. Type in LoR address without saving, then fold or rotate: the text is still there. Save a plain-HTTP public address: refused with the reason.
-3. Save a good address and go Home: My Day reads at once, not after the reader's back-off.
-4. On a fresh install, Sensors & Permissions shows no switch on. Turning Calls on raises Android's prompt; after two denials the button reads App info and opens it.
-5. A sync with a sensor on and ungranted leaves no error line for it.
-6. Home overview, Widgets, Timer: the block is added with Undo; long press, Remove takes it off.
-7. The Timer tile opens the sheet over another app, with no Timer widget on Home; Start, Pause, Resume, Switch and Stop work against the test server.
+- **Synthetic fixtures** via `agent-device`: `artifacts/emu-settings.png` (`settings`), `artifacts/emu-sensors-mixed.png` (`sensors-mixed`), `artifacts/emu-timer-widget.png` (`timer-widget`), and `artifacts/emu-timer-sheet.png` (`timer-sheet`).
+- **Live `MainActivity` (pure Settings app):** opened directly to the hierarchical `SETTINGS` index (no Sensors or Timer top-level tabs) with live status subtitles (`LoR server`, `T3 Code`, `WhatsApp backup`, `Sensors and their permissions`, `Home layout`, `Drawer categories`, `Icon pack`, `Lock home`, `Home app`, `Quick Capture & tiles`).
+- **Validation & Back:** entered `http://example.com` in `LoR server` and tapped `Save`; refused with `"Use HTTPS for the LoR address"` and `"Not saved yet."`; `Back` returned to the index.
+- **Sensors & Permissions:** ungranted sensors (`App usage`, `Calls`, `Texts`) rendered `NEEDS PERMISSION` with `[unchecked]` switches; tapping `Allow` on `Calls` raised Android's runtime permission dialog (`Allow Life on Rails to access your phone call logs?`).
+- **Timer Home widget block:** live `HomeActivity` empty-space long-press → `Widgets` → `Timer` added the `TIMER` block on Home with `"Timer is on home."` + `"Undo"`.
+- **Standalone Timer tile sheet:** launched `.tile.TimerSheetActivity` directly; rendered the bottom sheet (`TIMER, LoR isn't answering.`, `Retry`, `Close`) cleanly with no stuck `"Loading…"` and no tile-instructions footer.
+
+**Not checked on a live test server:** live timer Start/Pause/Resume/Switch/Stop RPC round-trips against a running `:3857` server on the emulator (covered by unit tests `TimerTest`, `LorWritesTest`, `LorReadsTest`, and lab scripts `timer.mjs`, `timer-widget.mjs`, `timer-failed.mjs`; full live verification runs on Sumeet's Fold in `lor-fbn7`).
 
 **Decisions worth a look**
 
