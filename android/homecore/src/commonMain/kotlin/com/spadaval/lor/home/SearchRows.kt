@@ -64,14 +64,14 @@ internal fun openFound(value: Any, at: At, home: HomeContext, icon: IconSpot?) {
 }
 
 @Composable
-internal fun ResultRow(value: Any, go: Boolean, at: At, home: HomeContext, icon: IconSpot) {
+internal fun ResultRow(value: Any, go: Boolean, at: At, home: HomeContext, icon: IconSpot, live: () -> Boolean = { true }) {
     val shape = Round.small
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .then(if (go) Modifier.background(Or.copy(alpha = 0.08f), shape).border(1.dp, Or.copy(alpha = 0.55f), shape) else Modifier)
-            .clickable(interactionSource = null, indication = com.spadaval.lor.ui.PressScale.Row, role = Role.Button) { openFound(value, at, home, icon) }
+            .clickable(interactionSource = null, indication = com.spadaval.lor.ui.PressScale.Row, role = Role.Button) { if (live()) openFound(value, at, home, icon) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -90,8 +90,8 @@ internal fun ResultRow(value: Any, go: Boolean, at: At, home: HomeContext, icon:
                 RowText(value.name, number ?: "Contact", Modifier.weight(1f))
                 if (number != null) {
                     val q = at.query.orEmpty()
-                    RowButton("Call ${value.name}", { Handset() }) { home.actions.openContact(value, ContactWay.CALL, q) }
-                    RowButton("Message ${value.name}", { Bubble() }) { home.actions.openContact(value, ContactWay.MESSAGE, q) }
+                    RowButton("Call ${value.name}", { Handset() }) { if (live()) home.actions.openContact(value, ContactWay.CALL, q) }
+                    RowButton("Message ${value.name}", { Bubble() }) { if (live()) home.actions.openContact(value, ContactWay.MESSAGE, q) }
                 }
             }
         }

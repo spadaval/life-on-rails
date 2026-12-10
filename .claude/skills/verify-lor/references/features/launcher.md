@@ -1,6 +1,6 @@
 # Launcher
 
-The Android app's home screen (T3 Launcher, `com.spadaval.lor/.home.HomeActivity`) draws home from `layout.json`, ordered Home pages with Agent/LoR to their left and the drawer a swipe up.
+The Android app's home screen (T3 Launcher, `com.spadaval.lor/.home.HomeActivity`) draws home from `layout.json`, ordered Home pages with My Day and then Agent to their left, and the drawer a swipe up.
 
 ## Reach it
 
@@ -11,7 +11,7 @@ The Android app's home screen (T3 Launcher, `com.spadaval.lor/.home.HomeActivity
 
 ## What it does
 
-- **Navigation.** Swipe right from the first Home page for Agent/LoR. Use its tabs to switch between them. Swipe left on Home for additional pages. Swipe up for the drawer, then down to return to the same page. Check both ends of the page list and the return from a later page.
+- **Navigation.** The pages run Agent, My Day, Home pages. Swipe right from the first Home page for My Day and again for Agent; neither has a switcher to the other. Swipe left on Home for additional pages. Swipe up for the drawer, then down to return to the same page; in the drawer, swipe sideways through its tabs, the bar's mark following. A pull down on a Home page opens notifications when the finger lifts 36 dp or more lower. A double tap on empty Home does nothing. Check both ends of the page list and the return from a later page. `logcat -s LorMotion` has one line a release ("goes" or "stays") and one a cancelled swipe.
 - **Stacks.** A `clock` block (date or clock, next event, next alarm, weather), an `apps` block (up to 24 apps and folders, in reading order), Android `widget` blocks, and LoR's blocks. There is no dock (lor-bdus): an old file's `dock` apps join the end of home when it is read. Empty home says "Home is empty."
 - **Folders** open full screen over a blurred wallpaper. Their menu has Rename…, Cover app… and Remove from home.
 - **Drawer**, reached by a swipe up from home: tabs from `layout.json`'s `drawer.tabs` (lor-iyc3), Quick dial first (New for now), list tabs, All last (A–Z with the letter rail). A floating bar of tab icons (each `[group]` named for its tab, `[selected]` on the current one) and a `Search` button sit over the list; the drawer opens on the first tab. Tapping Search grows the field (`[text-field]`, with "Close search, ✕"); Back (after the keyboard goes), ✕, or a swipe down while it is empty folds it. Agent-device refs go stale as the bar animates: re-snapshot before each press, and flings at a short list's end move the grid on (use `scroll down 0.5 --duration-ms 600`). Search finds apps, settings pages, contacts (with permission), quick answers (calculator, units), and with no match offers the web, the app store or quick send.

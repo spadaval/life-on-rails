@@ -34,27 +34,28 @@ class FollowTest {
 
     @Test
     fun theCommitPointTicksOncePerCrossingEitherWay() {
+        // 500 dp wide: the point is 64 dp along, 128 px, 0.128.
         val r = Run(0f, 0f)
-        r.finger.move(-200f)
+        r.finger.move(-100f)
         assertEquals(0, r.ticks)
-        r.finger.move(-350f) // past 0.3
+        r.finger.move(-150f) // past it
         assertEquals(1, r.ticks)
         r.finger.move(-400f) // still past
         assertEquals(1, r.ticks)
         r.finger.move(-100f) // back short of it
         assertEquals(2, r.ticks)
-        // From 1 (target 1), the point is 30% of the way down: 0.7.
+        // From 1 (target 1), the point is 64 dp back: 0.872.
         val o = Run(1f, 1f)
-        o.finger.move(250f)
+        o.finger.move(100f)
         assertEquals(0, o.ticks)
-        o.finger.move(350f)
+        o.finger.move(150f)
         assertEquals(1, o.ticks)
     }
 
     @Test
     fun aSlowReleaseSettlesBySideOfTheCommitPoint() {
         val short = Run(0f, 0f)
-        short.finger.move(-250f)
+        short.finger.move(-100f)
         short.finger.release(0f)
         assertEquals(false, short.committed)
         assertEquals(0f, short.follow.target, 0f)
@@ -62,19 +63,19 @@ class FollowTest {
         assertEquals(true, short.heldAtCommit)
 
         val past = Run(0f, 0f)
-        past.finger.move(-350f)
+        past.finger.move(-150f)
         past.finger.release(0f)
         assertEquals(true, past.committed)
         assertEquals(1f, past.follow.target, 0f)
         assertFalse(past.follow.held)
 
-        // From 1, a pull of 25% goes back; 35% closes.
+        // From 1, a pull of 50 dp goes back; 75 dp closes.
         val back = Run(1f, 1f)
-        back.finger.move(250f)
+        back.finger.move(100f)
         back.finger.release(0f)
         assertEquals(1f, back.follow.target, 0f)
         val closes = Run(1f, 1f)
-        closes.finger.move(350f)
+        closes.finger.move(150f)
         closes.finger.release(0f)
         assertEquals(0f, closes.follow.target, 0f)
     }
@@ -100,30 +101,55 @@ class FollowTest {
 
     @Test
     fun aFingerCatchingASettleMeasuresFromWhereItCaughtIt() {
-        // Caught at 0.5 while closing (target 0): the point is 0.65, as FollowMotion.commitPoint says.
+        // Caught at 0.5 while closing (target 0): the point is 64 dp on, 0.628.
         val r = Run(0.5f, 0f)
         r.finger.move(-100f) // 0.6
         r.finger.release(0f)
         assertEquals(0f, r.follow.target, 0f)
         val p = Run(0.5f, 0f)
-        p.finger.move(-200f) // 0.7
+        p.finger.move(-150f) // 0.65
         p.finger.release(0f)
         assertEquals(1f, p.follow.target, 0f)
     }
 
     @Test
     fun aVerticalFingerTakesTheVerticalRuleInDp() {
-        // 1000 px at density 2 is 500 dp: 110 dp is 220 px, where it ticks, and a slow release past it goes.
+        // 1000 px at density 2 is 500 dp: 80 dp is 160 px, where it ticks, and a slow release past it goes.
         val follow = Follow(0f)
         var ticks = 0
         var committed: Boolean? = null
         val finger = FollowFinger(follow, 1000f, 2f, vertical = true, onTick = { ticks++ }) { toOne, _ -> committed = toOne }
-        finger.move(-200f)
+        finger.move(-140f)
         assertEquals(0, ticks)
-        finger.move(-240f)
+        finger.move(-180f)
         assertEquals(1, ticks)
         finger.release(0f)
         assertEquals(true, committed)
         assertEquals(1f, follow.target, 0f)
+    }
+
+    @Test
+    fun aCancelledFingerLeavesTheFollowHeadedWhereItWas() {
+        // lor-3lm3: dragged 90% of the way to the next page, then the system took the pointer.
+        // Nothing commits, and the follow goes back to 0 from where the finger left it.
+        var cancelled = 0
+        val follow = Follow(0f)
+        var committed: Boolean? = null
+        val finger = FollowFinger(follow, 1000f, 2f, onTick = {}, onCancel = { cancelled++ }) { toOne, _ -> committed = toOne }
+        finger.move(-900f)
+        finger.cancel()
+        assertEquals(null, committed)
+        assertEquals(1, cancelled)
+        assertEquals(0f, follow.target, 0f)
+        assertEquals(0.9f, follow.position, 1e-5f)
+        assertEquals(0f, follow.fling, 0f)
+        assertFalse(follow.held)
+        // A finger that caught a move already on its way to 1 and was cancelled leaves it going there.
+        val going = Follow(0.6f).also { it.target = 1f }
+        val caught = FollowFinger(going, 1000f, 2f, onTick = {}) { _, _ -> }
+        caught.move(500f)
+        caught.cancel()
+        assertEquals(1f, going.target, 0f)
+        assertFalse(going.held)
     }
 }

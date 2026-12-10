@@ -148,6 +148,17 @@ export async function up() {
   await touch("touchEnd", null, clock);
 }
 
+/**
+ * Takes the finger away without lifting it (a `touchcancel`): what the phone sends when the system
+ * takes a gesture for itself, an edge swipe for Back or the swipe up for Home. Nothing should
+ * commit on it.
+ */
+export async function cancel() {
+  if (!finger) throw new Error("gesture: cancel() with no finger down");
+  finger = null;
+  await touch("touchCancel", null, clock);
+}
+
 /** Waits, with no finger down: for an animation to settle before the next gesture. */
 export async function wait(ms) {
   await sleep(ms);

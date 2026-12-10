@@ -32,6 +32,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.snapshotFlow
+import com.spadaval.lor.lab.labAnchor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -94,6 +99,8 @@ import androidx.compose.foundation.layout.heightIn
 /*
  * The drawer (lor-iyc3): tabs from `drawer.tabs`, quick dial first and All last, with a floating
  * bar of their icons and a search button over the list (TabBar.kt), where the thumb is (lor-sqfe).
+ * The tabs are the pages of a pager (lor-3lm3): a swipe left or right goes to the next tab, the
+ * bar following, and a tap on the bar turns the pager.
  * A list tab shows its apps in the file's order; All is A–Z with letter headers and a rail that
  * jumps to a letter, as Launcher3's all-apps fast scroller does. The search button grows into the
  * field, the tabs folding away; results run upward from it, the best nearest it, as Kvaesitso's
@@ -197,6 +204,12 @@ internal fun searchEntries(results: Results<Any>, goKey: String?): Built {
     return Built(out, emptyList())
 }
 
+/**
+ * Whether a tap on a drawer entry opens it (lor-3lm3): always while browsing; while [searching],
+ * only when the results drawn are for the text [typed], which is the rule Go has.
+ */
+internal fun resultsLive(searching: Boolean, resultsFor: String, typed: String): Boolean = !searching || resultsFor == typed
+
 /** The A–Z header an app sits under: its first letter without accents, or # for anything else. */
 internal fun letterOf(label: String): String {
     val c = Match.normalize(label).firstOrNull()?.uppercaseChar()
@@ -286,9 +299,10 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
             focusManager.clearFocus()
         }
     }
-    // A finger taking the drawer puts the keyboard away, as a drag on the list does.
-    LaunchedEffect(ui.grid.follow.held) {
-        if (ui.grid.follow.held && focused) {
+    // Leaving the drawer puts the keyboard away once the move commits (lor-3lm3): a finger that
+    // takes the drawer and lets it fall back leaves the field and its keyboard as they were.
+    LaunchedEffect(ui.drawer) {
+        if (!ui.drawer && focused) {
             keyboard?.hide()
             focusManager.clearFocus()
         }
@@ -308,6 +322,23 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
             flash = null
         }
     }
+    // The tabs as pages (lor-3lm3). `ui.tab` is the tab chosen; the pager turns to it, and a swipe
+    // that settles on another page chooses that one.
+    val pager = rememberPagerState(initialPage = current) { tabs.size }
+    LaunchedEffect(current) { if (pager.targetPage != current) pager.animateScrollToPage(current) }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { page ->
+            if (page != ui.tab && page in tabs.indices) {
+                ui.tab = page
+                flash = tabs[page].name to nanoTime()
+            }
+        }
+    }
+    // The bar marks the page the pager is turning to, so it moves with the swipe, not after it.
+    val marked = if (pager.isScrollInProgress) pager.targetPage.coerceIn(tabs.indices) else current
+    // A result opens only while the results are for the text in the field (as Go does): a tap on
+    // one drawn for older text would open something the next frame replaces.
+    val live = { resultsLive(searching, results.query, ui.query) }
     val drag = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -328,73 +359,52 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
     BoxWithConstraints(Modifier.fillMaxSize().background(Bg).swallowTaps().cellInsetsPadding().imePadding()) {
         val columns = LocalHomeLook.current.columnsFor(maxWidth.value).drawer
         val goKey = if (focused && fresh) results.go?.key else null
-        val tab = tabs[current]
-        val built = remember(tab, apps, home.file, stats, searching, results, goKey, quick.opens, quick.card, quick.people, ui.drawer, home.actions.zone) {
-            if (searching) searchEntries(results, goKey)
-            // Now is read again each time the drawer opens, so quick dial ranks for the hour it opens in.
-            else build(tab, apps, home.file, stats, quick, home.actions.now(), home.actions.zone)
-        }
-        // A tab's place and the results' are kept apart, so clearing a search goes back to where the tab was.
-        val browse = rememberLazyGridState()
+        val now = home.actions.now()
+        // Each tab keeps its own place, and the results theirs, so clearing a search or swiping
+        // back to a tab finds it where it was; a fold keeps them too (lor-3lm3).
+        val browse = remember(tabs.size) { List(tabs.size) { LazyGridState() } }
         val found = rememberLazyGridState()
-        // A new tab starts at its top; new results at their best, by the field.
-        LaunchedEffect(current) { browse.scrollToItem(0) }
         // A named state's scroll (only the lab asks, lor-xdoi), once the tab is on screen.
         val scrollDensity = LocalDensity.current.density
         if (ui.fixtureRequests) LaunchedEffect(ui.scrollRequest, current) {
             val dp = ui.scrollRequest
             if (dp > 0) {
                 ui.scrollRequest = 0
-                browse.scrollBy(dp * scrollDensity)
+                browse[current].scrollBy(dp * scrollDensity)
             }
         }
+        // New results start at their best, by the field.
         LaunchedEffect(results) { found.scrollToItem(0) }
-        val grid = if (searching) found else browse
-        // Read by the grid's finger at each swipe, so it asks the list on screen.
-        val list by rememberUpdatedState(grid)
-        val reversed by rememberUpdatedState(searching)
-        val folds by rememberUpdatedState(open && ui.query.isBlank())
         // The floating controls' height, which the list keeps clear below its last row.
         var controlsPx by remember { mutableIntStateOf(0) }
         val controls = with(LocalDensity.current) { controlsPx.toDp() }
-        LazyVerticalGrid(
-            GridCells.Fixed(columns),
-            // A swipe the list can't take, at its top or its end, moves the grid (lor-qdmy; 7.1's pull
-            // down), except a swipe down while the search is open and empty, which folds it.
-            Modifier.fillMaxSize().nestedScroll(drag).scrollsInGrid { (folds && it == Way.UP) || listTakes(it, list.canScrollForward, list.canScrollBackward, reversed) },
-            state = grid,
-            contentPadding = PaddingValues(start = 8.dp, end = if (built.letters.isEmpty()) 8.dp else 28.dp, top = 8.dp, bottom = controls + 28.dp),
-            // Results run upward from the field, the best nearest it (Kvaesitso's bottom search bar).
-            reverseLayout = searching,
-            verticalArrangement = Arrangement.spacedBy(12.dp, if (searching) Alignment.Bottom else Alignment.Top),
-        ) {
-            items(built.entries, key = { it.key }, span = { if (it is Entry.Tile) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { e ->
-                when (e) {
-                    is Entry.Header -> SectionHeader(e.title, e.sub)
-                    is Entry.Card -> QuickCardView(e.card, home.actions::calendar)
-                    is Entry.People -> PeopleRow(e.people, at, home)
-                    is Entry.Tile -> Box(
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        // Go's target, while the field has focus (launcher polish 5.1): DESIGN.md's selection.
-                        if (e.go) Box(Modifier.matchParentSize().selection(Round.medium))
-                        MenuTile(e.app, at, home, dot = e.dot, icon = spots.getOrPut(e.key) { IconSpot() })
+        val folds = { ui.searchOpen && ui.query.isBlank() }
+        Box(Modifier.fillMaxSize().nestedScroll(drag)) {
+            if (searching) {
+                val entries = remember(results, goKey) { searchEntries(results, goKey) }
+                // Results run upward from the field, the best nearest it (Kvaesitso's bottom search bar).
+                EntryGrid(entries, found, columns, reversed = true, controls, folds, at, home, spots, live, Modifier.fillMaxSize())
+            } else {
+                // A swipe sideways turns to the next tab. The grid's finger leaves it to the pager:
+                // the drawer's cell has no page beside it. While the field is open the tabs are
+                // folded away, so the page stays.
+                HorizontalPager(
+                    pager, Modifier.fillMaxSize(), userScrollEnabled = !open, key = { tabs[it].name },
+                    // A fifth of the way turns the page, as a fifth of the width turns a Home page.
+                    flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = FollowMotion.COMMIT_SHARE_H),
+                ) { page ->
+                    val tab = tabs[page]
+                    // Now is read again each time the drawer opens, so quick dial ranks for the hour it opens in.
+                    val built = remember(tab, apps, home.file, stats, quick.opens, quick.card, quick.people, ui.drawer, home.actions.zone) {
+                        build(tab, apps, home.file, stats, quick, now, home.actions.zone)
                     }
-                    is Entry.Row -> ResultRow(e.value, e.go, at, home, spots.getOrPut(e.key) { IconSpot() })
-                    is Entry.Note -> Text(
-                        e.text,
-                        style = Type.body.copy(color = Dim, fontSize = 13.sp),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                    is Entry.HiddenApps -> Text(
-                        "Hidden apps (${e.count})",
-                        style = Type.body.copy(color = Dim, fontSize = 13.sp, textAlign = TextAlign.Center),
-                        modifier = Modifier.fillMaxWidth().clickable { home.actions.settings() }.padding(vertical = 20.dp),
-                    )
+                    Box(Modifier.fillMaxSize().labAnchor("drawer-page:${tab.name}")) {
+                        EntryGrid(built, browse[page], columns, reversed = false, controls, folds, at, home, spots, live, Modifier.fillMaxSize())
+                        if (built.letters.isNotEmpty()) LetterRail(built.letters, browse[page], Modifier.align(Alignment.CenterEnd).padding(bottom = controls))
+                    }
                 }
             }
         }
-        if (built.letters.isNotEmpty()) LetterRail(built.letters, browse, Modifier.align(Alignment.CenterEnd).padding(bottom = controls))
         // The list fades out under the controls, as the mock's does.
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(controls + 24.dp)
@@ -431,9 +441,9 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
                     AnimatedVisibility(!open, enter = fadeIn(Motion.move()) + expandHorizontally(Motion.move()), exit = fadeOut(Motion.quick()) + shrinkHorizontally(Motion.move())) {
                         Row {
                             // Search keeps its size; tabs keep 48 dp width and scroll when they overflow (lor-gu38).
-                            TabBar(tabs, current, tabWidth(full.value, tabs.size).dp, tabBarMaxWidth(full.value).dp) { i ->
+                            TabBar(tabs, marked, tabWidth(full.value, tabs.size).dp, tabBarMaxWidth(full.value).dp) { i ->
+                                if (i != ui.tab) flash = tabs[i].name to nanoTime()
                                 ui.tab = i
-                                flash = tabs[i].name to nanoTime()
                             }
                             Spacer(Modifier.width(BarSize.GAP.dp))
                         }
@@ -452,6 +462,49 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
                         SearchButton { ui.searchOpen = true }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One list of the drawer: a tab's entries, or the search results [reversed], running upward from
+ * the field. A swipe it can't take, at its top or its end, moves the launcher's grid (lor-qdmy;
+ * 7.1's pull down), except a swipe down while the search is open and empty, which [folds] it.
+ */
+@Composable
+private fun EntryGrid(built: Built, state: LazyGridState, columns: Int, reversed: Boolean, controls: androidx.compose.ui.unit.Dp, folds: () -> Boolean, at: At, home: HomeContext, spots: HashMap<String, IconSpot>, live: () -> Boolean, modifier: Modifier) {
+    LazyVerticalGrid(
+        GridCells.Fixed(columns),
+        modifier.scrollsInGrid { (folds() && it == Way.UP) || listTakes(it, state.canScrollForward, state.canScrollBackward, reversed) },
+        state = state,
+        contentPadding = PaddingValues(start = 8.dp, end = if (built.letters.isEmpty()) 8.dp else 28.dp, top = 8.dp, bottom = controls + 28.dp),
+        reverseLayout = reversed,
+        verticalArrangement = Arrangement.spacedBy(12.dp, if (reversed) Alignment.Bottom else Alignment.Top),
+    ) {
+        items(built.entries, key = { it.key }, span = { if (it is Entry.Tile) GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { e ->
+            when (e) {
+                is Entry.Header -> SectionHeader(e.title, e.sub)
+                is Entry.Card -> QuickCardView(e.card, home.actions::calendar)
+                is Entry.People -> PeopleRow(e.people, at, home)
+                is Entry.Tile -> Box(
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    // Go's target, while the field has focus (launcher polish 5.1): DESIGN.md's selection.
+                    if (e.go) Box(Modifier.matchParentSize().selection(Round.medium))
+                    MenuTile(e.app, at, home, dot = e.dot, icon = spots.getOrPut(e.key) { IconSpot() }, live = live)
+                }
+                is Entry.Row -> ResultRow(e.value, e.go, at, home, spots.getOrPut(e.key) { IconSpot() }, live)
+                is Entry.Note -> Text(
+                    e.text,
+                    style = Type.body.copy(color = Dim, fontSize = 13.sp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+                is Entry.HiddenApps -> Text(
+                    "Hidden apps (${e.count})",
+                    style = Type.body.copy(color = Dim, fontSize = 13.sp, textAlign = TextAlign.Center),
+                    modifier = Modifier.fillMaxWidth().clickable { home.actions.settings() }.padding(vertical = 20.dp),
+                )
             }
         }
     }

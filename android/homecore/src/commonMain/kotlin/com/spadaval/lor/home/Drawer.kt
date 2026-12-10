@@ -39,6 +39,22 @@ fun tabBarOverflows(room: Float, tabs: Int): Boolean =
     tabs.coerceAtLeast(1) * BarSize.TAB + BarSize.PADDING > tabBarMaxWidth(room)
 
 /**
+ * Where the tab bar scrolls to (px) so the tab at [current] of [tabs], each [tabPx] wide after
+ * [padPx] of padding, is wholly in sight: [value] when it already is, else the nearest scroll that
+ * shows it. [max] is the bar's scroll range, so the bar shows its content's width less [max].
+ */
+fun tabBarScroll(current: Int, tabs: Int, tabPx: Float, padPx: Float, value: Float, max: Float): Float {
+    val view = tabs * tabPx + 2 * padPx - max
+    val left = padPx + current * tabPx
+    val right = left + tabPx
+    return when {
+        left < value -> left - padPx
+        right > value + view -> right + padPx - view
+        else -> value
+    }.coerceIn(0f, max.coerceAtLeast(0f))
+}
+
+/**
  * How often and how lately each app was opened from the launcher, keyed by [HomeApp.key]
  * (activity and profile). After Kvaesitso (GPL-3.0, `SearchableDao.touch`): a plain count, and a
  * weight that each launch moves toward 1 (`w += α(1 − w)`) while every other app's decays

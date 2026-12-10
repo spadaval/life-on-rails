@@ -156,6 +156,9 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
         ui.undo.say("Lab: $what", failed = false)
     }
 
+    /** The lab has no shade: its bar says the pull opened one, so a gesture script can tell (lor-3lm3). */
+    override fun openNotificationShade() = say("notification shade")
+
     override fun edit(done: String?, after: () -> Unit, change: (LayoutFile) -> LayoutFile) {
         val now = (layout as? LayoutState.Ready)?.file ?: return say("the broken file takes no edits")
         try {
@@ -204,7 +207,7 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
 
     @Composable
     override fun LorBlock(block: StackBlock, grid: LauncherPages) {
-        fun goTo(t3: Boolean): () -> Unit = { grid.openAgent(lor = !t3) }
+        fun goTo(t3: Boolean): () -> Unit = { if (t3) grid.openAgent() else grid.openLor() }
         val (kind, more) = when (block) {
             StackBlock.Today -> LorBlockKind.TODAY to null
             StackBlock.NeedsYou -> LorBlockKind.NEEDS_YOU to goTo(t3 = true)
@@ -263,10 +266,9 @@ fun keyOfRef(ref: String): String {
 fun HomeUi.applyWhere(where: Where, file: LayoutFile?) {
     where.cell?.let { (c, r) ->
         when (val panel = file?.current?.panelAt(Cell(c, r))) {
-            is Panel.T3, is Panel.Lor -> {
-                grid.showLor = panel is Panel.Lor
-                grid.goTo(grid.panels.first().at, animate = false)
-            }
+            // The file's `t3` or `lor` panel names the page left of Home that draws it.
+            is Panel.T3 -> grid.panels.firstOrNull { it is Panel.T3 }?.let { grid.goTo(it.at, animate = false) }
+            is Panel.Lor -> grid.panels.firstOrNull { it is Panel.Lor }?.let { grid.goTo(it.at, animate = false) }
             is Panel.Drawer -> openDrawer(false)
             is Panel.Stack -> grid.goTo(panel.at, false)
             null -> {}

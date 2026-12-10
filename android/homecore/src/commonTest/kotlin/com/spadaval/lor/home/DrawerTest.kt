@@ -208,4 +208,33 @@ class DrawerTest {
         assertTrue(on.toJson().contains("\"keyboard\": true") || on.toJson().contains("\"keyboard\":true"))
         assertFalse(parse("""{"keyboard": false}""").toJson().contains("keyboard"))
     }
+
+    @Test
+    fun theTabBarScrollsToKeepTheCurrentTabInSight() {
+        // lor-3lm3: 8 tabs of 48 px and 3 px of padding each end, in a bar that shows 198 px: the range is 192.
+        val max = 8 * 48f + 6f - 198f
+        fun to(current: Int, value: Float) = tabBarScroll(current, 8, 48f, 3f, value, max)
+        // In sight: it stays.
+        assertEquals(0f, to(0, 0f), 1e-4f)
+        assertEquals(0f, to(3, 0f), 1e-4f)
+        // Tab 4 ends at 243: the bar scrolls until its end, and the padding, show.
+        assertEquals(48f, to(4, 0f), 1e-4f)
+        // The last tab takes it to the end of its range.
+        assertEquals(max, to(7, 0f), 1e-4f)
+        // Back to a tab off the left: its start.
+        assertEquals(48f, to(1, max), 1e-4f)
+        assertEquals(0f, to(0, max), 1e-4f)
+        // A bar that fits never scrolls.
+        assertEquals(0f, tabBarScroll(2, 3, 48f, 3f, 0f, 0f), 1e-4f)
+    }
+
+    @Test
+    fun aResultOpensOnlyWhileItIsForTheTextInTheField() {
+        // lor-3lm3: "ma" is typed and the list still shows what "m" found: a tap opens nothing.
+        assertFalse(resultsLive(searching = true, resultsFor = "m", typed = "ma"))
+        assertTrue(resultsLive(searching = true, resultsFor = "ma", typed = "ma"))
+        // A tab's tiles are never stale.
+        assertTrue(resultsLive(searching = false, resultsFor = "", typed = ""))
+        assertTrue(resultsLive(searching = false, resultsFor = "old", typed = ""))
+    }
 }

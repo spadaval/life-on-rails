@@ -10,16 +10,16 @@ import com.spadaval.lor.home.StackBlock
 /**
  * LoR's blocks in a stack (lor-lz97, decision lor-p86v). Their drawing is homecore's
  * (`LorBlockView.kt`, lor-rgx4). Past its rows a block says "N more", whose tap moves [grid] to the
- * layout's `t3` panel (`needs-you`, `running`) or `lor` panel (`t3-queue`). Each
+ * Agent page (`needs-you`, `running`) or the My Day page (`t3-queue`). Each
  * holds what it shows while composed: LoR's reader, and the T3 connection for the two that show T3.
  */
 @Composable
 internal fun LorBlock(block: StackBlock, grid: LauncherPages) {
     val (kind, t3, more) = when (block) {
         StackBlock.Today -> Triple(LorBlockKind.TODAY, false, null)
-        StackBlock.NeedsYou -> Triple(LorBlockKind.NEEDS_YOU, true, { grid.openAgent(lor = false) })
-        StackBlock.Running -> Triple(LorBlockKind.RUNNING, true, { grid.openAgent(lor = false) })
-        StackBlock.T3Queue -> Triple(LorBlockKind.T3_QUEUE, false, { grid.openAgent(lor = true) })
+        StackBlock.NeedsYou -> Triple(LorBlockKind.NEEDS_YOU, true, { grid.openAgent() })
+        StackBlock.Running -> Triple(LorBlockKind.RUNNING, true, { grid.openAgent() })
+        StackBlock.T3Queue -> Triple(LorBlockKind.T3_QUEUE, false, { grid.openLor() })
         else -> return
     }
     val model = rememberAgentModel(t3 = t3)
