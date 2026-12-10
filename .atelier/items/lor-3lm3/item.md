@@ -14,6 +14,7 @@ blocked_by:
 - lor-gu38
 implementers:
 - thread:delegated-task:command%3Amcp%3Aeef553fe-4c1f-4028-be79-3f43877db76f%3Adelegate-task%3Af5e801d9-47f3-4c33-8acf-9baef6e7799e
+- mcp:launch:783e96e0438d0eab5d2f8dd6a76a619d0699c7dd5d338c2c4d969e81375e5623
 ready: null
 trivial: null
 caused_by: null
@@ -71,4 +72,3 @@ To finish it: free that session, then `agent-device open com.spadaval.lor --acti
 - The Home page scroll through a fold has no script: `demo`'s pages do not overflow. It rests on the shared `ScrollState`.
 - The search keyboard timing and stale-tap gate have a unit test for the rule but were not driven.
 - The numbers are the item's starting values, checked in the lab only. How they feel on the real Fold is lor-fbn7's.
-
