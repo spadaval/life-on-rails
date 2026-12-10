@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-r36x
 title: 'Phase D1: Disjoint Agent & My Day pages, full-page auth/error gates, and unified Quick Capture sheet'
-status: building
+status: in_review
 mission: lor-gu0r
 labels:
 - android
@@ -73,4 +73,3 @@ Agent now shows only T3 and My Day only LoR, each page says one thing when its s
 ### Known rough edge
 
 - On the inner screen the Agent page's capture button sits at the list column's bottom corner and covers the last thread row's time until the list is scrolled (the list has 120 dp of bottom padding for it).
-
