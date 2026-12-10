@@ -80,3 +80,5 @@ Agent now shows only T3 and My Day only LoR, each page says one thing when its s
 - 1-i9h4.2: fixed in 63b134ee5f950db6b1e29c720c0796452607be06
 - 1-i9h4.3: fixed in 63b134ee5f950db6b1e29c720c0796452607be06
 - 1-i9h4.4: fixed in 63b134ee5f950db6b1e29c720c0796452607be06
+- 2-0n9r.5: fixed in 86749f589e8b948fb24efd54882c27e626aa2bd3
+- 2-0n9r.6: fixed in 86749f589e8b948fb24efd54882c27e626aa2bd3
