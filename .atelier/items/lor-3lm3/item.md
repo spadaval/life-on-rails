@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-3lm3
 title: 'Phase B: Fluid gestures, drawer horizontal pager, and distinct swipeable My Day & Agent pages'
-status: open
+status: building
 mission: lor-gu0r
 labels:
 - android
@@ -12,7 +12,8 @@ labels:
 priority: high
 blocked_by:
 - lor-gu38
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aeef553fe-4c1f-4028-be79-3f43877db76f%3Adelegate-task%3Af5e801d9-47f3-4c33-8acf-9baef6e7799e
 ready: null
 trivial: null
 caused_by: null
