@@ -1,6 +1,5 @@
 package com.spadaval.lor.home
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +42,11 @@ import com.spadaval.lor.ui.DismissColors
 import com.spadaval.lor.ui.Mute
 import com.spadaval.lor.ui.Well
 import com.spadaval.lor.ui.selection
+import com.spadaval.lor.ui.QuietButton
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.Raised
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 
 /*
  * Home settings (launcher polish 1.3): the launcher's own settings. This draws them from plain
@@ -142,7 +145,7 @@ fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions, connectionSettings
                     if (h.installed) on.icon(h) else Spacer(Modifier.size(40.dp))
                     Spacer(Modifier.width(16.dp))
                     Text(h.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { edit("${h.label} is back in the drawer.", SettingsEdit.Unhide(h.pkg, h.work)) }) { Text("Unhide") }
+                    QuietButton(onClick = { edit("${h.label} is back in the drawer.", SettingsEdit.Unhide(h.pkg, h.work)) }) { Text("Unhide") }
                 }
             }
         }
@@ -155,7 +158,7 @@ fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions, connectionSettings
             }
             if (file.canAddTab) item {
                 var naming by remember { mutableStateOf(false) }
-                TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { naming = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("New tab") }
+                QuietButton(onClick = { naming = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("New tab") }
                 if (naming) NameDialog("New tab", "") { name ->
                     naming = false
                     if (name != null) edit("$name is a tab, before All.", SettingsEdit.NewTab(name))
@@ -223,7 +226,7 @@ private fun ContactsRow(ui: ContactsUi, tap: () -> Unit) {
             Text("Contacts in search", style = MaterialTheme.typography.bodyLarge)
             Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!ui.on) TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = tap) { Text(if (ui.asksAgain == false) "App info" else "Allow") }
+        if (!ui.on) QuietButton(onClick = tap) { Text(if (ui.asksAgain == false) "App info" else "Allow") }
     }
 }
 
@@ -278,7 +281,7 @@ private fun DotsRow(on: Boolean, open: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = open) { Text(if (on) "Settings" else "Allow") }
+        QuietButton(onClick = open) { Text(if (on) "Settings" else "Allow") }
     }
 }
 
@@ -308,7 +311,8 @@ private fun Options(title: String, subtitle: String, options: List<String>, chos
                 val on = i == chosen
                 Box(
                     Modifier.heightIn(min = 48.dp)
-                        .then(if (on) Modifier.selection() else Modifier.border(1.dp, MaterialTheme.colorScheme.outline))
+                        .clip(Round.small)
+                        .then(if (on) Modifier.selection() else Modifier.background(Raised))
                         .selectable(on, role = Role.RadioButton) { if (!on) pick(i) }
                         .semantics { contentDescription = "$title: $name" }
                         .padding(horizontal = 14.dp),
@@ -330,7 +334,8 @@ private fun Choices(title: String, subtitle: String, options: List<Int>, chosen:
                 val on = n == chosen
                 Box(
                     Modifier.size(48.dp)
-                        .then(if (on) Modifier.selection() else Modifier.border(1.dp, MaterialTheme.colorScheme.outline))
+                        .clip(Round.small)
+                        .then(if (on) Modifier.selection() else Modifier.background(Raised))
                         .selectable(on, role = Role.RadioButton) { if (!on) pick(n) }
                         .semantics { contentDescription = "$title: $n" },
                     contentAlignment = Alignment.Center,
@@ -391,7 +396,7 @@ private fun TabRow(t: TabUi, i: Int, count: Int, edit: (String?, SettingsEdit) -
             Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box {
-            TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { menu = true }) { Text("Edit") }
+            QuietButton(onClick = { menu = true }) { Text("Edit") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Rename…") }, onClick = { menu = false; renaming = true })
                 DropdownMenuItem(text = { Text("Icon…") }, onClick = { menu = false; picking = true })
@@ -409,7 +414,7 @@ private fun TabRow(t: TabUi, i: Int, count: Int, edit: (String?, SettingsEdit) -
     if (picking) {
         AlertDialog(
             onDismissRequest = { picking = false },
-            confirmButton = { TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { picking = false }) { Text("Cancel") } },
+            confirmButton = { QuietButton(onClick = { picking = false }) { Text("Cancel") } },
             title = { Text("${t.name}'s icon") },
             text = {
                 // Two rows of four, so every icon shows at a phone's width.
@@ -418,6 +423,7 @@ private fun TabRow(t: TabUi, i: Int, count: Int, edit: (String?, SettingsEdit) -
                         val on = icon.id == t.icon
                         Box(
                             Modifier.size(48.dp)
+                                .clip(Round.small)
                                 .then(if (on) Modifier.selection() else Modifier)
                                 .semantics { contentDescription = icon.id }
                                 .selectable(on, role = Role.RadioButton) {
@@ -439,8 +445,8 @@ private fun NameDialog(title: String, initial: String, done: (String?) -> Unit) 
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = { done(null) },
-        confirmButton = { TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { done(text.trim()) }, enabled = text.isNotBlank()) { Text("Save") } },
-        dismissButton = { TextButton(shape = androidx.compose.ui.graphics.RectangleShape, colors = DismissColors, onClick = { done(null) }) { Text("Cancel") } },
+        confirmButton = { QuietButton(onClick = { done(text.trim()) }, enabled = text.isNotBlank()) { Text("Save") } },
+        dismissButton = { QuietButton(colors = DismissColors, onClick = { done(null) }) { Text("Cancel") } },
         title = { Text(title) },
         text = { OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Name") }) },
     )

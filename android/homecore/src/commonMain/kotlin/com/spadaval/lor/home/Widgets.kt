@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.spadaval.lor.ui.StateFill
 import com.spadaval.lor.ui.Txt
 import com.spadaval.lor.ui.Type
-import com.spadaval.lor.ui.framedPanel
+import com.spadaval.lor.ui.panel
 
 /**
  * A `widget` block: drawn at its column's width (or centred at its provider's `maxResizeWidth`
@@ -47,7 +47,7 @@ private fun GoneWidget(block: StackBlock.Widget, platform: HomePlatform) {
     val app = remember(block.provider) { platform.appLabel(block.provider) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(block.height.dp)
-            .framedPanel(StateFill).padding(horizontal = 14.dp),
+            .panel(StateFill).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

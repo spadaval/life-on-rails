@@ -67,6 +67,10 @@ rounded:
   sm: "4px"
   check: "2px"
   dot: "9999px"
+  phone-sm: "8px"
+  phone-md: "12px"
+  phone-lg: "16px"
+  phone-pill: "999px"
 spacing:
   hair: "1px"
   xs: "6px"
@@ -170,7 +174,7 @@ It refuses the stretched single phone column and the grey-card planner. Dark onl
 
 **Key Characteristics:**
 - Space black with a cool undertone, panels one step lighter, wells one step darker. Panels are told apart by that tone, not by a border.
-- The orange-brown 1px frame with 6px chamfers marks what is open or live (an open editor, the selected block, a dialog), at most two on a screen; everything else takes a small 4px radius.
+- The orange-brown 1px frame with 6px chamfers marks what is open or live (an open editor, the selected block, a dialog), at most two on a screen; everything else takes a small 4px radius. The phone has no chamfer and rounds further (see On the phone).
 - Amber-orange means now / running / tracked / selected; cyan means calendar and agent.
 - Saira Condensed caps for titles, nav, section heads, field labels, big readouts; Saira sentence case for the rest, buttons included.
 - Four-point stars and corner-bracket reticles as the only ornament.
@@ -188,7 +192,7 @@ A near-monochrome blue-black instrument panel with warm grey type, lit by one am
 - **Nav-Beacon Cyan** (`cy`): planned time (calendar events as cyan diamonds on the arc, cyan-edged blocks in the Planned lane, event chips) and the agent (the `agent` tag, agent-sourced timeline rows). Never used for selection or for "now".
 
 ### Tertiary
-- **Hull-Breach Coral** (`bad`): failures only: a job that is failing, a dead database, the danger button, the health dot when a sense is down. Never for overdue, under target, or anything the owner did or didn't do.
+- **Hull-Breach Coral** (`bad`): failures only: a job that is failing, a dead database, the danger button, the health dot when a sense is down. Never for overdue, under target, or anything the owner did or didn't do. On the phone an error card's face is **Breach Plate** (`#322223`, Coral at 16% over Panel Face), so a failure is not one more grey card.
 
 ### Neutral
 - **Deep Space** (`bg`): page ground, and the fill inside cyan diamonds so the arc reads through them.
@@ -265,7 +269,7 @@ Depth is tonal first: `well` below the page, `bg` as the ground, `panel` a step 
 
 ## Shapes
 
-Small radius, with the chamfer kept for emphasis (Sumeet asked for rounded corners on 2026-11-17, `docs/design/lab/brief.md`).
+Small radius, with the chamfer kept for emphasis (Sumeet asked for rounded corners on 2026-11-17, `docs/design/lab/brief.md`). These are the dashboard's shapes; the phone's are under On the phone.
 - **4px radius** (`rounded-sm`): plain panels, buttons, inputs, selects, textareas, chips, segmented controls, notices, inline forms, keyboard keys, the running-timer pill.
 - **2px radius:** checkboxes.
 - **The chamfer:** framed panels clip their top-left and bottom-right corners at 6px, drawn as a 1px `frame` outer shell with the `panel` face clipped to the same polygon inside it. Only framed panels and floating menus are chamfered; nothing inside them is.
@@ -309,13 +313,13 @@ Panels are separated by tone, not by frame.
 - **Internal Padding:** 16px vertical, 20px horizontal. A header row holds the condensed section title left and a 13px `mute` aside right (a count, a link, a unit like "hours / target").
 
 ### Floating menus
-A menu opened by a press (on the phone, every long-press menu on home) is a chamfered panel that points at what opened it.
-- **Shape:** the outer panel's 6px two-corner chamfer, with an arrow 22px wide and 10px tall out of the edge facing the source, drawn in the same 1px outline as the body.
+A menu opened by a press (on the phone, every long-press menu on home) is a panel that points at what opened it.
+- **Shape:** the outer panel's 6px two-corner chamfer on the dashboard, a 12dp radius on the phone, with an arrow 22px wide and 10px tall out of the edge facing the source, drawn in the same 1px outline as the body. The arrow's base keeps to the straight part of that edge.
 - **Face:** `raised` inside a 1px `or-deep` outline, brighter than a panel's `frame` because the menu floats (the approved mock's colour); the float shadow of Elevation & Depth under it.
 - **Place:** centred on the source's centre (the icon, the finger on empty space, the finger on a widget), kept 8px inside the screen. Below a source in the top half of the screen, above one in the bottom half, which is always the roomier side; a menu taller than that room is cut to it (never below about two rows) and scrolls. When the body is pushed in from an edge, the arrow's base stays on the body's straight edge and the arrow leans so its tip is still on the source.
 - **Around it:** a light dim over the page (near-black at 35%), and a 1.5px amber ring round the pressed icon or widget. A tap anywhere outside, back, or a fold or rotation closes it.
 - **Motion:** it opens with a 150ms fade and a slight scale out of the arrow's tip.
-- **Content:** 15px `txt` rows (an app's shortcuts with their icons first); App info, Remove, Hide and Uninstall as a row of line glyphs over 11px `mute` labels; a 1px `line` rule between groups.
+- **Content:** 15px `txt` rows, each at least 48dp tall on the phone (an app's shortcuts with their icons first); App info, Remove, Hide and Uninstall as a row of line glyphs over 11px `mute` labels; a 1px `line` rule between groups.
 
 ### Inputs / Fields
 Every text field, select, date and time picker and textarea takes `.input`; checkboxes are styled wherever they appear.
@@ -345,6 +349,34 @@ The waking day as a half-ellipse route from Rising (left) to Setting (right) ove
 
 ### Star Map (signature)
 The intent graph as a pannable, zoomable sky on `well` with the engraved grid, inside a plain panel. Goals are amber four-point stars sized 8-16px by this week's hours against target (unfed goals in a muddy bronze, #8a6a4a), named below in 15px condensed caps with an "h / target" line in `mute`. Projects are 7px `mute` dots, habits 7px hollow squares, tasks 4px `txt` dots, flagged tasks small amber stars; all linked to their parent by 1px `frame` lines. Selecting a body draws a reticle, lights its constellation's links in amber, dims every other goal, and frames the constellation; labels hold their screen size at any zoom. A legend sits bottom-left on a translucent well strip, secondary zoom buttons bottom-right. Beside it on xl, a System Info panel shows the selection's fields as a condensed-label definition list.
+
+## On the phone
+
+The launcher and the LoR app (`android/`) are the same atlas held in a hand: the same colours with the same jobs, the same two widths of Saira, the same calm. What changes is what a thumb and a small bright screen need. Sumeet's call on 2026-12-10, after a week on the Fold with the square build: keep the dark charcoal and warm amber, and make it rounded, tone-separated, readable and easy to hit. The tokens are in `android/homecore/src/commonMain/kotlin/com/spadaval/lor/ui/` (`Look.kt`, `Kit.kt`, `Palette.kt`).
+
+### Shapes
+One scale, `Radius` and `Round` in `Look.kt`. Nothing the phone draws as a surface or a control is square, and nothing is chamfered.
+- **8dp** (`Round.small`): what a finger presses or types in. Buttons, text fields, chips to choose from, a selected row or tile, the tile on a queue card, a tab of the drawer's bar.
+- **12dp** (`Round.medium`): what holds content. Cards, home's notes and blocks, floating menus, the drawer's bar and search field, the undo bar.
+- **16dp** (`Round.large`): what slides over the screen. The quick-send sheet, dialogs, a picker.
+- **Pill** (`Round.pill`, 999dp): the small things that are all end. The chips of a filter row (quick send's projects, recent searches), the amber underline of the chosen drawer tab.
+- **Checkbox:** 4dp.
+- **Still square or round, on purpose:** data marks (the day arc's ticks and blocks, the calendar's turned square), a shadow's own shape follows what casts it, status dots and people's avatars are round, and of home's page dots the T3 page's is a square so it can be told from the round Home dots.
+
+### Surfaces
+Three tones, each a step lighter than what it lies on: Deep Space (the page, and the veil over the wallpaper), Panel Face (a card: `Modifier.panel()`), Raised Plate (what lies on a card or floats over the page: a chip, a segmented control's track, a menu, the drawer's bar, the undo bar). Over the wallpaper a card is Panel Face at 87%.
+- **No border on a card.** A card, a note, a block, a row and a floating bar are told apart by tone and, when they float, by the float shadow. The 1dp line is kept for three things: the Bulkhead Edge of a text field and of a secondary button (it says "press or type here"), the amber selection edge, and the frame below.
+- **The frame is for what is open.** A 1dp Frame Bronze edge (`Modifier.framedPanel()`) goes round the one surface that is open over everything else: the quick-send sheet, a picker. A floating menu takes its brighter Banked Amber outline for the same reason. A card that lies in a page never has one, and a screen has one framed surface at most.
+- **Errors have their own plate.** An error card is Breach Plate under a coral dot, with its text in Starlight.
+
+### Type
+The dashboard's four sizes, in sp. Everything read is **15sp** (`BodyText`, `Type.body`, Material's `bodyLarge` and `bodyMedium`): a row's title, a card's sentence, a menu's row, a button. Small print is **13sp** (`SmallText`, `Type.bodySmall`): asides, times, counts, why a list is empty. Nothing in a panel is set smaller than 13sp except the labels under a floating menu's glyphs (11sp) and the kicker caps (12.5sp). An icon's label over the wallpaper is the size `look.labelSize` gives it.
+
+### Touch
+Whatever takes a press is at least **48dp** each way (`TouchTarget`), even when what is drawn is smaller: a small button or chip sits in a 48dp box that takes the press, a row is at least 48dp tall, the drawer's bar is 48dp tall and its tabs 48dp wide whenever they all fit beside search.
+
+### Width
+The LoR app's screens keep to one column no wider than **600dp**, centred (`AppColumn`), with the tab row over it. On the Fold's inner screen a field or a row never runs the width of the screen.
 
 ## Paper (the wall display)
 
@@ -376,6 +408,7 @@ The one place LoR is not dark: the TRMNL X on the fridge, e-paper read from acro
 - **Don't** use scanlines, pulsing, coloured shadows, or glow that marks nothing (decoration, sparkle, a screen made glowy to look rich; see Elevation & Depth); the selected star's reticle is the strongest emphasis the world has.
 - **Don't** put fake HUD numbers, decorative telemetry or invented coordinates on screen; every figure is real data.
 - **Don't** use coral for overdue, behind, or under target; coral means a machine has failed.
-- **Don't** round past 4px, or chamfer anything but a framed panel or a floating menu; the only fully round shapes are status dots and map bodies.
+- **Don't** round past 4px on the dashboard, or chamfer anything but a framed panel or a floating menu; the only fully round shapes are status dots and map bodies. The phone has its own scale (8, 12 and 16dp) and no chamfer.
+- **Don't** draw a square control or a bordered card on the phone, set anything read there under 15sp, or leave a press target under 48dp.
 - **Don't** spread the engraved grid beyond the day arc and the star map.
 - **Don't** stretch a single phone-width column across the desktop or fall back to grey rounded cards.

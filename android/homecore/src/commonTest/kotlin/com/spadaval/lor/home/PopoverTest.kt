@@ -7,12 +7,12 @@ import kotlin.test.Test
 
 /** [PopoverPlace] (lor-fhk5): centred on the icon, kept inside the screen, the arrow on the icon. */
 class PopoverTest {
-    // A 1080 × 2400 screen at 2.625 px a dp: 8 dp margin, an 11 dp half arrow 10 dp tall, 4 dp gap, 6 dp chamfer.
+    // A 1080 × 2400 screen at 2.625 px a dp: 8 dp margin, an 11 dp half arrow 10 dp tall, 4 dp gap, 12 dp corners.
     private val area = Bounds(0f, 0f, 1080f, 2400f)
     private val width = 651f
 
     private fun place(anchor: Bounds, height: Float = 500f) =
-        PopoverPlace.place(anchor, width, height, area, margin = 21f, arrowHalf = 29f, arrowHeight = 26f, gap = 10f, chamfer = 16f)
+        PopoverPlace.place(anchor, width, height, area, margin = 21f, arrowHalf = 29f, arrowHeight = 26f, gap = 10f, corner = 32f)
 
     /** A 147 px icon centred at [cx], with its top at [top]. */
     private fun icon(cx: Float, top: Float) = Bounds(cx - 73.5f, top, cx + 73.5f, top + 147f)
@@ -44,19 +44,26 @@ class PopoverTest {
 
     @Test
     fun atTheEdgeTheTipStillPointsAtTheFingerAndTheBaseStaysOnTheBody() {
-        // A finger at the very edge: the body is pushed in, the base stops short of the cut corner,
+        // A finger at the very edge: the body is pushed in, the base stops short of the rounded corner,
         // and the arrow leans so its tip is exactly on the finger.
         for (x in listOf(0f, 24f)) {
             val left = place(Bounds(x, 600f, x, 600f))
             assertEquals(x, tipOnScreen(left), 0.001f)
-            assertEquals(29f + 16f, left.baseX, 0.001f)
+            assertEquals(29f + 32f, left.baseX, 0.001f)
         }
         for (x in listOf(1080f, 1056f)) {
             val right = place(Bounds(x, 1800f, x, 1800f))
             assertFalse(right.below)
             assertEquals(x, tipOnScreen(right), 0.001f)
-            assertEquals(width - 29f - 16f, right.baseX, 0.001f)
+            assertEquals(width - 29f - 32f, right.baseX, 0.001f)
         }
+        // Both corners are round now, so the base stops short of each on either side (lor-gu38).
+        val topRight = place(Bounds(1080f, 600f, 1080f, 600f))
+        assertTrue(topRight.below)
+        assertEquals(width - 29f - 32f, topRight.baseX, 0.001f)
+        val bottomLeft = place(Bounds(0f, 1800f, 0f, 1800f))
+        assertFalse(bottomLeft.below)
+        assertEquals(29f + 32f, bottomLeft.baseX, 0.001f)
         // Away from the edges the base is right under the tip.
         val middle = place(icon(540f, 600f))
         assertEquals(middle.tipX, middle.baseX, 0.001f)
@@ -66,11 +73,11 @@ class PopoverTest {
     fun aSourceFillingTheScreenStillGetsAUsableMenu() {
         // The review's witness (lor-1xon): a widget filling the panel leaves no room on either side.
         val area = Bounds(0f, 24f, 412f, 880f)
-        val p = PopoverPlace.place(Bounds(12f, 24f, 400f, 880f), 248f, 96f, area, 8f, 11f, 10f, 4f, 6f, minHeight = 104f)
+        val p = PopoverPlace.place(Bounds(12f, 24f, 400f, 880f), 248f, 96f, area, 8f, 11f, 10f, 4f, 12f, minHeight = 104f)
         assertEquals(96f, p.height, 0.001f)
         assertTrue(p.bodyTop >= area.top + 8f && p.bodyTop + p.height <= area.bottom - 8f)
         // A long menu there shows the minimum and scrolls; it stays inside the area.
-        val q = PopoverPlace.place(Bounds(12f, 24f, 400f, 880f), 248f, 400f, area, 8f, 11f, 10f, 4f, 6f, minHeight = 104f)
+        val q = PopoverPlace.place(Bounds(12f, 24f, 400f, 880f), 248f, 400f, area, 8f, 11f, 10f, 4f, 12f, minHeight = 104f)
         assertEquals(104f, q.height, 0.001f)
         assertTrue(q.bodyTop >= area.top + 8f && q.bodyTop + q.height <= area.bottom - 8f)
         // The arrow stays joined to the body.
@@ -81,7 +88,7 @@ class PopoverTest {
     fun aWidgetsMenuAtThePressHasRoom() {
         // Pointing at the finger on that widget, the roomier side holds the whole menu.
         val area = Bounds(0f, 24f, 412f, 880f)
-        val p = PopoverPlace.place(Bounds(200f, 300f, 200f, 300f), 248f, 150f, area, 8f, 11f, 10f, 4f, 6f, minHeight = 104f)
+        val p = PopoverPlace.place(Bounds(200f, 300f, 200f, 300f), 248f, 150f, area, 8f, 11f, 10f, 4f, 12f, minHeight = 104f)
         assertTrue(p.below)
         assertEquals(150f, p.height, 0.001f)
         assertEquals(304f, p.tipY, 0.001f)
@@ -126,7 +133,7 @@ class PopoverTest {
 
     @Test
     fun aScreenNarrowerThanTheMenuFitsItBetweenTheMargins() {
-        val narrow = PopoverPlace.place(Bounds(200f, 600f, 300f, 700f), width, 300f, Bounds(0f, 0f, 500f, 2400f), 21f, 29f, 26f, 10f, 16f)
+        val narrow = PopoverPlace.place(Bounds(200f, 600f, 300f, 700f), width, 300f, Bounds(0f, 0f, 500f, 2400f), 21f, 29f, 26f, 10f, 32f)
         assertEquals(21f, narrow.left, 0.01f)
         assertEquals(500f - 42f, narrow.width, 0.01f)
         assertEquals(250f, narrow.left + narrow.tipX, 0.01f)

@@ -3,23 +3,18 @@ package com.spadaval.lor.lor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -36,21 +31,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.spadaval.lor.agent.InGrid
 import com.spadaval.lor.agent.Kept
 import com.spadaval.lor.agent.LorFlagCard
@@ -81,6 +72,12 @@ import com.spadaval.lor.ui.Unreachable
 import com.spadaval.lor.ui.Unseen
 import com.spadaval.lor.ui.Veil
 import com.spadaval.lor.ui.selection
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.TouchTarget
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 
 /*
  * The `lor` panel (lor-lz97, decision lor-p86v): LoR's dashboard shaped for the phone, in native
@@ -138,17 +135,20 @@ private fun Notice(notice: String?) {
     notice?.let { Text(it, style = SmallText.copy(color = Bad), modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) }
 }
 
-/** DESIGN.md's segmented control: text buttons divided by 1 dp Edge rules, the chosen one in the selection's amber. */
+/**
+ * DESIGN.md's segmented control on the phone: a Raised track in [Round.small] holding the segments,
+ * each a full touch target, the chosen one in the selection's amber.
+ */
 @Composable
 private fun Tabs(chosenTab: LorTab, pick: (LorTab) -> Unit, modifier: Modifier) {
-    Row(modifier.height(IntrinsicSize.Min).border(1.dp, Edge, RectangleShape)) {
-        LorTab.entries.forEachIndexed { i, tab ->
+    Row(modifier.background(Raised, Round.small)) {
+        LorTab.entries.forEach { tab ->
             val chosen = chosenTab == tab
-            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Edge))
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = TouchTarget)
+                    .clip(Round.small)
                     .then(if (chosen) Modifier.selection() else Modifier)
                     .semantics { selected = chosen }
                     .clickable(role = Role.Tab) { pick(tab) }
@@ -328,7 +328,7 @@ private const val AGENT_QUEUE_CAP = 10
 /** The tick's box; its touch target is 48 dp. */
 private val TICK = 18.dp
 
-/** A task's tick, DESIGN.md's checkbox: a square in the edge colour, amber with a check when done. */
+/** A task's tick, DESIGN.md's checkbox: a small rounded box in the edge colour, amber with a check when done. */
 @Composable
 private fun Tick(done: Boolean, title: String, enabled: Boolean, anchor: String, onToggle: () -> Unit) {
     Box(
@@ -341,7 +341,7 @@ private fun Tick(done: Boolean, title: String, enabled: Boolean, anchor: String,
     ) {
         Canvas(Modifier.size(TICK).alpha(if (enabled) 1f else 0.45f)) {
             val stroke = 1.5.dp.toPx()
-            drawRect(if (done) Or else Edge, style = Stroke(stroke))
+            drawRoundRect(if (done) Or else Edge, cornerRadius = CornerRadius(4.dp.toPx()), style = Stroke(stroke))
             if (done) {
                 val w = size.width
                 val path = Path().apply { moveTo(0.22f * w, 0.52f * w); lineTo(0.42f * w, 0.72f * w); lineTo(0.78f * w, 0.3f * w) }
@@ -354,7 +354,7 @@ private fun Tick(done: Boolean, title: String, enabled: Boolean, anchor: String,
 /** A row's long-press menu of one write. */
 @Composable
 private fun RowMenu(open: Boolean, close: () -> Unit, text: String, onClick: () -> Unit) {
-    DropdownMenu(open, close, containerColor = Raised, shape = RectangleShape) {
+    DropdownMenu(open, close, containerColor = Raised, shape = Round.medium) {
         MenuItem(text) {
             close()
             onClick()
@@ -402,7 +402,7 @@ fun LorRow(
         Column(Modifier.weight(1f).padding(start = 10.dp).alpha(if (busy) 0.6f else 1f)) {
             Text(
                 title,
-                style = BodyText.copy(fontSize = 13.5.sp, color = if (done) Dim else Txt, textDecoration = if (done) TextDecoration.LineThrough else null),
+                style = BodyText.copy(color = if (done) Dim else Txt, textDecoration = if (done) TextDecoration.LineThrough else null),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -433,6 +433,6 @@ private fun Link(text: String, onClick: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = TextStyle(fontFamily = Type.button.fontFamily, fontSize = 13.sp, color = Or, textMotion = TextMotion.Animated))
+        Text(text, style = Type.button.copy(color = Or))
     }
 }

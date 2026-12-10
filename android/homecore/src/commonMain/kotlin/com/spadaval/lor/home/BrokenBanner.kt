@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.spadaval.lor.ui.Bad
 import com.spadaval.lor.ui.DismissColors
+import com.spadaval.lor.ui.QuietButton
 
 /**
  * A broken layout file (launcher polish 3.1) as its banner says it: the banner's [line], the
@@ -68,7 +68,7 @@ private fun BrokenLayoutDialog(ui: BrokenUi, restore: () -> Unit, close: () -> U
                 }
             }
         },
-        confirmButton = { if (action != null) TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = restore) { Text(action) } },
-        dismissButton = { TextButton(shape = androidx.compose.ui.graphics.RectangleShape, colors = DismissColors, onClick = close) { Text("Close") } },
+        confirmButton = { if (action != null) QuietButton(onClick = restore) { Text(action) } },
+        dismissButton = { QuietButton(colors = DismissColors, onClick = close) { Text("Close") } },
     )
 }

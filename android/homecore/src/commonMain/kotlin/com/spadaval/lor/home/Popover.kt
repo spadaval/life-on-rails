@@ -59,7 +59,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.spadaval.lor.ui.Chamfer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import com.spadaval.lor.ui.Radius
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.TouchTarget
 import com.spadaval.lor.ui.OrDeep
 import com.spadaval.lor.ui.Line
 import com.spadaval.lor.ui.Motion
@@ -75,7 +80,7 @@ import kotlin.math.roundToInt
 /*
  * Home's long-press menus as one popover (lor-fhk5, the mock's frame 4 in
  * docs/missions/launcher-use/mocks/drawer-search-popover.html): centred on what was pressed, with
- * an arrow on its centre, a chamfered frame (DESIGN.md's panel), a shadow, a light dim over home
+ * an arrow on its centre, a rounded frame (DESIGN.md's floating menu), a shadow, a light dim over home
  * and an amber ring on the source. After Launcher3's `ArrowPopup` (Apache-2.0), which centres its
  * popup on the icon, keeps it inside the screen and moves its arrow to stay on the icon.
  *
@@ -109,10 +114,10 @@ object PopoverPlace {
      * to the room and scrolls, but never below [minHeight] (or the area): with less room than that
      * (a press at the screen's edge, a widget filling the panel) the body moves in over the anchor.
      * The arrow ([arrowHeight] tall, [arrowHalf] wide each side) starts [gap] from the anchor. Its
-     * tip is always on the anchor's centre; its base stays on the body's straight edge ([chamfer]
-     * is the cut corner on the edge it sits on), so near a screen edge the arrow leans.
+     * tip is always on the anchor's centre; its base stays on the body's straight edge (between
+     * its rounded corners, [corner] each), so near a screen edge the arrow leans.
      */
-    fun place(anchor: Bounds, width: Float, height: Float, area: Bounds, margin: Float, arrowHalf: Float, arrowHeight: Float, gap: Float, chamfer: Float, minHeight: Float = 0f): PopoverPlacement {
+    fun place(anchor: Bounds, width: Float, height: Float, area: Bounds, margin: Float, arrowHalf: Float, arrowHeight: Float, gap: Float, corner: Float, minHeight: Float = 0f): PopoverPlacement {
         val w = min(width, area.right - area.left - 2 * margin)
         val cx = (anchor.left + anchor.right) / 2
         val left = (cx - w / 2).coerceIn(area.left + margin, max(area.left + margin, area.right - margin - w))
@@ -121,10 +126,8 @@ object PopoverPlace {
         val below = (anchor.top + anchor.bottom) / 2 < (area.top + area.bottom) / 2
         val most = max(0f, area.bottom - area.top - 2 * margin - arrowHeight)
         val h = min(height, max(if (below) roomBelow else roomAbove, min(minHeight, most)))
-        // The cut corner is the top-left one (on the top edge, where the arrow sits when below) and
-        // the bottom-right one (on the bottom edge, when above).
-        val lo = arrowHalf + if (below) chamfer else 0f
-        val hi = w - arrowHalf - if (below) 0f else chamfer
+        val lo = arrowHalf + corner
+        val hi = w - arrowHalf - corner
         val tipX = cx - left
         val baseX = tipX.coerceIn(lo, max(lo, hi))
         // Kept inside the area when the minimum height took more than the room: the arrow goes with it.
@@ -180,7 +183,7 @@ private object PopoverSize {
     val arrowHalf = 11.dp
     val arrowHeight = 10.dp
     val gap = 4.dp
-    val chamfer = 6.dp
+    val corner = Radius.medium
     val ringOut = 5.dp
     /** The least of a body that a cramped side still shows: two rows, the rest by scrolling. */
     val minHeight = 104.dp
@@ -247,9 +250,10 @@ fun PopoverLayer(host: PopoverHost) {
                             val h = maxOf(1f, p.height)
                             transformOrigin = TransformOrigin(p.tipX / p.width, if (p.below) -a / h else 1f + a / h)
                         }
-                        .shadow(8.dp, Chamfer, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+                        .shadow(8.dp, Round.medium, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
                         .labAnchor("menu")
                         .drawBehind { placed?.let { drawPopoverFrame(it) } }
+                        .clip(Round.medium)
                         .verticalScroll(scroll)
                         .padding(vertical = 4.dp),
                     content = content,
@@ -265,7 +269,7 @@ fun PopoverLayer(host: PopoverHost) {
             )
             val p = PopoverPlace.place(
                 anchor, w, natural, area, PopoverSize.margin.toPx(), PopoverSize.arrowHalf.toPx(), PopoverSize.arrowHeight.toPx(),
-                PopoverSize.gap.toPx(), PopoverSize.chamfer.toPx(), PopoverSize.minHeight.toPx(),
+                PopoverSize.gap.toPx(), PopoverSize.corner.toPx(), PopoverSize.minHeight.toPx(),
             )
             if (placed != p) placed = p
             val placeable = body.measure(Constraints.fixed(p.width.roundToInt(), p.height.roundToInt().coerceAtLeast(0)))
@@ -284,11 +288,11 @@ private fun DrawScope.drawRing(anchor: Bounds, ring: PopoverRing, shown: Float) 
 }
 
 /**
- * The body's face and 1 dp frame as one outline with the arrow: the panel's chamfer (top-left and
- * bottom-right), and the arrow out of the top edge (below) or the bottom edge (above).
+ * The body's face and 1 dp frame as one outline with the arrow: a rounded rectangle ([Radius.medium]),
+ * and the arrow out of the top edge (below) or the bottom edge (above).
  */
 private fun DrawScope.drawPopoverFrame(p: PopoverPlacement) {
-    val c = PopoverSize.chamfer.toPx()
+    val c = PopoverSize.corner.toPx()
     val a = PopoverSize.arrowHeight.toPx()
     val half = PopoverSize.arrowHalf.toPx()
     // Inset by half the stroke, so the 1 dp line falls inside the body.
@@ -296,19 +300,24 @@ private fun DrawScope.drawPopoverFrame(p: PopoverPlacement) {
     val l = s; val t = s; val r = size.width - s; val b = size.height - s
     val x = p.tipX
     val base = p.baseX
+    fun Path.corner(left: Float, top: Float, start: Float) = arcTo(Rect(left, top, left + 2 * c, top + 2 * c), start, 90f, false)
     val path = Path().apply {
         moveTo(l + c, t)
         if (p.below) { lineTo(base - half, t); lineTo(x, t - a); lineTo(base + half, t) }
-        lineTo(r, t)
+        lineTo(r - c, t)
+        corner(r - 2 * c, t, 270f)
         lineTo(r, b - c)
-        lineTo(r - c, b)
+        corner(r - 2 * c, b - 2 * c, 0f)
         if (!p.below) { lineTo(base + half, b); lineTo(x, b + a); lineTo(base - half, b) }
-        lineTo(l, b)
+        lineTo(l + c, b)
+        corner(l, b - 2 * c, 90f)
         lineTo(l, t + c)
+        corner(l, t, 180f)
         close()
     }
     drawPath(path, Raised)
-    // The approved mock's bronze (Banked Amber), brighter than panels' Frame Bronze: a menu floats.
+    // The approved mock's bronze (Banked Amber), brighter than Frame Bronze: a menu floats, and
+    // while it is open it is the one thing on the screen that is live.
     drawPath(path, OrDeep, style = Stroke(1.dp.toPx()))
 }
 
@@ -316,14 +325,14 @@ private fun DrawScope.drawPopoverFrame(p: PopoverPlacement) {
 @Composable
 fun PopoverItem(text: String, icon: ImageBitmap? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().labAnchor("menu:$text").clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().heightIn(min = TouchTarget).labAnchor("menu:$text").clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Image(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(12.dp))
         }
-        Text(text, style = Type.body.copy(color = Txt, fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -346,7 +355,7 @@ enum class Glyph { INFO, REMOVE, HIDE, UNINSTALL }
 @Composable
 fun RowScope.PopoverAction(label: String, glyph: Glyph, onClick: () -> Unit) {
     Column(
-        Modifier.weight(1f).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        Modifier.weight(1f).heightIn(min = TouchTarget).clip(Round.small).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Canvas(Modifier.size(20.dp)) { drawGlyph(glyph) }

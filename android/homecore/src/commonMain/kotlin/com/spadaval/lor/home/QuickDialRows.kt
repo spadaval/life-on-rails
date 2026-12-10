@@ -33,7 +33,8 @@ import com.spadaval.lor.ui.Or
 import com.spadaval.lor.ui.Raised
 import com.spadaval.lor.ui.Txt
 import com.spadaval.lor.ui.Type
-import com.spadaval.lor.ui.framedPanel
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.panel
 
 /*
  * Quick dial's own rows (lor-2imw), after the right frame of
@@ -41,7 +42,7 @@ import com.spadaval.lor.ui.framedPanel
  * people row. The apps and New are the drawer's tiles (DrawerScreen.kt).
  */
 
-/** `/device/home`'s one thing: its kicker over its text in a framed panel, greyed with its time when LoR can't be read now. */
+/** `/device/home`'s one thing: its kicker over its text on a Raised card, greyed with its time when LoR can't be read now. */
 @Composable
 internal fun QuickCardView(card: QuickCard, onClick: () -> Unit) {
     val stale = card.stale != null
@@ -49,15 +50,16 @@ internal fun QuickCardView(card: QuickCard, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 4.dp)
-            .framedPanel(Raised)
+            .panel(Raised)
+            .clip(Round.medium)
             .clickable(role = Role.Button, onClickLabel = "Open calendar", onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(card.kicker.uppercase(), style = Type.label.copy(color = if (stale) Dim else Or, fontSize = 11.sp, letterSpacing = 0.1.em), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            card.stale?.let { Text(" · $it", style = Type.body.copy(color = Dim, fontSize = 11.sp), maxLines = 1) }
+            Text(card.kicker.uppercase(), style = Type.label.copy(color = if (stale) Dim else Or, letterSpacing = 0.1.em), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            card.stale?.let { Text(" · $it", style = Type.body.copy(color = Dim, fontSize = 13.sp), maxLines = 1) }
         }
-        Text(card.text, style = Type.body.copy(color = if (stale) Mute else Txt, fontSize = 14.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(card.text, style = Type.body.copy(color = if (stale) Mute else Txt), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -83,7 +85,7 @@ internal fun PeopleRow(people: List<SearchShortcut>, at: At, home: HomeContext) 
                     }
                 }
                 Spacer(Modifier.height(5.dp))
-                Text(p.hit.label, style = Type.body.copy(color = Txt, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.hit.label, style = Type.body.copy(color = Txt, fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

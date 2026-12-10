@@ -1,6 +1,5 @@
 package com.spadaval.lor.home
 
-import androidx.compose.ui.graphics.RectangleShape
 import com.spadaval.lor.ui.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -10,7 +9,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.scrollBy
@@ -88,6 +86,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.datetime.TimeZone
 import kotlin.time.Instant
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.TouchTarget
+import com.spadaval.lor.ui.Raised
+import androidx.compose.foundation.layout.heightIn
 
 /*
  * The drawer (lor-iyc3): tabs from `drawer.tabs`, quick dial first and All last, with a floating
@@ -375,7 +377,7 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         // Go's target, while the field has focus (launcher polish 5.1): DESIGN.md's selection.
-                        if (e.go) Box(Modifier.matchParentSize().selection())
+                        if (e.go) Box(Modifier.matchParentSize().selection(Round.medium))
                         MenuTile(e.app, at, home, dot = e.dot, icon = spots.getOrPut(e.key) { IconSpot() })
                     }
                     is Entry.Row -> ResultRow(e.value, e.go, at, home, spots.getOrPut(e.key) { IconSpot() })
@@ -428,8 +430,8 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AnimatedVisibility(!open, enter = fadeIn(Motion.move()) + expandHorizontally(Motion.move()), exit = fadeOut(Motion.quick()) + shrinkHorizontally(Motion.move())) {
                         Row {
-                            // Search keeps its size; the tabs take what is left (lor-81d4).
-                            TabBar(tabs, current, tabWidth(full.value, tabs.size).dp) { i ->
+                            // Search keeps its size; tabs keep 48 dp width and scroll when they overflow (lor-gu38).
+                            TabBar(tabs, current, tabWidth(full.value, tabs.size).dp, tabBarMaxWidth(full.value).dp) { i ->
                                 ui.tab = i
                                 flash = tabs[i].name to nanoTime()
                             }
@@ -462,33 +464,32 @@ private const val FLASH_MS = 1200L
 @Composable
 private fun RecentSearches(searches: List<String>, pick: (String) -> Unit, clear: () -> Unit) {
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 10.dp),
+        Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        searches.forEach { q -> Chip(q, Txt, Edge) { pick(q) } }
-        Chip("Clear", Mute, Color.Transparent, clear)
+        searches.forEach { q -> Chip(q, Txt, filled = true) { pick(q) } }
+        Chip("Clear", Mute, filled = false, clear)
     }
 }
 
 @Composable
-private fun Chip(text: String, color: Color, edge: Color, onClick: () -> Unit) {
-    Text(
-        text,
-        style = Type.body.copy(color = color, fontSize = 13.sp),
-        maxLines = 1,
-        modifier = Modifier
-            .background(Bg.copy(alpha = 0.9f))
-            .border(1.dp, edge, RectangleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    )
+private fun Chip(text: String, color: Color, filled: Boolean, onClick: () -> Unit) {
+    // The chip is small; the 48 dp around it takes the press too.
+    Box(Modifier.heightIn(min = TouchTarget).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            style = Type.body.copy(color = color, fontSize = 13.sp),
+            maxLines = 1,
+            modifier = Modifier.then(if (filled) Modifier.background(Raised, Round.pill) else Modifier).padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
 }
 
 @Composable
 private fun SectionHeader(title: String, sub: String? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.Bottom) {
         Text(title.uppercase(), style = Type.title, modifier = Modifier.weight(1f))
-        sub?.let { Text(it, style = Type.body.copy(color = Dim, fontSize = 12.sp)) }
+        sub?.let { Text(it, style = Type.body.copy(color = Dim, fontSize = 13.sp)) }
     }
 }
 

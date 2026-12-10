@@ -14,7 +14,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -97,7 +96,7 @@ fun TimerTab(ui: TimerUi, on: TimerActions) {
                 }
                 val all = s.intents
                 if (all.isNotEmpty()) {
-                    TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.showAll) { Text(if (ui.showAll) "Hide the rest" else "Something else… (${all.size})") }
+                    QuietButton(onClick = on.showAll) { Text(if (ui.showAll) "Hide the rest" else "Something else… (${all.size})") }
                     if (ui.showAll) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (intent in all) {

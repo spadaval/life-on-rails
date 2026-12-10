@@ -11,23 +11,32 @@ import com.spadaval.lor.json.JSONObject
 
 /**
  * The floating bar's sizes in dp (TabBar.kt), kept here so [tabWidth] is tested on the JVM: the
- * search button (square, as tall as the bar), the gap before it and the bar's own padding.
+ * search button (as wide as the bar is tall), the gap before it and the bar's own padding. The bar
+ * is a full touch target tall (48 dp), and so is a tab wide whenever they all fit.
  */
 object BarSize {
-    const val SEARCH = 44f
+    const val SEARCH = 48f
     const val GAP = 8f
-    /** The bar's padding, both sides together. */
+    /** The bar's padding at its two ends together. */
     const val PADDING = 6f
-    /** A tab button's width when there is room, as in the mocks. */
-    const val TAB = 40f
+    /** A tab button's width when there is room. */
+    const val TAB = 48f
 }
 
 /**
- * A tab button's width in dp when the bar and the search button have [room] dp: [BarSize.TAB], or
- * narrower so [tabs] buttons fit beside the search button, which always keeps its size.
+ * A tab button's width in dp: always a full [BarSize.TAB] (48 dp) touch target. When more tabs
+ * exist than fit beside the search button, the bar caps its width at [tabBarMaxWidth] and scrolls
+ * horizontally so every tab stays 48 dp wide and search keeps its size.
  */
-fun tabWidth(room: Float, tabs: Int): Float =
-    minOf(BarSize.TAB, (room - BarSize.SEARCH - BarSize.GAP - BarSize.PADDING) / tabs.coerceAtLeast(1))
+fun tabWidth(@Suppress("UNUSED_PARAMETER") room: Float, @Suppress("UNUSED_PARAMETER") tabs: Int): Float = BarSize.TAB
+
+/** The widest the tab bar may grow beside the search button inside [room] dp. */
+fun tabBarMaxWidth(room: Float): Float =
+    (room - BarSize.SEARCH - BarSize.GAP).coerceAtLeast(BarSize.TAB + BarSize.PADDING)
+
+/** True when [tabs] 48 dp buttons plus bar padding exceed [tabBarMaxWidth] and need horizontal scroll. */
+fun tabBarOverflows(room: Float, tabs: Int): Boolean =
+    tabs.coerceAtLeast(1) * BarSize.TAB + BarSize.PADDING > tabBarMaxWidth(room)
 
 /**
  * How often and how lately each app was opened from the launcher, keyed by [HomeApp.key]

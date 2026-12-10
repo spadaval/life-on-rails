@@ -24,6 +24,21 @@ class LookTest {
     }
 
     @Test
+    fun anErrorCardIsItsOwnMutedRedAndItsTextReads() {
+        // lor-gu38: Breach Plate is Coral at 16% over Panel Face, as the constant says.
+        assertTrue(Palette.BAD_PLATE == Palette.over(Palette.BAD, 0.16, Palette.PANEL))
+        // It is no surface another card takes, so an error card can't be mistaken for one.
+        for (surface in listOf(Palette.BG, Palette.WELL, Palette.PANEL, Palette.RAISED)) assertTrue(Palette.BAD_PLATE != surface)
+        // It is redder than it is anything else, and still dark.
+        val (r, g, b) = Triple((Palette.BAD_PLATE shr 16) and 0xFF, (Palette.BAD_PLATE shr 8) and 0xFF, Palette.BAD_PLATE and 0xFF)
+        assertTrue(r > g + 8 && r > b + 8)
+        assertTrue(contrast(Palette.BAD_PLATE, Palette.BG) < 1.5)
+        reads(Palette.TXT, Palette.BAD_PLATE, "Starlight on Breach Plate")
+        reads(Palette.MUTE, Palette.BAD_PLATE, "Dust on Breach Plate")
+        reads(Palette.BAD, Palette.BAD_PLATE, "Coral on Breach Plate")
+    }
+
+    @Test
     fun eachWallpaperInkReadsOnItsWorstWallpaper() {
         // Dark ink, text and asides alike, on the darkest wallpaper Android gives the dark-text hint.
         reads(Palette.BG, 0xFF858585, "dark ink on #858585")

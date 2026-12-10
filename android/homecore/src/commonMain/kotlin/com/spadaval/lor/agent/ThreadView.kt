@@ -41,6 +41,8 @@ import com.spadaval.lor.ui.Txt
 import com.spadaval.lor.ui.Type
 import com.spadaval.lor.ui.Unseen
 import com.spadaval.lor.ui.selection
+import com.spadaval.lor.ui.Round
+import androidx.compose.ui.draw.clip
 
 /*
  * The T3 panel's wide form (lor-iabt): on the inner screen the agent page's column sits on the left
@@ -81,6 +83,7 @@ internal fun ThreadRow(thread: T3Thread, selected: Boolean, lor: LorUi, onClick:
             .padding(horizontal = 10.dp, vertical = 1.dp)
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .clip(Round.small)
             .then(if (selected) Modifier.selection() else Modifier)
             .clickable(onClickLabel = "Show the thread", onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -88,7 +91,7 @@ internal fun ThreadRow(thread: T3Thread, selected: Boolean, lor: LorUi, onClick:
     ) {
         Box(Modifier.size(6.dp).background(stateColor(thread.state), CircleShape))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(thread.title, style = BodyText.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(thread.title, style = BodyText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${thread.projectTitle} · ${thread.state.label}", style = SmallText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(at(thread.updatedAt, lor), style = SmallText, modifier = Modifier.padding(start = 8.dp))
