@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-dpil
 title: 'Phase 0: Add MacBook Android build script (android/mac-build.sh) with boat fallback and update AGENTS.md'
-status: in_review
+status: changes_requested
 mission: lor-gu0r
 labels:
 - android
