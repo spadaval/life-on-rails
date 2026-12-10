@@ -76,48 +76,61 @@ fun SettingsApp(start: SettingsRoute) {
     var backupUrl by rememberSaveable { mutableStateOf(saved.whatsappBackupUrl) }
     var backupToken by rememberSaveable { mutableStateOf(saved.whatsappBackupToken) }
     var device by rememberSaveable { mutableStateOf(prefs.deviceName) }
-    var problem by rememberSaveable { mutableStateOf<String?>(null) }
-    var result by rememberSaveable { mutableStateOf<String?>(null) }
+    var lorProblem by rememberSaveable { mutableStateOf<String?>(null) }
+    var lorResult by rememberSaveable { mutableStateOf<String?>(null) }
+    var backupProblem by rememberSaveable { mutableStateOf<String?>(null) }
+    var backupResult by rememberSaveable { mutableStateOf<String?>(null) }
     /** What is saved, read again after each Save: the index speaks of this, never of the draft. */
     var kept by remember { mutableStateOf(prefs.serverSettings) }
-    fun typed() = ServerSettings(server.trim().trimEnd('/'), cfId.trim(), cfSecret.trim(), backupUrl.trim().trimEnd('/'), backupToken.trim())
     val draft = ConnectionDraft(server, cfId, cfSecret, backupUrl, backupToken, device)
-    val dirty = typed().let {
-        it.baseUrl != kept.baseUrl || it.cfAccessClientId != kept.cfAccessClientId || it.cfAccessClientSecret != kept.cfAccessClientSecret ||
-            it.whatsappBackupUrl != kept.whatsappBackupUrl || it.whatsappBackupToken != kept.whatsappBackupToken || device != prefs.deviceName
+    val dirty = when (route) {
+        SettingsRoute.BACKUP -> backupUrl.trim().trimEnd('/') != kept.whatsappBackupUrl || backupToken.trim() != kept.whatsappBackupToken
+        else -> server.trim().trimEnd('/') != kept.baseUrl || cfId.trim() != kept.cfAccessClientId ||
+            cfSecret.trim() != kept.cfAccessClientSecret || device != prefs.deviceName
     }
-    val connection = ConnectionUi(draft, problem, result, dirty)
+    val activeProblem = if (route == SettingsRoute.BACKUP) backupProblem else lorProblem
+    val activeResult = if (route == SettingsRoute.BACKUP) backupResult else lorResult
+    val connection = ConnectionUi(draft, activeProblem, activeResult, dirty)
     val connectionOn = ConnectionActions(
         change = {
             server = it.server; cfId = it.cfAccessClientId; cfSecret = it.cfAccessClientSecret
             backupUrl = it.whatsappBackupUrl; backupToken = it.whatsappBackupToken; device = it.device
             // What Save or the test said was about the draft as it was.
-            problem = null
-            result = null
+            if (route == SettingsRoute.BACKUP) {
+                backupProblem = null; backupResult = null
+            } else {
+                lorProblem = null; lorResult = null
+            }
         },
         save = {
-            val next = typed()
-            val why = next.problem() ?: "Enter this phone's name".takeIf { device.isBlank() }
-            problem = why
+            val savingRoute = route
+            val next = mergeConnectionSave(savingRoute, kept, draft)
+            val why = next.problem() ?: if (savingRoute != SettingsRoute.BACKUP && device.isBlank()) "Enter this phone's name" else null
+            if (savingRoute == SettingsRoute.BACKUP) backupProblem = why else lorProblem = why
             if (why == null) {
                 prefs.serverSettings = next
-                prefs.deviceName = device
-                server = prefs.serverUrl
-                device = prefs.deviceName
+                if (savingRoute != SettingsRoute.BACKUP) {
+                    prefs.deviceName = device
+                    server = prefs.serverUrl
+                    device = prefs.deviceName
+                } else {
+                    backupUrl = prefs.serverSettings.whatsappBackupUrl
+                    backupToken = prefs.serverSettings.whatsappBackupToken
+                }
                 kept = prefs.serverSettings
-                result = "Saved."
+                if (savingRoute == SettingsRoute.BACKUP) backupResult = "Saved." else lorResult = "Saved."
                 app.reads.settingsChanged()
             } else {
-                result = null
+                if (savingRoute == SettingsRoute.BACKUP) backupResult = null else lorResult = null
             }
         },
         test = {
-            val next = typed()
+            val next = mergeConnectionSave(SettingsRoute.LOR, kept, draft)
             val why = next.problem()
-            problem = why
+            lorProblem = why
             if (why == null) scope.launch {
-                result = "Checking…"
-                result = withContext(Dispatchers.IO) {
+                lorResult = "Checking…"
+                lorResult = withContext(Dispatchers.IO) {
                     runCatching { LorClient(next).state(device) }
                         .fold({ "Connected. LoR sees you as ${it.optString("login")}." }, { "Cannot connect: ${LorClient.describe(it)}" })
                 }
@@ -224,4 +237,22 @@ fun SettingsApp(start: SettingsRoute) {
             }
         }
     }
+}
+
+/** Merges only the fields belonging to [route] into the persisted [kept] settings, leaving the other connection page's draft pending. */
+internal fun mergeConnectionSave(route: SettingsRoute, kept: ServerSettings, draft: ConnectionDraft): ServerSettings = when (route) {
+    SettingsRoute.BACKUP -> ServerSettings(
+        baseUrl = kept.baseUrl,
+        cfAccessClientId = kept.cfAccessClientId,
+        cfAccessClientSecret = kept.cfAccessClientSecret,
+        whatsappBackupUrl = draft.whatsappBackupUrl.trim().trimEnd('/'),
+        whatsappBackupToken = draft.whatsappBackupToken.trim(),
+    )
+    else -> ServerSettings(
+        baseUrl = draft.server.trim().trimEnd('/'),
+        cfAccessClientId = draft.cfAccessClientId.trim(),
+        cfAccessClientSecret = draft.cfAccessClientSecret.trim(),
+        whatsappBackupUrl = kept.whatsappBackupUrl,
+        whatsappBackupToken = kept.whatsappBackupToken,
+    )
 }

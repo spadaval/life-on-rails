@@ -48,22 +48,19 @@ class TimerTileService : TileService() {
 
     private fun render(state: TimerReply?) {
         val tile = qsTile ?: return
-        val running = state?.running
-        when {
-            state == null -> {
-                tile.state = Tile.STATE_UNAVAILABLE
-                tile.subtitle = "Offline"
-            }
-            running != null -> {
-                tile.state = Tile.STATE_ACTIVE
-                tile.subtitle = running.name +
-                    if (running.pausedAtMs != null) " (paused)" else ""
-            }
-            else -> {
-                tile.state = Tile.STATE_INACTIVE
-                tile.subtitle = "Off"
-            }
-        }
+        val (tileState, subtitle) = timerTileState(state)
+        tile.state = tileState
+        tile.subtitle = subtitle
         tile.updateTile()
+    }
+}
+
+/** Tile state and subtitle for [state]. Offline stays [Tile.STATE_INACTIVE] (never UNAVAILABLE) so tapping still opens the sheet with Retry. */
+internal fun timerTileState(state: TimerReply?): Pair<Int, String> {
+    val running = state?.running
+    return when {
+        state == null -> Tile.STATE_INACTIVE to "Offline"
+        running != null -> Tile.STATE_ACTIVE to (running.name + if (running.pausedAtMs != null) " (paused)" else "")
+        else -> Tile.STATE_INACTIVE to "Off"
     }
 }

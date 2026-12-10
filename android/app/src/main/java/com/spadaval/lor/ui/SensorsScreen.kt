@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
@@ -128,9 +129,12 @@ fun rememberSensors(): SensorsHold {
         asked = null
         tick++
     }
+    var healthRefusals by rememberSaveable { mutableStateOf(0) }
     val healthPermissions = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
-        // Health Connect stops showing its question after two refusals and answers at once with nothing.
-        if (!granted.containsAll(HealthCollector.DATA_PERMISSIONS)) blocked[Sensor.HEALTH] = true else blocked.remove(Sensor.HEALTH)
+        // Health Connect stops showing its question after two refusals; keep the first refusal/partial grant retryable.
+        val (nextRefusals, isBlocked) = nextHealthBlock(healthRefusals, granted.containsAll(HealthCollector.DATA_PERMISSIONS))
+        healthRefusals = nextRefusals
+        if (isBlocked) blocked[Sensor.HEALTH] = true else blocked.remove(Sensor.HEALTH)
         tick++
     }
 
@@ -224,4 +228,11 @@ private fun rememberLiveUpdates(): LiveUpdatesAccess {
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notify = it }
     return LiveUpdatesAccess(LiveUpdatesUi(notify, promote)) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+}
+
+/** Health Connect stops showing its prompt after two refusals; a first refusal or partial grant stays retryable. */
+internal fun nextHealthBlock(refusalsBefore: Int, allGranted: Boolean): Pair<Int, Boolean> {
+    if (allGranted) return 0 to false
+    val next = refusalsBefore + 1
+    return next to (next >= 2)
 }
