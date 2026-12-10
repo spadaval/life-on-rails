@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-q5rj
 title: 'Phase D2: Pure Settings app (folded Sensors & truthful Permissions) and Timer Home widget'
-status: in_review
+status: approved
 mission: lor-gu0r
 labels:
 - android
