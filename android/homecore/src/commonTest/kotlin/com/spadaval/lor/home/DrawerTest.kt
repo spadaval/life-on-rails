@@ -89,15 +89,17 @@ class DrawerTest {
     }
 
     @Test
-    fun eightTabsNarrowSoSearchKeepsItsSizeOnANarrowScreen() {
+    fun eightTabsKeepFullTouchTargetAndScrollBesideSearchOnANarrowScreen() {
         // A 360 dp phone: the bar's row is 328 dp inside its 16 dp margins.
         val w = tabWidth(328f, 8)
-        assertEquals(33.25f, w, 0.001f)
-        assertEquals(328f, 8 * w + BarSize.PADDING + BarSize.GAP + BarSize.SEARCH, 0.001f)
-        // With room, a tab is a full 48 dp touch target, however few (lor-gu38).
-        assertEquals(48f, tabWidth(446f, 8), 0.001f)
+        assertEquals(48f, w, 0.001f)
+        // Search keeps its 48 dp width plus 8 dp gap; the bar caps at 272 dp and scrolls horizontally.
+        assertEquals(272f, tabBarMaxWidth(328f), 0.001f)
+        assertEquals(328f, tabBarMaxWidth(328f) + BarSize.GAP + BarSize.SEARCH, 0.001f)
+        assertTrue(tabBarOverflows(328f, 8))
+        assertFalse(tabBarOverflows(328f, 5))
+        assertFalse(tabBarOverflows(446f, 8))
         assertEquals(48f, tabWidth(328f, 2), 0.001f)
-        assertEquals(48f, tabWidth(328f, 5), 0.001f)
         assertTrue(BarSize.SEARCH >= 48f)
     }
 

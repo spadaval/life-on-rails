@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,13 +67,16 @@ internal val BarHeight = BarSize.SEARCH.dp
 /** Floating things' face: Raised, a little see-through, as the mock's 86% (DESIGN.md: menus float). */
 private val Float = Raised.copy(alpha = 0.92f)
 
-/** The bar of one icon per tab, each [tabWidth] wide ([tabWidth] in Drawer.kt fits them beside search). */
+/** The bar of one icon per tab, each [tabWidth] wide, scrolling horizontally inside [maxWidth] so every tab keeps a full touch target beside search. */
 @Composable
-internal fun TabBar(tabs: List<DrawerTab>, current: Int, tabWidth: Dp, choose: (Int) -> Unit) {
+internal fun TabBar(tabs: List<DrawerTab>, current: Int, tabWidth: Dp, maxWidth: Dp = Dp.Unspecified, choose: (Int) -> Unit) {
     Row(
         Modifier
+            .widthIn(max = maxWidth)
             .shadow(10.dp, Round.medium, ambientColor = Color.Black, spotColor = Color.Black)
             .background(Float, Round.medium)
+            .clip(Round.medium)
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = (BarSize.PADDING / 2).dp),
     ) {
         tabs.forEachIndexed { i, t ->

@@ -430,8 +430,8 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AnimatedVisibility(!open, enter = fadeIn(Motion.move()) + expandHorizontally(Motion.move()), exit = fadeOut(Motion.quick()) + shrinkHorizontally(Motion.move())) {
                         Row {
-                            // Search keeps its size; the tabs take what is left (lor-81d4).
-                            TabBar(tabs, current, tabWidth(full.value, tabs.size).dp) { i ->
+                            // Search keeps its size; tabs keep 48 dp width and scroll when they overflow (lor-gu38).
+                            TabBar(tabs, current, tabWidth(full.value, tabs.size).dp, tabBarMaxWidth(full.value).dp) { i ->
                                 ui.tab = i
                                 flash = tabs[i].name to nanoTime()
                             }
