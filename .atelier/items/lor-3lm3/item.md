@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-3lm3
 title: 'Phase B: Fluid gestures, drawer horizontal pager, and distinct swipeable My Day & Agent pages'
-status: changes_requested
+status: in_review
 mission: lor-gu0r
 labels:
 - android
@@ -78,3 +78,5 @@ All five Done when lines are met and verified across unit tests, all 12 browser 
 - 1-9iga.1: fixed in 5b08fc57241cdfa606f08a8f830721609c24fbd2
 - 1-9iga.2: fixed in 5b08fc57241cdfa606f08a8f830721609c24fbd2
 - 1-9iga.3: fixed in 5b08fc57241cdfa606f08a8f830721609c24fbd2
+- 2-i1dh.1: fixed in 10917295cdc6d3ad1e94957160e9a8fa024f503c
+- 2-i1dh.4: fixed in 10917295cdc6d3ad1e94957160e9a8fa024f503c
