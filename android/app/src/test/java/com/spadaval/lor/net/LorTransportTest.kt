@@ -41,9 +41,11 @@ class LorTransportTest {
 
         listOf(settings("http://lor.example"), settings("http://10.0.2.2"), settings(backup.replace("http:", "https:")),
             ServerSettings("http://public.example"), ServerSettings("https://public.example", "incomplete")).forEach {
-            assertThrows(IllegalArgumentException::class.java) {
+            // The settings refuse the address before anything is opened: LoR is unconfigured (lor-r36x).
+            val refused = assertThrows(LorFailure::class.java) {
                 LorClient(it) { error("opened a refused URL") }.state("phone")
             }
+            assertEquals(com.spadaval.lor.agent.ServiceState.Unconfigured, refused.state)
         }
         LorClient(ServerSettings("http://10.0.2.2:3857")) { url -> Connection(url).also { conn = it } }.state("phone")
         assertNull(conn.getRequestProperty("CF-Access-Client-Id"))
@@ -57,6 +59,7 @@ class LorTransportTest {
             LorClient(settings()) { Connection(it, status = 302) }.state("phone")
         }
         assertEquals("Cloudflare Access redirected the request. Check the Service Token credentials.", redirect.message)
+        assertEquals(com.spadaval.lor.agent.ServiceState.AuthRequired, LorClient.state(redirect))
     }
 
     private fun hmac(message: String) = Mac.getInstance("HmacSHA256").run {

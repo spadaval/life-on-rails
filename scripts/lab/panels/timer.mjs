@@ -1,5 +1,5 @@
 // timer: Start opens its menu, Untitled starts the timer (Today says "Timer: Untitled"), Stop stops it.
-// node scripts/lab/run.mjs scripts/lab/panels/timer.mjs --version current --state agent-waiting --out <dir>
+// node scripts/lab/run.mjs scripts/lab/panels/timer.mjs --version current --state my-day --out <dir>
 import { anchors, tap, wait } from "../gesture.mjs";
 
 export const link = { screen: "cover" };

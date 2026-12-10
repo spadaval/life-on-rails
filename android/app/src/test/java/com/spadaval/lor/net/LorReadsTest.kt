@@ -1,5 +1,6 @@
 package com.spadaval.lor.net
 
+import com.spadaval.lor.agent.ServiceState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -111,6 +112,44 @@ class LorReadsTest {
         again.cancel()
     }
 
+    /** Each read leaves LoR's state typed (lor-r36x): unknown until one ends, then ready or which way it was down, per reply. */
+    @Test
+    fun eachReadLeavesItsStateTyped() = runTest {
+        var failure: Exception? = LorFailure(ServiceState.AuthRequired, "403: forbidden")
+        val r = LorReads(
+            backgroundScope,
+            fetchHome = { failure?.let { throw it } ?: home },
+            fetchTasks = { tasks },
+            fetchPeople = { throw LorFailure(ServiceState.Unconfigured, "bad address") },
+            describe = { LorClient.describe(it) },
+            clock = { testScheduler.currentTime },
+            log = {},
+        )
+        assertEquals(null, r.state)
+        val holder = launch { r.hold(lists = true) }
+        runCurrent()
+        // Never read and refused: what a page turns into its full-page card.
+        assertEquals(null, r.home)
+        assertEquals(ServiceState.AuthRequired, r.state)
+        assertEquals(ServiceState.Ready, r.tasks.state)
+        assertEquals(ServiceState.Unconfigured, r.people.state)
+        failure = java.net.SocketTimeoutException("timeout")
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(ServiceState.Offline, r.state)
+        failure = null
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(ServiceState.Ready, r.state)
+        // Read, then down again: the reply is kept, which a page turns into its banner.
+        failure = java.net.ConnectException("refused")
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(home, r.home)
+        assertEquals(ServiceState.Offline, r.state)
+        holder.cancel()
+    }
+
     /** A failed read keeps the last good reply, says why, and the next good one clears it (launcher polish 3.3). */
     @Test
     fun aFailedReadKeepsTheLastGoodReply() = runTest {
@@ -124,11 +163,13 @@ class LorReadsTest {
         runCurrent()
         assertEquals(home, r.home)
         assertEquals("LoR is down", r.error)
+        assertEquals(ServiceState.Offline, r.state)
         assertEquals("60 read /device/home", log.last())
         down = false
         advanceTimeBy(60_000)
         runCurrent()
         assertEquals(null, r.error)
+        assertEquals(ServiceState.Ready, r.state)
         assertNotNull(r.homeRead.at)
         holder.cancel()
         assertFalse(log.isEmpty())

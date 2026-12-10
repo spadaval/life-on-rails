@@ -1,5 +1,5 @@
-// tick: in the LoR panel's Due soon, the first task's tick marks it done (struck through).
-// node scripts/lab/run.mjs scripts/lab/panels/tick.mjs --version current --state '{"base":"demo","where":{"cell":[3,0]}}' --out <dir>
+// tick: in My Day's Tasks card, the first task's tick marks it done (struck through).
+// node scripts/lab/run.mjs scripts/lab/panels/tick.mjs --version current --state my-day --out <dir>
 import { anchors, swipe, wait } from "../gesture.mjs";
 import * as g from "../gesture.mjs";
 import { onScreen } from "./visible.mjs";

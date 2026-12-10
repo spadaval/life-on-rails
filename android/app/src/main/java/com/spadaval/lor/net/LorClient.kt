@@ -1,5 +1,6 @@
 package com.spadaval.lor.net
 
+import com.spadaval.lor.agent.ServiceState
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -8,7 +9,18 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** The server's /device endpoints. Blocking: call from Dispatchers.IO. */
+/**
+ * A call to LoR that didn't work, with where that leaves LoR ([state]) and, when there are words
+ * fit to show ([said]), what they are: the settings' own complaint about the address, or the
+ * server's message refusing a write. The exception's message is for the log, never the screen.
+ */
+class LorFailure(val state: ServiceState, message: String, val said: String? = null) : IOException(message)
+
+/**
+ * The server's /device endpoints. Blocking: call from Dispatchers.IO. A call that fails throws a
+ * [LorFailure] when the client can tell why; [state] puts any failure into one of the three ways LoR
+ * can be down, and [describe] into plain words.
+ */
 class LorClient(private val settings: ServerSettings, private val openDevice: (URL) -> HttpURLConnection = {
     it.openConnection() as HttpURLConnection
 }) {
@@ -49,7 +61,13 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
         uploadBackup(settings, device, file, wifi)
 
     private fun request(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 20_000): JSONObject {
-        val conn = openDevice(settings.deviceUrl(path))
+        val url = try {
+            settings.deviceUrl(path)
+        } catch (e: IllegalArgumentException) {
+            // The settings refuse the address or the token fields: nothing to reach LoR with.
+            throw LorFailure(ServiceState.Unconfigured, e.message ?: "bad LoR address", said = e.message)
+        }
+        val conn = openDevice(url)
         try {
             conn.instanceFollowRedirects = false
             if (settings.cfAccessClientId.isNotEmpty()) {
@@ -69,11 +87,11 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
             if (code == HttpURLConnection.HTTP_MOVED_TEMP) {
                 val access = settings.cfAccessClientId.isNotBlank() ||
                     conn.getHeaderField("Location").orEmpty().contains("/cdn-cgi/access/")
-                throw IOException(if (access) "Cloudflare Access redirected the request. Check the Service Token credentials."
-                    else "The LoR server redirected the request. Check its address.")
+                if (access) throw LorFailure(ServiceState.AuthRequired, "Cloudflare Access redirected the request. Check the Service Token credentials.")
+                throw LorFailure(ServiceState.Unconfigured, "The LoR server redirected the request. Check its address.")
             }
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException(refusal(code, text))
+            if (code !in 200..299) throw failure(code, text)
             return JSONObject(text)
         } finally {
             conn.disconnect()
@@ -88,10 +106,36 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
             return "$code: $message"
         }
 
-        fun describe(e: Throwable): String = when (e) {
-            is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException,
-            is java.net.SocketTimeoutException -> "LoR didn't answer. Check the connection and LoR address."
-            else -> (e.message ?: e.javaClass.simpleName).let { if (it.endsWith(".") || it.endsWith("?")) it else "$it." }
+        /** The server's own message in a refusing reply (`{"error": {"message": …}}`), when it sent one. */
+        private fun serverMessage(text: String): String? =
+            runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrNull()?.takeIf { it.isNotBlank() }
+
+        /**
+         * A reply that refused, as a [LorFailure]: 401 and 403 are the access check
+         * ([ServiceState.AuthRequired]); anything else leaves LoR [ServiceState.Offline] for this
+         * call. A 4xx's own message is the server telling the person why (a task that is done in
+         * Google Tasks), so it is [LorFailure.said]; a 5xx's body is machinery and stays in the log.
+         */
+        fun failure(code: Int, text: String): LorFailure = when {
+            code == 401 || code == 403 -> LorFailure(ServiceState.AuthRequired, refusal(code, text))
+            else -> LorFailure(ServiceState.Offline, refusal(code, text), said = serverMessage(text).takeIf { code in 400..499 })
+        }
+
+        /** Where a failed call leaves LoR: what a [LorFailure] says, else not answering (the network's exceptions, a reply that doesn't parse). */
+        fun state(e: Throwable): ServiceState = (e as? LorFailure)?.state ?: ServiceState.Offline
+
+        /**
+         * A failed call in plain words, for a row, a card or a toast: what the settings or the
+         * server said to the person when they did ([LorFailure.said]), else one sentence for the
+         * [state]. Never a status code, a reply's body or an exception's name.
+         */
+        fun describe(e: Throwable): String {
+            (e as? LorFailure)?.said?.let { return if (it.endsWith(".") || it.endsWith("?")) it else "$it." }
+            return when (state(e)) {
+                ServiceState.Unconfigured -> "LoR isn't set up. Check its address in Settings."
+                ServiceState.AuthRequired -> "LoR didn't accept this phone. Check its access details in Settings."
+                else -> "LoR didn't answer. Check your connection and try again."
+            }
         }
     }
 }

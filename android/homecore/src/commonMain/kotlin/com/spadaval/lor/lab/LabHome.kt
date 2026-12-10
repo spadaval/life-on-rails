@@ -204,7 +204,9 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
     // ---- The panels and blocks lor-rgx4 moved: drawn from the fixture as LabPanels makes them ----
 
     private var panelUi by mutableStateOf(LabPanels.ui(fixture))
-    private val panelOn = LabPanels.actions(fixture, { panelUi }, { panelUi = it })
+    /** The kind the Quick Capture sheet is open on over home, from a page's capture button; null while it is closed. */
+    var capturing by mutableStateOf<com.spadaval.lor.quicksend.CaptureMode?>(null)
+    private val panelOn = LabPanels.actions(fixture, { panelUi }, { panelUi = it }, capture = { capturing = it }, settings = { say("LoR settings") })
     private val setupDone = fixture.settings.setupDone
     private val setup = LabPanels.setup(fixture)
 
@@ -230,7 +232,7 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
             StackBlock.Today -> LorBlockKind.TODAY to null
             StackBlock.NeedsYou -> LorBlockKind.NEEDS_YOU to goTo(t3 = true)
             StackBlock.Running -> LorBlockKind.RUNNING to goTo(t3 = true)
-            StackBlock.T3Queue -> LorBlockKind.T3_QUEUE to goTo(t3 = false)
+            StackBlock.T3Queue -> LorBlockKind.T3_QUEUE to goTo(t3 = true)
             else -> return
         }
         com.spadaval.lor.lor.LorBlock(kind, panelUi, panelOn, more)
@@ -238,7 +240,7 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
 
     @Composable
     override fun SetupCard(modifier: Modifier) {
-        if (!setupDone) com.spadaval.lor.home.SetupCard(setup, SetupActions(pair = LabPanels.pairCalls), modifier)
+        if (!setupDone) com.spadaval.lor.home.SetupCard(setup, SetupActions(openSettings = { say("LoR settings") }), modifier)
     }
 }
 
@@ -271,6 +273,13 @@ fun LabHome(scene: LabScene) {
     }
     LorTheme {
         HomeScreen(apps, load, layout, 0, stats, search, ui, platform)
+        // A page's capture button opens the sheet over home, as the phone's does in its own task.
+        platform.capturing?.let { mode ->
+            com.spadaval.lor.quicksend.QuickSendSheet(
+                LabPanels.sheet(f, mode),
+                com.spadaval.lor.quicksend.SheetActions(close = { platform.capturing = null }, send = { _, _, _, _, done -> done(null) }, save = { _, _, done -> done(null) }),
+            )
+        }
     }
 }
 

@@ -123,8 +123,11 @@ object Fixtures {
 
     // ---- The agent page, the LoR panel, the set-up card (lor-rgx4) ----
 
-    /** The agent page's cell in the demo layout, left of home. */
+    /** The Agent page's cell in the demo layout, the left-most page. */
     private val agentCell = Where(cell = listOf(0, 0))
+
+    /** My Day's cell in the demo layout, between Agent and Home. */
+    private val myDayCell = Where(cell = listOf(3, 0))
 
     val firstRun = empty.copy(
         name = "first-run", about = "A first-run home with the set-up card: not yet the home app, T3 unpaired, LoR not reached at the address",
@@ -135,22 +138,87 @@ object Fixtures {
     )
 
     val agentWaiting = demo.copy(
-        name = "agent-waiting", about = "The agent page with one approval, one question, a failed turn and two LoR flags",
+        name = "agent-waiting", about = "The Agent page with one approval, one question, a failed turn, a running turn and the agent's queue",
         lor = Parts.demoLor.copy(home = Parts.ok(Parts.homeWithFlags(2))),
         t3 = Parts.waitingT3,
         where = agentCell,
     )
 
     val agentT3Stale = demo.copy(
-        name = "agent-t3-stale", about = "The agent page with T3 disconnected and what it saw 40 minutes ago",
+        name = "agent-t3-stale", about = "The Agent page with T3 disconnected: one banner over what it saw 40 minutes ago",
         t3 = Parts.staleT3,
         where = agentCell,
     )
 
     val threadLong = demo.copy(
-        name = "thread-long", about = "The agent page with the approval's thread open beside it and a long transcript (inner screen)",
+        name = "thread-long", about = "The Agent page with the approval's thread open beside it and a long transcript (inner screen)",
         t3 = Parts.longT3,
         where = Where(cell = listOf(0, 0), open = Opened.THREAD, target = "t-approve"),
+    )
+
+    // ---- Disjoint Agent and My Day, their gates, and Quick Capture (lor-r36x) ----
+
+    val myDay = demo.copy(
+        name = "my-day", about = "My Day on the demo day: Today, three flags, the tasks due and people, and nothing of T3",
+        where = myDayCell,
+    )
+
+    val myDayStale = demo.copy(
+        name = "my-day-stale", about = "My Day with LoR not answering: one banner over what it read two hours ago",
+        lor = Parts.staleLor,
+        where = myDayCell,
+    )
+
+    val myDayUnconfigured = demo.copy(
+        name = "my-day-unconfigured", about = "My Day with no usable LoR address: one card, Open Settings",
+        lor = Parts.downLor(com.spadaval.lor.agent.ServiceState.Unconfigured),
+        where = myDayCell,
+    )
+
+    val myDaySignedOut = demo.copy(
+        name = "my-day-signed-out", about = "My Day with LoR refusing this phone: one card, Open Settings",
+        lor = Parts.downLor(com.spadaval.lor.agent.ServiceState.AuthRequired),
+        where = myDayCell,
+    )
+
+    val myDayOffline = demo.copy(
+        name = "my-day-offline", about = "My Day with LoR never reached: one card, Retry",
+        lor = Parts.failedLor,
+        where = myDayCell,
+    )
+
+    val agentUnpaired = demo.copy(
+        name = "agent-unpaired", about = "The Agent page with T3 never paired: one card, Pair with T3",
+        t3 = Parts.unpairedT3,
+        where = agentCell,
+    )
+
+    val agentSignedOut = demo.copy(
+        name = "agent-signed-out", about = "The Agent page with T3's pairing revoked: one card, Pair with T3",
+        t3 = Parts.rejectedT3,
+        where = agentCell,
+    )
+
+    val agentOffline = demo.copy(
+        name = "agent-offline", about = "The Agent page with T3 never reached: one card, Retry",
+        t3 = T3(T3Status.RETRYING, error = "connection refused"),
+        where = agentCell,
+    )
+
+    val quickCapture = demo.copy(
+        name = "quick-capture", about = "The Quick Capture sheet on Ask Agent, with T3's projects to pick from",
+        where = Where(open = Opened.QUICK_SEND),
+    )
+
+    val quickCaptureTask = demo.copy(
+        name = "quick-capture-task", about = "The Quick Capture sheet on Task, with a task typed",
+        where = Where(open = Opened.QUICK_SEND, target = "task", typed = "Renew the car registration"),
+    )
+
+    val quickCaptureUnpaired = demo.copy(
+        name = "quick-capture-unpaired", about = "The Quick Capture sheet on Ask Agent with T3 unpaired: one line, Send off",
+        t3 = Parts.unpairedT3,
+        where = Where(open = Opened.QUICK_SEND, typed = "Draft the release notes"),
     )
 
     // ---- The design brief's required states (docs/design/lab/brief.md, "States every concept draws") ----
@@ -182,7 +250,7 @@ object Fixtures {
     )
 
     /** The State dropdown, in order; the first is what a link without a state opens. */
-    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText)
+    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired)
 
     fun named(name: String): Fixture? = all.firstOrNull { it.name == name }
 

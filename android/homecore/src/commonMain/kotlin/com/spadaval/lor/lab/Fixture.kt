@@ -1,5 +1,6 @@
 package com.spadaval.lor.lab
 
+import com.spadaval.lor.agent.ServiceState
 import com.spadaval.lor.data.Sensor
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -86,16 +87,18 @@ data class Read(
     val error: String? = null,
     /** When [reply] was read, ISO; for [Load.STALE], how old it is. */
     val readAt: String? = null,
+    /** For [Load.STALE] and [Load.FAILED], where LoR stands (`LorClient.state`): no usable address, refused, or not answering. */
+    val down: ServiceState = ServiceState.Offline,
 )
 
 @Serializable
 data class Lor(
     /** `GET /device/home`: the agent page, the clock block and LoR's blocks. */
-    val home: Read = Read(Load.FAILED, error = "No server set"),
+    val home: Read = Read(Load.FAILED, error = "No server set", down = ServiceState.Unconfigured),
     /** `GET /device/tasks`: the LoR panel's Tasks and Due soon. */
-    val tasks: Read = Read(Load.FAILED, error = "No server set"),
+    val tasks: Read = Read(Load.FAILED, error = "No server set", down = ServiceState.Unconfigured),
     /** `GET /device/people`: the LoR panel's People. */
-    val people: Read = Read(Load.FAILED, error = "No server set"),
+    val people: Read = Read(Load.FAILED, error = "No server set", down = ServiceState.Unconfigured),
 )
 
 // ---- T3 ----

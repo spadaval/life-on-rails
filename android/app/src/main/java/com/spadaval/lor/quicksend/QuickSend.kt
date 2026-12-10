@@ -2,7 +2,11 @@ package com.spadaval.lor.quicksend
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.widget.Toast
+import com.spadaval.lor.LorApp
+import com.spadaval.lor.data.Prefs
+import com.spadaval.lor.net.LorClient
 import com.spadaval.lor.t3.T3Connection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -12,15 +16,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Quick send (T3 Launcher, Increment 4): opening the sheet ([QuickSendActivity]) from each entry
- * point, and the send itself. A send runs in the process's scope, not the sheet's, and holds the T3
- * connection until T3 answers, so closing or losing the sheet never drops a launch that has gone
- * out: it still ends in a toast saying where the thread started, or why it didn't.
+ * Quick Capture (lor-r36x; quick send, T3 Launcher Increment 4, was its Ask Agent alone): opening
+ * the sheet ([QuickSendActivity]) from each entry point, and what it sends. Ask Agent starts a T3
+ * thread ([send]); a Task or a Note goes to LoR ([save]). Either runs in the process's scope, not
+ * the sheet's, so closing or losing the sheet never drops something that has gone out: it still
+ * ends in a toast saying where it went, or why it didn't.
  */
 object QuickSend {
-    enum class From { AGENT, HOME, TILE, ASSIST }
+    /** Where the sheet was opened from. My Day's button opens it on Task; every other on Ask Agent. */
+    enum class From {
+        AGENT, MY_DAY, HOME, TILE, ASSIST;
+
+        val mode: CaptureMode get() = if (this == MY_DAY) CaptureMode.TASK else CaptureMode.ASK
+    }
 
     private const val EXTRA_FROM = "from"
     private const val EXTRA_TEXT = "text"
@@ -45,6 +56,36 @@ object QuickSend {
         intent?.getStringExtra(EXTRA_FROM)?.let { name -> From.entries.firstOrNull { it.name == name } } ?: From.AGENT
 
     /**
+     * Sends a Task or a Note to LoR (`POST /device/capture`), then has the reader read again so My
+     * Day shows it. [done] gets null on success, else why it failed in plain words
+     * ([LorClient.describe]); it runs on the main thread even if the sheet is gone.
+     */
+    fun save(context: Context, mode: CaptureMode, text: String, done: (String?) -> Unit) {
+        val kind = mode.wire ?: return
+        if (_sending.value) return
+        _sending.value = true
+        val app = context.applicationContext as LorApp
+        val prefs = Prefs(app)
+        scope.launch {
+            val failure = try {
+                withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).capture(kind, text, prefs.deviceName) }
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LorClient.describe(e)
+            } finally {
+                _sending.value = false
+            }
+            if (failure == null) {
+                app.reads.refresh()
+                Toast.makeText(app, if (mode == CaptureMode.TASK) "Task added." else "Note saved.", Toast.LENGTH_SHORT).show()
+            }
+            done(failure)
+        }
+    }
+
+    /**
      * Starts a new thread in [projectId] with [text] and the optional [image]. [done] gets null on
      * success, else why it failed; it runs on the main thread even if the sheet is gone, so it must
      * not hold the sheet beyond checking whether it still exists.
@@ -62,13 +103,15 @@ object QuickSend {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w("QuickSend", "launch failed: ${T3Connection.describe(e)}")
                 T3Connection.describe(e)
             } finally {
                 connection.stop()
                 _sending.value = false
             }
-            Toast.makeText(app, if (failure == null) "Started in $projectTitle." else "Not sent: $failure", Toast.LENGTH_SHORT).show()
-            done(failure)
+            if (failure == null) Toast.makeText(app, "Started in $projectTitle.", Toast.LENGTH_SHORT).show()
+            // The sheet shows why in its own words; a failure's detail stays in the log.
+            done(failure?.let { "T3 didn't take it. Check the connection and try again." })
         }
     }
 }
