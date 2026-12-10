@@ -667,21 +667,29 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
             StackScroll(mod, scroll, background = emptyHome) {
                 if (list.firstOrNull()?.value !is StackBlock.Clock) clear()
                 list.forEach { (i, block) ->
+                    val isApps = block is StackBlock.Apps
                     Box(
-                        Modifier.onPlaced { coords ->
-                            val y = coords.positionInParent().y.toInt()
-                            if (colIndex != null) wideTops[i] = colIndex to y else narrowTops[i] = y
-                        },
+                        Modifier
+                            .then(if (isApps) Modifier.layoutId(Fill) else Modifier)
+                            .onPlaced { coords ->
+                                val y = coords.positionInParent().y.toInt()
+                                if (colIndex != null) wideTops[i] = colIndex to y else narrowTops[i] = y
+                            },
+                        propagateMinConstraints = isApps,
                     ) {
-                        Column {
-                            when (block) {
-                                StackBlock.Clock -> header()
-                                is StackBlock.Apps -> apps(BlockAt(cell, i))
-                                is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home) }
-                                StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
+                        if (isApps) {
+                            apps(BlockAt(cell, i))
+                        } else {
+                            Column {
+                                when (block) {
+                                    StackBlock.Clock -> header()
+                                    is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home) }
+                                    StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
+                                    is StackBlock.Apps -> Unit
+                                }
+                                // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).
+                                if (i == notesAt) notes()
                             }
-                            // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).
-                            if (i == notesAt && block !is StackBlock.Apps) notes()
                         }
                     }
                 }
