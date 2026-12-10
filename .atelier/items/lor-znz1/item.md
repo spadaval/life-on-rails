@@ -80,3 +80,4 @@ The code, tests, lab scripts, docs, and `T3_Phone_API35` emulator checks are don
 ### Responses
 
 - 1-p4fd.1: fixed in 106c97299428c891900ef83d4a9b60fb11287d9b
+- 1-p4fd.2: fixed in 8f0f6c908d47537b939606b5df0d754f71e03ccd
