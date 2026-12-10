@@ -63,7 +63,7 @@ The LoR app is now Settings and nothing else, and the timer lives on Home, on My
 - **Validation & Back:** entered `http://example.com` in `LoR server` and tapped `Save`; refused with `"Use HTTPS for the LoR address"` and `"Not saved yet."`; `Back` returned to the index.
 - **Sensors & Permissions:** ungranted sensors (`App usage`, `Calls`, `Texts`) rendered `NEEDS PERMISSION` with `[unchecked]` switches; tapping `Allow` on `Calls` raised Android's runtime permission dialog (`Allow Life on Rails to access your phone call logs?`).
 - **Timer Home widget block:** live `HomeActivity` empty-space long-press → `Widgets` → `Timer` added the `TIMER` block on Home with `"Timer is on home."` + `"Undo"`.
-- **Standalone Timer tile sheet:** launched `.tile.TimerSheetActivity` directly; rendered the bottom sheet (`TIMER, LoR isn't answering.`, `Retry`, `Close`) cleanly with no stuck `"Loading…"` and no tile-instructions footer.
+- **Standalone Timer Quick Settings tile & sheet:** added `com.spadaval.lor/.tile.TimerTileService` to Quick Settings while LoR was offline; the tile rendered `"Timer, Offline"` (`Tile.STATE_INACTIVE`, clickable), and tapping the actual tile collapsed the shade and opened `TimerSheetActivity` (`TIMER, LoR isn't answering.`, `Retry`, `Close`) cleanly with no stuck `"Loading…"` and no tile-instructions footer.
 
 **Not checked on a live test server:** live timer Start/Pause/Resume/Switch/Stop RPC round-trips against a running `:3857` server on the emulator (covered by unit tests `TimerTest`, `LorWritesTest`, `LorReadsTest`, and lab scripts `timer.mjs`, `timer-widget.mjs`, `timer-failed.mjs`; full live verification runs on Sumeet's Fold in `lor-fbn7`).
 
@@ -78,3 +78,9 @@ The LoR app is now Settings and nothing else, and the timer lives on Home, on My
 **Seen and left alone**
 
 - On My Day's cover screen the page dots are drawn over the task list near the bottom. It predates this item.
+
+### Responses
+
+- 1-g3q3.1: fixed in 6d1355fb31b0bf6703f85c80a3bd2784f5b99952
+- 1-g3q3.2: fixed in 6d1355fb31b0bf6703f85c80a3bd2784f5b99952
+- 1-g3q3.3: fixed in 6d1355fb31b0bf6703f85c80a3bd2784f5b99952
