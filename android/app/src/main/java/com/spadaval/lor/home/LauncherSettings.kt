@@ -32,9 +32,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The launcher preferences and undo bar share the Settings tab's scrolling list. */
+/**
+ * The launcher's half of Settings: what its pages and the index's rows draw from `layout.json`,
+ * Android's permissions and the installed icon packs, and their edits of the file, handed to
+ * [content] (the Settings app). The Undo bar for those edits lies over whatever page is shown.
+ */
 @Composable
-internal fun LauncherSettings(connectionSettings: @Composable () -> Unit) {
+internal fun LauncherSettings(content: @Composable (HomeSettingsUi, HomeSettingsActions) -> Unit) {
     val context = LocalContext.current
     val store = (context.applicationContext as LorApp).home
     val scope = rememberCoroutineScope()
@@ -68,7 +72,7 @@ internal fun LauncherSettings(connectionSettings: @Composable () -> Unit) {
                     runCatching { context.startActivity(intent) }
                         .onFailure { undo.say("That screen can't be opened.", failed = true) }
                 },
-                connectionSettings = connectionSettings,
+                content = content,
             )
             UndoBar(undo, { scope.launch {
                 store.undo().onFailure { undo.say("Can't: ${it.message}.", failed = true) }
@@ -77,7 +81,7 @@ internal fun LauncherSettings(connectionSettings: @Composable () -> Unit) {
     }
 }
 
-/** What Home settings draws from: the file, its broken state, the screen's class, the packs and Android's two permissions. */
+/** What the launcher's pages draw from: the file, its broken state, the screen's class, the packs and Android's two permissions. */
 @Composable
 private fun HomeSettingsScreen(
     apps: List<HomeApp>,
@@ -86,7 +90,7 @@ private fun HomeSettingsScreen(
     edit: (String?, (LayoutFile) -> LayoutFile) -> Unit,
     restore: () -> Unit,
     open: (Intent) -> Unit,
-    connectionSettings: @Composable () -> Unit,
+    content: @Composable (HomeSettingsUi, HomeSettingsActions) -> Unit,
 ) {
     val context = LocalContext.current
     val file = (layout as? LayoutState.Ready)?.file
@@ -100,7 +104,7 @@ private fun HomeSettingsScreen(
     val contacts = rememberContactsAccess(open)
     // The tabs as the drawer draws them: the default categories while the file has none of its own (lor-znz1).
     val tabs = remember(apps, file) { file?.let { f -> f.drawer.tabsFor(apps.filterNot { f.isHidden(it.id) }) }.orEmpty() }
-    HomeSettings(
+    content(
         HomeSettingsUi(
             file = file?.let { f ->
                 SettingsFileUi(
@@ -124,15 +128,13 @@ private fun HomeSettingsScreen(
             restore = restore,
             dots = dots.open,
             contacts = contacts.tap,
-            homeApp = { open(Intent(Settings.ACTION_HOME_SETTINGS)) },
             icon = { h -> installed[h.key]?.let { LauncherIcon(it, 40.dp) } },
         ),
-        connectionSettings,
     )
 }
 
 /**
- * The change to `layout.json` that a Home settings edit asks for. An edit of a tab starts from the
+ * The change to `layout.json` that a Settings edit asks for. An edit of a tab starts from the
  * tabs shown: the default categories are written first when the file has none of its own, made
  * from [apps] (lor-znz1).
  */

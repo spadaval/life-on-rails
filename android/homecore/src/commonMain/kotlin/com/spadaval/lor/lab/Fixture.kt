@@ -167,18 +167,18 @@ data class T3(
 
 // ---- The timer ----
 
-/** The Timer tab's view of LoR's timer (`/device/state`); [UNREACHABLE] when LoR can't be read. */
+/** The timer sheet's view of LoR's timer (`/device/state`); [UNREACHABLE] when LoR can't be read. */
 @Serializable
 enum class TimerState { IDLE, RUNNING, PAUSED, UNREACHABLE }
 
-/** An intent the Timer tab offers (`/device/state`'s `recent` and `intents`): its id, title and type. */
+/** An intent the timer's picker offers (`/device/state`'s `recent` and `intents`): its id, title and type. */
 @Serializable
 data class TimerIntent(val id: String, val title: String, val type: String = "task")
 
 /**
  * LoR's timer: running or paused under [intent] (its title, null for none) with its own [title],
  * from [start] (ISO), paused at [pausedAt] (ISO; the clock's time when left out); the intents the
- * tab offers to start under; who LoR says is signed in; and, while [TimerState.UNREACHABLE], why.
+ * picker offers to start under; who LoR says is signed in; and, while [TimerState.UNREACHABLE], why.
  */
 @Serializable
 data class Timer(
@@ -196,12 +196,14 @@ data class Timer(
 // ---- The phone: sensors and sync ----
 
 /**
- * A sensor's row on the Sensors tab: its key (`Sensor.key`), whether it is on, and whether Android
- * allows it. [status] and [action] are the row's words and button as the app writes them; left out,
- * an allowed sensor says "Allowed." and one that isn't "Needs permission." with Allow.
+ * A sensor's row on Sensors & Permissions: its key (`Sensor.key`), whether it is on in LoR, and what
+ * Android grants it: all it needs ([allowed]), only part ([limited]: the foreground alone, or no
+ * backup file yet), or nothing. [status] and [action] are the row's words and button as the app
+ * writes them; left out, an allowed sensor says "Allowed." and one that isn't "Needs permission."
+ * with Allow.
  */
 @Serializable
-data class SensorRow(val key: String, val on: Boolean = true, val allowed: Boolean = true, val status: String? = null, val action: String? = null)
+data class SensorRow(val key: String, val on: Boolean = true, val allowed: Boolean = true, val limited: Boolean = false, val status: String? = null, val action: String? = null)
 
 /** The last sync (`Prefs.lastSync*`, `SyncReport`): when, what it collected and sent, what waits, and its errors. */
 @Serializable
@@ -242,8 +244,15 @@ data class Settings(
     /** Icon packs installed, by label; [iconPack] is the one in use, null for the apps' own. */
     val iconPacks: List<String> = emptyList(),
     val iconPack: String? = null,
-    /** The Settings tab's line under Save and Test connection: "Saved.", "Checking…", or what the test found; null before either. */
+    /** The line under Save and Test connection: "Saved.", "Checking…", or what the test found; null before either. */
     val result: String? = null,
+    /** Why the typed address can't be saved, as the app's check says it; null when it can. */
+    val problem: String? = null,
+    /** A Cloudflare Access Service Token is set (the fixture holds no secret, only that there is one). */
+    val cloudflare: Boolean = false,
+    /** The LAN WhatsApp backup's address, and whether its token is set. */
+    val backupUrl: String = "",
+    val backupToken: Boolean = false,
 )
 
 // ---- Search, the drawer and quick dial ----
@@ -276,11 +285,13 @@ data class SearchSources(
 
 /**
  * What is open over the cell. [target] names what it points at: an app ref, a folder's name, a
- * widget id, a thread id, a tab's name. [APP_TAB] is the LoR app on one of its tabs, by [target]:
- * `timer`, `sensors`, or `settings`.
+ * widget id, a thread id, a tab's name. [SETTINGS] is the LoR app, which is Settings, on the page
+ * [target] names (`SettingsRoute.id`: `lor`, `t3`, `backup`, `sensors`, `home-layout`, `drawer`,
+ * `icons`, `capture`, `about`; none for its index). [TIMER_SHEET] is the sheet the Timer tile
+ * opens; with [target] `pick` its picker is open, with [Where.typed] in its search.
  */
 @Serializable
-enum class Opened { NOTHING, FOLDER, APP_MENU, HOME_MENU, DRAWER, SEARCH, THREAD, QUICK_SEND, HOME_SETTINGS, APP_TAB }
+enum class Opened { NOTHING, FOLDER, APP_MENU, HOME_MENU, DRAWER, SEARCH, THREAD, QUICK_SEND, SETTINGS, TIMER_SHEET }
 
 @Serializable
 data class Where(

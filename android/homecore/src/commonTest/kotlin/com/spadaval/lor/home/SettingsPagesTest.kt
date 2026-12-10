@@ -21,8 +21,15 @@ class SettingsPagesTest {
         assertEquals("Bluetooth", first("bluetooth"))
         assertEquals("Display", first("dark theme"))
         assertEquals("Display", first("dark"))
-        assertEquals("Home settings", first("home settings"))
+        assertEquals("LoR settings", first("home settings"))
         assertEquals("Do Not Disturb", first("dnd"))
+    }
+
+    /** LoR's own Settings is one app, so search has one entry for it (lor-q5rj), whichever old name is typed. */
+    @Test
+    fun lorHasOneEntryOfItsOwn() {
+        assertEquals(listOf("LoR settings"), SettingsPage.ALL.filter { it.lor }.map { it.title })
+        for (q in listOf("lor settings", "life on rails", "launcher settings", "hidden apps", "sensors")) assertEquals(q, "LoR settings", first(q))
     }
 
     @Test

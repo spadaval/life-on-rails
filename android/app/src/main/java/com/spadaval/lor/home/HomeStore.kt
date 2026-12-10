@@ -34,7 +34,7 @@ import java.text.Collator
 
 /**
  * The app list and the layout file for the whole process (launcher polish, P1): created once by
- * [com.spadaval.lor.LorApp], read by home and Home settings, and the one writer of `layout.json`.
+ * [com.spadaval.lor.LorApp], read by home and Settings, and the one writer of `layout.json`.
  * Every load and write runs on one serial dispatcher, so writes never interleave.
  *
  * The app list follows Kvaesitso (github.com/MM2-0/Kvaesitso, GPL-3.0,

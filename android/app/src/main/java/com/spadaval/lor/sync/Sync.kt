@@ -18,6 +18,31 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/**
+ * One sensor's turn in a pass: how many items [collect] took, or null when the sensor was passed
+ * over. A sensor that is off, or on and not yet allowed by Android, is passed over in silence
+ * (lor-q5rj): waiting on a permission is a state its row on Sensors & Permissions shows, not an
+ * error to write into every pass's log. What [permitted] or [collect] throws goes into [errors].
+ */
+internal suspend fun collectIfAllowed(
+    sensor: Sensor,
+    enabled: Boolean,
+    permitted: suspend () -> Boolean,
+    errors: MutableList<String>,
+    collect: suspend () -> Int,
+): Int? {
+    if (!enabled) return null
+    return try {
+        if (!permitted()) null else collect()
+    } catch (e: SecurityException) {
+        errors += "${sensor.label}: permission denied (${e.message})"
+        null
+    } catch (e: Exception) {
+        errors += "${sensor.label}: ${e.message ?: e.javaClass.simpleName}"
+        null
+    }
+}
+
 data class SyncReport(val collected: Map<Sensor, Int>, val uploaded: Int, val pending: Long, val errors: List<String>)
 
 /**
@@ -41,21 +66,13 @@ object Sync {
         val errors = mutableListOf<String>()
 
         suspend fun from(sensor: Sensor, permitted: suspend () -> Boolean, collect: suspend () -> Collected) {
-            if (!prefs.enabled(sensor)) return
-            try {
-                if (!permitted()) {
-                    errors += "${sensor.label}: not allowed yet"
-                    return
-                }
+            val count = collectIfAllowed(sensor, prefs.enabled(sensor), permitted, errors) {
                 val result = collect()
                 queue.put(result.items)
                 result.commit() // only once the items are safely in the queue
-                collected[sensor] = result.items.size
-            } catch (e: SecurityException) {
-                errors += "${sensor.label}: permission denied (${e.message})"
-            } catch (e: Exception) {
-                errors += "${sensor.label}: ${e.message ?: e.javaClass.simpleName}"
+                result.items.size
             }
+            if (count != null) collected[sensor] = count
         }
 
         val apps = AppUsageCollector(context, prefs)
@@ -93,7 +110,8 @@ object Sync {
         if (prefs.enabled(Sensor.WHATSAPP)) {
             val backup = WhatsAppBackup(context, prefs)
             try {
-                if (backup.permitted()) whatsapp = backup.uploadIfChanged(client) else errors += "${Sensor.WHATSAPP.label}: not allowed yet"
+                // Not allowed is a state Sensors & Permissions shows, not an error of this pass.
+                if (backup.permitted()) whatsapp = backup.uploadIfChanged(client)
             } catch (e: Exception) {
                 errors += "${Sensor.WHATSAPP.label}: ${e.message ?: e.javaClass.simpleName}"
             }

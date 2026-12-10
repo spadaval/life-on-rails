@@ -106,6 +106,7 @@ A block is `{ "type": … }`.
   - `needs-you`: the agent page's Needs you queue, T3's approvals, questions and failures, then LoR's flags, with the same count, all-clear and unseen rules and the same card actions; at most 3 cards. Approve, deny and answer write to T3, as on the agent page.
   - `running`: T3's turns running now, as the agent page's Running section; at most 3.
   - `t3-queue`: LoR's work queue for the agent: open tasks given to it, those queued for the next run first, then those being worked in a T3 thread; at most 5.
+  - `timer` (lor-q5rj): the timer's card: the running time and its label, with Start, Pause, Resume, Switch and Stop. Start and Switch open the picker over home. At most one a Home page; the widget picker adds it and its long press removes it.
 - New block types are added by the issues that use them.
 
 ### What the phone's edits mean

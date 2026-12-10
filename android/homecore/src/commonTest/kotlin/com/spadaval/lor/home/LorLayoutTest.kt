@@ -25,6 +25,7 @@ class LorLayoutTest {
         "needs-you" to StackBlock.NeedsYou,
         "running" to StackBlock.Running,
         "t3-queue" to StackBlock.T3Queue,
+        "timer" to StackBlock.Timer,
     )
 
     @Test

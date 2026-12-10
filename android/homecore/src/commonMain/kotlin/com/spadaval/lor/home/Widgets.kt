@@ -6,6 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +69,7 @@ import kotlin.math.roundToInt
  * Android widgets on home (lor-r0f9; the menu, the resize frame and the picker restored by
  * lor-znz1 after the Home pages rewrite dropped them): the `widget` block (decision lor-9wlx) with
  * its menu and resize frame, the note for a widget that is gone, and the picker sheet the
- * overview's Widgets opens. The bind and configure flow runs in [HomeActivity], which gets the
+ * overview's Widgets opens, which offers LoR's own Timer widget first (lor-q5rj). The bind and configure flow runs in [HomeActivity], which gets the
  * activity results; the pure edits are WidgetEdit.kt's.
  *
  * Borrowed, as lor-sbth's decision note records (read 2026-11-07, ideas only, no code copied):
@@ -179,6 +182,40 @@ internal fun WidgetBlock(block: StackBlock.Widget, panelHeight: Float, ui: HomeU
     }
 }
 
+/**
+ * The Timer widget (lor-q5rj): LoR's `timer` block, drawn by the platform as its other blocks are.
+ * A long press on its card, off its buttons, opens a menu with Remove, as an Android widget's does;
+ * not while home is locked (decision lor-73li). The picker adds it and takes it off too.
+ */
+@Composable
+internal fun TimerWidget(at: Cell, ui: HomeUi, home: HomeContext) {
+    val menu = rememberFloatingMenu(ui)
+    val spot = remember { IconSpot() }
+    val haptics = LocalHapticFeedback.current
+    val locked = home.locked
+    Box(
+        Modifier.iconSpot(spot).labAnchor("widget:Timer").then(
+            if (locked) Modifier else Modifier.pointerInput(Unit) {
+                detectTapGestures(onLongPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menu.open = true
+                })
+            },
+        ),
+    ) {
+        home.actions.LorBlock(StackBlock.Timer, ui.grid)
+        if (menu.open) {
+            val box = { spot.bounds()?.toBounds() }
+            Popover(ui.popovers, box, { menu.open = false }, PopoverRing.BOX) {
+                PopoverItem("Remove") {
+                    menu.open = false
+                    home.actions.edit("Timer is off home.") { it.removeTimer(at) }
+                }
+            }
+        }
+    }
+}
+
 /** Whether a widget's menu offers vertical Resize: only while Home is unlocked and its provider allows vertical resizing. */
 internal fun widgetCanResize(locked: Boolean, facts: WidgetFacts): Boolean = !locked && facts.resizableVertically
 
@@ -254,10 +291,39 @@ internal fun WidgetPicker(at: Cell, home: HomeContext, close: () -> Unit) {
             Text("ADD A WIDGET", style = Type.title, modifier = Modifier.padding(horizontal = 20.dp))
             val list = apps
             Box(Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
-                when {
-                    list == null -> Text("Reading the widgets…", style = Type.bodySmall, modifier = Modifier.padding(horizontal = 20.dp))
-                    list.isEmpty() -> Text("No app offers a widget.", style = Type.bodySmall, modifier = Modifier.padding(horizontal = 20.dp))
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                // LoR's own widget first: it needs no host, so it is there while Android's are still read.
+                val hasTimer = (home.file?.current?.panelAt(at) as? Panel.Stack)?.blocks?.contains(StackBlock.Timer) == true
+                LazyColumn(Modifier.fillMaxSize()) {
+                    item(key = "app:lor") {
+                        Text("LIFE ON RAILS", style = Type.label, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 4.dp))
+                    }
+                    item(key = "lor:timer") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = TouchTarget)
+                                .clip(Round.small)
+                                .clickable(role = Role.Button) {
+                                    close()
+                                    home.ui.overview = false
+                                    if (hasTimer) home.actions.edit("Timer is off home.") { it.removeTimer(at) }
+                                    else home.actions.edit("Timer is on home.") { it.addTimer(at) }
+                                }
+                                .labAnchor("widget-pick:Timer")
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(PREVIEW_W.dp, PREVIEW_H.dp).background(Well, Round.small), contentAlignment = Alignment.Center) {
+                                Text("0m 00s", style = Type.headline.copy(color = Or))
+                            }
+                            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                Text("Timer", style = Type.body, maxLines = 1)
+                                Text(if (hasTimer) "On this page. Tap to take it off." else "Start, pause, switch and stop LoR's timer", style = Type.bodySmall)
+                            }
+                        }
+                    }
+                    when {
+                        list == null -> item(key = "reading") { Text("Reading the widgets…", style = Type.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
+                        list.isEmpty() -> item(key = "none") { Text("No app offers a widget.", style = Type.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
+                        else -> {
                         list.forEach { app ->
                             item(key = "app:${app.widgets.first().info.packageName}") {
                                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -287,6 +353,7 @@ internal fun WidgetPicker(at: Cell, home: HomeContext, close: () -> Unit) {
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

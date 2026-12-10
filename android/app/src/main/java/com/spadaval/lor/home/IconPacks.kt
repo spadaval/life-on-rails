@@ -30,7 +30,7 @@ private val PACK_ACTIONS = listOf("org.adw.launcher.THEMES", "org.adw.ActivitySt
 /** An installed icon pack: its package and label. */
 data class InstalledPack(val packageName: String, val label: String)
 
-/** Packs installed now, one per package, by label. Read when Home settings asks, not kept. */
+/** Packs installed now, one per package, by label. Read when Settings asks, not kept. */
 fun installedPacks(pm: PackageManager): List<InstalledPack> =
     PACK_ACTIONS.flatMap { pm.queryIntentActivities(Intent(it), 0) }
         .distinctBy { it.activityInfo.packageName }

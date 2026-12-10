@@ -226,7 +226,7 @@ class HomeUi(
     val drag = DragState()
     /**
      * The Home overview (lor-znz1): a long press on empty Home zooms the page out over a bar of
-     * Widgets, Wallpaper and Home settings. A tap on the page, back or a home press closes it.
+     * Widgets, Wallpaper and Settings. A tap on the page, back or a home press closes it.
      */
     var overview by mutableStateOf(false)
     /** The Home page the widget picker adds to, while the picker is open. */
@@ -817,6 +817,7 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
                                     StackBlock.Clock -> header()
                                     is StackBlock.Widget -> key(block.id) { WidgetBlock(block, panelHeight, ui, home) }
                                     StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
+                                    StackBlock.Timer -> key(block.type) { TimerWidget(cell, ui, home) }
                                     is StackBlock.Apps -> Unit
                                 }
                                 // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).

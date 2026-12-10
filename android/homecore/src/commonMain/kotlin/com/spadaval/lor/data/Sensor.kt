@@ -12,7 +12,7 @@ enum class Sensor(val key: String, val label: String, val unit: String, val desc
 }
 
 /**
- * The one line a sync leaves for the Sensors tab's Sync card: what it [collected] by sensor, how
+ * The one line a sync leaves for Sensors & Permissions' Sync card: what it [collected] by sensor, how
  * many observations the server stored, what still waits, and what the WhatsApp upload said.
  */
 fun syncSummary(collected: Map<Sensor, Int>, uploaded: Int, pending: Long, whatsapp: String? = null): String = buildString {
@@ -21,4 +21,31 @@ fun syncSummary(collected: Map<Sensor, Int>, uploaded: Int, pending: Long, whats
     if (pending > 0) append("; $pending waiting to upload")
     if (whatsapp != null) append("; $whatsapp")
     append('.')
+}
+
+/** What Android grants a sensor: nothing it needs, part of it (the foreground only, no backup yet), or all of it. */
+enum class OsGrant { NONE, PARTIAL, FULL }
+
+/**
+ * The one thing a sensor's row says (lor-q5rj): [OFF] when the owner switched it off, whatever
+ * Android allows; else what Android's grant lets it do. Only [ACTIVE] and [LIMITED] collect, so
+ * only they draw the switch on.
+ */
+enum class SensorState(val label: String) {
+    OFF("Off"),
+    NEEDS_PERMISSION("Needs permission"),
+    LIMITED("Limited"),
+    ACTIVE("Active");
+
+    /** Whether the sensor collects anything in this state: what its switch shows. */
+    val collects: Boolean get() = this == ACTIVE || this == LIMITED
+
+    companion object {
+        fun of(enabled: Boolean, grant: OsGrant): SensorState = when {
+            !enabled -> OFF
+            grant == OsGrant.NONE -> NEEDS_PERMISSION
+            grant == OsGrant.PARTIAL -> LIMITED
+            else -> ACTIVE
+        }
+    }
 }

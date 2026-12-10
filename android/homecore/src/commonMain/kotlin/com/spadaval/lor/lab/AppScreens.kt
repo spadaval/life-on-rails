@@ -4,14 +4,10 @@ package com.spadaval.lor.lab
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,39 +15,55 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.spadaval.lor.agent.T3Link
+import com.spadaval.lor.data.OsGrant
 import com.spadaval.lor.data.Sensor
 import com.spadaval.lor.data.syncSummary
 import com.spadaval.lor.home.BrokenUi
 import com.spadaval.lor.home.ContactsUi
 import com.spadaval.lor.home.HiddenUi
 import com.spadaval.lor.home.HomeLook
+import com.spadaval.lor.home.HomePage
 import com.spadaval.lor.home.HomeSettings
 import com.spadaval.lor.home.HomeSettingsActions
 import com.spadaval.lor.home.HomeSettingsUi
 import com.spadaval.lor.home.IconPackUi
 import com.spadaval.lor.home.SettingsFileUi
 import com.spadaval.lor.home.TabKind
-import com.spadaval.lor.home.defaultTabs
 import com.spadaval.lor.home.TabUi
+import com.spadaval.lor.home.defaultTabs
 import com.spadaval.lor.home.tabLetter
-import com.spadaval.lor.ui.AppShell
-import com.spadaval.lor.ui.AppTabs
+import com.spadaval.lor.ui.AboutPage
+import com.spadaval.lor.ui.BackupPage
+import com.spadaval.lor.ui.CaptureActions
+import com.spadaval.lor.ui.CapturePage
+import com.spadaval.lor.ui.ConnectionActions
+import com.spadaval.lor.ui.ConnectionDraft
+import com.spadaval.lor.ui.ConnectionUi
 import com.spadaval.lor.ui.LiveUpdatesUi
+import com.spadaval.lor.ui.LorServerPage
 import com.spadaval.lor.ui.LorTheme
 import com.spadaval.lor.ui.Raised
-import com.spadaval.lor.ui.RunningTimer
+import com.spadaval.lor.ui.Round
 import com.spadaval.lor.ui.SensorAccess
 import com.spadaval.lor.ui.SensorsActions
 import com.spadaval.lor.ui.SensorsTab
 import com.spadaval.lor.ui.SensorsUi
-import com.spadaval.lor.ui.SettingsActions
-import com.spadaval.lor.ui.SettingsTab
-import com.spadaval.lor.ui.SettingsUi
+import com.spadaval.lor.ui.SettingsIndex
+import com.spadaval.lor.ui.SettingsIndexActions
+import com.spadaval.lor.ui.SettingsIndexUi
+import com.spadaval.lor.ui.SettingsRoute
+import com.spadaval.lor.ui.SettingsShell
+import com.spadaval.lor.ui.SettingsStatus
 import com.spadaval.lor.ui.SyncUi
+import com.spadaval.lor.ui.T3Page
+import com.spadaval.lor.ui.T3PairActions
+import com.spadaval.lor.ui.T3PairUi
 import com.spadaval.lor.ui.TimerActions
-import com.spadaval.lor.ui.TimerReply
-import com.spadaval.lor.ui.TimerTab
-import com.spadaval.lor.ui.TimerUi
+import com.spadaval.lor.ui.TimerChoicesRead
+import com.spadaval.lor.ui.TimerRun
+import com.spadaval.lor.ui.TimerSheet
+import com.spadaval.lor.ui.Timers
 import com.spadaval.lor.ui.Type
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -61,26 +73,23 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
-import com.spadaval.lor.ui.TimerIntent as TabIntent
-import com.spadaval.lor.ui.Round
 
 /*
- * The app's own screens in the lab: the LoR app on a tab (`where.open` APP_TAB, `where.target`
- * timer, sensors or settings) and Home settings (HOME_SETTINGS), drawn by the same functions
- * the app calls, from the fixture's parts. Taps change only what the screen itself keeps (typed
- * text, the open tab or thread); nothing is sent anywhere.
+ * The app's own screens in the lab: Settings (`where.open` SETTINGS, on the page `where.target`
+ * names) and the Timer tile's sheet (TIMER_SHEET), drawn by the same functions the app calls, from
+ * the fixture's parts. Taps change only what the screen itself keeps (the page, typed text, a
+ * switch, the timer); nothing is sent anywhere.
  *
- * What a part has no words for, the app's are written here: the T3 connection's and threads'
- * states, and a broken file's lines. Home settings reads the few keys of `layout.json` it shows
- * (hidden, drawer, look) here too, until the common reader of the file (lor-xdoi) replaces it.
+ * What a part has no words for, the app's are written here: a broken file's lines. Settings reads
+ * the few keys of `layout.json` it shows (hidden, drawer, look) here too.
  */
 
 /** The surface [scene] opens on, or false when it is one this file doesn't draw. */
 @Composable
 fun AppScreen(scene: LabScene): Boolean {
     when (scene.fixture.where.open) {
-        Opened.APP_TAB -> LabApp(scene)
-        Opened.HOME_SETTINGS -> LabApp(scene)
+        Opened.SETTINGS -> LabSettings(scene)
+        Opened.TIMER_SHEET -> LabTimerSheet(scene.fixture)
         else -> return false
     }
     return true
@@ -88,113 +97,126 @@ fun AppScreen(scene: LabScene): Boolean {
 
 private fun ms(iso: String?): Long = iso?.let { Instant.parse(it).toEpochMilliseconds() } ?: 0
 
-/** The LoR app: the tab shell on the fixture's tab, which taps change. */
+/**
+ * The tile's sheet from the fixture's timer part. With `where.target` "pick" the picker is open;
+ * "pick-fails" opens it with LoR refusing every start, so the draft it keeps can be seen.
+ */
 @Composable
-private fun LabApp(scene: LabScene) {
-    val f = scene.fixture
-    val target = f.where.target
-    var tab by remember { mutableIntStateOf(if (f.where.open == Opened.HOME_SETTINGS) AppTabs.SETTINGS else tabs.indexOf(target).takeIf { it >= 0 } ?: AppTabs.TIMER) }
-    LorTheme {
-        AppShell(tab, { tab = it }, isHome = f.phone.permissions["home"] ?: true, setHome = {}) {
-            when (it) {
-                AppTabs.TIMER -> LabTimer(f)
-                AppTabs.SENSORS -> LabSensors(f)
-                AppTabs.SETTINGS -> LabHomeSettings(scene)
-            }
-        }
-    }
-}
-
-private val tabs = listOf("timer", "sensors", "settings")
-
-@Composable
-private fun LabTimer(f: Fixture) {
-    val t = f.timer
-    var title by remember { mutableStateOf("") }
-    var showAll by remember { mutableStateOf(false) }
-    val now = ms(f.clock.now)
-    fun intents(list: List<TimerIntent>) = list.map { TabIntent(it.id, it.title, it.type) }
-    val reply = when (t.state) {
-        TimerState.UNREACHABLE -> null
-        TimerState.IDLE -> TimerReply(t.login, null, intents(t.recent), intents(t.intents))
-        TimerState.RUNNING, TimerState.PAUSED -> TimerReply(
-            t.login,
-            RunningTimer(t.intent, t.title, t.start?.let(::ms) ?: now, if (t.state == TimerState.PAUSED) ms(t.pausedAt ?: f.clock.now) else null),
-            intents(t.recent),
-            intents(t.intents),
+private fun LabTimerSheet(f: Fixture) {
+    var ui by remember(f) { mutableStateOf(LabPanels.timerUi(f)) }
+    val fails = f.where.target == "pick-fails"
+    val on = remember(f) {
+        TimerActions(
+            start = { id, title, done ->
+                if (fails) done("LoR didn't answer. Is Tailscale on?") else {
+                    val name = f.timer.intents.firstOrNull { it.id == id }?.title ?: title.ifBlank { Timers.UNLABELLED }
+                    ui = ui.copy(run = TimerRun(name, ui.nowMs))
+                    done(null)
+                }
+            },
+            pause = { pause -> ui = ui.copy(run = ui.run?.copy(pausedAtMs = if (pause) ui.nowMs else null)) },
+            stop = { ui = ui.copy(run = null) },
+            choices = { TimerChoicesRead(LabPanels.choices(f.timer)) },
         )
     }
-    TimerTab(
-        TimerUi(reply, if (t.state == TimerState.UNREACHABLE) "Cannot reach LoR: ${t.error}" else null, title = title, showAll = showAll, now = now),
-        TimerActions(title = { title = it }, showAll = { showAll = !showAll }),
-    )
+    LorTheme { TimerSheet(ui, on, close = {}, picking = f.where.target?.startsWith("pick") == true, typed = f.where.typed) }
 }
 
+/** A sensor row's grant and words as the app's screen would read them from Android. */
+private fun access(r: SensorRow) = SensorAccess(
+    grant = when {
+        r.limited -> OsGrant.PARTIAL
+        r.allowed -> OsGrant.FULL
+        else -> OsGrant.NONE
+    },
+    detail = r.status ?: if (r.allowed) "Allowed." else "Needs permission.",
+    action = r.action ?: if (r.allowed || r.limited) null else "Allow",
+)
+
+/** Settings: the shell on the fixture's page, which taps change. */
 @Composable
-private fun LabSensors(f: Fixture) {
+private fun LabSettings(scene: LabScene) {
+    val f = scene.fixture
+    val s = f.settings
     val p = f.phone
+    var route by remember(f) { mutableStateOf(SettingsRoute.of(f.where.target)) }
+    val read = remember(f) { readSettings(f) }
+    var locked by remember(f) { mutableStateOf(read.file?.locked) }
+    val wide = scene.widthDp >= HomeLook.WIDE_DP
+
     val rows = p.sensors.mapNotNull { row -> Sensor.entries.firstOrNull { it.key == row.key }?.let { it to row } }.toMap()
-    val on = remember { mutableStateMapOf<Sensor, Boolean>().apply { putAll(rows.mapValues { it.value.on }) } }
+    val on = remember(f) { mutableStateMapOf<Sensor, Boolean>().apply { putAll(rows.mapValues { it.value.on }) } }
     val collected = p.sync.collected.mapNotNull { (k, n) -> Sensor.entries.firstOrNull { it.key == k }?.let { it to n } }.toMap()
     val at = ms(p.sync.lastAt)
-    SensorsTab(
-        SensorsUi(
-            SyncUi(
-                lastSyncAt = at,
-                summary = if (p.sync.lastAt == null) "Never synced." else syncSummary(collected, p.sync.uploaded, p.sync.pending),
-                uploadedTotal = p.sync.uploaded.toLong(),
-                lastUploadAt = if (p.sync.uploaded > 0) at else 0,
-                pending = p.sync.pending,
-                errors = p.sync.errors.joinToString("\n"),
-            ),
-            on = on,
-            access = rows.mapValues { (_, r) ->
-                SensorAccess(r.allowed, r.status ?: if (r.allowed) "Allowed." else "Needs permission.", r.action ?: if (r.allowed) null else "Allow")
-            },
-            now = ms(f.clock.now),
+    val sensors = SensorsUi(
+        SyncUi(
+            lastSyncAt = at,
+            summary = if (p.sync.lastAt == null) "Never synced." else syncSummary(collected, p.sync.uploaded, p.sync.pending),
+            uploadedTotal = p.sync.uploaded.toLong(),
+            lastUploadAt = if (p.sync.uploaded > 0) at else 0,
+            pending = p.sync.pending,
+            errors = p.sync.errors.joinToString("\n"),
         ),
-        SensorsActions(turn = { s, v -> on[s] = v }),
+        on = on.toMap(),
+        access = rows.mapValues { access(it.value) },
+        now = ms(f.clock.now),
+        liveUpdates = LiveUpdatesUi(p.permissions["notifications"] ?: true, p.permissions["live-updates"] ?: true),
     )
-}
 
-@Composable
-private fun LabSettings(f: Fixture) {
-    val s = f.settings
-    var server by remember { mutableStateOf(s.serverUrl) }
-    var device by remember { mutableStateOf(s.deviceName) }
-    val perms = f.phone.permissions
-    SettingsTab(
-        SettingsUi(server, device, s.result, liveUpdates = LiveUpdatesUi(perms["notifications"] ?: true, perms["live-updates"] ?: true), version = "(lab)"),
-        SettingsActions(server = { server = it }, device = { device = it }),
-    ) {
-        var address by remember { mutableStateOf(f.t3.server) }
-        var token by remember { mutableStateOf("") }
-        var paired by remember { mutableStateOf(f.t3.status != T3Status.NOT_PAIRED) }
-        com.spadaval.lor.ui.T3PairingFields(address, token, paired, false, null,
-            { address = it }, { token = it }, { paired = true; token = "" }, {}, { paired = false })
+    // The fixture holds no secret, only that one is set: stand-ins fill the fields.
+    var draft by remember(f) {
+        mutableStateOf(ConnectionDraft(s.serverUrl, if (s.cloudflare) "lab-phone.access" else "", if (s.cloudflare) "lab-secret" else "", s.backupUrl, if (s.backupToken) "lab-backup-token-of-32-characters" else "", s.deviceName))
     }
-}
-
-// ---- Home settings ----
-
-@Composable
-private fun LabHomeSettings(scene: LabScene) {
-    val f = scene.fixture
-    val read = remember(f) { readSettings(f) }
+    val link = LabPanels.link(f.t3.status)
+    val reach = LabPanels.setup(f).lor.takeIf { s.serverUrl.isNotBlank() }
+    val connection = ConnectionUi(draft, s.problem, s.result)
+    val change = ConnectionActions(change = { draft = it })
+    val home = HomeSettingsUi(
+        file = read.file,
+        broken = read.broken,
+        wide = wide,
+        packs = s.iconPacks.map { IconPackUi(packOf(it), it) },
+        dots = p.permissions["notifications"] ?: true,
+        contacts = ContactsUi(on = p.permissions["contacts"] ?: true),
+    )
+    val homeOn = HomeSettingsActions(icon = { Placeholder(it.label) })
     LorTheme {
-        Surface(Modifier.fillMaxSize()) {
-            HomeSettings(
-                HomeSettingsUi(
-                    file = read.file,
-                    broken = read.broken,
-                    wide = scene.widthDp >= HomeLook.WIDE_DP,
-                    packs = f.settings.iconPacks.map { IconPackUi(packOf(it), it) },
-                    dots = f.phone.permissions["notifications"] ?: true,
-                    contacts = ContactsUi(on = f.phone.permissions["contacts"] ?: true),
-                ),
-                HomeSettingsActions(icon = { Placeholder(it.label) }),
-                connectionSettings = { LabSettings(f) },
-            )
+        SettingsShell(route, back = if (route == SettingsRoute.INDEX) null else { { route = SettingsRoute.INDEX } }) {
+            when (route) {
+                SettingsRoute.INDEX -> SettingsIndex(
+                    SettingsIndexUi(
+                        lor = SettingsStatus.lor(s.serverUrl, s.cloudflare, reach),
+                        t3 = SettingsStatus.t3(link, f.t3.server),
+                        backup = SettingsStatus.backup(s.backupUrl, s.backupToken),
+                        sensors = SettingsStatus.sensors(sensors.states),
+                        homeLayout = SettingsStatus.homeLayout(read.file?.look, wide),
+                        drawer = SettingsStatus.drawer(read.file?.tabs?.size ?: 0, read.file?.autoTabs == true),
+                        icons = SettingsStatus.icons(s.iconPack, read.file?.look?.themedIcons == true),
+                        locked = locked,
+                        isHome = p.permissions["home"] ?: true,
+                        version = "(lab)",
+                        attention = SettingsStatus.attention(s.serverUrl, reach, link, sensors.states),
+                    ),
+                    SettingsIndexActions(open = { route = it }, lock = { locked = it }),
+                )
+                SettingsRoute.LOR -> LorServerPage(connection, change)
+                SettingsRoute.BACKUP -> BackupPage(connection, change)
+                SettingsRoute.T3 -> {
+                    var address by remember { mutableStateOf(f.t3.server) }
+                    var token by remember { mutableStateOf("") }
+                    var paired by remember { mutableStateOf(link != T3Link.NOT_PAIRED) }
+                    T3Page(
+                        T3PairUi(address, token, paired, status = if (paired) SettingsStatus.t3(link, address) else "Not paired"),
+                        T3PairActions({ address = it }, { token = it }, pair = { paired = true; token = "" }, forget = { paired = false }),
+                    )
+                }
+                SettingsRoute.SENSORS -> SensorsTab(sensors, SensorsActions(turn = { sensor, v -> on[sensor] = v }))
+                SettingsRoute.HOME_LAYOUT -> HomeSettings(home, homeOn, HomePage.LAYOUT)
+                SettingsRoute.DRAWER -> HomeSettings(home, homeOn, HomePage.DRAWER)
+                SettingsRoute.ICONS -> HomeSettings(home, homeOn, HomePage.ICONS)
+                SettingsRoute.CAPTURE -> CapturePage(canAddTile = true, CaptureActions())
+                SettingsRoute.ABOUT -> AboutPage("(lab)")
+            }
         }
     }
 }
@@ -213,7 +235,7 @@ private fun Placeholder(label: String) {
 internal class SettingsRead(val file: SettingsFileUi?, val broken: BrokenUi?)
 
 /**
- * The parts of the fixture's `layout.json` Home settings shows. No file is a first run's, which
+ * The parts of the fixture's `layout.json` Settings shows. No file is a first run's, which
  * the app starts with the default tabs. A version other than 2 is the broken file, shown over the
  * last good one, with the parser's words for it.
  */

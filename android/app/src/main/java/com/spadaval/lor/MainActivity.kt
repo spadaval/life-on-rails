@@ -5,60 +5,63 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.spadaval.lor.ui.AppShell
-import com.spadaval.lor.ui.AppTabs
+import com.spadaval.lor.t3.T3Connection
 import com.spadaval.lor.ui.LorTheme
-import com.spadaval.lor.ui.SensorsScreen
-import com.spadaval.lor.ui.SettingsScreen
-import com.spadaval.lor.ui.TimerScreen
+import com.spadaval.lor.ui.SettingsApp
+import com.spadaval.lor.ui.SettingsRoute
 
+/**
+ * The LoR app's one screen of its own: Settings (lor-q5rj). The launcher icon opens its index;
+ * [open] opens a page of it; Android's own entries for the app's use of health data open Sensors &
+ * Permissions. The timer is a Home widget, a card on My Day and the tile's sheet
+ * ([com.spadaval.lor.tile.TimerSheetActivity]).
+ *
+ * The manifest has it ride out a fold, a rotation and a keyboard (`configChanges`), so the screen
+ * is not rebuilt under a half-typed field.
+ */
 class MainActivity : ComponentActivity() {
+    private lateinit var connection: T3Connection
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Light bar icons: the app is dark whatever the system's mode (launcher polish 6.1).
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        // Exported, so any app can pass any number: keep it to a tab that exists.
-        val start = intent.getIntExtra(EXTRA_TAB, 0).coerceIn(0, TABS.lastIndex)
-        setContent {
-            LorTheme {
-                var tab by rememberSaveable { mutableIntStateOf(start) }
-                val home = rememberHomeRole()
-                AppShell(tab.coerceIn(TABS.indices), { tab = it }, home.held, home.ask) {
-                    when (it) {
-                        AppTabs.TIMER -> TimerScreen()
-                        AppTabs.SENSORS -> SensorsScreen()
-                        AppTabs.SETTINGS -> SettingsScreen()
-                    }
-                }
-            }
-        }
+        connection = T3Connection.get(applicationContext)
+        // Exported, so any app can pass any name: one no page has is the index.
+        val start = if (intent.action in HEALTH_RATIONALE) SettingsRoute.SENSORS else SettingsRoute.of(intent.getStringExtra(EXTRA_PAGE))
+        setContent { LorTheme { key(start) { SettingsApp(start) } } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The index says how T3 stands now, so the connection is held while Settings shows.
+        connection.start()
+    }
+
+    override fun onStop() {
+        connection.stop()
+        super.onStop()
     }
 
     companion object {
-        private const val EXTRA_TAB = "tab"
-        private val TABS = AppTabs.names
-        const val SETTINGS = AppTabs.SETTINGS
+        private const val EXTRA_PAGE = "page"
+        /** Health Connect's and Android's asks for why the app reads health data. */
+        private val HEALTH_RATIONALE = setOf("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE", "android.intent.action.VIEW_PERMISSION_USAGE")
 
-        /** The LoR app in its own task, on [tab] (the Settings tab for home's set-up card). */
-        fun open(context: Context, tab: Int) = context.startActivity(tabIntent(context, tab))
+        /** Settings in its own task, on [page] (its index when none is named). */
+        fun open(context: Context, page: SettingsRoute = SettingsRoute.INDEX) = context.startActivity(intent(context, page))
 
-        fun tabIntent(context: Context, tab: Int) =
-            Intent(context, MainActivity::class.java).putExtra(EXTRA_TAB, tab)
-                // CLEAR_TOP so a running copy starts again on the tab asked for.
+        fun intent(context: Context, page: SettingsRoute = SettingsRoute.INDEX): Intent =
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_PAGE, page.id)
+                // CLEAR_TOP so a running copy starts again on the page asked for.
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }
@@ -72,23 +75,4 @@ fun rememberAskForHome(onResult: () -> Unit): () -> Unit {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { onResult() }
     return { launcher.launch(context.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_HOME)) }
-}
-
-/** Whether LoR holds the home role, read on each resume, and the system's question that asks for it. */
-private class HomeRole(val held: Boolean, val ask: () -> Unit)
-
-/**
- * The first run's first step (launcher polish 3.5): while LoR isn't the home app, [AppShell]'s
- * strip above the tabs offers to make it so. Checked on each resume, so it goes once the role is held.
- */
-@Composable
-private fun rememberHomeRole(): HomeRole {
-    val context = LocalContext.current
-    var home by remember { mutableStateOf(true) }
-    LifecycleResumeEffect(Unit) {
-        home = isHome(context)
-        onPauseOrDispose {}
-    }
-    val ask = rememberAskForHome { home = isHome(context) }
-    return HomeRole(home, ask)
 }

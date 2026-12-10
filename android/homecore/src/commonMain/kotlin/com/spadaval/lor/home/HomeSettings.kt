@@ -1,6 +1,5 @@
 package com.spadaval.lor.home
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,18 +13,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
+import com.spadaval.lor.ui.PageCard
+import com.spadaval.lor.ui.SectionCard
+import com.spadaval.lor.ui.SwitchRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,8 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.spadaval.lor.ui.DismissColors
-import com.spadaval.lor.ui.Mute
-import com.spadaval.lor.ui.Well
 import com.spadaval.lor.ui.selection
 import com.spadaval.lor.ui.QuietButton
 import com.spadaval.lor.ui.Round
@@ -49,8 +47,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 
 /*
- * Home settings (launcher polish 1.3): the launcher's own settings. This draws them from plain
- * state and reports taps; the app's LauncherSettings reads `layout.json`, Android's
+ * The launcher's own settings (launcher polish 1.3), as three pages of the Settings app
+ * (lor-q5rj): Home layout, Drawer categories and Icon pack. The layout lock is on Settings'
+ * index. This draws them from plain state and reports taps; the app's LauncherSettings reads `layout.json`, Android's
  * permissions and the installed icon packs, and turns each edit into a change of the file.
  */
 
@@ -60,7 +59,7 @@ data class HiddenUi(val key: String, val label: String, val pkg: String, val wor
 /** A drawer tab as its row shows it: its name, icon, kind and, for a list tab, how many apps it holds. */
 data class TabUi(val name: String, val icon: String, val kind: TabKind, val apps: Int = 0)
 
-/** The parts of `layout.json` Home settings shows, when the file has been read and parses. */
+/** The parts of `layout.json` Settings shows, when the file has been read and parses. */
 data class SettingsFileUi(
     val hidden: List<HiddenUi> = emptyList(),
     val tabs: List<TabUi> = emptyList(),
@@ -82,7 +81,7 @@ data class IconPackUi(val pkg: String, val label: String)
 data class ContactsUi(val on: Boolean = false, val asksAgain: Boolean? = null)
 
 /**
- * Home settings: the file ([file], null while it loads or while it is [broken]), whether this
+ * Settings: the file ([file], null while it loads or while it is [broken]), whether this
  * screen is a [wide] one, the icon packs found (null while looking), and Android's notification
  * access ([dots]) and contacts permission.
  */
@@ -95,7 +94,7 @@ data class HomeSettingsUi(
     val contacts: ContactsUi = ContactsUi(),
 )
 
-/** A change Home settings asks of `layout.json`; the app applies it to the file. */
+/** A change Settings asks of `layout.json`; the app applies it to the file. */
 sealed interface SettingsEdit {
     data class Unhide(val pkg: String, val work: Boolean) : SettingsEdit
     data class NewTab(val name: String) : SettingsEdit
@@ -111,7 +110,7 @@ sealed interface SettingsEdit {
 }
 
 /**
- * What Home settings' taps ask for. [edit] changes the file, with what the Undo bar says on
+ * What Settings' taps ask for. [edit] changes the file, with what the Undo bar says on
  * success (null for nothing). [contacts] asks Android, or opens App info once Android has
  * stopped asking. [icon] draws a hidden app's icon, 40 dp.
  */
@@ -120,101 +119,85 @@ class HomeSettingsActions(
     val restore: () -> Unit = {},
     val dots: () -> Unit = {},
     val contacts: () -> Unit = {},
-    val homeApp: () -> Unit = {},
     val icon: @Composable (HiddenUi) -> Unit = {},
 )
 
+/** The launcher's pages of Settings (lor-q5rj): Home's layout, the drawer's categories, and the icons. */
+enum class HomePage { LAYOUT, DRAWER, ICONS }
+
+/**
+ * One of the launcher's pages. A broken `layout.json` shows its banner and the restore in place of
+ * the sections whose edits would fail (launcher polish 3.1); what Android alone decides
+ * (notification access, contacts) shows either way.
+ */
 @Composable
-fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions, connectionSettings: @Composable () -> Unit) {
+fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions, page: HomePage) {
     val file = ui.file
     val broken = ui.broken
     val edit = on.edit
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { connectionSettings() }
-        item {
-            Text("LAUNCHER", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 8.dp))
-        }
-        // A broken file: its banner and the restore in place of the sections, whose edits would fail (launcher polish 3.1).
-        if (broken != null) item {
-            BrokenBanner(broken, MaterialTheme.typography.bodyMedium, Modifier.padding(horizontal = 20.dp), on.restore)
-        }
-        // The layout lock (decision lor-73li): a switch here since the overview replaced the hold menu (lor-znz1).
-        if (file != null) {
-            item { Section("Home") }
-            item {
-                val locked = file.locked
-                Toggle("Lock home", "Icons, folders and widgets stay where they are", locked) {
-                    edit(if (locked) "Home is unlocked." else "Home is locked.", SettingsEdit.Lock(!locked))
+    val look: (String, (HomeLook) -> HomeLook) -> Unit = { done, change -> edit(done, SettingsEdit.Look(change)) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) {
+        if (broken != null) PageCard { BrokenBanner(broken, MaterialTheme.typography.bodyMedium, Modifier, on.restore) }
+        if (file == null && broken == null) PageCard { Text("Reading layout.json…", style = com.spadaval.lor.ui.SmallText) }
+        when (page) {
+            HomePage.LAYOUT -> {
+                if (file != null) {
+                    Group("Grid") { GridRows(file.look, ui.wide, drawer = false, look) }
+                    Group("Icons and labels") { LabelRows(file.look, look) }
+                }
+                // Android's notification access is the switch; it doesn't depend on the file (launcher polish 6.6).
+                Group("Notification dots") { DotsRow(ui.dots, on.dots) }
+                if (file != null) Group("Hidden apps") {
+                    if (file.hidden.isEmpty()) Note("None. Hide an app from its long-press menu.")
+                    file.hidden.forEach { h ->
+                        key(h.key) {
+                            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (h.installed) on.icon(h) else Spacer(Modifier.size(40.dp))
+                                Spacer(Modifier.width(16.dp))
+                                Text(h.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                QuietButton(onClick = { edit("${h.label} is back in the drawer.", SettingsEdit.Unhide(h.pkg, h.work)) }) { Text("Unhide") }
+                            }
+                        }
+                    }
                 }
             }
-        }
-        if (broken == null) item { Section("Hidden apps") }
-        when {
-            broken != null -> {}
-            file == null -> item { Note("Loading…") }
-            file.hidden.isEmpty() -> item { Note("None. Hide an app from its long-press menu.") }
-            else -> items(file.hidden, key = { it.key }) { h ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (h.installed) on.icon(h) else Spacer(Modifier.size(40.dp))
-                    Spacer(Modifier.width(16.dp))
-                    Text(h.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    QuietButton(onClick = { edit("${h.label} is back in the drawer.", SettingsEdit.Unhide(h.pkg, h.work)) }) { Text("Unhide") }
+            HomePage.DRAWER -> {
+                if (file != null) {
+                    Group("Tabs") {
+                        if (file.autoTabs) Note("Sorted from your apps. Change one and the tabs are yours to keep.")
+                        val tabs = file.tabs
+                        // Keyed by name (unique, ignoring case), so a row's open dialog stays with its tab.
+                        tabs.forEachIndexed { i, t -> key("tab:" + t.name.lowercase()) { TabRow(t, i, tabs.size, edit) } }
+                        if (file.canAddTab) {
+                            var naming by remember { mutableStateOf(false) }
+                            QuietButton(onClick = { naming = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("New tab") }
+                            if (naming) NameDialog("New tab", "") { name ->
+                                naming = false
+                                if (name != null) edit("$name is a tab, before All.", SettingsEdit.NewTab(name))
+                            }
+                        }
+                    }
+                    Group("Grid") { GridRows(file.look, ui.wide, drawer = true, look) }
+                }
+                Group("Search") {
+                    if (file != null) {
+                        val up = file.keyboard
+                        Toggle("Open the drawer with the keyboard up", "Ready to type a search", up) {
+                            edit(if (up) "The drawer opens without the keyboard." else "The drawer opens with the keyboard up.", SettingsEdit.Keyboard(!up))
+                        }
+                    }
+                    // The permission doesn't depend on the file, so it shows while the file loads or is broken.
+                    ContactsRow(ui.contacts, on.contacts)
                 }
             }
-        }
-        if (file != null) {
-            item { Section("Drawer tabs") }
-            if (file.autoTabs) item { Note("Sorted from your apps. Change one and the tabs are yours to keep.") }
-            val tabs = file.tabs
-            // Keyed by name (unique, ignoring case), so a row's open dialog stays with its tab.
-            items(tabs.size, key = { "tab:" + tabs[it].name.lowercase() }) { i ->
-                TabRow(tabs[i], i, tabs.size, edit)
-            }
-            if (file.canAddTab) item {
-                var naming by remember { mutableStateOf(false) }
-                QuietButton(onClick = { naming = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("New tab") }
-                if (naming) NameDialog("New tab", "") { name ->
-                    naming = false
-                    if (name != null) edit("$name is a tab, before All.", SettingsEdit.NewTab(name))
-                }
-            }
-        }
-        if (file != null) {
-            item { Section("Look") }
-            item { LookRows(file.look, ui.wide, ui.packs) { done, change -> edit(done, SettingsEdit.Look(change)) } }
-        }
-        // Android's notification access is the switch; it doesn't depend on the file (launcher polish 6.6).
-        item { DotsRow(ui.dots, on.dots) }
-        item { Section("Search") }
-        if (file != null) {
-            item {
-                val up = file.keyboard
-                Toggle("Open the drawer with the keyboard up", "Ready to type a search", up) {
-                    edit(if (up) "The drawer opens without the keyboard." else "The drawer opens with the keyboard up.", SettingsEdit.Keyboard(!up))
-                }
-            }
-        }
-        // The permission doesn't depend on the file, so it shows while the file loads or is broken.
-        item { ContactsRow(ui.contacts, on.contacts) }
-        item { HorizontalDivider(Modifier.padding(top = 12.dp)) }
-        item {
-            Link("Default home app", "Choose which app is home", on.homeApp)
+            HomePage.ICONS -> if (file != null) Group("Icons") { IconRows(file.look, ui.packs, look) }
         }
     }
 }
 
+/** A group of a page's rows as one card, its [title] in condensed caps. */
 @Composable
-private fun Section(title: String) {
-    // DESIGN.md: section heads in condensed caps, Dust.
-    Text(
-        title.uppercase(),
-        style = com.spadaval.lor.ui.Type.title,
-        modifier = Modifier.padding(20.dp, 16.dp, 20.dp, 8.dp),
-    )
-}
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) = SectionCard(title, content = content)
 
 @Composable
 private fun Note(text: String) {
@@ -222,7 +205,7 @@ private fun Note(text: String) {
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
     )
 }
 
@@ -238,7 +221,7 @@ private fun ContactsRow(ui: ContactsUi, tap: () -> Unit) {
         ui.asksAgain == true -> "Off: denied. Allow asks again"
         else -> "Off: search shows no contacts"
     }
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Contacts in search", style = MaterialTheme.typography.bodyLarge)
             Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -247,50 +230,61 @@ private fun ContactsRow(ui: ContactsUi, tap: () -> Unit) {
     }
 }
 
-/** Home's look (launcher polish 6.4): columns per class of screen, labels, label and icon size. */
+/** The grid's columns per class of screen (launcher polish 6.4): Home's, or the [drawer]'s. */
 @Composable
-private fun LookRows(look: HomeLook, wide: Boolean, packs: List<IconPackUi>?, set: (String, (HomeLook) -> HomeLook) -> Unit) {
+private fun GridRows(look: HomeLook, wide: Boolean, drawer: Boolean, set: (String, (HomeLook) -> HomeLook) -> Unit) {
     val here = if (wide) "wide" else "narrow"
     fun mark(cls: String) = if (cls == here) " (this screen)" else ""
-    Column {
-        Choices("Home grid, narrow screens${mark("narrow")}", "Columns under 600 dp wide", HomeLook.NARROW_HOME.toList(), look.grid.narrow.home) {
-            set("Home has $it columns on narrow screens.") { l -> l.copy(grid = l.grid.copy(narrow = l.grid.narrow.copy(home = it))) }
-        }
-        Choices("Home grid, wide screens${mark("wide")}", "Columns from 600 dp wide", HomeLook.WIDE_HOME.toList(), look.grid.wide.home) {
-            set("Home has $it columns on wide screens.") { l -> l.copy(grid = l.grid.copy(wide = l.grid.wide.copy(home = it))) }
-        }
-        Choices("Drawer grid, narrow screens${mark("narrow")}", "Columns under 600 dp wide", HomeLook.NARROW_DRAWER.toList(), look.grid.narrow.drawer) {
+    if (drawer) {
+        Choices("Narrow screens${mark("narrow")}", "Columns under 600 dp wide", HomeLook.NARROW_DRAWER.toList(), look.grid.narrow.drawer) {
             set("The drawer has $it columns on narrow screens.") { l -> l.copy(grid = l.grid.copy(narrow = l.grid.narrow.copy(drawer = it))) }
         }
-        Choices("Drawer grid, wide screens${mark("wide")}", "Columns from 600 dp wide", HomeLook.WIDE_DRAWER.toList(), look.grid.wide.drawer) {
+        Choices("Wide screens${mark("wide")}", "Columns from 600 dp wide", HomeLook.WIDE_DRAWER.toList(), look.grid.wide.drawer) {
             set("The drawer has $it columns on wide screens.") { l -> l.copy(grid = l.grid.copy(wide = l.grid.wide.copy(drawer = it))) }
         }
-        Toggle("Labels on home", "Names under apps and folders on home; the drawer always has them", look.labels) {
-            set(if (look.labels) "Home has no labels." else "Home has labels.") { l -> l.copy(labels = !look.labels) }
+    } else {
+        Choices("Narrow screens${mark("narrow")}", "Columns under 600 dp wide", HomeLook.NARROW_HOME.toList(), look.grid.narrow.home) {
+            set("Home has $it columns on narrow screens.") { l -> l.copy(grid = l.grid.copy(narrow = l.grid.narrow.copy(home = it))) }
         }
-        Choices("Label size", "In sp", HomeLook.LABEL_SIZES.toList(), look.labelSize) {
-            set("Labels are $it sp.") { l -> l.copy(labelSize = it) }
+        Choices("Wide screens${mark("wide")}", "Columns from 600 dp wide", HomeLook.WIDE_HOME.toList(), look.grid.wide.home) {
+            set("Home has $it columns on wide screens.") { l -> l.copy(grid = l.grid.copy(wide = l.grid.wide.copy(home = it))) }
         }
-        Choices("Icon size", "In dp, on home, in folders and the drawer", HomeLook.ICON_SIZES.step(4).toList(), look.iconSize) {
-            set("Icons are $it dp.") { l -> l.copy(iconSize = it) }
-        }
-        Options("Header", "Over home's first page; a tap opens the calendar", HomeLook.Header.entries.map { it.title }, look.header.ordinal) {
-            set("The header shows ${HomeLook.Header.entries[it].title.lowercase()}.") { l -> l.copy(header = HomeLook.Header.entries[it]) }
-        }
-        IconPackRow(look.iconPack, packs) { set(if (it == null) "Apps draw their own icons." else "Icons come from the pack.") { l -> l.copy(iconPack = it) } }
-        Toggle("Themed icons", "Apps with a monochrome icon draw it in LoR's colours", look.themedIcons) {
-            set(if (look.themedIcons) "Themed icons are off." else "Themed icons are on.") { l -> l.copy(themedIcons = !look.themedIcons) }
-        }
-        Options("Icon shape", "For apps' own icons; a pack's keep theirs", HomeLook.IconShape.entries.map { it.title }, look.iconShape.ordinal) {
-            set("Icons are ${HomeLook.IconShape.entries[it].title.lowercase()}.") { l -> l.copy(iconShape = HomeLook.IconShape.entries[it]) }
-        }
+    }
+}
+
+/** Home's labels, the sizes, and the header over its first page. */
+@Composable
+private fun LabelRows(look: HomeLook, set: (String, (HomeLook) -> HomeLook) -> Unit) {
+    Toggle("Labels on home", "Names under apps and folders on home; the drawer always has them", look.labels) {
+        set(if (look.labels) "Home has no labels." else "Home has labels.") { l -> l.copy(labels = !look.labels) }
+    }
+    Choices("Label size", "In sp", HomeLook.LABEL_SIZES.toList(), look.labelSize) {
+        set("Labels are $it sp.") { l -> l.copy(labelSize = it) }
+    }
+    Choices("Icon size", "In dp, on home, in folders and the drawer", HomeLook.ICON_SIZES.step(4).toList(), look.iconSize) {
+        set("Icons are $it dp.") { l -> l.copy(iconSize = it) }
+    }
+    Options("Header", "Over home's first page; a tap opens the calendar", HomeLook.Header.entries.map { it.title }, look.header.ordinal) {
+        set("The header shows ${HomeLook.Header.entries[it].title.lowercase()}.") { l -> l.copy(header = HomeLook.Header.entries[it]) }
+    }
+}
+
+/** The icon pack, themed icons and the shape of the apps' own icons (launcher polish 6.5). */
+@Composable
+private fun IconRows(look: HomeLook, packs: List<IconPackUi>?, set: (String, (HomeLook) -> HomeLook) -> Unit) {
+    IconPackRow(look.iconPack, packs) { set(if (it == null) "Apps draw their own icons." else "Icons come from the pack.") { l -> l.copy(iconPack = it) } }
+    Toggle("Themed icons", "Apps with a monochrome icon draw it in LoR's colours", look.themedIcons) {
+        set(if (look.themedIcons) "Themed icons are off." else "Themed icons are on.") { l -> l.copy(themedIcons = !look.themedIcons) }
+    }
+    Options("Icon shape", "For apps' own icons; a pack's keep theirs", HomeLook.IconShape.entries.map { it.title }, look.iconShape.ordinal) {
+        set("Icons are ${HomeLook.IconShape.entries[it].title.lowercase()}.") { l -> l.copy(iconShape = HomeLook.IconShape.entries[it]) }
     }
 }
 
 /** Notification dots: on with LoR's notification access, else a way to the system's page for it. */
 @Composable
 private fun DotsRow(on: Boolean, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Notification dots", style = MaterialTheme.typography.bodyLarge)
             Text(
@@ -320,7 +314,7 @@ private fun IconPackRow(chosen: String?, packs: List<IconPackUi>?, pick: (String
 /** A row of named choices, the chosen one in DESIGN.md's selection. */
 @Composable
 private fun Options(title: String, subtitle: String, options: List<String>, chosen: Int, pick: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,7 +337,7 @@ private fun Options(title: String, subtitle: String, options: List<String>, chos
 /** A row of numbers to pick one from, the chosen one in DESIGN.md's selection. */
 @Composable
 private fun Choices(title: String, subtitle: String, options: List<Int>, chosen: Int, pick: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -364,31 +358,7 @@ private fun Choices(title: String, subtitle: String, options: List<Int>, chosen:
 
 /** A setting that is on or off: the whole row toggles it, read as one switch. */
 @Composable
-private fun Toggle(title: String, subtitle: String, on: Boolean, toggle: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = { toggle() }).padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(16.dp))
-        // DESIGN.md: the off state reads (Dust edge and thumb on Well), on is amber.
-        Switch(on, onCheckedChange = null, colors = androidx.compose.material3.SwitchDefaults.colors(uncheckedThumbColor = Mute, uncheckedBorderColor = Mute, uncheckedTrackColor = Well))
-    }
-}
-
-@Composable
-private fun Link(title: String, subtitle: String, onClick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+private fun Toggle(title: String, subtitle: String, on: Boolean, toggle: () -> Unit) = SwitchRow(title, subtitle, on, toggle = toggle)
 
 /**
  * One drawer tab, with its edits behind a menu (lor-iyc3): every tab can be renamed and given an
@@ -405,7 +375,7 @@ private fun TabRow(t: TabUi, i: Int, count: Int, edit: (String?, SettingsEdit) -
         TabKind.ALL -> "Every app, A–Z, always last"
         TabKind.LIST -> if (t.apps == 1) "1 app" else "${t.apps} apps"
     }
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { TabGlyph(t.name, t.icon, MaterialTheme.colorScheme.onSurface) }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {

@@ -89,29 +89,136 @@ object Fixtures {
         where = Where(open = Opened.APP_MENU, target = Parts.demoApps.first { it.label == "WhatsApp" }.ref),
     )
 
-    /** The Sensors tab on the demo day after `failed`'s sync: two errors, two permissions missing, WhatsApp off. */
+    /** Sensors & Permissions on the demo day after `failed`'s sync: two errors, two permissions missing, WhatsApp off. */
     val sensorsFailed = demo.copy(
-        name = "sensors-failed", about = "Sensors after a failed sync with two permissions missing",
+        name = "sensors-failed", about = "Sensors & Permissions after a failed sync with two permissions missing",
         phone = Parts.failedPhone,
-        where = Where(open = Opened.APP_TAB, target = "sensors"),
+        where = Where(open = Opened.SETTINGS, target = "sensors"),
     )
 
-    /** Home settings over the demo's file, with two more hidden apps than the demo hides. */
+    /** Settings' Drawer categories page over the demo's file. */
     val homeSettingsTabs = demo.copy(
-        name = "home-settings-tabs", about = "Home settings with hidden apps and four drawer tabs",
+        name = "home-settings-tabs", about = "Settings' Drawer categories page with four drawer tabs",
+        where = Where(open = Opened.SETTINGS, target = "drawer"),
+    )
+
+    // ---- The Settings app, Sensors & Permissions and the timer (lor-q5rj) ----
+
+    val settings = demo.copy(
+        name = "settings", about = "Settings' index on the demo day: every page's row with how its thing stands now",
+        settings = Parts.cloudSettings,
+        where = Where(open = Opened.SETTINGS),
+    )
+
+    val settingsFirstRun = empty.copy(
+        name = "settings-first-run", about = "Settings' index on a fresh install: no address, T3 unpaired, sensors waiting on permissions, Make LoR home",
+        phone = Parts.freshPhone,
+        where = Where(open = Opened.SETTINGS),
+    )
+
+    val settingsLor = demo.copy(
+        name = "settings-lor", about = "Settings' LoR server page: the address, this phone's name and Cloudflare Access, connected",
+        settings = Parts.cloudSettings,
+        where = Where(open = Opened.SETTINGS, target = "lor"),
+    )
+
+    val settingsLorInvalid = demo.copy(
+        name = "settings-lor-invalid", about = "Settings' LoR server page refusing to save a plain-HTTP address: the reason over Save, the draft kept",
+        settings = Parts.demoSettings.copy(serverUrl = "http://lor.example.com", problem = "Use HTTPS for the LoR address"),
+        where = Where(open = Opened.SETTINGS, target = "lor"),
+    )
+
+    val settingsT3 = demo.copy(
+        name = "settings-t3", about = "Settings' T3 Code page, paired and connected",
+        where = Where(open = Opened.SETTINGS, target = "t3"),
+    )
+
+    val settingsBackup = demo.copy(
+        name = "settings-backup", about = "Settings' WhatsApp backup page with the LAN address and token set",
+        settings = Parts.cloudSettings.copy(result = null),
+        where = Where(open = Opened.SETTINGS, target = "backup"),
+    )
+
+    /** Home layout over the demo's file, with two more hidden apps than the demo hides. */
+    val settingsHomeLayout = demo.copy(
+        name = "settings-home-layout", about = "Settings' Home layout page: the grid, labels and sizes, notification dots and three hidden apps",
         layout = Parts.demoLayout.with("hidden", Parts.hidden("Play Store", "Duolingo", "Kindle")),
-        where = Where(open = Opened.HOME_SETTINGS),
+        where = Where(open = Opened.SETTINGS, target = "home-layout"),
+    )
+
+    val settingsIcons = demo.copy(
+        name = "settings-icons", about = "Settings' Icon pack page with two packs installed",
+        where = Where(open = Opened.SETTINGS, target = "icons"),
+    )
+
+    val sensorsFresh = empty.copy(
+        name = "sensors-fresh", about = "Sensors & Permissions on a fresh install: the default sensors need permission, none shows on, nothing is red",
+        phone = Parts.freshPhone,
+        where = Where(open = Opened.SETTINGS, target = "sensors"),
+    )
+
+    val sensorsMixed = demo.copy(
+        name = "sensors-mixed", about = "Sensors & Permissions with every state: Active, Limited, Needs permission with App info, and Off",
+        phone = Parts.mixedPhone,
+        where = Where(open = Opened.SETTINGS, target = "sensors"),
+    )
+
+    /** The Timer widget on Home's first page, a timer running. */
+    val timerWidget = demo.copy(
+        name = "timer-widget", about = "Home with the Timer widget under the header, a timer running for 48 minutes",
+        layout = Parts.timerLayout,
+        lor = Parts.demoLor.copy(home = Parts.ok(Parts.homeRunning())),
+    )
+
+    val timerWidgetIdle = demo.copy(
+        name = "timer-widget-idle", about = "Home with the Timer widget and no timer running: Start",
+        layout = Parts.timerLayout,
+    )
+
+    val myDayTimer = demo.copy(
+        name = "my-day-timer", about = "My Day with its timer card paused at 14:40",
+        lor = Parts.demoLor.copy(home = Parts.ok(Parts.homeRunning(pausedAt = "2026-11-17T19:40:00.000Z"))),
+        where = Where(cell = listOf(3, 0)),
+    )
+
+    private val runningTimer = Parts.demoTimer.copy(state = TimerState.RUNNING, intent = "Offline maps spec", start = "2026-11-17T19:12:00.000Z")
+
+    val timerSheet = demo.copy(
+        name = "timer-sheet", about = "The Timer tile's sheet over the wallpaper, a timer running: Pause, Switch, Stop",
+        timer = runningTimer,
+        where = Where(open = Opened.TIMER_SHEET),
+    )
+
+    val timerSheetOffline = demo.copy(
+        name = "timer-sheet-offline", about = "The Timer tile's sheet with LoR not answering: why, and Retry, never a wait that doesn't end",
+        timer = Timer(TimerState.UNREACHABLE, error = "LoR didn't answer. Is Tailscale on?"),
+        where = Where(open = Opened.TIMER_SHEET),
+    )
+
+    val timerPicker = demo.copy(
+        name = "timer-picker", about = "The timer's picker: search, a title, then Unlabelled, the recent intents and everything else in one list",
+        where = Where(open = Opened.TIMER_SHEET, target = "pick"),
+    )
+
+    val timerPickerFailed = demo.copy(
+        name = "timer-picker-failed", about = "The timer's picker with \"sp\" typed and LoR refusing every start: a tapped row leaves the picker open, what was typed kept, and says why",
+        where = Where(open = Opened.TIMER_SHEET, target = "pick-fails", typed = "sp"),
+    )
+
+    val timerPickerSearch = demo.copy(
+        name = "timer-picker-search", about = "The timer's picker with \"sp\" typed: the intents that start with it first",
+        where = Where(open = Opened.TIMER_SHEET, target = "pick", typed = "sp"),
     )
 
     // ---- The overview, the widget picker and the default drawer tabs (lor-znz1) ----
 
     val homeOverview = demo.copy(
-        name = "home-overview", about = "The Home overview a long press on empty Home opens: the page zoomed out over Widgets, Wallpaper and Home settings",
+        name = "home-overview", about = "The Home overview a long press on empty Home opens: the page zoomed out over Widgets, Wallpaper and Settings",
         where = Where(open = Opened.HOME_MENU),
     )
 
     val widgetPicker = demo.copy(
-        name = "widget-picker", about = "The widget picker over the overview, with two made-up apps' widgets",
+        name = "widget-picker", about = "The widget picker over the overview: LoR's Timer first, then two made-up apps' widgets",
         where = Where(open = Opened.HOME_MENU, target = "widgets"),
     )
 
@@ -238,7 +345,7 @@ object Fixtures {
         phone = Parts.demoPhone.copy(sync = SyncStatus("2026-11-17T03:10:00Z")),
     )
 
-    /** The demo day with the last sync failed and two permissions gone, seen from home rather than the Sensors tab. */
+    /** The demo day with the last sync failed and two permissions gone, seen from home rather than Settings. */
     val syncFailed = demo.copy(
         name = "sync-failed", about = "The demo day with the phone's last sync failed, as home and the agent page see it",
         phone = Parts.failedPhone,
@@ -250,7 +357,7 @@ object Fixtures {
     )
 
     /** The State dropdown, in order; the first is what a link without a state opens. */
-    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired)
+    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed)
 
     fun named(name: String): Fixture? = all.firstOrNull { it.name == name }
 

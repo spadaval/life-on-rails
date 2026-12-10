@@ -33,6 +33,7 @@ import com.spadaval.lor.t3.PendingRequest
 import com.spadaval.lor.t3.Question
 import com.spadaval.lor.t3.T3Connection
 import com.spadaval.lor.t3.T3Thread
+import com.spadaval.lor.ui.TimerChoicesRead
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 import java.time.ZoneId
@@ -89,8 +90,8 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
         val work = (context.applicationContext as LorApp).scope
         PanelActions(
             retry = { model.retry() },
-            timer = { action, intentId -> model.writes.timer(action, intentId) },
-            recentIntents = { recentIntents(model) },
+            timer = { action, intentId, title, done -> model.writes.timer(action, intentId, title, done) },
+            timerChoices = { timerChoices(model) },
             task = { id, title, action, say, undo, thread -> model.writes.task(id, title, action.wire(), say, undo?.wire(), thread) },
             openLor = { path, from -> model.openLor(path, from.launch()) },
             openThread = { id, from -> model.openThread(id, from.launch()) },
@@ -102,7 +103,7 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
             editReply = { id, text -> Replies.edit(id, text) },
             sendReply = { id -> Replies.send(work, model.connection, id) },
             capture = { mode -> QuickSend.open(context, if (mode == CaptureMode.ASK) QuickSend.From.AGENT else QuickSend.From.MY_DAY) },
-            openSettings = { MainActivity.open(context, MainActivity.SETTINGS) },
+            openSettings = { MainActivity.open(context) },
         )
     }
 }
@@ -116,20 +117,20 @@ internal val HomeGrid = InGrid(
     },
 )
 
-/** The Start menu's intents, read from `/device/state` each time it opens. */
+/** The timer picker's intents, read from `/device/state` each time it opens. */
 @Composable
-private fun recentIntents(model: AgentModel): Loaded<List<StartIntent>>? {
-    var recent by remember { mutableStateOf<Loaded<List<StartIntent>>?>(null) }
+private fun timerChoices(model: AgentModel): TimerChoicesRead? {
+    var read by remember { mutableStateOf<TimerChoicesRead?>(null) }
     LaunchedEffect(Unit) {
-        recent = try {
-            Loaded(model.recentIntents().map { StartIntent(it.id, it.title) })
+        read = try {
+            TimerChoicesRead(model.timerChoices())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Loaded(error = LorClient.describe(e))
+            TimerChoicesRead(error = LorClient.describe(e))
         }
     }
-    return recent
+    return read
 }
 
 /** A question's questions, read from its thread when the connection is live and again after each reconnect. */
@@ -197,7 +198,7 @@ internal fun DeviceHome.common(): LorHome = LorHome(
         wakeStart = day.wakeStart,
         wakeEnd = day.wakeEnd,
         remainingFraction = day.remainingFraction,
-        running = day.running?.let { LorHome.Running(it.title, it.start, it.paused) },
+        running = day.running?.let { LorHome.Running(it.title, it.start, it.paused, it.pausedAt) },
         events = day.events.map { LorHome.Event(it.title, it.start, it.end) },
     ),
     agentQueue = agentQueue.map { LorHome.AgentTask(it.id, it.title, it.queuedAt, it.thread) },

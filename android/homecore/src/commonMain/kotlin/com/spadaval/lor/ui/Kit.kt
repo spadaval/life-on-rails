@@ -1,5 +1,7 @@
 package com.spadaval.lor.ui
 
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -125,9 +127,9 @@ fun QuietButton(
     content: @Composable RowScope.() -> Unit,
 ) = TextButton(onClick, modifier, enabled, shape = Round.small, colors = colors, content = content)
 
-/** A text field: Instrument Well in [Round.small], edged, amber when focused, its [placeholder] dim. */
+/** A text field: Instrument Well in [Round.small], edged, amber when focused, its [placeholder] dim; a [secret] one shows dots. */
 @Composable
-fun Field(value: String, placeholder: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, onChange: (String) -> Unit) {
+fun Field(value: String, placeholder: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, secret: Boolean = false, onChange: (String) -> Unit) {
     OutlinedTextField(
         value,
         onChange,
@@ -136,6 +138,8 @@ fun Field(value: String, placeholder: String, modifier: Modifier = Modifier, max
         textStyle = BodyText,
         shape = Round.small,
         maxLines = maxLines,
+        singleLine = maxLines == 1,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Txt, unfocusedTextColor = Txt, cursorColor = Or,
             focusedContainerColor = Well, unfocusedContainerColor = Well,

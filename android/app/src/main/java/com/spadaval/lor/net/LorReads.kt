@@ -160,6 +160,21 @@ class LorReads(
         scope.launch { reads.forEach { read(it) } }
     }
 
+    /**
+     * The address, the access token or this phone's name changed in Settings (lor-q5rj): what is
+     * kept was read with the old ones, so none of it is current and every reply is due. `/device/home`
+     * is read now, so the panels show the new server's word without waiting out their minute; the
+     * lists are read as soon as a holder asks for them.
+     */
+    fun settingsChanged() {
+        listOf(homeRead, tasks, people).forEach {
+            it.lastStart = null
+            it.current = false
+        }
+        wake.trySend(Unit)
+        refresh()
+    }
+
     /** A kept reply a minute old or more isn't current once taken up again. */
     private fun stale(kept: Kept<*>, now: Long) {
         if (dueIn(kept.lastStart, now) == 0L) kept.current = false

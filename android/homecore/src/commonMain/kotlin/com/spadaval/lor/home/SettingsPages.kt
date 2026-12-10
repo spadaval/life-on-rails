@@ -9,14 +9,14 @@ package com.spadaval.lor.home
  * goes missing instead of failing.
  */
 
-/** A page of settings: its [title], other words for it, and the intent [action] that opens it, or one of LoR's own. */
+/** A page of settings: its [title], other words for it, and the intent [action] that opens it, or LoR's own. */
 data class SettingsPage(val title: String, val aliases: List<String>, val action: String) {
     /** Opened inside LoR, not by another app. */
-    val lor: Boolean get() = action == LOR_HOME || action == LOR_APP
+    val lor: Boolean get() = action == LOR
 
     companion object {
-        const val LOR_HOME = "lor:home-settings"
-        const val LOR_APP = "lor:app-settings"
+        /** LoR's own Settings: one entry, since the LoR app is one Settings app (lor-q5rj). */
+        const val LOR = "lor:settings"
 
         val ALL = listOf(
             SettingsPage("Wi-Fi", listOf("wifi", "wireless", "internet"), "android.settings.WIFI_SETTINGS"),
@@ -48,8 +48,7 @@ data class SettingsPage(val title: String, val aliases: List<String>, val action
             SettingsPage("Cast", listOf("screen cast", "chromecast"), "android.settings.CAST_SETTINGS"),
             SettingsPage("VPN", emptyList(), "android.settings.VPN_SETTINGS"),
             SettingsPage("Usage access", emptyList(), "android.settings.USAGE_ACCESS_SETTINGS"),
-            SettingsPage("Home settings", listOf("launcher settings", "hidden apps", "drawer tabs"), LOR_HOME),
-            SettingsPage("LoR app settings", listOf("life on rails"), LOR_APP),
+            SettingsPage("LoR settings", listOf("life on rails", "home settings", "launcher settings", "hidden apps", "drawer tabs", "sensors", "icon pack"), LOR),
         )
 
         /** [page] as search finds it: by its title and its aliases. */

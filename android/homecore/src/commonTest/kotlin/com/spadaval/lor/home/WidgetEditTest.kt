@@ -45,6 +45,26 @@ class WidgetEditTest {
         assertEquals("a widget's id is a whole number from 1, got 0", refused { f.addWidget(Layout.HOME, 0, "a.b/.W", 100) })
     }
 
+    /** LoR's Timer widget (lor-q5rj): a `timer` block, once a page, placed where a picked widget goes. */
+    @Test
+    fun theTimerWidgetIsAddedOnceAPageAndTakenOff() {
+        val grid = LayoutFile("a", listOf(Layout.grid("a", emptyList())))
+        val f = grid.withCurrent(grid.current.copy(panels = grid.current.panels + Panel.Stack(Cell(3, 0), listOf(StackBlock.Clock))))
+        val home = f.addTimer(Layout.HOME)
+        assertEquals(listOf(StackBlock.Clock, StackBlock.Timer, StackBlock.Apps(emptyList())), blocks(home, 1))
+        assertEquals(listOf(StackBlock.Clock, StackBlock.Timer), blocks(f.addTimer(Cell(3, 0)), 3))
+        assertEquals(home, LayoutFile.parse(home.toJson()))
+        assertEquals(TIMER_THERE, refused { home.addTimer(Layout.HOME) })
+        // Another page can have its own.
+        assertEquals(listOf(StackBlock.Clock, StackBlock.Timer), blocks(home.addTimer(Cell(3, 0)), 3))
+        assertEquals(HOME_CHANGED, refused { f.addTimer(Cell(0, 0)) })
+        assertEquals(f, home.removeTimer(Layout.HOME))
+        assertEquals("the Timer isn't on this page", refused { f.removeTimer(Layout.HOME) })
+        // A page's only block stays.
+        val alone = f.withCurrent(f.current.copy(panels = f.current.panels.filterNot { it.at == Cell(3, 0) } + Panel.Stack(Cell(3, 0), listOf(StackBlock.Timer))))
+        assertEquals(LAST_BLOCK, refused { alone.removeTimer(Cell(3, 0)) })
+    }
+
     @Test
     fun removeWidgetTakesOneByIdAndRefusesWhatIsntThere() {
         val gone = phone.removeWidget(43)

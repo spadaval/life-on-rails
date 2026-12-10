@@ -35,12 +35,12 @@ import kotlin.math.roundToInt
  * The layout lock (lor-zzyy, decision lor-73li) follows Lawnchair (Apache-2.0, at aeb92c1):
  * `LauncherOptionsPopup.kt` drops edit mode (and Widgets) from the home menu while locked, and
  * `LawnchairShortcut.kt` drops an app's editing entries. Here Uninstall stays, since it isn't a
- * change to the layout, and the lock itself is a switch in Home settings (lor-znz1): the overview
+ * change to the layout, and the lock itself is a switch in Settings (lor-znz1): the overview
  * that replaced the home menu holds only what opens something.
  */
 
 /** What the Undo bar says when a press would have edited a locked home (lor-zzyy). */
-const val LOCKED_SAY = "Home is locked. Unlock it in Home settings."
+const val LOCKED_SAY = "Home is locked. Unlock it in Settings."
 
 /** The entries of an app's menu that edit `layout.json`, in the order drawn. */
 enum class AppEdit { REMOVE_FROM_FOLDER, REMOVE_FROM_HOME, ADD_TO_HOME, MOVE_TO_TAB, HIDE }
@@ -81,7 +81,7 @@ interface HomeActions {
     fun appInfo(app: HomeApp)
     fun uninstall(app: HomeApp)
 
-    /** The Settings tab. */
+    /** The Settings app. */
     fun settings()
 
     /** The system's wallpaper picker. */
@@ -249,7 +249,7 @@ private fun AppMenu(app: HomeApp, at: At, home: HomeContext, spot: From.At?, ico
         val lists = home.tabs.filter { it.kind == TabKind.LIST }
         val current = lists.firstOrNull { t -> t.apps.any { it.matches(app.id) } }
         Popover(home.ui.popovers, anchor, close) {
-            if (lists.isEmpty()) PopoverItem("No list tabs yet; add one in Home settings") { close(); actions.settings() }
+            if (lists.isEmpty()) PopoverItem("No list tabs yet; add one in Settings") { close(); actions.settings() }
             lists.forEach { t ->
                 val here = t === current
                 PopoverItem(if (here) "${t.name} ✓" else t.name) {
@@ -296,7 +296,7 @@ private fun AppMenu(app: HomeApp, at: At, home: HomeContext, spot: From.At?, ico
                         actions.edit("${app.label} is off home.") { if (here is Spot.Apps) it.removeAt(spot) else it.removeFromHome(app.id, installed) }
                     }
                     AppEdit.HIDE -> PopoverAction("Hide", Glyph.HIDE) {
-                        close(); actions.edit("${app.label} is hidden. Home settings brings it back.") { it.hide(app.packageName, app.id.work) }
+                        close(); actions.edit("${app.label} is hidden. Settings brings it back.") { it.hide(app.packageName, app.id.work) }
                     }
                     else -> {}
                 }

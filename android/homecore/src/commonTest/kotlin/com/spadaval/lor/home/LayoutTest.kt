@@ -238,7 +238,7 @@ class LayoutTest {
             error(panels("""{"at": [0, 0], "type": "stack", "blocks": [{"type": "clock"}], "items": []}""")))
         assertEquals("layouts[0].panels[0].blocks[1]: must be an object", error(stack("""[{"type": "clock"}, "apps"]""")))
         assertEquals("layouts[0].panels[0].blocks[1].type: must be a string", error(stack("""[{"type": "clock"}, {"items": []}]""")))
-        assertEquals("layouts[0].panels[0].blocks[1].type: must be one of clock, apps, widget, today, needs-you, running, t3-queue, got \"weather\"", error(stack("""[{"type": "clock"}, {"type": "weather"}]""")))
+        assertEquals("layouts[0].panels[0].blocks[1].type: must be one of clock, apps, widget, today, needs-you, running, t3-queue, timer, got \"weather\"", error(stack("""[{"type": "clock"}, {"type": "weather"}]""")))
         assertEquals("layouts[0].panels[0].blocks[1]: unknown field \"items\" (allowed: type)", error(stack("""[{"type": "clock"}, {"type": "today", "items": []}]""")))
         assertEquals("layouts[0].panels[0].blocks[0]: unknown field \"style\" (allowed: type)", error(stack("""[{"type": "clock", "style": "date"}]""")))
         assertEquals("layouts[0].panels[0].blocks[2]: a stack holds one \"apps\" block", error(stack("""[{"type": "apps"}, {"type": "clock"}, {"type": "apps"}]""")))

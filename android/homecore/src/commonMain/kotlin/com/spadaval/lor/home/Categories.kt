@@ -7,7 +7,7 @@ package com.spadaval.lor.home
  * its package name says ([fallbackBucket]). Nothing is written for it, so a newly installed app is
  * sorted the next time the drawer draws.
  *
- * The first hand edit of a tab (Home settings, or an app's Move to tab…) writes the tabs as drawn
+ * The first hand edit of a tab (Settings, or an app's Move to tab…) writes the tabs as drawn
  * and then the edit ([withShownTabs]): from there the file's tabs are Sumeet's and nothing sorts
  * them. A file whose list tabs were all deleted is back to Quick dial and All, and sorts itself again.
  *

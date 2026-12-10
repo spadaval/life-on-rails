@@ -37,7 +37,8 @@ data class DeviceHome(
         val events: List<Event>,
     )
 
-    data class Running(val title: String, val start: Instant, val paused: Boolean)
+    /** The timer going now: [pausedAt] is when it was paused, null while it runs. */
+    data class Running(val title: String, val start: Instant, val paused: Boolean, val pausedAt: Instant? = null)
     data class Event(val title: String, val start: Instant, val end: Instant)
     /** [tempC] in Celsius; [condition] is Google's words ("Partly cloudy"); [observedAt] is when Google measured it. */
     data class Weather(val tempC: Double, val condition: String, val isDay: Boolean, val observedAt: Instant)
@@ -59,7 +60,7 @@ data class DeviceHome(
                     wakeStart = time(day.getString("wake_start")),
                     wakeEnd = time(day.getString("wake_end")),
                     remainingFraction = day.getDouble("remaining_fraction"),
-                    running = day.optJSONObject("running")?.let { Running(it.getString("title"), time(it.getString("start")), it.getBoolean("paused")) },
+                    running = day.optJSONObject("running")?.let { Running(it.getString("title"), time(it.getString("start")), it.getBoolean("paused"), str(it, "paused_at")?.let(::time)) },
                     events = List(events.length()) { i ->
                         events.getJSONObject(i).let { Event(it.getString("title"), time(it.getString("start")), time(it.getString("end"))) }
                     },

@@ -1,5 +1,5 @@
 // overview (lor-znz1): a long press on empty Home zooms the page out over a bar of Widgets,
-// Wallpaper and Home settings; a tap on the page closes it. Widgets opens the picker; a choice
+// Wallpaper and Settings; a tap on the page closes it. Widgets opens the picker; a choice
 // adds the widget to the page with Undo. The widget's long press opens Resize and Remove: the
 // resize handle makes it taller, and Remove takes it off. Ends on the start page without the widget.
 import { anchors, down, expect, hold, longPress, move, tap, up, wait } from "../../gesture.mjs";
