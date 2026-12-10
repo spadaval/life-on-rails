@@ -162,5 +162,27 @@ class GatesTest {
         val bothOnly = tasks.copy(open = 2, tasks = listOf(flaggedTask, agentTask))
         assertTrue(myDayTasks(lorUi, bothOnly).isEmpty())
         assertEquals("All open tasks are in Needs you or with the agent.", tasksEmptyCopy(lorUi, bothOnly))
+
+        // Queuing a flagged task keeps the same ID in needsYou, agentQueue, and tasks: My Day's Needs you owns it exclusively.
+        val flaggedAndQueuedHome = home.copy(
+            needsYou = listOf(LorHome.Need("t-both", "Flagged and queued", null)),
+            agentQueue = listOf(
+                LorHome.AgentTask("t-both", "Flagged and queued", now - 1.hours, null),
+                LorHome.AgentTask("t-agent", "Agent task", now - 1.hours, null),
+            ),
+        )
+        assertEquals(listOf("t-agent"), agentQueueForAgentPage(flaggedAndQueuedHome).map { it.id })
+        val overlapTasks = tasks.copy(
+            open = 2,
+            tasks = listOf(
+                flaggedTask.copy(id = "t-both", agent = true),
+                agentTask,
+            ),
+        )
+        assertTrue(myDayTasks(LorUi(home = flaggedAndQueuedHome, state = ServiceState.Ready), overlapTasks).isEmpty())
+
+        // Capped task reply (open > tasks.size): copy scopes to the returned rows rather than claiming ownership of unreturned ones.
+        val capped = tasks.copy(open = 101, tasks = listOf(agentTask))
+        assertEquals("None of the first 1 open tasks are listed here.", tasksEmptyCopy(lorUi, capped))
     }
 }

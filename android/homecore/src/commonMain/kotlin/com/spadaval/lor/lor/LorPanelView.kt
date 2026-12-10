@@ -220,6 +220,7 @@ internal fun myDayTasks(lor: LorUi, t: LorTasks): List<LorTasks.Task> {
 /** Empty-card copy for Tasks: distinguishes zero open tasks from open tasks already shown in Needs you or With the agent. */
 internal fun tasksEmptyCopy(lor: LorUi, t: LorTasks): String {
     if (t.open == 0) return "No open tasks."
+    if (t.open > t.tasks.size) return "None of the first ${t.tasks.size} open tasks are listed here."
     val flagged = lor.home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
     val withAgent = lor.home?.agentQueue.orEmpty().mapTo(HashSet()) { it.id }
     val hasFlagged = t.tasks.any { it.id in flagged }

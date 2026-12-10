@@ -134,7 +134,7 @@ fun AgentPage(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
                     val running = AgentQueue.running(t3.threads)
                     if (running.isNotEmpty()) SectionCard("Running", running.size.toString()) { RunningRows(running, ui, on, choose = choose, chosen = shown?.id) }
                     // LoR's queue for the agent, while LoR has been read: with none of it, the page is no less true.
-                    val queue = ui.lor.home?.agentQueue.orEmpty()
+                    val queue = agentQueueForAgentPage(ui.lor.home)
                     if (queue.isNotEmpty()) SectionCard("With the agent", queue.size.toString()) { AgentQueueRows(ui, on, queue) }
                     // Every other thread: beside the list it shows on the right, on the cover screen it opens in T3.
                     Threads(ThreadChoice.others(t3.threads, cards), shown?.id, ui.lor, choose ?: { on.openThread(it.id, Tap.CARD) })
@@ -152,6 +152,12 @@ fun AgentPage(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
             }
         }
     }
+}
+
+/** LoR's agent queue for the Agent page: excludes tasks already shown under My Day's Needs you so a flagged+queued task appears on one page only. */
+internal fun agentQueueForAgentPage(home: com.spadaval.lor.lor.LorHome?): List<com.spadaval.lor.lor.LorHome.AgentTask> {
+    val flagged = home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
+    return home?.agentQueue.orEmpty().filter { it.id !in flagged }
 }
 
 /** A page's full-page card: its words, and the action carried out ([GateAction]). */
