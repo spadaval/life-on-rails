@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-gu38
 title: 'Phase A: Modernize Android visual kit (rounded surfaces, tone separation, 15sp body, 48dp targets)'
-status: open
+status: building
 mission: lor-gu0r
 labels:
 - android
@@ -12,7 +12,8 @@ labels:
 priority: high
 blocked_by:
 - lor-dpil
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aeef553fe-4c1f-4028-be79-3f43877db76f%3Adelegate-task%3Aaa7cf454-5022-48f1-94b0-642e37a2a6ec
 ready: null
 trivial: null
 caused_by: null
