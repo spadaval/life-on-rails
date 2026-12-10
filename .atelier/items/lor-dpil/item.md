@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-dpil
 title: 'Phase 0: Add MacBook Android build script (android/mac-build.sh) with boat fallback and update AGENTS.md'
-status: changes_requested
+status: in_review
 mission: lor-gu0r
 labels:
 - android
@@ -61,3 +61,5 @@ Not changed, outside this item's scope: the verify skill (`.claude/skills/verify
 
 - 1-n4n9.1: fixed in 114ea3a7b2f7d49bd7bbaaafe8f1b0c61cfb2383
 - 1-n4n9.2: fixed in 114ea3a7b2f7d49bd7bbaaafe8f1b0c61cfb2383
+- 2-utgt.1: fixed in 2f923c36041327625bf0ae28e162087a712df747
+- 2-utgt.2: fixed in 2f923c36041327625bf0ae28e162087a712df747
