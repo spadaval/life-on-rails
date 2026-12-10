@@ -202,10 +202,45 @@ class LorWritesTest {
         runCurrent()
         assertFalse(LorWrites.TIMER in w.busy)
         // The reply shows while the read after it is under way.
-        assertEquals(DeviceHome.Running("Write", now.toKotlinInstant(), paused = true), w.home(r.home)!!.day.running)
+        assertEquals(DeviceHome.Running("Write", now.toKotlinInstant(), paused = true, pausedAt = now.toKotlinInstant()), w.home(r.home)!!.day.running)
         advanceTimeBy(5_001)
         // That read has ended: home is the server's word (this fixture has no timer).
         assertNull(w.home(r.home)!!.day.running)
         holder.cancel()
+    }
+
+    /**
+     * A start LoR refuses tells its caller why, so the picker keeps what was typed (lor-q5rj); the
+     * card's own line is for the writes that have no picker. A start it takes says null.
+     */
+    @Test
+    fun aStartTellsItsCallerHowItEnded() = runTest {
+        val r = LorReads(
+            backgroundScope, fetchHome = { home }, fetchTasks = { tasks }, fetchPeople = { people },
+            describe = { it.message ?: "?" }, clock = { testScheduler.currentTime }, log = {},
+        )
+        var refuse = true
+        val w = writes(r, { _, _ -> error("no task") }, { _, _, title ->
+            if (refuse) error("LoR didn't answer.") else TimerReply("", RunningTimer(null, title, now.toEpochMilli()))
+        })
+        val said = mutableListOf<String?>()
+        w.timer("start", null, "Reading") { said += it }
+        runCurrent()
+        assertEquals(listOf<String?>("LoR didn't answer."), said)
+        assertNull(w.failures[LorWrites.TIMER])
+        assertFalse(LorWrites.TIMER in w.busy)
+
+        refuse = false
+        w.timer("start", null, "Reading") { said += it }
+        runCurrent()
+        assertEquals(listOf("LoR didn't answer.", null), said)
+        assertEquals("Reading", w.timer?.running?.title)
+
+        // A stop that fails has no picker to say it in: the card's line has it.
+        refuse = true
+        w.timer("stop") { said += it }
+        runCurrent()
+        assertEquals("LoR didn't answer.", w.failures[LorWrites.TIMER])
+        assertEquals(2, said.size)
     }
 }

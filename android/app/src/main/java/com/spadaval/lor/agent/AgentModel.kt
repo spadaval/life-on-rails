@@ -16,7 +16,7 @@ import com.spadaval.lor.data.Prefs
 import com.spadaval.lor.lor.LorWrites
 import com.spadaval.lor.net.DeviceHome
 import com.spadaval.lor.net.timerReply
-import com.spadaval.lor.ui.TimerIntent
+import com.spadaval.lor.ui.TimerChoices
 import com.spadaval.lor.net.DevicePeople
 import com.spadaval.lor.net.DeviceTasks
 import com.spadaval.lor.net.LorClient
@@ -125,9 +125,9 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
         connection.retry()
     }
 
-    /** The intents timed most recently (`GET /device/state`'s `recent`), for the timer's Start menu. Throws when LoR can't be read. */
-    suspend fun recentIntents(): List<TimerIntent> =
-        withContext(Dispatchers.IO) { timerReply(LorClient(prefs.serverSettings).state(prefs.deviceName)).recent }
+    /** The intents a timer can start under (`GET /device/state`'s `recent` and `intents`), for the timer's picker. Throws when LoR can't be read. */
+    suspend fun timerChoices(): TimerChoices =
+        withContext(Dispatchers.IO) { timerReply(LorClient(prefs.serverSettings).state(prefs.deviceName)).choices }
 
     /** Runs a card's call once; on success the request is hidden, on failure the card says why. */
     fun act(key: String, request: PendingRequest?, call: suspend () -> Unit) {

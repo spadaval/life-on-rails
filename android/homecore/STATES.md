@@ -50,10 +50,10 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `drawer-all-scrolled`: The drawer's All tab, scrolled 600 dp down its letters.
 - `search-mixed`: Search with an app, contacts and a settings page among the results.
 - `app-menu`: WhatsApp's long-press menu on home.
-- `sensors-failed`: Sensors after a failed sync with two permissions missing.
-- `home-settings-tabs`: Home settings with hidden apps and four drawer tabs.
-- `home-overview`: The Home overview a long press on empty Home opens: the page zoomed out over Widgets, Wallpaper and Home settings.
-- `widget-picker`: The widget picker over the overview, with two made-up apps' widgets.
+- `sensors-failed`: Sensors & Permissions after a failed sync with two permissions missing.
+- `home-settings-tabs`: Settings' Drawer categories page with four drawer tabs.
+- `home-overview`: The Home overview a long press on empty Home opens: the page zoomed out over Widgets, Wallpaper and Settings.
+- `widget-picker`: The widget picker over the overview: LoR's Timer first, then two made-up apps' widgets.
 - `drawer-categories`: The drawer of a file with no tabs of its own: Social, Work, Media and Travel sorted from the apps, open on Work.
 - `first-run`: A first-run home with the set-up card: not yet the home app, T3 unpaired, LoR not reached at the address.
 - `agent-waiting`: The Agent page with one approval, one question, a failed turn, a running turn and the agent's queue.
@@ -74,17 +74,36 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `quick-capture`: The Quick Capture sheet on Ask Agent, with T3's projects to pick from.
 - `quick-capture-task`: The Quick Capture sheet on Task, with a task typed.
 - `quick-capture-unpaired`: The Quick Capture sheet on Ask Agent with T3 unpaired: one line, Send off.
+- `settings`: Settings' index on the demo day: every page's row with how its thing stands now.
+- `settings-first-run`: Settings' index on a fresh install: no address, T3 unpaired, sensors waiting on permissions, Make LoR home.
+- `settings-lor`: Settings' LoR server page: the address, this phone's name and Cloudflare Access, connected.
+- `settings-lor-invalid`: Settings' LoR server page refusing to save a plain-HTTP address: the reason over Save, the draft kept.
+- `settings-t3`: Settings' T3 Code page, paired and connected.
+- `settings-backup`: Settings' WhatsApp backup page with the LAN address and token set.
+- `settings-home-layout`: Settings' Home layout page: the grid, labels and sizes, notification dots and three hidden apps.
+- `settings-icons`: Settings' Icon pack page with two packs installed.
+- `sensors-fresh`: Sensors & Permissions on a fresh install: the default sensors need permission, none shows on, nothing is red.
+- `sensors-mixed`: Sensors & Permissions with every state: Active, Limited, Needs permission with App info, and Off.
+- `timer-widget`: Home with the Timer widget under the header, a timer running for 48 minutes.
+- `timer-widget-idle`: Home with the Timer widget and no timer running: Start.
+- `my-day-timer`: My Day with its timer card paused at 14:40.
+- `timer-sheet`: The Timer tile's sheet over the wallpaper, a timer running: Pause, Switch, Stop.
+- `timer-sheet-offline`: The Timer tile's sheet with LoR not answering: why, and Retry, never a wait that doesn't end.
+- `timer-picker`: The timer's picker: search, a title, then Unlabelled, the recent intents and everything else in one list.
+- `timer-picker-search`: The timer's picker with "sp" typed: the intents that start with it first.
+- `timer-picker-failed`: The timer's picker with "sp" typed and LoR refusing every start: a tapped row leaves the picker open, what was typed kept, and says why.
 
 ## Surfaces in the module
 
 | Surface | States it draws |
 | --- | --- |
 | Home pages, Agent, My Day and the drawer | Every launcher fixture, including folders, app menus and search. Swipe right from the first Home page for My Day and again for Agent, or swipe up for all apps and sideways through the drawer's tabs. A double tap on empty Home does nothing. A long press on empty Home opens the overview (`where.open` `HOME_MENU`; with `where.target` `widgets`, its widget picker): `home-overview`, `widget-picker`. A drawer whose file has no tabs of its own sorts itself into category tabs: `drawer-categories`. |
-| The LoR app's tabs (`current`): `where.open` `APP_TAB`, `where.target` `timer`, `sensors`, or `settings` | Every state, as one-offs over it; the links below. |
-| Home settings (`current`): `where.open` `HOME_SETTINGS` | `home-settings-tabs`, and every state as a one-off; the links below. |
+| Settings, the whole LoR app (`current`): `where.open` `SETTINGS`, `where.target` a page's name (`lor`, `t3`, `backup`, `sensors`, `home-layout`, `drawer`, `icons`, `capture`, `about`; none for the index) | The index's status lines come from the state's settings, LoR's `/device/home` read, T3's connection, the sensors and the layout file. A row opens its page and Back returns. `settings`, `settings-first-run`, `settings-lor`, `settings-lor-invalid`, `settings-t3`, `settings-backup`, `settings-home-layout`, `home-settings-tabs`, `settings-icons`, and every state as a one-off; the links below. |
+| Sensors & Permissions (`current`): `where.open` `SETTINGS`, `where.target` `sensors` | Each sensor's one state from its switch (`phone.sensors[].on`) and Android's grant (`allowed`, `limited`): Off, Needs permission, Limited, Active. `sensors-fresh`, `sensors-mixed`, `sensors-failed`. A switch flipped in the lab changes LoR's side only; Android's question is the phone's. |
+| The timer (`current`): Home's `timer` block, My Day's card, and the tile's sheet (`where.open` `TIMER_SHEET`; `where.target` `pick` opens its picker with `where.typed` in the search, `pick-fails` has every start refused) | Home's block and My Day's card read `/device/home`'s `day.running`; the sheet reads the state's `timer` part, as the phone's reads `/device/state`. `timer-widget`, `timer-widget-idle`, `my-day`, `my-day-timer`, `timer-sheet`, `timer-sheet-offline`, `timer-picker`, `timer-picker-search`, `timer-picker-failed`. The widget picker lists Timer first (`widget-picker`); a long press on the widget offers Remove. |
 | The Agent page (`current`, `where.cell` at the layout's `t3` panel, `[0, 0]` in the demo's) | T3's connection, cards, running turns and threads, and `/device/home`'s `agent_queue`; nothing else of LoR's. `where.open` THREAD with `where.target` a thread id opens that thread beside the list on the inner screen. `agent-waiting`, `thread-long`, its gates below, and any state with `"where":{"cell":[0,0]}`. |
 | My Day, the page between Agent and Home (`current`, `where.cell` at the layout's `lor` panel, `[3, 0]` in the demo's; or a swipe right from Home) | `/device/home` (Today and LoR's flags), `/device/tasks`, `/device/people`; nothing of T3's. One page on both screens: on the inner one Today runs the whole width, with the flags and people beside every open task. `my-day`, its gates below, and any state with `"where":{"cell":[3,0]}`. |
-| LoR's blocks (`current`, `where.cell` at a stack holding `today`, `needs-you`, `running` or `t3-queue`) | Those blocks one under another, as the stack draws them (home's other blocks are lor-xdoi's). |
+| LoR's blocks (`current`, `where.cell` at a stack holding `today`, `needs-you`, `running`, `t3-queue` or `timer`) | Those blocks one under another, as the stack draws them (home's other blocks are lor-xdoi's). |
 | The set-up card (`current`, a state with no layout file and `settings.setupDone` false) | The home role (`phone.permissions.home`), T3's pairing, LoR's `/device/home` read (OK reached, loading checking, else failed). `first-run`, `empty`. |
 | The Quick Capture sheet (`current`, `where.open` QUICK_SEND; or the capture button on Agent or My Day) | The kind `where.target` names (`task`, `note`, else Ask Agent), `where.typed` as the field's start, and for Ask Agent T3's connection and projects; `where.target` "assist" opens it as the assistant does, with a stand-in screenshot. `quick-capture`, `quick-capture-task`, `quick-capture-unpaired`. |
 | The gesture test surface (`gestures`) | One look for every state: a pager, a list, a tile with a long-press menu, two panes on the inner screen. Not a launcher; `scripts/lab/run.mjs` is proven on it. |
@@ -92,16 +111,17 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 A screen in each of its states, by link (`android/web-dev.sh`, then `http://127.0.0.1:3860/` and the hash;
 `shots/lab.json` has them all):
 
-- Timer idle: `#current/{"base":"demo","where":{"open":"APP_TAB","target":"timer"}}`; running:
-  `{"base":"demo","timer":{"state":"RUNNING","intent":"Offline maps spec","title":"Tile sources","start":"2026-11-17T19:12:00Z"},"where":{"open":"APP_TAB","target":"timer"}}`;
-  paused: the same with `"state":"PAUSED","pausedAt":"2026-11-17T19:47:00Z"`; unreachable: `"timer":{"state":"UNREACHABLE"}`.
-- Sensors all allowed: `{"base":"demo","where":{"open":"APP_TAB","target":"sensors"}}`; some not allowed, the sync fine:
+- The timer's sheet idle: `#current/{"base":"demo","where":{"open":"TIMER_SHEET"}}`; running: `timer-sheet`; paused:
+  `{"base":"timer-sheet","timer":{"state":"PAUSED","pausedAt":"2026-11-17T19:47:00Z"}}`; LoR not answering: `timer-sheet-offline`;
+  under no intent, so named Unlabelled: `{"base":"timer-sheet","timer":{"intent":null}}`.
+- Sensors & Permissions all allowed: `{"base":"demo","where":{"open":"SETTINGS","target":"sensors"}}`; a fresh install: `sensors-fresh`;
+  every state: `sensors-mixed`; some not allowed, the sync fine:
   `{"base":"sensors-failed","phone":{"sync":{"uploaded":72,"pending":0,"errors":[]}}}`; a failed sync with errors: `sensors-failed`.
-- Settings saved, testing, failed: `{"base":"demo","settings":{"result":"Saved."},"where":{"open":"APP_TAB","target":"settings"}}`,
-  with `"Checking…"`, or `"Cannot connect: failed to connect to /10.0.2.2 (port 3857) after 10000ms"`.
-- Home settings with hidden apps, four drawer tabs and an icon-pack list: `home-settings-tabs`; its broken-layout banner:
-  `{"base":"failed","where":{"open":"HOME_SETTINGS"}}`; a first run's: `{"base":"empty","where":{"open":"HOME_SETTINGS"}}`.
-- Settings and Pairing, the one place the phone pairs with T3: `{"base":"demo","where":{"open":"APP_TAB","target":"settings"}}`; use `empty` for an unpaired phone.
+- The LoR server page saved, testing, failed: `{"base":"settings-lor","settings":{"result":"Saved."}}`,
+  with `"Checking…"`, or `"Cannot connect: LoR didn't answer. Is Tailscale on?"`; refused before saving: `settings-lor-invalid`.
+- The launcher's pages: `settings-home-layout`, `home-settings-tabs` (Drawer categories), `settings-icons`; the broken-layout banner:
+  `{"base":"failed","where":{"open":"SETTINGS","target":"home-layout"}}`; a first run's: `{"base":"empty","where":{"open":"SETTINGS","target":"drawer"}}`.
+- T3's pairing, the one place the phone pairs with T3: `settings-t3`; unpaired: `{"base":"empty","where":{"open":"SETTINGS","target":"t3"}}`.
 
 ## What a page says about its service
 
@@ -139,9 +159,10 @@ these, on `cover` and on `inner`:
 | The floating menu's rounded frame and arrow, its 48 dp rows | `app-menu` |
 | The drawer's bar, the search field, the selected result, recent-search chips, the answer card | `{"base":"demo","where":{"open":"DRAWER"}}`, `search-mixed` |
 | The Quick Capture sheet (the one framed surface): the segmented control, its field, project chips, 48 dp buttons, the error container | `quick-capture`, `quick-capture-task`, `quick-capture-unpaired` |
-| The app's cards, buttons, fields and tab row, and the 600 dp column | the Timer, Sensors and Settings links above, on `inner` |
-| The error card's own tone | `{"base":"failed","where":{"open":"APP_TAB","target":"timer"}}`, `sensors-failed` |
-| Choice chips and the undo bar in Home settings | `home-settings-tabs` |
+| Settings' title bar, index rows, cards, fields and buttons, and the 600 dp column | `settings`, `settings-lor`, `sensors-mixed`, on `inner` |
+| The error container's own tone | `settings-lor-invalid`, `sensors-failed` |
+| The timer's card, its 48 dp controls, the picker's rows | `timer-widget`, `my-day-timer`, `timer-sheet`, `timer-picker` |
+| Choice chips in the launcher's pages | `settings-home-layout`, `home-settings-tabs` |
 | The overview's rounded page and action bar, the picker sheet and its rows | `home-overview`, `widget-picker` |
 | 15 sp body text at Android's largest common font size | `large-text` |
 
@@ -188,6 +209,19 @@ bar `overview-bar` and its actions `overview:widgets`, `overview:wallpaper` and
 `overview:settings`; the picker `widget-picker` and a row of it `widget-pick:<label>`; a widget
 on a page `widget:<label>` and its resize handle `widget-resize`.
 
+The timer and Settings (lor-q5rj): `scripts/lab/panels/timer.mjs` on `my-day` starts a timer from
+the picker and stops it; `scripts/lab/panels/timer-widget.mjs` on `demo` adds the Timer widget from
+the picker, starts and pauses a timer on it, and takes it off by its long-press menu;
+`scripts/lab/panels/timer-failed.mjs` on `timer-picker-failed` taps a row and finds the picker
+still open with its search kept; `scripts/lab/panels/settings.mjs` on `settings-first-run` opens
+Sensors & Permissions from the index and comes back. Their anchors: the timer's `timer-start`,
+`timer-pause`, `timer-switch`, `timer-stop`, `timer-retry`, `timer-readout`, the sheet
+`timer-sheet`, the picker's `timer-search`, `timer-title`, `timer-failure`, `timer-cancel` and a row
+`timer-pick:<intent id>` (`timer-pick:unlabelled`); Settings' `settings-title`, `settings-back`,
+a row `settings-row:<page>`, `settings-lock`, `settings-make-home`, `settings-save`,
+`settings-problem`; a sensor's card `sensor:<key>`, its switch `sensor-switch:<key>` and its button
+`sensor-action:<key>`.
+
 Opened on a phone (a touch screen under 1,000 px), the lab fills the screen: no toolbar or bezel
 until its Lab button is pressed, and the screen follows the viewport's width (the cover under 600 px,
 the inner one from there), so folding the phone flips it. `?fill` forces this, `?framed` turns it off.
@@ -210,5 +244,5 @@ case (`"game"`, `"social"`, `"productivity"`, `"maps"`, `"audio"`, `"video"`, `"
 `"accessibility"`), as Android's `ApplicationInfo.category` gives it on the phone. A layout with
 no `drawer.tabs` draws the default tabs from it and from the package names (`Categories.kt`):
 `drawer-categories` is the demo's apps, four of them with a category, over the demo's layout
-without its tabs. Home settings on that state lists the same tabs
-(`{"base":"drawer-categories","where":{"open":"HOME_SETTINGS"}}`).
+without its tabs. Settings' Drawer categories page on that state lists the same tabs
+(`{"base":"drawer-categories","where":{"open":"SETTINGS","target":"drawer"}}`).

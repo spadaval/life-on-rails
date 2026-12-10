@@ -11,6 +11,10 @@ import com.spadaval.lor.t3.PendingRequest
 import com.spadaval.lor.t3.Question
 import com.spadaval.lor.t3.T3Thread
 import com.spadaval.lor.t3.ThreadMessage
+import com.spadaval.lor.ui.TimerActions
+import com.spadaval.lor.ui.TimerChoicesRead
+import com.spadaval.lor.ui.TimerRun
+import com.spadaval.lor.ui.TimerUi
 import kotlin.time.Instant
 
 /*
@@ -84,15 +88,45 @@ data class LorUi(
     /** The phone's clock and zone: for what LoR's replies carry no time for. */
     val now: Instant = Instant.fromEpochSeconds(0),
     val zone: String = "UTC",
+    /** The timer's readout moves on each second; off in the lab, whose clock stands still. */
+    val ticks: Boolean = true,
 ) {
     /** Whether [id] is done, given whether the reply had it done. */
     fun done(id: String, wasDone: Boolean): Boolean = done[id] ?: wasDone
+
+    /**
+     * The timer as its card draws it, from `/device/home` (lor-q5rj). Before any reply, it says
+     * where LoR stands once a read has ended, so the card never waits on a read that failed.
+     */
+    fun timer(): TimerUi = TimerUi(
+        run = home?.let { h ->
+            val r = h.day.running ?: return@let null
+            // A reply that says paused without when: the card's clock stands at the reply's own time.
+            TimerRun(r.title, r.start.toEpochMilliseconds(), if (r.paused) (r.pausedAt ?: h.now).toEpochMilliseconds() else null)
+        },
+        read = home != null,
+        down = state?.takeIf { home == null && it != ServiceState.Ready }?.let(Gates::lorLine),
+        busy = TIMER in busy,
+        failure = failures[TIMER],
+        nowMs = now.toEpochMilliseconds(),
+        zone = home?.zone ?: zone,
+        ticks = ticks,
+    )
 
     companion object {
         /** The timer's key in [busy] and [failures]. */
         const val TIMER = "timer"
     }
 }
+
+/** The timer's taps as the panels' ([PanelActions.timer], [PanelActions.timerChoices], [PanelActions.retry]). */
+fun PanelActions.timerActions(): TimerActions = TimerActions(
+    start = { id, title, done -> timer("start", id, title.ifBlank { null }, done) },
+    pause = { pause -> timer(if (pause) "pause" else "resume", null, null) {} },
+    stop = { timer("stop", null, null) {} },
+    retry = retry,
+    choices = timerChoices,
+)
 
 /** Replies typed in the thread column, by thread: the drafts, the sends under way, and why one failed. */
 data class RepliesUi(
@@ -118,9 +152,6 @@ enum class Tap { ICON, CARD }
 /** A write to a task (`TaskAction`). */
 enum class TaskWrite { DONE, REOPEN, SEEN, QUEUE, UNQUEUE }
 
-/** An intent the timer's Start menu offers (`DeviceState.Intent`). */
-data class StartIntent(val id: String, val title: String)
-
 /** A read under way is null; a finished one has its [value] or why it failed ([error]). */
 data class Loaded<T>(val value: T? = null, val error: String? = null)
 
@@ -135,10 +166,13 @@ data class ThreadRead(val threadId: String, val messages: List<ThreadMessage>?, 
 class PanelActions(
     /** Reads LoR now instead of at the next minute, and has T3 connect again now instead of at its next try. */
     val retry: () -> Unit = {},
-    /** `POST /device/timer`: start (with an intent id, or null for Untitled), pause, resume, stop. */
-    val timer: (action: String, intentId: String?) -> Unit = { _, _ -> },
-    /** The intents timed most recently, read when the Start menu opens. */
-    val recentIntents: @Composable () -> Loaded<List<StartIntent>>? = { null },
+    /**
+     * `POST /device/timer`: start (with an intent id, or null for Unlabelled, and a typed title),
+     * pause, resume, stop. [done] gets null when LoR took it, else why not.
+     */
+    val timer: (action: String, intentId: String?, title: String?, done: (String?) -> Unit) -> Unit = { _, _, _, done -> done(null) },
+    /** The intents a timer can start under, read while the timer's picker is open. */
+    val timerChoices: @Composable () -> TimerChoicesRead? = { null },
     /** A write to a task, with what the Undo bar says and the write Undo sends; [thread] is a run's T3 thread. */
     val task: (id: String, title: String, action: TaskWrite, say: String?, undo: TaskWrite?, thread: String?) -> Unit = { _, _, _, _, _, _ -> },
     /** Opens LoR's dashboard at a path. */

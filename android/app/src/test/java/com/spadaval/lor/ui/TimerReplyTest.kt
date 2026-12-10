@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 
-/** `/device/state` as the Timer tab reads it: JSON's nulls and blanks are none, as the tab drew them before. */
+/** `/device/state` as the timer tile reads it: JSON's nulls and blanks are none. */
 class TimerReplyTest {
     @Test
     fun anIdleTimerListsItsIntents() {

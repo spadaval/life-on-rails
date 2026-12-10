@@ -18,7 +18,7 @@ import com.spadaval.lor.ui.Type
 
 /*
  * The drawer's tabs as the screens draw them: their kinds, their icons and the glyphs for those.
- * The app's tab bar and Home settings draw from here, and so does the lab.
+ * The drawer's tab bar and Settings draw from here, and so does the lab.
  */
 
 /** What a drawer tab shows: quick dial, a list of apps, or All (A–Z). */

@@ -49,17 +49,17 @@ import com.spadaval.lor.ui.panel
 /*
  * The Home overview (lor-znz1): what a long press on empty Home opens. The page stands smaller on
  * a dimmed wallpaper (HomeScreen.kt draws that), and a bar at the bottom holds what the hold menu
- * held that opens something: Widgets, Wallpaper, Home settings. It replaces the three-row popup
+ * held that opens something: Widgets, Wallpaper, Settings. It replaces the three-row popup
  * (`HomeMenu`), which pointed at the finger wherever it landed and held the Lock switch; the lock
- * is a setting, and is in Home settings now.
+ * is a setting, and is in Settings now.
  *
  * After Launcher3's overview as Lawnchair carries it (Apache-2.0, ideas only): the workspace
- * shrinks and `OptionsPopupView` offers Widgets, Wallpaper and Home settings. A swipe still turns
+ * shrinks and `OptionsPopupView` offers Widgets, Wallpaper and Settings. A swipe still turns
  * between Home pages, so a widget can be added to any of them.
  */
 
 /** The overview's entries, in the bar's order. */
-enum class OverviewAction(val label: String) { WIDGETS("Widgets"), WALLPAPER("Wallpaper"), SETTINGS("Home settings") }
+enum class OverviewAction(val label: String) { WIDGETS("Widgets"), WALLPAPER("Wallpaper"), SETTINGS("Settings") }
 
 /**
  * Over the zoomed-out page: a press anywhere on it closes the overview, and the action bar stands

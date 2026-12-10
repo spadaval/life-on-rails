@@ -3,14 +3,12 @@ package com.spadaval.lor.lor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,15 +30,11 @@ import com.spadaval.lor.agent.QueueCard
 import com.spadaval.lor.agent.ServiceState
 import com.spadaval.lor.agent.Tap
 import com.spadaval.lor.agent.TaskWrite
-import com.spadaval.lor.lab.labAnchor
 import com.spadaval.lor.ui.Bad
 import com.spadaval.lor.ui.BodyText
 import com.spadaval.lor.ui.Dim
-import com.spadaval.lor.ui.Failed
 import com.spadaval.lor.ui.Frame
 import com.spadaval.lor.ui.LocalClock
-import com.spadaval.lor.ui.ManualTimerControls
-import com.spadaval.lor.ui.MenuItem
 import com.spadaval.lor.ui.Mute
 import com.spadaval.lor.ui.Or
 import com.spadaval.lor.ui.Pill
@@ -49,6 +43,9 @@ import com.spadaval.lor.ui.Round
 import com.spadaval.lor.ui.SectionCard
 import com.spadaval.lor.ui.SectionHeader
 import com.spadaval.lor.ui.SmallText
+import com.spadaval.lor.ui.TimerInPage
+import com.spadaval.lor.agent.timerActions
+import androidx.compose.runtime.remember
 import com.spadaval.lor.ui.Txt
 import com.spadaval.lor.ui.Type
 import com.spadaval.lor.ui.Unreachable
@@ -72,7 +69,7 @@ internal fun TodayCard(lor: LorUi, on: PanelActions, home: LorHome, wide: Boolea
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     DayArc(home)
-                    Timer(lor, on, home)
+                    Timer(lor, on)
                 }
                 Column(Modifier.weight(1f)) {
                     Next(home, top = 0.dp)
@@ -83,7 +80,7 @@ internal fun TodayCard(lor: LorUi, on: PanelActions, home: LorHome, wide: Boolea
             DayArc(home)
             Next(home)
             Events(home)
-            Timer(lor, on, home)
+            Timer(lor, on)
         }
     }
 }
@@ -104,7 +101,7 @@ fun Today(lor: LorUi, on: PanelActions) {
     DayArc(home)
     Next(home)
     Events(home)
-    Timer(lor, on, home)
+    Timer(lor, on)
     if (down != null) Unreachable("${Gates.banner(home.now, lor.now)}. ${Gates.lorLine(down)}", lor.retrying, on.retry)
 }
 
@@ -135,63 +132,21 @@ private fun Events(home: LorHome) {
 }
 
 /**
- * The timer, as the web's timer card (lor-rz50): what is running and since when, on its own plate,
- * with Pause (Resume while paused) and Stop; with none, Start, whose menu offers "Untitled" (no
- * intent) and the intents timed most recently, read each time it opens. Each sends
- * `POST /device/timer` and shows what its reply says is running; no Undo, as on the web. Disabled
- * while a call is under way; a failure says why under them.
+ * The timer on My Day and in Home's `today` block (lor-q5rj): the compact card on its own plate,
+ * Start and Switch opening the picker over the page. Each tap sends `POST /device/timer` and the
+ * card shows what the reply says is running; no Undo, as on the web.
  */
 @Composable
-private fun Timer(lor: LorUi, on: PanelActions, home: LorHome) {
-    val running = home.day.running
-    val busy = LorUi.TIMER in lor.busy
-    Column(
+private fun Timer(lor: LorUi, on: PanelActions) {
+    TimerInPage(
+        lor.timer(), remember(on) { on.timerActions() },
         Modifier
             .padding(start = 10.dp, end = 10.dp, top = 12.dp)
             .fillMaxWidth()
-            .background(Raised, Round.small)
-            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
-    ) {
-        Text(
-            when {
-                running == null -> "No timer running"
-                running.paused -> "Paused · ${running.title}"
-                else -> "${running.title} · since ${LocalClock.time(running.start, home.zone)}"
-            },
-            style = BodyText.copy(color = if (running == null || running.paused) Mute else Txt),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        ManualTimerControls(running?.paused, busy,
-            pause = { on.timer(if (it) "pause" else "resume", null) },
-            stop = { on.timer("stop", null) },
-        ) { dismiss ->
-            StartMenu(on) { intentId ->
-                dismiss()
-                if (intentId != null) on.timer("start", intentId.ifEmpty { null })
-            }
-        }
-        lor.failures[LorUi.TIMER]?.let { Failed(it, Modifier.padding(top = 4.dp, bottom = 4.dp)) }
-    }
-}
-
-/**
- * The Start menu: "Untitled" at once, then "Reading…" until the recent intents come, or why they
- * couldn't be read. [chosen] gets the intent's id, "" for Untitled, or null when the menu closes
- * with nothing chosen.
- */
-@Composable
-private fun StartMenu(on: PanelActions, chosen: (String?) -> Unit) {
-    val recent = on.recentIntents()
-    DropdownMenu(true, { chosen(null) }, containerColor = Raised, shape = Round.medium) {
-        Box(Modifier.labAnchor("timer-untitled")) { MenuItem("Untitled") { chosen("") } }
-        val intents = recent?.value
-        when {
-            recent == null -> Text("Reading…", style = SmallText, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
-            intents == null -> Text(recent.error.orEmpty(), style = SmallText, modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 10.dp))
-            else -> intents.forEach { i -> MenuItem(i.title) { chosen(i.id) } }
-        }
-    }
+            .background(Raised, Round.medium)
+            .padding(12.dp),
+        compact = true,
+    )
 }
 
 /** The waking day as an arc, filled up to now. Drawn once per read of LoR; nothing animates. */

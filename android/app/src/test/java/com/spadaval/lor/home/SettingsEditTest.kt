@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** What Home settings' edits write (lor-znz1): the lock's switch, and a tab edit over the default categories. */
+/** What Settings' edits write (lor-znz1): the lock's switch, and a tab edit over the default categories. */
 class SettingsEditTest {
     private fun app(pkg: String, category: AppCategory? = null) = HomeApp(pkg.substringAfterLast('.'), pkg, "$pkg.Main", false, "$pkg/$pkg.Main#0", "0", 0L, category)
 

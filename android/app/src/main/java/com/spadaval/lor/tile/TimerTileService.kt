@@ -4,11 +4,9 @@ import android.app.PendingIntent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.spadaval.lor.MainActivity
 import com.spadaval.lor.data.Prefs
 import com.spadaval.lor.net.LorClient
 import com.spadaval.lor.net.timerReply
-import com.spadaval.lor.ui.AppTabs
 import com.spadaval.lor.ui.TimerReply
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A quick-settings tile: shows the current timer and opens its controls. */
+/** A quick-settings tile: shows the current timer and opens its sheet ([TimerSheetActivity]) over whatever is on screen. */
 class TimerTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -32,7 +30,7 @@ class TimerTileService : TileService() {
     }
 
     override fun onClick() {
-        val intent = MainActivity.tabIntent(this, AppTabs.TIMER)
+        val intent = TimerSheetActivity.intent(this)
         unlockAndRun {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -58,7 +56,7 @@ class TimerTileService : TileService() {
             }
             running != null -> {
                 tile.state = Tile.STATE_ACTIVE
-                tile.subtitle = (running.intent ?: running.title ?: "Running") +
+                tile.subtitle = running.name +
                     if (running.pausedAtMs != null) " (paused)" else ""
             }
             else -> {

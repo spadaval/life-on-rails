@@ -43,6 +43,18 @@ class ServerSettings(
         return URL(server.toString().trimEnd('/') + path)
     }
 
+    /**
+     * Why these can't be saved as typed, in the words [deviceUrl] and [backupUrl] refuse them with;
+     * null when they can. The LAN backup is checked once either of its fields is filled.
+     */
+    fun problem(): String? = try {
+        deviceUrl("")
+        if (whatsappBackupUrl.isNotBlank() || whatsappBackupToken.isNotBlank()) backupUrl()
+        null
+    } catch (e: IllegalArgumentException) {
+        e.message ?: "Enter an HTTP or HTTPS server address"
+    }
+
     fun backupUrl(): URL {
         require(whatsappBackupUrl.isNotBlank()) { "WhatsApp backup LAN address is not configured" }
         val backup = origin(whatsappBackupUrl)

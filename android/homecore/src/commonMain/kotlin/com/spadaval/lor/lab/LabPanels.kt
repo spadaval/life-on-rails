@@ -23,7 +23,6 @@ import com.spadaval.lor.agent.PanelActions
 import com.spadaval.lor.agent.PanelUi
 import com.spadaval.lor.agent.RepliesUi
 import com.spadaval.lor.agent.ServiceState
-import com.spadaval.lor.agent.StartIntent
 import com.spadaval.lor.agent.T3Link
 import com.spadaval.lor.agent.T3Ui
 import com.spadaval.lor.agent.TaskWrite
@@ -49,6 +48,11 @@ import com.spadaval.lor.ui.Edge
 import com.spadaval.lor.ui.LorTheme
 import com.spadaval.lor.ui.Or
 import com.spadaval.lor.ui.PanelFace
+import com.spadaval.lor.ui.TimerChoices
+import com.spadaval.lor.ui.TimerChoicesRead
+import com.spadaval.lor.ui.TimerRun
+import com.spadaval.lor.ui.TimerUi
+import com.spadaval.lor.ui.Timers
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -114,6 +118,7 @@ object LabPanels {
         "needs-you" to LorBlockKind.NEEDS_YOU,
         "running" to LorBlockKind.RUNNING,
         "t3-queue" to LorBlockKind.T3_QUEUE,
+        "timer" to LorBlockKind.TIMER,
     )
 
     /** Which panel [f] points at, or null for none of these. */
@@ -154,6 +159,7 @@ object LabPanels {
                 people = kept(f.lor.people, LorReplies::people),
                 now = now,
                 zone = f.clock.zone,
+                ticks = false,
             ),
             t3 = t3(f.t3),
             chosen = f.where.target.takeIf { f.where.open == Opened.THREAD },
@@ -174,7 +180,7 @@ object LabPanels {
         at = read.readAt?.let(Instant::parse),
     )
 
-    private fun link(status: T3Status) = when (status) {
+    internal fun link(status: T3Status) = when (status) {
         T3Status.NOT_PAIRED -> T3Link.NOT_PAIRED
         T3Status.STOPPED, T3Status.CONNECTING -> T3Link.CONNECTING
         T3Status.LIVE -> T3Link.LIVE
@@ -212,8 +218,31 @@ object LabPanels {
         ThreadMessage("$threadId-$i", m.fromUser, m.text, m.at, m.streaming)
     }
 
-    /** The Start menu's recent intents: the demo set's. */
-    private val intents = listOf(StartIntent("i-spec", "Offline maps spec"), StartIntent("i-review", "Design review"), StartIntent("i-portuguese", "Portuguese"))
+    /** The picker's intents: the fixture's timer part, as `/device/state` lists them. */
+    fun choices(t: Timer) = TimerChoices(
+        recent = t.recent.map { com.spadaval.lor.ui.TimerIntent(it.id, it.title, it.type) },
+        all = t.intents.map { com.spadaval.lor.ui.TimerIntent(it.id, it.title, it.type) },
+    )
+
+    /** The tile's sheet reads `/device/state`, which is the fixture's timer part. */
+    fun timerUi(f: Fixture): TimerUi {
+        val t = f.timer
+        val now = Instant.parse(f.clock.now).toEpochMilliseconds()
+        val start = t.start?.let { Instant.parse(it).toEpochMilliseconds() } ?: now
+        val name = t.intent ?: t.title ?: Timers.UNLABELLED
+        return TimerUi(
+            run = when (t.state) {
+                TimerState.RUNNING -> TimerRun(name, start)
+                TimerState.PAUSED -> TimerRun(name, start, t.pausedAt?.let { Instant.parse(it).toEpochMilliseconds() } ?: now)
+                TimerState.IDLE, TimerState.UNREACHABLE -> null
+            },
+            read = t.state != TimerState.UNREACHABLE,
+            down = t.error.takeIf { t.state == TimerState.UNREACHABLE },
+            nowMs = now,
+            zone = f.clock.zone,
+            ticks = false,
+        )
+    }
 
     /** The sheet's answers in the lab: every send works at once. */
     val sheetActions = SheetActions(send = { _, _, _, _, done -> done(null) }, save = { _, _, done -> done(null) })
@@ -226,19 +255,20 @@ object LabPanels {
         fun lor(change: (LorUi) -> LorUi) = set(get().let { it.copy(lor = change(it.lor)) })
         fun home(change: (LorHome) -> LorHome) = lor { l -> l.copy(home = l.home?.let(change)) }
         return PanelActions(
-            timer = { action, intentId ->
+            timer = { action, intentId, title, done ->
                 home { h ->
                     val running = h.day.running
                     val next = when (action) {
-                        "start" -> LorHome.Running(intents.firstOrNull { it.id == intentId }?.title ?: "Untitled", h.now, paused = false)
-                        "pause" -> running?.copy(paused = true)
-                        "resume" -> running?.copy(paused = false)
+                        "start" -> LorHome.Running(f.timer.intents.firstOrNull { it.id == intentId }?.title ?: title ?: Timers.UNLABELLED, h.now, paused = false)
+                        "pause" -> running?.copy(paused = true, pausedAt = h.now)
+                        "resume" -> running?.copy(paused = false, pausedAt = null)
                         else -> null
                     }
                     h.copy(day = h.day.copy(running = next))
                 }
+                done(null)
             },
-            recentIntents = { Loaded(intents) },
+            timerChoices = { TimerChoicesRead(choices(f.timer)) },
             task = { id, _, action, _, _, _ ->
                 when (action) {
                     TaskWrite.DONE -> {

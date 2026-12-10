@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * App icons, drawn to bitmaps off the main thread and kept in memory for the process (lor-ozj2):
- * one [Icons] in [HomeStore], used by home and Home settings alike, so a recreated activity, a
+ * one [Icons] in [HomeStore], used by home and Settings alike, so a recreated activity, a
  * fold or a font change draws nothing again.
  *
  * After Kvaesitso (GPL-3.0, ideas only): `LauncherApp.loadIcon` reads the icon on
@@ -118,7 +118,7 @@ class Icons(private val context: Context) {
     }
 
     companion object {
-        /** Room for every app at three sizes (home's on each screen, Home settings'), at about 85 KB an icon. */
+        /** Room for every app at three sizes (home's on each screen, Settings'), at about 85 KB an icon. */
         private const val MAX_BYTES = 48 * 1024 * 1024
     }
 }
@@ -190,7 +190,7 @@ data class IconStyle(val pack: String?, val packVersion: Int, val themed: Boolea
 val LocalIcons = staticCompositionLocalOf<Icons> { error("no Icons") }
 val LocalIconStyle = staticCompositionLocalOf { IconStyle(null, 0, false, HomeLook.IconShape.SYSTEM) }
 val LocalPackIndex = staticCompositionLocalOf<PackIndex?> { null }
-/** The size icons are drawn at, before scaling to where they show: home's largest, Home settings' rows. */
+/** The size icons are drawn at, before scaling to where they show: home's largest, Settings' rows. */
 val LocalIconDrawSize = staticCompositionLocalOf { HomeLook.ICON_SIZES.last.dp }
 
 @Composable

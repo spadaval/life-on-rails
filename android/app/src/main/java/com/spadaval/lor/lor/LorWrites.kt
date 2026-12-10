@@ -124,8 +124,9 @@ class LorWrites(
     /**
      * Sends the timer's [action] (`start` with [intentId], null for none; `pause`, `resume`, `stop`)
      * unless one is under way, and shows what the reply says is running. No Undo, as on the web.
+     * [done] hears null once LoR took it, else why not, so the picker keeps what was typed.
      */
-    fun timer(action: String, intentId: String? = null, title: String? = null) {
+    fun timer(action: String, intentId: String? = null, title: String? = null, done: (String?) -> Unit = {}) {
         if (TIMER in busy) return
         busy = busy + TIMER
         failures = failures - TIMER
@@ -134,11 +135,14 @@ class LorWrites(
                 val reply = sendTimer(action, intentId, title)
                 timer = HeldTimer(reply, reads.begun)
                 log("timer $action: ok")
+                done(null)
                 reads.refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failures = failures + (TIMER to describe(e))
+                val why = describe(e)
+                // A start's failure is the picker's to show, beside what was typed; the card shows the rest.
+                if (action == "start") done(why) else failures = failures + (TIMER to why)
                 log("timer $action: ${e.javaClass.simpleName}")
             } finally {
                 busy = busy - TIMER
@@ -205,7 +209,7 @@ class LorWrites(
 
     /** What the timer's last write left running (null for nothing), and how many reads had begun when it ended. */
     data class HeldTimer(val reply: TimerReply, val endedAt: Long) {
-        val running get() = reply.running?.let { DeviceHome.Running(it.name, kotlin.time.Instant.fromEpochMilliseconds(it.startMs), it.pausedAtMs != null) }
+        val running get() = reply.running?.let { DeviceHome.Running(it.name, kotlin.time.Instant.fromEpochMilliseconds(it.startMs), it.pausedAtMs != null, it.pausedAtMs?.let(kotlin.time.Instant::fromEpochMilliseconds)) }
         fun over(goodRead: Long?): Boolean = goodRead == null || goodRead <= endedAt
     }
 

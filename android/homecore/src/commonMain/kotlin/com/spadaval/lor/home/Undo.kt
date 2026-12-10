@@ -75,7 +75,7 @@ fun UndoBar(state: UndoBarState, onUndo: () -> Unit, modifier: Modifier = Modifi
             .fillMaxWidth()
             .labAnchor("undo-bar")
             .heightIn(min = 48.dp)
-            // Opaque, unlike StateFill: it sits over icons on home and over text in Home settings. It
+            // Opaque, unlike StateFill: it sits over icons on home and over text in Settings. It
             // floats, so it is Raised over a shadow, with no edge.
             .shadow(8.dp, Round.medium, ambientColor = Color.Black, spotColor = Color.Black)
             .background(Raised, Round.medium)

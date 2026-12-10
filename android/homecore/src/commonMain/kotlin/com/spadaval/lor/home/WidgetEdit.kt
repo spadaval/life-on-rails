@@ -52,6 +52,30 @@ fun LayoutFile.setWidgetHeight(id: Int, height: Int): LayoutFile {
     return withCurrent(layout.withPanel(stack.copy(blocks = stack.blocks.mapIndexed { i, b -> if (i == index) w.copy(height = height) else b })))
 }
 
+/** Why [addTimer] refuses a page that has one: a stack holds the Timer widget once. */
+const val TIMER_THERE = "this page already has the Timer"
+
+/**
+ * Adds the Timer widget (lor-q5rj) to the stack at [at], where a picked widget goes: before its
+ * `apps` block, else last. It is LoR's own block, so nothing is bound and no id is taken.
+ */
+fun LayoutFile.addTimer(at: Cell): LayoutFile {
+    val layout = current
+    val stack = layout.panelAt(at) as? Panel.Stack ?: throw LayoutError(HOME_CHANGED)
+    if (!stack.takes(StackBlock.Timer.type)) throw LayoutError(TIMER_THERE)
+    val index = stack.blocks.indexOfFirst { it is StackBlock.Apps }.takeIf { it >= 0 } ?: stack.blocks.size
+    return withCurrent(layout.withPanel(stack.copy(blocks = stack.blocks.toMutableList().apply { add(index, StackBlock.Timer) })))
+}
+
+/** Takes the Timer widget off the stack at [at]. A stack's only block stays, as [removeWidget]'s. */
+fun LayoutFile.removeTimer(at: Cell): LayoutFile {
+    val layout = current
+    val stack = layout.panelAt(at) as? Panel.Stack ?: throw LayoutError(HOME_CHANGED)
+    if (StackBlock.Timer !in stack.blocks) throw LayoutError("the Timer isn't on this page")
+    if (stack.blocks.size == 1) throw LayoutError(LAST_BLOCK)
+    return withCurrent(layout.withPanel(stack.copy(blocks = stack.blocks - StackBlock.Timer)))
+}
+
 /** The active layout, the stack holding the widget [id], and its index there. */
 private fun LayoutFile.widget(id: Int): Triple<Layout, Panel.Stack, Int> {
     val layout = current

@@ -47,7 +47,7 @@ internal fun SetupCard(modifier: Modifier = Modifier) {
     var checked by remember { mutableStateOf(false) }
     val address = prefs.serverUrl
     // The role and LoR are read again on each resume: the role may have changed in Settings, the
-    // address in the LoR app's Settings tab (Change address).
+    // address in the LoR app's Settings (LoR server).
     LifecycleResumeEffect(Unit) {
         home = isHome(context)
         checks++
@@ -90,7 +90,7 @@ internal fun SetupCard(modifier: Modifier = Modifier) {
             },
             makeHome = ask,
             checkAgain = { checks++ },
-            openSettings = { MainActivity.open(context, MainActivity.SETTINGS) },
+            openSettings = { MainActivity.open(context) },
         ),
         modifier,
     )

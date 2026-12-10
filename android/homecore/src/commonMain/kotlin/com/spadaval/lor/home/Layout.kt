@@ -31,7 +31,7 @@ import kotlin.time.Instant
  *         { "at": [0, 0], "type": "t3" },                 // "wide": "full" or "half"; absent, the type's
  *         { "at": [1, 0], "type": "stack", "blocks": [     // default (stack half, t3 full, drawer half, lor full)
  *             { "type": "clock" },
- *             { "type": "today" },                         // also "needs-you", "running", "t3-queue"
+ *             { "type": "today" },                         // also "needs-you", "running", "t3-queue", "timer"
  *             { "type": "widget", "id": 42, "provider": "com.example/.Clock", "height": 160 },
  *             { "type": "apps", "items": ["com.whatsapp", { "folder": "Dev", "apps": ["com.github.android"] }] }] },
  *         { "at": [2, 0], "type": "lor" },
@@ -684,9 +684,17 @@ sealed interface StackBlock {
         override val type = "t3-queue"
     }
 
+    /**
+     * The Timer widget (lor-q5rj): LoR's timer with its controls, drawn by the launcher itself and
+     * not by Android's widget host, so it has no id, provider or height. One a stack.
+     */
+    data object Timer : StackBlock {
+        override val type = "timer"
+    }
+
     companion object {
-        /** LoR's blocks (lor-lz97), none with a field of its own. */
-        val LOR = listOf("today", "needs-you", "running", "t3-queue")
+        /** LoR's blocks (lor-lz97, and `timer` since lor-q5rj), none with a field of its own. */
+        val LOR = listOf("today", "needs-you", "running", "t3-queue", "timer")
         val TYPES = listOf("clock", "apps", Widget.TYPE) + LOR
 
         /** A new block of [type], for a type that takes no field (an `apps` block empty); null for any other, as `widget`. */
@@ -697,6 +705,7 @@ sealed interface StackBlock {
             "needs-you" -> NeedsYou
             "running" -> Running
             "t3-queue" -> T3Queue
+            "timer" -> Timer
             else -> null
         }
     }
@@ -765,7 +774,7 @@ data class AppRef(val packageName: String, val className: String? = null, val wo
 class LayoutError(message: String) : Exception(message)
 
 /** Why [LayoutStore.edit] refuses an edit to home while the file is locked (decision lor-73li). */
-const val LOCKED = "home is locked; unlock it in Home settings"
+const val LOCKED = "home is locked; unlock it in Settings"
 
 /**
  * The drawer's part of the file: its [tabs] in order (lor-iyc3), quick dial first and All last,

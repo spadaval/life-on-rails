@@ -50,7 +50,8 @@ data class LorHome(
         val events: List<Event>,
     )
 
-    data class Running(val title: String, val start: Instant, val paused: Boolean)
+    /** The timer going now: [pausedAt] is when it was paused, null while it runs or when the reply doesn't say. */
+    data class Running(val title: String, val start: Instant, val paused: Boolean, val pausedAt: Instant? = null)
     data class Event(val title: String, val start: Instant, val end: Instant)
 }
 
@@ -107,7 +108,7 @@ object LorReplies {
                 wakeStart = day.time("wake_start"),
                 wakeEnd = day.time("wake_end"),
                 remainingFraction = day.getValue("remaining_fraction").jsonPrimitive.double,
-                running = day.objOrNull("running")?.let { LorHome.Running(it.string("title"), it.time("start"), it.getValue("paused").jsonPrimitive.boolean) },
+                running = day.objOrNull("running")?.let { LorHome.Running(it.string("title"), it.time("start"), it.getValue("paused").jsonPrimitive.boolean, it.str("paused_at")?.let(Instant::parse)) },
                 events = day.array("events").map { it.jsonObject.let { e -> LorHome.Event(e.string("title"), e.time("start"), e.time("end")) } },
             ),
             agentQueue = (o["agent_queue"] as? JsonArray).orEmpty().map {

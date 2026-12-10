@@ -33,7 +33,7 @@ class Version(val name: String, val about: String, val draw: @Composable (LabSce
 object Lab {
     val versions: List<Version> get() = listOf(current, gestures)
 
-    private val current = Version("current", "The app as it is: home, and its tabs, Home settings, the agent page, the LoR panel and quick send where the state points") { if (!AppScreen(it) && !(it.fixture.where.open == Opened.QUICK_SEND && PanelScreen(it))) LabHome(it) }
+    private val current = Version("current", "The app as it is: home, and Settings, the timer's sheet, the agent page, the LoR panel and quick send where the state points") { if (!AppScreen(it) && !(it.fixture.where.open == Opened.QUICK_SEND && PanelScreen(it))) LabHome(it) }
     private val gestures = Version("gestures", "Not a launcher: the surface scripts/lab/run.mjs is proven on (a pager, a list, a tile with a menu, two panes)") { GestureSurface(it) }
 
     val states: List<Fixture> get() = Fixtures.all

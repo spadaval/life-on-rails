@@ -376,7 +376,7 @@ The dashboard's four sizes, in sp. Everything read is **15sp** (`BodyText`, `Typ
 Whatever takes a press is at least **48dp** each way (`TouchTarget`), even when what is drawn is smaller: a small button or chip sits in a 48dp box that takes the press, a row is at least 48dp tall, the drawer's bar is 48dp tall and its tabs 48dp wide whenever they all fit beside search.
 
 ### Width
-The LoR app's screens keep to one column no wider than **600dp**, centred (`AppColumn`), with the tab row over it. On the Fold's inner screen a field or a row never runs the width of the screen.
+The LoR app's screens keep to one column no wider than **600dp**, centred (`AppColumn`), under a title bar with Back (the app is Settings: an index, then one page a row). On the Fold's inner screen a field or a row never runs the width of the screen.
 
 ## Paper (the wall display)
 

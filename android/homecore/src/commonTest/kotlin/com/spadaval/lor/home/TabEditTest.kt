@@ -5,7 +5,7 @@ import com.spadaval.lor.testing.assertNull
 import com.spadaval.lor.testing.fail
 import kotlin.test.Test
 
-/** The drawer tabs' hand edits (lor-iyc3): Move to tab… and Home settings' Drawer tabs. */
+/** The drawer tabs' hand edits (lor-iyc3): Move to tab… and Settings' Drawer tabs. */
 class TabEditTest {
     private val base = LayoutFile("a", listOf(Layout.grid("a", emptyList())))
         .newTab("Work", TabIcon.BRIEF).newTab("Watch", TabIcon.PLAY)

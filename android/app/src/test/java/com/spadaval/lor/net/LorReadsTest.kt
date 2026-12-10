@@ -174,4 +174,33 @@ class LorReadsTest {
         holder.cancel()
         assertFalse(log.isEmpty())
     }
+
+    /**
+     * Save in Settings (lor-q5rj): what is kept was read from the old address, so it stops being
+     * current and `/device/home` is read at once, with nobody holding the reader; the lists are
+     * read as soon as a panel asks, though they were read seconds ago.
+     */
+    @Test
+    fun aChangeOfSettingsReadsAgainAtOnce() = runTest {
+        val log = mutableListOf<String>()
+        val r = reader(log)
+        val panel = launch { r.hold(lists = true) }
+        runCurrent()
+        panel.cancel()
+        runCurrent()
+        assertEquals(listOf("0 read /device/home", "0 read /device/tasks", "0 read /device/people"), log)
+        advanceTimeBy(5_000)
+        log.clear()
+
+        r.settingsChanged()
+        assertFalse(r.current)
+        runCurrent()
+        assertEquals(listOf("5 read /device/home"), log)
+        assertTrue(r.current)
+
+        val again = launch { r.hold(lists = true) }
+        runCurrent()
+        assertEquals(listOf("5 read /device/home", "5 read /device/tasks", "5 read /device/people"), log)
+        again.cancel()
+    }
 }

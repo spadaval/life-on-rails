@@ -85,6 +85,20 @@ object Parts {
         }
     }
 
+    /** The demo's layout with the Timer widget on Home's first page, where Today was (lor-q5rj). */
+    val timerLayout: JsonObject get() {
+        val layouts = demoLayout.getValue("layouts").jsonArray.map { l ->
+            val layout = l.jsonObject
+            layout.with("panels", JsonArray(layout.getValue("panels").jsonArray.map { p ->
+                val panel = p.jsonObject
+                val blocks = (panel["blocks"] as? JsonArray) ?: return@map panel
+                val at = blocks.indexOfFirst { it.jsonObject["type"] == JsonPrimitive("today") }
+                if (at < 0) panel else panel.with("blocks", JsonArray(blocks.take(at) + obj("""{ "type": "timer" }""") + blocks.drop(at + 1)))
+            }))
+        }
+        return demoLayout.with("layouts", JsonArray(layouts))
+    }
+
     /** The demo's layout with no drawer tabs of its own, so the drawer sorts itself. */
     val bareDrawerLayout: JsonObject get() = JsonObject(demoLayout - "drawer")
 
@@ -135,7 +149,7 @@ object Parts {
         """,
     )
 
-    /** `hidden` naming the demo apps [labels], then a package that isn't installed, which Home settings lists by its name. */
+    /** `hidden` naming the demo apps [labels], then a package that isn't installed, which Settings lists by its name. */
     fun hidden(vararg labels: String): JsonArray = JsonArray(labels.map { JsonPrimitive(ref(it)) } + JsonPrimitive("com.example.oldreader"))
 
     /** A file home can't read (`version` 3), so home shows its banner over the last good layout. */
@@ -214,6 +228,18 @@ object Parts {
         server = "http://10.0.2.2:16021",
         projects = mapOf("p-lor" to "life-on-rails", "p-field" to "field-guide", "p-assistant" to "assistant"),
     )
+
+    /** The demo's `/device/home` with a timer going since 14:12 under [title]; with [pausedAt], paused then. */
+    fun homeRunning(title: String = "Offline maps spec", pausedAt: String? = null): JsonObject {
+        val home = obj(DemoDay.home)
+        val running = buildJsonObject {
+            put("title", title)
+            put("start", "2026-11-17T19:12:00.000Z")
+            put("paused", pausedAt != null)
+            if (pausedAt != null) put("paused_at", pausedAt)
+        }
+        return home.with("day", home.getValue("day").jsonObject.with("running", running))
+    }
 
     /** The demo's `/device/home` with [n] flagged tasks in Needs you, long notes included. */
     fun homeWithFlags(n: Int): JsonObject {
@@ -329,6 +355,35 @@ object Parts {
         permissions = mapOf("home" to true, "usage" to true, "notifications" to true, "contacts" to true),
     )
 
+    /** A fresh install: every sensor at its default switch, and Android has granted nothing yet. Launches needs no grant. */
+    val freshPhone = Phone(
+        sensors = Phone.SENSORS.map { key ->
+            val on = com.spadaval.lor.data.Sensor.entries.first { it.key == key }.defaultOn
+            when (key) {
+                "apps" -> SensorRow(key, on, allowed = false, status = "Needs Usage access: find Life on Rails in the list and switch it on.", action = "Open Usage access")
+                "calls" -> SensorRow(key, on, allowed = false, status = "Needs permission to read the call log.", action = "Allow")
+                "texts" -> SensorRow(key, on, allowed = false, status = "Needs permission to read texts.", action = "Allow")
+                "health" -> SensorRow(key, on, allowed = false, status = "Needs permission to read sleep, exercise, and steps.", action = "Allow")
+                "launches" -> SensorRow(key, on, status = "Needs no permission: the launcher records its own taps.")
+                else -> SensorRow(key, on, allowed = false)
+            }
+        },
+        permissions = mapOf("home" to false, "usage" to false, "notifications" to false, "contacts" to false),
+    )
+
+    /** One sensor in each state: active, limited two ways, denied for good (App info), and off. */
+    val mixedPhone = demoPhone.copy(
+        sensors = Phone.SENSORS.map { key ->
+            when (key) {
+                "calls" -> SensorRow(key, allowed = false, status = "Android won't ask again. Allow Call logs in App info, Permissions.", action = "App info")
+                "health" -> SensorRow(key, limited = true, status = "Allowed while the app is open. Allow background reading too, or it only syncs when you open the app.", action = "Allow in background")
+                "location" -> SensorRow(key, limited = true, status = "Allowed while the app is open. Choose \"Allow all the time\" so it works in the background.", action = "Allow all the time")
+                "whatsapp" -> SensorRow(key, on = false)
+                else -> SensorRow(key)
+            }
+        },
+    )
+
     /** The last sync failed twice and two sensors lost their permission. */
     val failedPhone = demoPhone.copy(
         sensors = Phone.SENSORS.map { SensorRow(it, allowed = it != "calls" && it != "location", on = it != "whatsapp") }.map {
@@ -338,13 +393,16 @@ object Parts {
                 else -> it
             }
         },
-        sync = SyncStatus("2026-11-17T19:52:00Z", mapOf("apps" to 41), uploaded = 0, pending = 312, errors = listOf("POST /api/v1/ingest: 502 Bad Gateway", "Health Connect: permission revoked")),
+        sync = SyncStatus("2026-11-17T19:52:00Z", mapOf("apps" to 41), uploaded = 0, pending = 312, errors = listOf("POST /api/v1/ingest: 502 Bad Gateway", "Texts: the message store did not answer")),
         permissions = mapOf("home" to true, "usage" to false, "notifications" to true, "contacts" to false),
     )
 
     // ---- Settings ----
 
     val demoSettings = Settings(serverUrl = "http://10.0.2.2:3857", setupDone = true, iconPacks = listOf("Arcticons", "Lawnicons"))
+
+    /** LoR behind Cloudflare Access, with the LAN backup set up. */
+    val cloudSettings = demoSettings.copy(serverUrl = "https://lor.example.com", cloudflare = true, backupUrl = "http://192.168.1.10:3850", backupToken = true, result = "Connected. LoR sees you as demo.")
 
     // ---- Search and quick dial ----
 
