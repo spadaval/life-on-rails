@@ -22,11 +22,12 @@ import com.spadaval.lor.t3.T3Connection
 import com.spadaval.lor.ui.LorTheme
 
 /**
- * The quick-send sheet (T3 Launcher, Increment 4), in its own translucent task so it opens over
- * whatever is on screen: home, another app (the tile), or the app the assistant was called over.
- * It shows where the prompt will go and why ([Destination]); one tap on another project picks it.
- * Each send starts a new thread ([QuickSend.send]). It holds the T3 connection while it's started,
- * and closes when it leaves the screen; a send under way still finishes and says where it went.
+ * The Quick Capture sheet (lor-r36x), in its own translucent task so it opens over whatever is on
+ * screen: home, another app (the tile), or the app the assistant was called over. It opens on the
+ * kind its entry point names ([QuickSend.From.mode]); a Task or a Note goes to LoR
+ * ([QuickSend.save]), and Ask Agent starts a new T3 thread in the project [Destination] chooses or
+ * the one tapped ([QuickSend.send]). It holds the T3 connection while it's started, and closes
+ * when it leaves the screen; a send under way still finishes and says where it went.
  */
 class QuickSendActivity : ComponentActivity() {
     private lateinit var connection: T3Connection
@@ -104,6 +105,7 @@ private fun Sheet(connection: T3Connection, from: QuickSend.From, initial: Strin
             shot = capture?.let { Shot(bitmap, it.shotDone, it.appLabel, it.screen.uris) },
             initial = initial,
             opened = opened,
+            mode = from.mode,
         ),
         SheetActions(
             close = close,
@@ -111,6 +113,7 @@ private fun Sheet(connection: T3Connection, from: QuickSend.From, initial: Strin
                 val image = capture?.jpeg?.takeIf { attach }?.let { T3Connection.Image(imageName(capture.appLabel), "image/jpeg", it) }
                 QuickSend.send(context, projectId, title, text, image, done)
             },
+            save = { mode, text, done -> QuickSend.save(context, mode, text, done) },
         ),
     )
 }

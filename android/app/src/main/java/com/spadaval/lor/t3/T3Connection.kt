@@ -41,7 +41,7 @@ class T3CallFailed(message: String) : IOException(message)
  * when it drops, and are never retried, since a resent command could act twice.
  *
  * Screens share it by holding it: each [start] is one hold and each [stop] lets one go, and the
- * connection runs while anyone holds it (home while it is on screen, the debug screen while open).
+ * connection runs while anyone holds it (home while it is on screen, the Quick Capture sheet while open).
  * Each run of the loop is a new generation, and halting it ends that generation. A loop writes [status] and [shell],
  * and sends a queued call, only through [ifCurrent], so a cancelled loop still blocked in a ticket request can never
  * overwrite what a newer loop, [stop] or [forget] wrote.
@@ -92,6 +92,14 @@ class T3Connection(private val store: T3Store) {
         if (holds > 0) holds--
         if (holds == 0) halt()
     }
+
+    /** Connects again now instead of at the next try (a page's Retry); nothing when no one holds it or the pairing was refused. */
+    fun retry() = onNetworkRecovery()
+
+    /** When T3 last sent the shell anything, in epoch milliseconds: how old [shell] is while the connection is down. In memory only. */
+    @Volatile
+    var seenAt: Long? = null
+        private set
 
     @Synchronized
     fun onNetworkRecovery() {
@@ -282,6 +290,7 @@ class T3Connection(private val store: T3Store) {
                                     var shell = _shell.value
                                     for (item in message.values) shell = shell.apply(item)
                                     _shell.value = shell
+                                    seenAt = System.currentTimeMillis()
                                     if (shell.loaded && _status.value != Status.Live) {
                                         _status.value = Status.Live
                                         onLive()

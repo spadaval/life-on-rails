@@ -4,6 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import com.spadaval.lor.lab.labAnchor
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,7 +48,8 @@ import androidx.compose.ui.unit.sp
  * The parts the agent page, the LoR panel, its blocks, the set-up card and the quick-send sheet
  * draw with (lor-rgx4, lor-gu38): the text sizes, the small button, Material's buttons in the
  * kit's shape, the text field, a section's head, and the
- * state lines (failed, unseen, unreachable with Retry, "N more").
+ * state lines (failed, unseen, unreachable with Retry, "N more"), and what a page says about its
+ * service (lor-r36x): the full-page card, the stale banner, a section's card.
  */
 
 /** The panels' body text: DESIGN.md's body, 15 sp. Everything a person reads in a panel is this size. */
@@ -135,6 +144,32 @@ fun Field(value: String, placeholder: String, modifier: Modifier = Modifier, max
     )
 }
 
+/**
+ * DESIGN.md's segmented control on the phone: a Raised track in [Round.small] holding the
+ * [options], each a full [TouchTarget] tall, the [chosen] one in the selection's amber.
+ */
+@Composable
+fun Segmented(options: List<String>, chosen: Int, modifier: Modifier = Modifier, anchor: (Int) -> String? = { null }, pick: (Int) -> Unit) {
+    Row(modifier.fillMaxWidth().background(Raised, Round.small)) {
+        options.forEachIndexed { i, label ->
+            val on = i == chosen
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = TouchTarget)
+                    .clip(Round.small)
+                    .then(if (on) Modifier.selection() else Modifier)
+                    .semantics { selected = on }
+                    .clickable(role = Role.Tab) { pick(i) }
+                    .then(anchor(i)?.let { Modifier.labAnchor(it) } ?: Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = Type.button.copy(color = if (on) Txt else Mute), maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
+            }
+        }
+    }
+}
+
 /** A section's head: DESIGN.md's title, condensed caps, with a count or date at its end. */
 @Composable
 fun SectionHeader(title: String, right: String? = null) {
@@ -167,6 +202,98 @@ fun Unreachable(text: String, retrying: Boolean, onRetry: () -> Unit) {
         Text(text, style = SmallText, modifier = Modifier.weight(1f).padding(start = 8.dp, end = 10.dp))
         Pill(if (retrying) "Trying…" else "Retry", enabled = !retrying, onClick = onRetry)
     }
+}
+
+/**
+ * A button at full size: [TouchTarget] tall, amber when [primary], else outlined. For a sheet's or a
+ * full-page card's own actions, where [Pill] would be too small a thing to aim at.
+ */
+@Composable
+fun ActionButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val shape = Round.small
+    Box(
+        modifier
+            .defaultMinSize(minWidth = 96.dp, minHeight = TouchTarget)
+            .alpha(if (enabled) 1f else 0.45f)
+            .then(if (primary) Modifier.background(Or, shape) else Modifier.border(1.dp, Edge, shape))
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = Type.button.copy(color = if (primary) OnOr else Txt, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1)
+    }
+}
+
+/**
+ * A page that has nothing to show (lor-r36x): one card in its middle saying what is wrong and the
+ * one thing that fixes it. Nothing else is drawn with it: no sections, no capture button.
+ */
+@Composable
+fun GateCard(title: String, body: String, action: String, modifier: Modifier = Modifier, busy: Boolean = false, onAction: () -> Unit) {
+    Box(modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 400.dp).fillMaxWidth().panel(StateFill, Round.large).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(title, style = BodyText.copy(fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium), textAlign = TextAlign.Center)
+            Text(body, style = BodyText.copy(color = Mute, lineHeight = 21.sp), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
+            Box(Modifier.labAnchor("gate-action")) { ActionButton(if (busy) "Trying…" else action, primary = true, enabled = !busy, onClick = onAction) }
+        }
+    }
+}
+
+/** A page whose first read is under way: one quiet line in its middle. */
+@Composable
+fun GateWait(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text, style = BodyText.copy(color = Mute)) }
+}
+
+/**
+ * The one line over a page that shows what it last read (lor-r36x): how old that is, and Retry.
+ * The whole banner takes the press.
+ */
+@Composable
+fun StaleBanner(text: String, retrying: Boolean, onRetry: () -> Unit) {
+    Row(
+        Modifier
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .heightIn(min = TouchTarget)
+            .background(Raised, Round.medium)
+            .clip(Round.medium)
+            .clickable(enabled = !retrying, role = Role.Button, onClickLabel = "Retry", onClick = onRetry)
+            .labAnchor("stale-banner")
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = SmallText, modifier = Modifier.weight(1f, fill = false))
+        Text(" · ", style = SmallText.copy(color = Dim))
+        Text(if (retrying) "Trying…" else "Retry", style = Type.button.copy(color = if (retrying) Mute else Or, fontSize = 13.sp))
+    }
+}
+
+/**
+ * A section of a page as one card: its head, then its rows, on [StateFill] so it stands off the
+ * page by tone. Sections sit 12 dp apart, so a page reads as a few things and not one column of text.
+ */
+@Composable
+fun SectionCard(title: String, right: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().panel(StateFill).padding(bottom = 10.dp)) {
+        SectionHeader(title, right)
+        content()
+    }
+}
+
+/** Something a page tried and couldn't do, outside any row (open T3, open the dashboard): the error container's own tone. */
+@Composable
+fun Notice(text: String?) {
+    text ?: return
+    Text(
+        text,
+        style = SmallText.copy(color = Txt),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().background(BadPlate, Round.small).padding(horizontal = 12.dp, vertical = 10.dp),
+    )
 }
 
 /** "N more" under a block's rows; a tap moves the grid to the panel that shows them all, when the layout has one. */

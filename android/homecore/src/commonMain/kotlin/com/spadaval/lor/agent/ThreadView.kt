@@ -67,7 +67,7 @@ object ThreadChoice {
     }
 }
 
-/** The Threads section of the wide form's left column: the [others], each choosing its thread. */
+/** The Threads section under the page's cards: the [others], each choosing its thread (shown beside the list on the inner screen, opened in T3 on the cover). */
 @Composable
 internal fun Threads(others: List<T3Thread>, chosen: String?, lor: LorUi, choose: (T3Thread) -> Unit) {
     if (others.isEmpty()) return
@@ -122,7 +122,7 @@ internal fun ThreadColumn(ui: PanelUi, on: PanelActions, thread: T3Thread?, card
     Column(modifier) {
         if (thread == null) {
             SectionHeader("Thread")
-            Unseen(if (live) "T3 has no threads yet. Quick send starts one." else "The chosen thread shows here once T3 is connected.")
+            Unseen(if (live) "No threads yet. Ask Agent starts one." else "The chosen thread shows here once T3 is connected.")
             return@Column
         }
         // The read, while T3 is live, and again whenever the thread, its updatedAt or the connection changes.

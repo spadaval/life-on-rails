@@ -19,10 +19,10 @@ import com.spadaval.lor.agent.AgentPage
 import com.spadaval.lor.agent.Kept
 import com.spadaval.lor.agent.Loaded
 import com.spadaval.lor.agent.LorUi
-import com.spadaval.lor.agent.PairCalls
 import com.spadaval.lor.agent.PanelActions
 import com.spadaval.lor.agent.PanelUi
 import com.spadaval.lor.agent.RepliesUi
+import com.spadaval.lor.agent.ServiceState
 import com.spadaval.lor.agent.StartIntent
 import com.spadaval.lor.agent.T3Link
 import com.spadaval.lor.agent.T3Ui
@@ -37,7 +37,7 @@ import com.spadaval.lor.lor.LorBlockKind
 import com.spadaval.lor.lor.LorHome
 import com.spadaval.lor.lor.LorPanel
 import com.spadaval.lor.lor.LorReplies
-import com.spadaval.lor.lor.LorTab
+import com.spadaval.lor.quicksend.CaptureMode
 import com.spadaval.lor.quicksend.QuickSendSheet
 import com.spadaval.lor.quicksend.SheetActions
 import com.spadaval.lor.quicksend.SheetUi
@@ -58,17 +58,17 @@ import com.spadaval.lor.t3.Question as T3Question
 import com.spadaval.lor.t3.ThreadState as T3State
 
 /*
- * The agent page, the LoR panel, LoR's blocks, the set-up card and the quick-send sheet in the lab
+ * The Agent page, My Day, LoR's blocks, the set-up card and the Quick Capture sheet in the lab
  * (lor-rgx4), drawn by the same functions the app calls, from the fixture's parts ([LabPanels]).
  * Until home's grid draws in the module (lor-xdoi), `current` draws one of them alone when the state
  * points at it:
  *
  * - `where.cell` at a `t3` panel of the layout: the agent page; with `where.open` THREAD, the thread
  *   `where.target` chosen (the inner screen shows it beside the page).
- * - `where.cell` at a `lor` panel: the LoR panel; `where.target` "people" opens its People tab.
+ * - `where.cell` at a `lor` panel: My Day.
  * - `where.cell` at a stack with LoR's blocks: those blocks, one under another.
- * - `where.open` QUICK_SEND: the sheet over the wallpaper; `where.target` "assist" opens it as the
- *   assistant does, with a screenshot.
+ * - `where.open` QUICK_SEND: the Quick Capture sheet over the wallpaper, on Ask Agent; `where.target`
+ *   "task" or "note" opens it on that kind, and "assist" as the assistant does, with a screenshot.
  * - No layout file and set-up not done (a first run): the set-up card at the foot of the screen.
  *
  * Taps change the drawn state as the app's calls would once they succeed: an approval or answer
@@ -89,9 +89,9 @@ fun PanelScreen(scene: LabScene): Boolean {
             is Target.Blocks -> Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
                 target.kinds.forEach { LorBlock(it, ui, on, more = {}) }
             }
-            Target.SHEET -> QuickSendSheet(LabPanels.sheet(f), SheetActions(send = { _, _, _, _, done -> done(null) }))
+            Target.SHEET -> QuickSendSheet(LabPanels.sheet(f), LabPanels.sheetActions)
             Target.SETUP -> Box(Modifier.fillMaxSize()) {
-                SetupCard(LabPanels.setup(f), SetupActions(pair = LabPanels.pairCalls), Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 16.dp))
+                SetupCard(LabPanels.setup(f), SetupActions(), Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 16.dp))
             }
         }
     }
@@ -148,7 +148,7 @@ object LabPanels {
         return PanelUi(
             lor = LorUi(
                 home = home.reply?.let(LorReplies::home),
-                error = home.error.takeIf { home.load == Load.STALE || home.load == Load.FAILED },
+                state = state(home),
                 current = home.load == Load.OK,
                 tasks = kept(f.lor.tasks, LorReplies::tasks),
                 people = kept(f.lor.people, LorReplies::people),
@@ -157,13 +157,19 @@ object LabPanels {
             ),
             t3 = t3(f.t3),
             chosen = f.where.target.takeIf { f.where.open == Opened.THREAD },
-            tab = if (f.where.target == "people") LorTab.PEOPLE else LorTab.TASKS,
         )
+    }
+
+    /** A read's state as the app's reader would hold it: ready, not known while the first read runs, else what the fixture says is wrong. */
+    fun state(read: Read): ServiceState? = when (read.load) {
+        Load.OK -> ServiceState.Ready
+        Load.LOADING -> null
+        Load.STALE, Load.FAILED -> read.down
     }
 
     private fun <T> kept(read: Read, parse: (JsonObject) -> T) = Kept(
         value = read.reply?.let(parse),
-        error = read.error.takeIf { read.load == Load.STALE || read.load == Load.FAILED },
+        state = state(read),
         current = read.load == Load.OK,
         at = read.readAt?.let(Instant::parse),
     )
@@ -179,6 +185,7 @@ object LabPanels {
     fun t3(t: T3) = T3Ui(
         link = link(t.status),
         error = t.error.takeIf { t.status == T3Status.REJECTED },
+        seenAt = t.seenAt?.let(Instant::parse),
         // The shell's snapshot has arrived when live, or when what was seen before stays listed.
         loaded = t.status == T3Status.LIVE || t.threads.isNotEmpty(),
         threads = t.threads.map { th ->
@@ -208,11 +215,14 @@ object LabPanels {
     /** The Start menu's recent intents: the demo set's. */
     private val intents = listOf(StartIntent("i-spec", "Offline maps spec"), StartIntent("i-review", "Design review"), StartIntent("i-portuguese", "Portuguese"))
 
-    /** Pairing in the lab: a scan finds nothing, and a link pairs at once. */
-    val pairCalls = PairCalls(scan = { _, failed -> failed("The lab has no camera.") }, pair = { _, done -> done(null) })
+    /** The sheet's answers in the lab: every send works at once. */
+    val sheetActions = SheetActions(send = { _, _, _, _, done -> done(null) }, save = { _, _, done -> done(null) })
 
-    /** The taps' answers: each changes the drawn state as the app's call would on success. */
-    fun actions(f: Fixture, get: () -> PanelUi, set: (PanelUi) -> Unit): PanelActions {
+    /**
+     * The taps' answers: each changes the drawn state as the app's call would on success.
+     * [capture] and [settings] leave the page, so whoever draws it says where they go.
+     */
+    fun actions(f: Fixture, get: () -> PanelUi, set: (PanelUi) -> Unit, capture: (CaptureMode) -> Unit = {}, settings: () -> Unit = {}): PanelActions {
         fun lor(change: (LorUi) -> LorUi) = set(get().let { it.copy(lor = change(it.lor)) })
         fun home(change: (LorHome) -> LorHome) = lor { l -> l.copy(home = l.home?.let(change)) }
         return PanelActions(
@@ -248,8 +258,8 @@ object LabPanels {
             readThread = { thread, live -> if (live || f.t3.messages.containsKey(thread.id)) ThreadRead(thread.id, messages(f.t3, thread.id), null) else null },
             editReply = { id, text -> set(get().let { it.copy(replies = it.replies.copy(drafts = it.replies.drafts + (id to text))) }) },
             sendReply = { id -> set(get().let { it.copy(replies = RepliesUi(it.replies.drafts - id)) }) },
-            pair = pairCalls,
-            tab = { set(get().copy(tab = it)) },
+            capture = capture,
+            openSettings = settings,
         )
     }
 
@@ -270,10 +280,10 @@ object LabPanels {
 
     /**
      * The sheet as the state opens it: T3's projects as the fixture lists them (the app's
-     * `shell.projects`), each thread under the project its title names, and the assistant's
-     * screenshot when `where.target` is "assist".
+     * `shell.projects`), each thread under the project its title names, the kind `where.target`
+     * names ("task", "note", else Ask Agent), and the assistant's screenshot when it is "assist".
      */
-    fun sheet(f: Fixture): SheetUi {
+    fun sheet(f: Fixture, mode: CaptureMode? = null): SheetUi {
         val t3 = f.t3
         val byTitle = t3.projects.entries.associate { (id, title) -> title to id }
         return SheetUi(
@@ -283,6 +293,7 @@ object LabPanels {
             threads = t3.threads.mapNotNull { th -> byTitle[th.project]?.let { th.id to it } }.toMap(),
             shot = if (f.where.target == "assist") Shot(screenshot(), done = true, appLabel = "Chrome") else null,
             initial = f.where.typed,
+            mode = mode ?: CaptureMode.entries.firstOrNull { it.name.equals(f.where.target, ignoreCase = true) } ?: CaptureMode.ASK,
         )
     }
 

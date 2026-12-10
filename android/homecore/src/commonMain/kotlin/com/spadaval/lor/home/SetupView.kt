@@ -15,8 +15,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import com.spadaval.lor.agent.PairActions
-import com.spadaval.lor.agent.PairCalls
 import com.spadaval.lor.ui.Bad
 import com.spadaval.lor.ui.Dim
 import com.spadaval.lor.ui.Mute
@@ -29,7 +27,8 @@ import com.spadaval.lor.ui.panel
 /*
  * Home's set-up card (launcher polish 3.5). Not a wizard: as Kvaesitso shows each missing piece
  * where it is needed (`MissingPermissionBanner`), the card lists the three things a fresh install
- * needs, each checked live, with the one action that does it. It stays until all three hold at
+ * needs, each checked live, with the one action that does it. Pairing with T3 and the LoR address
+ * are both in Settings (lor-r36x), so those two steps open it. It stays until all three hold at
  * once or Skip set-up is tapped, and then never shows again: the app's `SetupCard` decides that and
  * checks each step; this draws it (lor-rgx4).
  */
@@ -60,9 +59,8 @@ class SetupActions(
     val skip: () -> Unit = {},
     val makeHome: () -> Unit = {},
     val checkAgain: () -> Unit = {},
-    /** Opens the LoR app's Settings tab. */
-    val changeAddress: () -> Unit = {},
-    val pair: PairCalls = PairCalls(),
+    /** Opens the LoR app's Settings, where the LoR address and T3's pairing are. */
+    val openSettings: () -> Unit = {},
 )
 
 @Composable
@@ -86,8 +84,8 @@ fun SetupCard(ui: SetupUi, on: SetupActions, modifier: Modifier = Modifier) {
             if (!home) Pill("Make LoR home", primary = primary == SetupStep.HOME, onClick = on.makeHome)
         }
         val paired = ui.paired
-        Step(if (paired) Mark.DONE else Mark.TODO, if (paired) "Paired with T3." else "T3", if (paired) null else "Scan the code in T3's Connections settings, or paste its pairing link.") {
-            if (!paired) PairActions(on.pair, primary = primary == SetupStep.T3)
+        Step(if (paired) Mark.DONE else Mark.TODO, if (paired) "Paired with T3." else "T3", if (paired) null else "Pair this phone with T3 in Settings.") {
+            if (!paired) Pill("Pair with T3", primary = primary == SetupStep.T3, onClick = on.openSettings)
         }
         when (val l = ui.lor) {
             LorReach.Checking -> Step(Mark.TODO, "LoR", "Checking $where…")
@@ -95,7 +93,7 @@ fun SetupCard(ui: SetupUi, on: SetupActions, modifier: Modifier = Modifier) {
             is LorReach.Failed -> Step(Mark.FAILED, "LoR", "Can't reach $where. ${l.reason}") {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("Check again", primary = primary == SetupStep.LOR, onClick = on.checkAgain)
-                    Pill("Change address", onClick = on.changeAddress)
+                    Pill("Open Settings", onClick = on.openSettings)
                 }
             }
         }

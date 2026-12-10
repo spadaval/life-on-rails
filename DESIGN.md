@@ -358,15 +358,15 @@ The launcher and the LoR app (`android/`) are the same atlas held in a hand: the
 One scale, `Radius` and `Round` in `Look.kt`. Nothing the phone draws as a surface or a control is square, and nothing is chamfered.
 - **8dp** (`Round.small`): what a finger presses or types in. Buttons, text fields, chips to choose from, a selected row or tile, the tile on a queue card, a tab of the drawer's bar.
 - **12dp** (`Round.medium`): what holds content. Cards, home's notes and blocks, floating menus, the drawer's bar and search field, the undo bar.
-- **16dp** (`Round.large`): what slides over the screen. The quick-send sheet, dialogs, a picker.
-- **Pill** (`Round.pill`, 999dp): the small things that are all end. The chips of a filter row (quick send's projects, recent searches), the amber underline of the chosen drawer tab.
+- **16dp** (`Round.large`): what slides over the screen. The Quick Capture sheet, dialogs, a picker.
+- **Pill** (`Round.pill`, 999dp): the small things that are all end. The chips of a filter row (Quick Capture's projects, recent searches), the amber underline of the chosen drawer tab.
 - **Checkbox:** 4dp.
 - **Still square or round, on purpose:** data marks (the day arc's ticks and blocks, the calendar's turned square), a shadow's own shape follows what casts it, status dots and people's avatars are round, and of home's page dots the T3 page's is a square so it can be told from the round Home dots.
 
 ### Surfaces
 Three tones, each a step lighter than what it lies on: Deep Space (the page, and the veil over the wallpaper), Panel Face (a card: `Modifier.panel()`), Raised Plate (what lies on a card or floats over the page: a chip, a segmented control's track, a menu, the drawer's bar, the undo bar). Over the wallpaper a card is Panel Face at 87%.
 - **No border on a card.** A card, a note, a block, a row and a floating bar are told apart by tone and, when they float, by the float shadow. The 1dp line is kept for three things: the Bulkhead Edge of a text field and of a secondary button (it says "press or type here"), the amber selection edge, and the frame below.
-- **The frame is for what is open.** A 1dp Frame Bronze edge (`Modifier.framedPanel()`) goes round the one surface that is open over everything else: the quick-send sheet, a picker. A floating menu takes its brighter Banked Amber outline for the same reason. A card that lies in a page never has one, and a screen has one framed surface at most.
+- **The frame is for what is open.** A 1dp Frame Bronze edge (`Modifier.framedPanel()`) goes round the one surface that is open over everything else: the Quick Capture sheet, a picker. A floating menu takes its brighter Banked Amber outline for the same reason. A card that lies in a page never has one, and a screen has one framed surface at most.
 - **Errors have their own plate.** An error card is Breach Plate under a coral dot, with its text in Starlight.
 
 ### Type

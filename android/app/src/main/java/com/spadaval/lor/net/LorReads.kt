@@ -3,6 +3,7 @@ package com.spadaval.lor.net
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.spadaval.lor.agent.ServiceState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,6 +39,8 @@ class LorReads(
     private val describe: (Exception) -> String,
     private val clock: () -> Long,
     private val log: (String) -> Unit,
+    /** Where a failed read leaves LoR ([LorClient.state]). */
+    private val classify: (Exception) -> ServiceState = { LorClient.state(it) },
 ) {
     /**
      * One of LoR's replies as the process last read it: [value] is the last good one, [error] why
@@ -49,6 +52,13 @@ class LorReads(
         var value by mutableStateOf<T?>(null)
             internal set
         var error by mutableStateOf<String?>(null)
+            internal set
+        /**
+         * How the last read ended (lor-r36x): [ServiceState.Ready] after a good one, else which way
+         * LoR was down; null until a read has ended. With [value], a page knows whether to draw
+         * itself, one card, or a banner over what it kept.
+         */
+        var state by mutableStateOf<ServiceState?>(null)
             internal set
         var current by mutableStateOf(false)
             internal set
@@ -72,6 +82,8 @@ class LorReads(
     val home: DeviceHome? get() = homeRead.value
     /** Why the last read of `/device/home` failed, in plain words ([LorClient.describe]); null after a good one. [home] stays as it was. */
     val error: String? get() = homeRead.error
+    /** How the last read of `/device/home` ended ([Kept.state]); null until one has. */
+    val state: ServiceState? get() = homeRead.state
     /** [home] is current ([Kept.current]). */
     val current: Boolean get() = homeRead.current
     /** A read asked for by [retry] is under way. */
@@ -163,6 +175,7 @@ class LorReads(
             kept.goodRead = number
             kept.at = java.time.Instant.now()
             kept.error = null
+            kept.state = ServiceState.Ready
             log("read ${kept.path}: ok in ${clock() - started} ms, $holders holding, $listHolders for lists")
         } catch (e: CancellationException) {
             // Let go mid-read: the next holder reads when it would have without this one.
@@ -170,7 +183,8 @@ class LorReads(
             throw e
         } catch (e: Exception) {
             kept.error = describe(e)
-            log("read ${kept.path}: ${e.javaClass.simpleName} in ${clock() - started} ms, $holders holding, $listHolders for lists")
+            kept.state = classify(e)
+            log("read ${kept.path}: ${e.javaClass.simpleName} (${kept.state}) in ${clock() - started} ms, $holders holding, $listHolders for lists")
         }
         kept.current = true
     }
