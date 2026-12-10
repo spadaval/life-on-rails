@@ -22,6 +22,7 @@ import com.spadaval.lor.net.DeviceTasks
 import com.spadaval.lor.net.LorClient
 import com.spadaval.lor.net.LorReads
 import com.spadaval.lor.t3.PendingRequest
+import com.spadaval.lor.agent.ServiceState
 import com.spadaval.lor.t3.T3Connection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,8 +56,16 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
      * process, so a recreated page starts with it (greyed until it is current).
      */
     val lor: DeviceHome? get() = writes.home(reads.home)
-    /** Why the last read of LoR failed, in plain words ([LorClient.describe]); the last good [lor] stays shown. */
-    val lorError: String? get() = reads.error
+    /**
+     * LoR as a service (lor-r36x): how the last read of `/device/home` ended, null until one has.
+     * With [lor], My Day knows whether to draw itself, one card, or a banner over what it kept.
+     */
+    val lorState: ServiceState? get() = reads.state
+    /**
+     * T3 as a service: the connection's status as a [ServiceState], null while it connects. The
+     * Agent page's gate reads it with what the shell has listed.
+     */
+    val t3State: ServiceState? get() = connection.status.value.link().state
     /** A read asked for by Retry is under way. */
     val retrying: Boolean get() = reads.retrying
     /** [lor] is current ([LorReads.current]); until then a kept [lor] is shown greyed. */
@@ -110,22 +119,10 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
         holding = false
     }
 
-    /** Reads LoR now instead of at the next minute. */
-    fun retry() = reads.retry()
-
-    fun capture(kind: CaptureKind, text: String, done: (String?) -> Unit) {
-        (context.applicationContext as LorApp).scope.launch {
-            try {
-                withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).capture(kind.wire, text, prefs.deviceName) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                done(LorClient.describe(e))
-                return@launch
-            }
-            reads.refresh()
-            done(null)
-        }
+    /** Reads LoR now instead of at the next minute, and has T3 connect again now instead of at its next try. */
+    fun retry() {
+        reads.retry()
+        connection.retry()
     }
 
     /** The intents timed most recently (`GET /device/state`'s `recent`), for the timer's Start menu. Throws when LoR can't be read. */
@@ -158,7 +155,7 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                "Can't open T3: ${T3Connection.describe(e)}"
+                "Can't open T3 right now."
             }
         }
     }

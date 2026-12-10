@@ -8,13 +8,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.spadaval.lor.MainActivity
-import com.spadaval.lor.agent.pairCalls
 import com.spadaval.lor.data.Prefs
 import com.spadaval.lor.isHome
 import com.spadaval.lor.net.LorClient
@@ -41,7 +39,6 @@ internal fun SetupCard(modifier: Modifier = Modifier) {
     var shown by remember { mutableStateOf(!prefs.setupDone) }
     if (!shown) return
     val connection = remember { T3Connection.get(context.applicationContext) }
-    val scope = rememberCoroutineScope()
     val status by connection.status.collectAsState()
     var home by remember { mutableStateOf(isHome(context)) }
     var lor by remember { mutableStateOf<LorReach>(LorReach.Checking) }
@@ -93,8 +90,7 @@ internal fun SetupCard(modifier: Modifier = Modifier) {
             },
             makeHome = ask,
             checkAgain = { checks++ },
-            changeAddress = { MainActivity.open(context, MainActivity.SETTINGS) },
-            pair = remember(connection) { pairCalls(context, connection, scope) },
+            openSettings = { MainActivity.open(context, MainActivity.SETTINGS) },
         ),
         modifier,
     )

@@ -272,113 +272,153 @@
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: T3 unpaired · cover",
-      "link": "/#current/{%22base%22:%22demo%22,%22t3%22:{%22status%22:%22NOT_PAIRED%22,%22threads%22:[]},%22where%22:{%22cell%22:[0,0]}}/cover"
+      "name": "Agent: T3 unpaired, one card · cover",
+      "link": "/#current/agent-unpaired/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: T3 unpaired · inner",
-      "link": "/#current/{%22base%22:%22demo%22,%22t3%22:{%22status%22:%22NOT_PAIRED%22,%22threads%22:[]},%22where%22:{%22cell%22:[0,0]}}/inner"
+      "name": "Agent: T3 unpaired, one card · inner",
+      "link": "/#current/agent-unpaired/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: T3 connecting · cover",
+      "name": "Agent: T3 signed this phone out, one card · cover",
+      "link": "/#current/agent-signed-out/cover"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "Agent: T3 signed this phone out, one card · inner",
+      "link": "/#current/agent-signed-out/inner"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "Agent: T3 connecting · cover",
       "link": "/#current/{%22base%22:%22demo%22,%22t3%22:{%22status%22:%22CONNECTING%22,%22threads%22:[]},%22where%22:{%22cell%22:[0,0]}}/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: T3 connecting · inner",
+      "name": "Agent: T3 connecting · inner",
       "link": "/#current/{%22base%22:%22demo%22,%22t3%22:{%22status%22:%22CONNECTING%22,%22threads%22:[]},%22where%22:{%22cell%22:[0,0]}}/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: T3 disconnected · cover",
-      "link": "/#current/{%22base%22:%22demo%22,%22t3%22:{%22status%22:%22RETRYING%22,%22error%22:%22connection%20reset%22,%22threads%22:[]},%22where%22:{%22cell%22:[0,0]}}/cover"
+      "name": "Agent: T3 never reached, one card · cover",
+      "link": "/#current/agent-offline/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: T3 disconnected · inner",
-      "link": "/#current/{%22base%22:%22demo%22,%22t3%22:{%22status%22:%22RETRYING%22,%22error%22:%22connection%20reset%22,%22threads%22:[]},%22where%22:{%22cell%22:[0,0]}}/inner"
+      "name": "Agent: T3 never reached, one card · inner",
+      "link": "/#current/agent-offline/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: T3 stale · cover",
+      "name": "Agent: T3 disconnected, one banner · cover",
       "link": "/#current/agent-t3-stale/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: T3 stale · inner",
+      "name": "Agent: T3 disconnected, one banner · inner",
       "link": "/#current/agent-t3-stale/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: nothing waiting · cover",
+      "name": "Agent: nothing waiting · cover",
       "link": "/#current/{%22base%22:%22demo%22,%22t3%22:{%22threads%22:[]},%22lor%22:{%22home%22:{%22reply%22:{%22needs_you%22:[]}}},%22where%22:{%22cell%22:[0,0]}}/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: nothing waiting · inner",
+      "name": "Agent: nothing waiting · inner",
       "link": "/#current/{%22base%22:%22demo%22,%22t3%22:{%22threads%22:[]},%22lor%22:{%22home%22:{%22reply%22:{%22needs_you%22:[]}}},%22where%22:{%22cell%22:[0,0]}}/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: approval, question, failed turn, two flags · cover",
+      "name": "Agent: approval, question, failed turn, running, the queue · cover",
       "link": "/#current/agent-waiting/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: approval, question, failed turn, two flags · inner",
+      "name": "Agent: approval, question, failed turn, running, the queue · inner",
       "link": "/#current/agent-waiting/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: twelve cards · cover",
+      "name": "Agent: twelve cards · cover",
       "link": "/#current/{%22base%22:%22overfull%22,%22where%22:{%22cell%22:[0,0]}}/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: twelve cards · inner",
+      "name": "Agent: twelve cards · inner",
       "link": "/#current/{%22base%22:%22overfull%22,%22where%22:{%22cell%22:[0,0]}}/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: a running timer · cover",
-      "link": "/#current/{%22base%22:%22demo%22,%22lor%22:{%22home%22:{%22reply%22:{%22day%22:{%22running%22:{%22title%22:%22Offline%20maps%20spec%22,%22start%22:%222026-11-17T19:15:00.000Z%22,%22paused%22:false}}}}},%22where%22:{%22cell%22:[0,0]}}/cover"
+      "name": "My Day: a running timer · cover",
+      "link": "/#current/{%22base%22:%22demo%22,%22lor%22:{%22home%22:{%22reply%22:{%22day%22:{%22running%22:{%22title%22:%22Offline%20maps%20spec%22,%22start%22:%222026-11-17T19:15:00.000Z%22,%22paused%22:false}}}}},%22where%22:{%22cell%22:[3,0]}}/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: a running timer · inner",
-      "link": "/#current/{%22base%22:%22demo%22,%22lor%22:{%22home%22:{%22reply%22:{%22day%22:{%22running%22:{%22title%22:%22Offline%20maps%20spec%22,%22start%22:%222026-11-17T19:15:00.000Z%22,%22paused%22:false}}}}},%22where%22:{%22cell%22:[0,0]}}/inner"
+      "name": "My Day: a running timer · inner",
+      "link": "/#current/{%22base%22:%22demo%22,%22lor%22:{%22home%22:{%22reply%22:{%22day%22:{%22running%22:{%22title%22:%22Offline%20maps%20spec%22,%22start%22:%222026-11-17T19:15:00.000Z%22,%22paused%22:false}}}}},%22where%22:{%22cell%22:[3,0]}}/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: a thread with a long transcript · cover",
+      "name": "Agent: a thread with a long transcript · cover",
       "link": "/#current/thread-long/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "agent page: a thread with a long transcript · inner",
+      "name": "Agent: a thread with a long transcript · inner",
       "link": "/#current/thread-long/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "LoR panel: Tasks · cover",
-      "link": "/#current/{%22base%22:%22demo%22,%22where%22:{%22cell%22:[3,0]}}/cover"
+      "name": "My Day: today, flags, tasks, people · cover",
+      "link": "/#current/my-day/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "LoR panel: Tasks · inner",
-      "link": "/#current/{%22base%22:%22demo%22,%22where%22:{%22cell%22:[3,0]}}/inner"
+      "name": "My Day: today, flags, tasks, people · inner",
+      "link": "/#current/my-day/inner"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "LoR panel: People · cover",
-      "link": "/#current/{%22base%22:%22demo%22,%22where%22:{%22cell%22:[3,0],%22target%22:%22people%22}}/cover"
+      "name": "My Day: LoR not answering, one banner · cover",
+      "link": "/#current/my-day-stale/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "LoR panel: People · inner",
-      "link": "/#current/{%22base%22:%22demo%22,%22where%22:{%22cell%22:[3,0],%22target%22:%22people%22}}/inner"
+      "name": "My Day: LoR not answering, one banner · inner",
+      "link": "/#current/my-day-stale/inner"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "My Day: no LoR address, one card · cover",
+      "link": "/#current/my-day-unconfigured/cover"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "My Day: no LoR address, one card · inner",
+      "link": "/#current/my-day-unconfigured/inner"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "My Day: LoR refused this phone, one card · cover",
+      "link": "/#current/my-day-signed-out/cover"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "My Day: LoR refused this phone, one card · inner",
+      "link": "/#current/my-day-signed-out/inner"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "My Day: LoR never reached, one card · cover",
+      "link": "/#current/my-day-offline/cover"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "My Day: LoR never reached, one card · inner",
+      "link": "/#current/my-day-offline/inner"
     },
     {
       "screen": "Launcher lab · panels",
@@ -402,12 +442,42 @@
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "quick send with a screenshot · cover",
+      "name": "Quick Capture: Ask Agent · cover",
+      "link": "/#current/quick-capture/cover"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "Quick Capture: Ask Agent · inner",
+      "link": "/#current/quick-capture/inner"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "Quick Capture: Task · cover",
+      "link": "/#current/quick-capture-task/cover"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "Quick Capture: Task · inner",
+      "link": "/#current/quick-capture-task/inner"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "Quick Capture: Ask Agent, T3 unpaired · cover",
+      "link": "/#current/quick-capture-unpaired/cover"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "Quick Capture: Ask Agent, T3 unpaired · inner",
+      "link": "/#current/quick-capture-unpaired/inner"
+    },
+    {
+      "screen": "Launcher lab · panels",
+      "name": "Quick Capture with a screenshot · cover",
       "link": "/#current/{%22base%22:%22demo%22,%22where%22:{%22open%22:%22QUICK_SEND%22,%22target%22:%22assist%22}}/cover"
     },
     {
       "screen": "Launcher lab · panels",
-      "name": "quick send with a screenshot · inner",
+      "name": "Quick Capture with a screenshot · inner",
       "link": "/#current/{%22base%22:%22demo%22,%22where%22:{%22open%22:%22QUICK_SEND%22,%22target%22:%22assist%22}}/inner"
     }
   ]

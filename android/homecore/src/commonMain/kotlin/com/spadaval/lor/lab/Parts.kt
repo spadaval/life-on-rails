@@ -159,6 +159,9 @@ object Parts {
     )
     val failedLor = Read(Load.FAILED, error = "Can't reach 10.0.2.2:3857 (connection refused)").let { Lor(it, it, it) }
 
+    /** LoR never read, for [why]: no usable address, or the access check refusing this phone. */
+    fun downLor(why: com.spadaval.lor.agent.ServiceState) = Read(Load.FAILED, down = why).let { Lor(it, it, it) }
+
     /**
      * The demo's `/device/tasks` with nothing due: every task due today or before has its date
      * taken off and nothing is flagged, so no list shows a task as wanting Sumeet.

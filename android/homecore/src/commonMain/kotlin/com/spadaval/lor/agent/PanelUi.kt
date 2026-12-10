@@ -5,8 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.spadaval.lor.lor.LorHome
 import com.spadaval.lor.lor.LorPeople
-import com.spadaval.lor.lor.LorTab
 import com.spadaval.lor.lor.LorTasks
+import com.spadaval.lor.quicksend.CaptureMode
 import com.spadaval.lor.t3.PendingRequest
 import com.spadaval.lor.t3.Question
 import com.spadaval.lor.t3.T3Thread
@@ -14,14 +14,26 @@ import com.spadaval.lor.t3.ThreadMessage
 import kotlin.time.Instant
 
 /*
- * What the agent page, the LoR panel and LoR's blocks draw from (lor-rgx4), and what their taps ask
+ * What the Agent page, My Day and LoR's blocks draw from (lor-rgx4), and what their taps ask
  * for. The app builds a [PanelUi] from LoR's reader, its writes and the T3 connection
  * (`agent/PanelBuild.kt`) and carries the [PanelActions] out; the lab builds both from a fixture.
  * Nothing here reads LoR or T3.
  */
 
 /** T3's connection as the panels say it: Stopped draws as [CONNECTING]. */
-enum class T3Link { NOT_PAIRED, CONNECTING, LIVE, RETRYING, REJECTED }
+enum class T3Link {
+    NOT_PAIRED, CONNECTING, LIVE, RETRYING, REJECTED;
+
+    /** The connection as a service's state; null while it connects, when nothing is known yet. */
+    val state: ServiceState?
+        get() = when (this) {
+            NOT_PAIRED -> ServiceState.Unconfigured
+            REJECTED -> ServiceState.AuthRequired
+            RETRYING -> ServiceState.Offline
+            LIVE -> ServiceState.Ready
+            CONNECTING -> null
+        }
+}
 
 /** What T3 shows: the connection, its threads, and the cards' calls (`CardCalls`). */
 data class T3Ui(
@@ -38,22 +50,26 @@ data class T3Ui(
     val busy: Set<String> = emptySet(),
     /** Why a card's last call failed, by card key. */
     val failures: Map<String, String> = emptyMap(),
+    /** When T3 last sent anything; how old [threads] are while the connection is down. */
+    val seenAt: Instant? = null,
 ) {
     val live: Boolean get() = link == T3Link.LIVE
+    /** T3 as a service ([ServiceState]); null while it connects. */
+    val state: ServiceState? get() = link.state
     /** Paired, whether or not the connection is up just now; a refused session needs pairing again. */
     val paired: Boolean get() = link != T3Link.NOT_PAIRED && link != T3Link.REJECTED
 }
 
-/** One of LoR's list reads (`LorReads.Kept`): its last reply, why the last read failed, whether [value] is current, and when it was read. */
-data class Kept<T>(val value: T? = null, val error: String? = null, val current: Boolean = false, val at: Instant? = null)
+/** One of LoR's list reads (`LorReads.Kept`): its last reply, how its last read ended (null until one has), whether [value] is current, and when it was read. */
+data class Kept<T>(val value: T? = null, val state: ServiceState? = null, val current: Boolean = false, val at: Instant? = null)
 
 /** What LoR shows: its replies with the panels' writes held over them (`LorWrites`), and the writes' state. */
 data class LorUi(
     /** `/device/home`'s last good reply; null until one arrives. */
     val home: LorHome? = null,
-    /** Why the last read of `/device/home` failed, in plain words. */
-    val error: String? = null,
-    /** [home] is current; until then a kept one is drawn greyed. */
+    /** How the last read of `/device/home` ended ([ServiceState]); null until one has. */
+    val state: ServiceState? = null,
+    /** [home] is current: a read has ended since the page took it up. */
     val current: Boolean = false,
     /** A read asked for by Retry is under way. */
     val retrying: Boolean = false,
@@ -94,8 +110,6 @@ data class PanelUi(
     /** The thread chosen in the agent page's wide form. */
     val chosen: String? = null,
     val replies: RepliesUi = RepliesUi(),
-    /** The LoR panel's wide form's tab. */
-    val tab: LorTab = LorTab.TASKS,
 )
 
 /** Where a tap opened something from: a card's icon, or the card itself (`LaunchFrom.AGENT_ICON`, `AGENT_CARD`). */
@@ -113,19 +127,13 @@ data class Loaded<T>(val value: T? = null, val error: String? = null)
 /** One read of a thread's end: its last messages, or why they couldn't be read (the last good ones stay, with the reason). */
 data class ThreadRead(val threadId: String, val messages: List<ThreadMessage>?, val error: String?)
 
-/** Pairing with T3: [scan] reads T3's QR code and gives what it found or why not; [pair] pairs with a link and gives why it failed, or null. */
-class PairCalls(
-    val scan: (found: (String) -> Unit, failed: (String) -> Unit) -> Unit = { _, _ -> },
-    val pair: (link: String, done: (String?) -> Unit) -> Unit = { _, _ -> },
-)
-
 /**
  * What the panels' taps ask for. The composable ones are the reads a part makes while it is shown
  * (a question's choices, the Start menu's intents, the thread column's messages): the app reads T3
  * or LoR in them, the lab answers from its fixture. Each returns null while its read is under way.
  */
 class PanelActions(
-    /** Reads LoR now instead of at the next minute. */
+    /** Reads LoR now instead of at the next minute, and has T3 connect again now instead of at its next try. */
     val retry: () -> Unit = {},
     /** `POST /device/timer`: start (with an intent id, or null for Untitled), pause, resume, stop. */
     val timer: (action: String, intentId: String?) -> Unit = { _, _ -> },
@@ -147,12 +155,10 @@ class PanelActions(
     val readThread: @Composable (thread: T3Thread, live: Boolean) -> ThreadRead? = { _, _ -> null },
     val editReply: (threadId: String, text: String) -> Unit = { _, _ -> },
     val sendReply: (threadId: String) -> Unit = {},
-    val capture: (CaptureKind, String, (String?) -> Unit) -> Unit = { _, _, done -> done("Capture is unavailable in this preview.") },
-    /** Opens the quick-send sheet. */
-    val quickSend: () -> Unit = {},
-    val pair: PairCalls = PairCalls(),
-    /** Picks the LoR panel's wide tab. */
-    val tab: (LorTab) -> Unit = {},
+    /** Opens the Quick Capture sheet on [CaptureMode]: Ask Agent from the Agent page, Task from My Day. */
+    val capture: (CaptureMode) -> Unit = {},
+    /** Opens the LoR app's Settings, where the LoR address and T3's pairing are. */
+    val openSettings: () -> Unit = {},
 )
 
 /**

@@ -42,9 +42,10 @@ class DeviceWritesTest {
     fun aRefusalSaysWhatTheServerSaid() {
         val message = LorClient.refusal(409, text("task-refused.json"))
         assertEquals("409: this task lives in Google Tasks: complete it there and the next poll marks it done here", message)
+        // On screen, the server's words alone: the code is for the log.
         assertEquals(
-            "409: this task lives in Google Tasks: complete it there and the next poll marks it done here.",
-            LorClient.describe(IOException(message)),
+            "this task lives in Google Tasks: complete it there and the next poll marks it done here.",
+            LorClient.describe(LorClient.failure(409, text("task-refused.json"))),
         )
         // A reply without the server's error body says its code and the start of its text.
         assertEquals("502: Bad gateway", LorClient.refusal(502, "Bad gateway"))

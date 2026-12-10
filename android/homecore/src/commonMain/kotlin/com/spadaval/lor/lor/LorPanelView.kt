@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -29,12 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -42,205 +43,207 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.spadaval.lor.agent.CaptureButton
+import com.spadaval.lor.agent.Gate
+import com.spadaval.lor.agent.Gates
 import com.spadaval.lor.agent.InGrid
-import com.spadaval.lor.agent.Kept
-import com.spadaval.lor.agent.LorFlagCard
 import com.spadaval.lor.agent.LorUi
+import com.spadaval.lor.agent.PageGate
 import com.spadaval.lor.agent.PanelActions
 import com.spadaval.lor.agent.PanelUi
 import com.spadaval.lor.agent.ScrollColumn
+import com.spadaval.lor.agent.ServiceState
 import com.spadaval.lor.agent.Tap
 import com.spadaval.lor.agent.TaskWrite
-import com.spadaval.lor.agent.Today
 import com.spadaval.lor.lab.labAnchor
+import com.spadaval.lor.quicksend.CaptureMode
 import com.spadaval.lor.ui.Bad
 import com.spadaval.lor.ui.BodyText
 import com.spadaval.lor.ui.Cy
 import com.spadaval.lor.ui.Dim
 import com.spadaval.lor.ui.Edge
-import com.spadaval.lor.ui.LocalClock
+import com.spadaval.lor.ui.GateWait
 import com.spadaval.lor.ui.MenuItem
 import com.spadaval.lor.ui.More
-import com.spadaval.lor.ui.Mute
+import com.spadaval.lor.ui.Notice
 import com.spadaval.lor.ui.Or
 import com.spadaval.lor.ui.Raised
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.SectionCard
 import com.spadaval.lor.ui.SectionHeader
 import com.spadaval.lor.ui.SmallText
+import com.spadaval.lor.ui.StaleBanner
 import com.spadaval.lor.ui.Txt
 import com.spadaval.lor.ui.Type
 import com.spadaval.lor.ui.Unreachable
 import com.spadaval.lor.ui.Unseen
 import com.spadaval.lor.ui.Veil
-import com.spadaval.lor.ui.selection
-import com.spadaval.lor.ui.Round
-import com.spadaval.lor.ui.TouchTarget
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
 
 /*
- * The `lor` panel (lor-lz97, decision lor-p86v): LoR's dashboard shaped for the phone, in native
- * Compose. Narrow, one column: Today, LoR's Needs you with the agent's queue under it, and Due
- * soon. Wide (600 dp and up, the Fold's inner screen), that column without Due soon on the left,
- * and on the right the Tasks and People tabs. A tap on a row's text opens its place in the
- * dashboard or T3. The rows also write to LoR as the web's Today and Tasks do (lor-rz50): a task's
- * tick, Give to the agent and Take back from a long press, and the flag cards' Done and Seen.
- * Drawn from [PanelUi]; the app's `LorPanel()` builds it (lor-rgx4).
+ * My Day, the page between Agent and Home (the layout file's `lor` panel; lor-lz97, lor-r36x): the
+ * day from LoR, and nothing of T3. Today (the day's arc, what is next, the events ahead, the timer),
+ * LoR's flags, the tasks due and who to be in touch with. T3's approvals, its running turns and the
+ * tasks given to the agent are the Agent page's (`agent/AgentPageView.kt`), so nothing shows on both.
+ *
+ * Narrow, one column of cards. Wide (600 dp and up, the Fold's inner screen), one page too: Today
+ * across the whole width, and under it the flags and people beside every open task, all in one
+ * scroll. A tap on a row's text opens its place in the dashboard. The rows write to LoR as the
+ * web's Today and Tasks do (lor-rz50): a task's tick, Give to the agent from a long press, and a
+ * flag card's Done and Seen.
+ *
+ * The page says one thing about LoR at most ([Gates.lor]): never read and not reachable, one card
+ * with the one thing to do and nothing else; read before and not reachable now, one banner over
+ * what it read. No section says why it is empty of LoR. Drawn from [PanelUi]; the app's
+ * `LorPanel()` builds it (lor-rgx4).
  */
 
-/** The wide form's tabs. */
-enum class LorTab(val label: String) { TASKS("Tasks"), PEOPLE("People") }
+/** How many people a group lists on the cover screen before "Open People in LoR". */
+private const val PEOPLE_NARROW = 3
 
-/** The `lor` panel. */
+/** My Day. */
 @Composable
 fun LorPanel(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
-    val narrow = rememberScrollState()
-    val left = rememberScrollState()
-    val tasks = rememberScrollState()
-    val people = rememberScrollState()
-    // The agent page's veil, so the text reads on any wallpaper.
+    // One scroll for both forms, so a fold keeps its place.
+    val scroll = rememberScrollState()
+    // The Agent page's veil, so the text reads on any wallpaper.
     BoxWithConstraints(Modifier.fillMaxSize().background(Veil).then(grid.insets)) {
-        if (maxWidth < 600.dp) {
-            ScrollColumn(narrow, Modifier.fillMaxWidth(), bottom = 56.dp, grid) {
-                Notice(ui.notice)
-                Today(ui.lor, on)
-                LorNeedsYou(ui.lor, on)
-                AgentTasks(ui, on)
-                DueSoon(ui.lor, on)
-            }
-        } else {
-            Row(Modifier.fillMaxSize()) {
-                ScrollColumn(left, Modifier.weight(1f), bottom = 56.dp, grid) {
-                    Notice(ui.notice)
-                    Today(ui.lor, on)
-                    LorNeedsYou(ui.lor, on)
-                    AgentTasks(ui, on)
-                }
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Tabs(ui.tab, on.tab, Modifier.padding(start = 18.dp, end = 18.dp, top = 24.dp))
-                    when (ui.tab) {
-                        LorTab.TASKS -> ScrollColumn(tasks, Modifier.fillMaxWidth(), bottom = 56.dp, grid) { TasksList(ui.lor, on) }
-                        LorTab.PEOPLE -> ScrollColumn(people, Modifier.fillMaxWidth(), bottom = 56.dp, grid) { PeopleList(ui.lor, on) }
+        val lor = ui.lor
+        val gate = Gates.lor(lor)
+        if (gate is PageGate.Blocked) {
+            Gate(Gates.lorCopy(gate.state), busy = lor.retrying, on)
+            return@BoxWithConstraints
+        }
+        val home = lor.home
+        if (gate == PageGate.Loading || home == null) {
+            GateWait("Reading LoR…")
+            return@BoxWithConstraints
+        }
+        val wide = maxWidth >= 600.dp
+        ScrollColumn(scroll, Modifier.fillMaxWidth(), bottom = 120.dp, grid) {
+            if (gate is PageGate.Stale) StaleBanner(Gates.banner(gate.since, lor.now), lor.retrying, on.retry)
+            Notice(ui.notice)
+            TodayCard(lor, on, home, wide)
+            if (wide) {
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Flags(lor, on, home)
+                        lor.people.value?.let { PeopleCard(lor, on, it, max = null) }
                     }
+                    Column(Modifier.weight(1f)) { lor.tasks.value?.let { TasksCard(lor, on, it) } }
                 }
+            } else {
+                Flags(lor, on, home)
+                lor.tasks.value?.let { DueSoonCard(lor, on, it) }
+                lor.people.value?.let { PeopleCard(lor, on, it, max = PEOPLE_NARROW) }
             }
         }
+        CaptureButton(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 18.dp), "Quick capture", plus = true) { on.capture(CaptureMode.TASK) }
     }
 }
 
-/** Something the panel couldn't do outside a row, such as open the dashboard. */
+/** LoR's flags: the flagged tasks, oldest flag first, as the web's Today lists them. Nothing when nothing is flagged. */
 @Composable
-private fun Notice(notice: String?) {
-    notice?.let { Text(it, style = SmallText.copy(color = Bad), modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) }
+private fun Flags(lor: LorUi, on: PanelActions, home: LorHome) {
+    if (home.needsYou.isEmpty()) return
+    SectionHeader("Needs you", home.needsYou.size.toString())
+    home.needsYou.forEach { key(it.id) { LorFlagCard(lor, on, it) } }
 }
 
 /**
- * DESIGN.md's segmented control on the phone: a Raised track in [Round.small] holding the segments,
- * each a full touch target, the chosen one in the selection's amber.
+ * LoR's work queue for the agent (`agent_queue`) as rows: tasks queued for the next run, oldest
+ * first, then those a run is working in a T3 thread. A row's text opens its thread in T3, or the
+ * task in the dashboard when no run has it; a long press takes it back. At most [max], then
+ * "N more" ([more]).
  */
 @Composable
-private fun Tabs(chosenTab: LorTab, pick: (LorTab) -> Unit, modifier: Modifier) {
-    Row(modifier.background(Raised, Round.small)) {
-        LorTab.entries.forEach { tab ->
-            val chosen = chosenTab == tab
-            Box(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = TouchTarget)
-                    .clip(Round.small)
-                    .then(if (chosen) Modifier.selection() else Modifier)
-                    .semantics { selected = chosen }
-                    .clickable(role = Role.Tab) { pick(tab) }
-                    .labAnchor("tab:${tab.name.lowercase()}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(tab.label, style = Type.button.copy(color = if (chosen) Txt else Mute), modifier = Modifier.padding(vertical = 8.dp))
+internal fun AgentQueueRows(ui: PanelUi, on: PanelActions, queue: List<LorHome.AgentTask>, max: Int? = null, more: (() -> Unit)? = null) {
+    val lor = ui.lor
+    val (shown, hidden) = LorRows.cap(queue, max)
+    shown.forEach { t ->
+        key(t.id) {
+            val thread = t.thread
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                LorRow(
+                    t.title, LorRows.agentLine(t), mark = Cy, label = if (thread != null) "Open in T3" else "Open in LoR",
+                    failure = lor.failures[t.id], busy = t.id in lor.busy,
+                    onLongClick = { menu = true },
+                ) {
+                    if (thread != null) on.openThread(thread, Tap.CARD) else on.openLor(LorRows.taskPath(t.id), Tap.CARD)
+                }
+                RowMenu(menu, { menu = false }, "Take back") {
+                    // Queueing again a task a run has claimed would start a second run on it, so only a task still waiting in the queue gets an Undo.
+                    on.task(t.id, t.title, TaskWrite.UNQUEUE, "Taken back: ${t.title}", TaskWrite.QUEUE.takeIf { t.queuedAt != null && thread == null }, thread)
+                }
             }
         }
     }
-}
-
-/** LoR's Needs you: the flagged tasks, oldest flag first, as the web's Today lists them. */
-@Composable
-fun LorNeedsYou(lor: LorUi, on: PanelActions) {
-    val home = lor.home
-    val seen = home != null && lor.current && lor.error == null
-    SectionHeader("Needs you", home?.needsYou?.size?.takeIf { seen || it > 0 }?.toString())
-    if (home == null) {
-        Unseen(if (lor.error == null) "Reading LoR…" else "LoR can't be read, so its flags aren't here.")
-        return
-    }
-    Column(Modifier.alpha(if (seen) 1f else 0.6f)) {
-        home.needsYou.forEach { key(it.id) { LorFlagCard(lor, on, it) } }
-        if (home.needsYou.isEmpty()) Unseen("Nothing flagged. The agent will put things here when it needs you.")
-    }
+    if (hidden > 0) More(hidden, more)
 }
 
 /**
- * LoR's work queue for the agent (`agent_queue`): tasks queued for the next run, oldest first,
- * then those a run is working in a T3 thread. A row's text opens its thread in T3, or the task in
- * the dashboard when no run has it. At most [max], then "N more" ([more]): the `t3-queue` block.
+ * Home's `t3-queue` block: the agent's queue, five then "N more". It stands alone in a stack, so
+ * with nothing read it says where LoR stands in one line.
  */
 @Composable
 fun AgentTasks(ui: PanelUi, on: PanelActions, max: Int? = null, more: (() -> Unit)? = null) {
     val lor = ui.lor
     val home = lor.home
-    val seen = home != null && lor.current && lor.error == null
-    SectionHeader("With the agent", home?.agentQueue?.size?.takeIf { seen || it > 0 }?.toString())
+    val down = lor.state?.takeIf { it != ServiceState.Ready }
+    SectionHeader("With the agent", home?.agentQueue?.size?.takeIf { down == null || it > 0 }?.toString())
     if (home == null) {
-        Unseen(if (lor.error == null) "Reading LoR…" else "LoR can't be read, so the agent's queue isn't here.")
+        if (down == null) Unseen("Reading LoR…") else Unreachable(Gates.lorLine(down), lor.retrying, on.retry)
         return
     }
-    val (shown, hidden) = LorRows.cap(home.agentQueue, max)
-    Column(Modifier.alpha(if (seen) 1f else 0.6f)) {
-        shown.forEach { t ->
-            key(t.id) {
-                val thread = t.thread
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    LorRow(
-                        t.title, LorRows.agentLine(t), mark = Cy, label = if (thread != null) "Open in T3" else "Open in LoR",
-                        failure = lor.failures[t.id], busy = t.id in lor.busy,
-                        onLongClick = { menu = true },
-                    ) {
-                        if (thread != null) on.openThread(thread, Tap.CARD) else on.openLor(LorRows.taskPath(t.id), Tap.CARD)
-                    }
-                    RowMenu(menu, { menu = false }, "Take back") {
-                        // Queueing again a task a run has claimed would start a second run on it, so only a task still waiting in the queue gets an Undo.
-                        on.task(t.id, t.title, TaskWrite.UNQUEUE, "Taken back: ${t.title}", TaskWrite.QUEUE.takeIf { t.queuedAt != null && thread == null }, thread)
-                    }
-                }
-            }
-        }
-        if (hidden > 0) More(hidden, more)
-        if (home.agentQueue.isEmpty()) Unseen("Nothing is given to the agent.")
-    }
+    AgentQueueRows(ui, on, home.agentQueue, max, more)
+    if (home.agentQueue.isEmpty()) Unseen("Nothing is given to the agent.")
 }
 
-/** Due soon, as the web's Today: the first six open tasks, then "All N tasks", which opens the dashboard's Tasks. */
+/** The cover screen's Tasks card, as the web's Due soon: the first six open tasks, then "All N tasks", which opens the dashboard's Tasks. */
 @Composable
-internal fun DueSoon(lor: LorUi, on: PanelActions, heading: String = "Due soon") {
-    SectionHeader(heading)
-    Lists(lor, on, lor.tasks) { t ->
-        val rows = LorRows.dueSoon(t)
-        if (rows.isEmpty()) Unseen("No open tasks.")
+private fun DueSoonCard(lor: LorUi, on: PanelActions, t: LorTasks) {
+    SectionCard("Tasks", "${t.open} open") {
+        val rows = LorRows.dueSoon(t.copy(tasks = myDayTasks(lor, t)))
+        if (rows.isEmpty()) Unseen(tasksEmptyCopy(lor, t))
         rows.forEach { (task, done) -> key(task.id) { TaskRow(lor, on, task, { LorRows.dueSoonLine(task, it) }, done) } }
         Link("All ${t.open} tasks") { on.openLor("/tasks", Tap.CARD) }
     }
 }
 
-/** The Tasks tab: the open tasks grouped by due date, as the web's Tasks groups them. */
+/** The tasks My Day's Tasks card lists: excluding flagged tasks (shown in Needs you) and agent-assigned tasks (shown on Agent). */
+internal fun myDayTasks(lor: LorUi, t: LorTasks): List<LorTasks.Task> {
+    val flagged = lor.home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
+    val withAgent = lor.home?.agentQueue.orEmpty().mapTo(HashSet()) { it.id }
+    return t.tasks.filter { it.id !in flagged && !it.agent && it.id !in withAgent }
+}
+
+/** Empty-card copy for Tasks: distinguishes zero open tasks from open tasks already shown in Needs you or With the agent. */
+internal fun tasksEmptyCopy(lor: LorUi, t: LorTasks): String {
+    if (t.open == 0) return "No open tasks."
+    if (t.open > t.tasks.size) return "None of the first ${t.tasks.size} open tasks are listed here."
+    val flagged = lor.home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
+    val withAgent = lor.home?.agentQueue.orEmpty().mapTo(HashSet()) { it.id }
+    val hasFlagged = t.tasks.any { it.id in flagged }
+    val hasAgent = t.tasks.any { it.agent || it.id in withAgent }
+    return when {
+        hasFlagged && hasAgent -> "All open tasks are in Needs you or with the agent."
+        hasFlagged -> "All open tasks are in Needs you above."
+        hasAgent -> "All open tasks are with the agent."
+        else -> "No other open tasks."
+    }
+}
+
+/** The inner screen's Tasks card: every open task grouped by due date, as the web's Tasks groups them, then those done today. */
 @Composable
-private fun TasksList(lor: LorUi, on: PanelActions) {
-    Lists(lor, on, lor.tasks) { t ->
-        val groups = LorRows.groups(t.tasks, t.today)
-        if (groups.isEmpty()) Unseen("No open tasks.")
+private fun TasksCard(lor: LorUi, on: PanelActions, t: LorTasks) {
+    SectionCard("Tasks", "${t.open} open") {
+        val groups = LorRows.groups(myDayTasks(lor, t), t.today)
+        if (groups.isEmpty()) Unseen(tasksEmptyCopy(lor, t))
         groups.forEach { g ->
             GroupHead(g.title, g.tasks.size)
             g.tasks.forEach { key(it.id) { TaskRow(lor, on, it, { _ -> LorRows.taskLine(it, t.today) }) } }
         }
-        // Done today under the open ones, struck through, as Due soon draws them: a task ticked here stays in sight.
+        // Done today under the open ones, struck through: a task ticked here stays in sight.
         if (t.doneToday.isNotEmpty()) {
             GroupHead("Done today", t.doneToday.size)
             t.doneToday.forEach { key(it.id) { TaskRow(lor, on, it, { _ -> LorRows.taskLine(it, t.today) }, wasDone = true) } }
@@ -250,44 +253,30 @@ private fun TasksList(lor: LorUi, on: PanelActions) {
     }
 }
 
-/** The People tab: who is past their keep-in-touch cadence, most overdue first, and birthdays within 30 days. */
+/**
+ * People: who is past their keep-in-touch cadence, most overdue first, and birthdays within 30
+ * days; at most [max] of each on the cover screen. Nothing when there is nobody in either.
+ */
 @Composable
-private fun PeopleList(lor: LorUi, on: PanelActions) {
-    Lists(lor, on, lor.people) { p ->
-        val now = lor.now
-        GroupHead("Past their cadence", p.overdue.size)
-        if (p.overdue.isEmpty()) Unseen("Nobody is past their cadence.")
-        p.overdue.forEach {
-            key("o" + it.id) { PersonRow(on, it.name, it.kind, listOfNotNull(LorRows.lastTouch(it, now), LorRows.overdueLine(it)).joinToString(" · "), it.id) }
+private fun PeopleCard(lor: LorUi, on: PanelActions, p: LorPeople, max: Int?) {
+    if (p.overdue.isEmpty() && p.birthdays.isEmpty()) return
+    SectionCard("People", (p.overdue.size + p.birthdays.size).toString()) {
+        if (p.overdue.isNotEmpty()) {
+            GroupHead("Time to catch up", p.overdue.size)
+            LorRows.cap(p.overdue, max).first.forEach {
+                key("o" + it.id) { PersonRow(on, it.name, it.kind, listOfNotNull(LorRows.lastTouch(it, lor.now), LorRows.overdueLine(it)).joinToString(" · "), it.id) }
+            }
         }
-        GroupHead("Birthdays", p.birthdays.size)
-        if (p.birthdays.isEmpty()) Unseen("No birthdays in the next 30 days.")
-        p.birthdays.forEach { key("b" + it.id) { PersonRow(on, it.name, it.kind, LorRows.birthdayLine(it), it.id) } }
+        if (p.birthdays.isNotEmpty()) {
+            GroupHead("Birthdays", p.birthdays.size)
+            LorRows.cap(p.birthdays, max).first.forEach { key("b" + it.id) { PersonRow(on, it.name, it.kind, LorRows.birthdayLine(it), it.id) } }
+        }
         Link("Open People in LoR") { on.openLor("/people", Tap.CARD) }
     }
 }
 
 /**
- * One of the lists' replies: "Reading LoR…" until the first, then [content], greyed while it isn't
- * current, with why LoR can't be read and the time of what is shown (launcher polish 3.3's rule).
- */
-@Composable
-private fun <T> Lists(lor: LorUi, on: PanelActions, kept: Kept<T>, content: @Composable (T) -> Unit) {
-    val value = kept.value
-    val error = kept.error
-    if (value == null) {
-        if (error == null) Unseen("Reading LoR…") else Unreachable(error, lor.retrying, on.retry)
-        return
-    }
-    Column(Modifier.alpha(if (error != null || !kept.current) 0.6f else 1f)) { content(value) }
-    if (error != null) {
-        val at = kept.at?.let { LocalClock.time(it, lor.zone) }
-        Unreachable(if (at != null) "$error Showing what it said at $at." else error, lor.retrying, on.retry)
-    }
-}
-
-/**
- * A task in Due soon or the Tasks tab. Its tick marks it done or not ([TaskWrite.DONE],
+ * A task in a Tasks card. Its tick marks it done or not ([TaskWrite.DONE],
  * [TaskWrite.REOPEN], as the web's `TaskCheck`), with Undo; a Google task has none, being done in
  * Google Tasks. A long press on an owner's open task offers Give to the agent, with Undo; one with
  * the agent is tagged so. [wasDone] is whether the reply has it done; a write since may have changed it.

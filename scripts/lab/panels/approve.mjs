@@ -1,4 +1,4 @@
-// approve: on the agent page, Approve on the migration's card clears it from Needs you.
+// approve: on the Agent page, Approve on the migration's card clears it from Needs you.
 // node scripts/lab/run.mjs scripts/lab/panels/approve.mjs --version current --state agent-waiting --out <dir>
 import { anchors, tap, wait } from "../gesture.mjs";
 

@@ -1,6 +1,5 @@
 package com.spadaval.lor.agent
 
-import android.content.Context
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -8,7 +7,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -20,7 +18,6 @@ import com.spadaval.lor.home.cellInsetsPadding
 import com.spadaval.lor.home.listTakes
 import com.spadaval.lor.home.scrollsInGrid
 import com.spadaval.lor.lor.LorHome
-import com.spadaval.lor.lor.LorPanelState
 import com.spadaval.lor.lor.LorPeople
 import com.spadaval.lor.lor.LorTasks
 import com.spadaval.lor.net.DeviceHome
@@ -29,18 +26,14 @@ import com.spadaval.lor.net.DeviceTasks
 import com.spadaval.lor.net.LorClient
 import com.spadaval.lor.net.LorReads
 import com.spadaval.lor.net.TaskAction
+import com.spadaval.lor.MainActivity
+import com.spadaval.lor.quicksend.CaptureMode
 import com.spadaval.lor.quicksend.QuickSend
-import com.spadaval.lor.t3.PairScan
-import com.spadaval.lor.t3.Pairing
 import com.spadaval.lor.t3.PendingRequest
 import com.spadaval.lor.t3.Question
 import com.spadaval.lor.t3.T3Connection
 import com.spadaval.lor.t3.T3Thread
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import java.time.ZoneId
 import kotlin.time.Instant
@@ -61,7 +54,7 @@ internal fun panelUi(model: AgentModel): PanelUi {
     return PanelUi(
         lor = LorUi(
             home = remember(home) { home?.common() },
-            error = model.lorError,
+            state = model.lorState,
             current = model.lorRead,
             retrying = model.retrying,
             tasks = model.tasks.common { writes.tasks(it).common() },
@@ -80,11 +73,11 @@ internal fun panelUi(model: AgentModel): PanelUi {
             answered = model.answered,
             busy = model.busy,
             failures = model.failures,
+            seenAt = model.connection.seenAt?.let { Instant.fromEpochMilliseconds(it) },
         ),
         notice = model.notice,
         chosen = ChosenThread.id,
         replies = RepliesUi(Replies.drafts, Replies.sending, Replies.failures),
-        tab = LorPanelState.tab,
     )
 }
 
@@ -92,7 +85,6 @@ internal fun panelUi(model: AgentModel): PanelUi {
 @Composable
 internal fun rememberPanelActions(model: AgentModel): PanelActions {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     return remember(model) {
         val work = (context.applicationContext as LorApp).scope
         PanelActions(
@@ -109,10 +101,8 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
             readThread = { thread, live -> threadRead(model.connection, thread, live) },
             editReply = { id, text -> Replies.edit(id, text) },
             sendReply = { id -> Replies.send(work, model.connection, id) },
-            capture = model::capture,
-            quickSend = { QuickSend.open(context, QuickSend.From.AGENT) },
-            pair = pairCalls(context, model.connection, scope),
-            tab = { LorPanelState.tab = it },
+            capture = { mode -> QuickSend.open(context, if (mode == CaptureMode.ASK) QuickSend.From.AGENT else QuickSend.From.MY_DAY) },
+            openSettings = { MainActivity.open(context, MainActivity.SETTINGS) },
         )
     }
 }
@@ -123,17 +113,6 @@ internal val HomeGrid = InGrid(
     scrolls = { scroll: ScrollState, reversed: Boolean ->
         if (reversed) Modifier.scrollsInGrid { way -> listTakes(way, scroll.canScrollForward, scroll.canScrollBackward, reversed = true) }
         else Modifier.scrollsInGrid(scroll)
-    },
-)
-
-/** Pairing with T3 from a card: scanning its code, or a pasted link, in [scope]. */
-internal fun pairCalls(context: Context, connection: T3Connection, scope: CoroutineScope) = PairCalls(
-    scan = { found, failed -> PairScan.scan(context, { link, _ -> found(link) }, failed) },
-    pair = { link, done ->
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { connection.pair(Pairing.parse("", link)) } }
-            done(result.exceptionOrNull()?.let { "Can't pair: ${T3Connection.describe(it)}" })
-        }
     },
 )
 
@@ -206,7 +185,7 @@ internal fun java.time.Instant.common(): Instant = Instant.fromEpochSeconds(epoc
 private fun java.time.LocalDate.common(): LocalDate = LocalDate(year, monthValue, dayOfMonth)
 
 private fun <T, C> LorReads.Kept<T>.common(convert: (T) -> C): Kept<C> =
-    Kept(value?.let(convert), error, current, at?.common())
+    Kept(value?.let(convert), state, current, at?.common())
 
 /** DeviceHome is in common types already (lor-xdoi); its zone goes by name. */
 internal fun DeviceHome.common(): LorHome = LorHome(
