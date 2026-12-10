@@ -69,7 +69,7 @@ object Gates {
 
     /** The Agent page's: T3's connection, and whether its list of threads ever arrived. */
     fun t3(t3: T3Ui): PageGate {
-        val seen = t3.loaded || t3.threads.isNotEmpty()
+        val seen = t3.loaded || t3.threads.isNotEmpty() || t3.seenAt != null
         return when (val s = t3.state) {
             ServiceState.Ready -> PageGate.Open
             // Connecting: what was listed before stays as it was, with nothing said.

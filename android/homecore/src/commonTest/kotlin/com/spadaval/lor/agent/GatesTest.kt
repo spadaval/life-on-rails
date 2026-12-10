@@ -4,6 +4,8 @@ import com.spadaval.lor.lab.Fixtures
 import com.spadaval.lor.lab.LabPanels
 import com.spadaval.lor.lor.LorHome
 import com.spadaval.lor.lor.LorTasks
+import com.spadaval.lor.lor.myDayTasks
+import com.spadaval.lor.lor.tasksEmptyCopy
 import com.spadaval.lor.t3.T3Thread
 import com.spadaval.lor.t3.ThreadState
 import kotlinx.datetime.LocalDate
@@ -121,5 +123,44 @@ class GatesTest {
         assertEquals(PageGate.Blocked(ServiceState.Unconfigured), lor(Fixtures.empty))
         assertEquals(PageGate.Blocked(ServiceState.Unconfigured), t3(Fixtures.empty))
         assertTrue(LabPanels.ui(Fixtures.loading).lor.state == null)
+    }
+
+    @Test
+    fun emptyT3SnapshotRemainsStaleAcrossReconnectFailures() {
+        val seen = now - 10.minutes
+        // Delivered an empty snapshot (0 threads), then reconnect cleared loaded and failed: banner, not first-load gate.
+        assertEquals(PageGate.Stale(seen), Gates.t3(T3Ui(T3Link.RETRYING, loaded = false, threads = emptyList(), seenAt = seen)))
+        assertEquals(PageGate.Open, Gates.t3(T3Ui(T3Link.CONNECTING, loaded = false, threads = emptyList(), seenAt = seen)))
+        // Fresh or replaced pairing resets seenAt to null: first-load offline gate returns.
+        assertEquals(PageGate.Blocked(ServiceState.Offline), Gates.t3(T3Ui(T3Link.RETRYING, loaded = false, threads = emptyList(), seenAt = null)))
+    }
+
+    @Test
+    fun myDayTasksExcludesAgentQueueAndExplainsEmptyCardHonesty() {
+        val flaggedTask = LorTasks.Task("t-flag", "Flagged task", null, false, null, null, flagged = true, agent = false, google = false)
+        val agentTask = LorTasks.Task("t-agent", "Agent task", null, false, null, null, flagged = false, agent = false, google = false)
+        val ownerTask = LorTasks.Task("t-own", "Owner task", null, false, null, null, flagged = false, agent = false, google = false)
+        val homeWithBoth = home.copy(
+            needsYou = listOf(LorHome.Need("t-flag", "Flagged task", null)),
+            agentQueue = listOf(LorHome.AgentTask("t-agent", "Agent task", now - 1.hours, null)),
+        )
+        val lorUi = LorUi(home = homeWithBoth, state = ServiceState.Ready)
+        val allThree = tasks.copy(open = 3, tasks = listOf(flaggedTask, agentTask, ownerTask))
+        assertEquals(listOf(ownerTask), myDayTasks(lorUi, allThree))
+
+        // Zero open tasks still says "No open tasks."
+        assertEquals("No open tasks.", tasksEmptyCopy(lorUi, tasks.copy(open = 0, tasks = emptyList())))
+        // Only a flagged task open: does not say "No open tasks."
+        val onlyFlagged = tasks.copy(open = 1, tasks = listOf(flaggedTask))
+        assertTrue(myDayTasks(lorUi, onlyFlagged).isEmpty())
+        assertEquals("All open tasks are in Needs you above.", tasksEmptyCopy(lorUi, onlyFlagged))
+        // Only an agent task open: does not say "No open tasks."
+        val onlyAgent = tasks.copy(open = 1, tasks = listOf(agentTask))
+        assertTrue(myDayTasks(lorUi, onlyAgent).isEmpty())
+        assertEquals("All open tasks are with the agent.", tasksEmptyCopy(lorUi, onlyAgent))
+        // Both flagged and agent tasks open, none remaining for My Day's list:
+        val bothOnly = tasks.copy(open = 2, tasks = listOf(flaggedTask, agentTask))
+        assertTrue(myDayTasks(lorUi, bothOnly).isEmpty())
+        assertEquals("All open tasks are in Needs you or with the agent.", tasksEmptyCopy(lorUi, bothOnly))
     }
 }

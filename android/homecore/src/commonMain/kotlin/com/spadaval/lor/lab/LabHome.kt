@@ -214,7 +214,7 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
             StackBlock.Today -> LorBlockKind.TODAY to null
             StackBlock.NeedsYou -> LorBlockKind.NEEDS_YOU to goTo(t3 = true)
             StackBlock.Running -> LorBlockKind.RUNNING to goTo(t3 = true)
-            StackBlock.T3Queue -> LorBlockKind.T3_QUEUE to goTo(t3 = false)
+            StackBlock.T3Queue -> LorBlockKind.T3_QUEUE to goTo(t3 = true)
             else -> return
         }
         com.spadaval.lor.lor.LorBlock(kind, panelUi, panelOn, more)

@@ -133,6 +133,7 @@ class T3Connection(private val store: T3Store) {
         synchronized(this) {
             halt()
             store.session = T3Store.Session(target.httpBase, token)
+            seenAt = null
             _shell.value = Shell()
             _status.value = Status.Stopped
             if (holds > 0) run()
@@ -210,6 +211,7 @@ class T3Connection(private val store: T3Store) {
     fun forget() {
         halt()
         store.session = null
+        seenAt = null
         _shell.value = Shell()
         _status.value = Status.NotPaired
     }
@@ -290,10 +292,12 @@ class T3Connection(private val store: T3Store) {
                                     var shell = _shell.value
                                     for (item in message.values) shell = shell.apply(item)
                                     _shell.value = shell
-                                    seenAt = System.currentTimeMillis()
-                                    if (shell.loaded && _status.value != Status.Live) {
-                                        _status.value = Status.Live
-                                        onLive()
+                                    if (shell.loaded) {
+                                        seenAt = System.currentTimeMillis()
+                                        if (_status.value != Status.Live) {
+                                            _status.value = Status.Live
+                                            onLive()
+                                        }
                                     }
                                 }
                                 is Rpc.Exit -> ended = "the shell subscription ended: ${message.error ?: "done"}"

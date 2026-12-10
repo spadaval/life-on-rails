@@ -203,25 +203,41 @@ fun AgentTasks(ui: PanelUi, on: PanelActions, max: Int? = null, more: (() -> Uni
 @Composable
 private fun DueSoonCard(lor: LorUi, on: PanelActions, t: LorTasks) {
     SectionCard("Tasks", "${t.open} open") {
-        val rows = LorRows.dueSoon(t.copy(tasks = unflagged(lor, t)))
-        if (rows.isEmpty()) Unseen("No open tasks.")
+        val rows = LorRows.dueSoon(t.copy(tasks = myDayTasks(lor, t)))
+        if (rows.isEmpty()) Unseen(tasksEmptyCopy(lor, t))
         rows.forEach { (task, done) -> key(task.id) { TaskRow(lor, on, task, { LorRows.dueSoonLine(task, it) }, done) } }
         Link("All ${t.open} tasks") { on.openLor("/tasks", Tap.CARD) }
     }
 }
 
-/** The tasks a Tasks card lists: all but those the page's flag cards already show, so a flagged task is on My Day once. */
-private fun unflagged(lor: LorUi, t: LorTasks): List<LorTasks.Task> {
+/** The tasks My Day's Tasks card lists: excluding flagged tasks (shown in Needs you) and agent-assigned tasks (shown on Agent). */
+internal fun myDayTasks(lor: LorUi, t: LorTasks): List<LorTasks.Task> {
     val flagged = lor.home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
-    return t.tasks.filter { it.id !in flagged }
+    val withAgent = lor.home?.agentQueue.orEmpty().mapTo(HashSet()) { it.id }
+    return t.tasks.filter { it.id !in flagged && !it.agent && it.id !in withAgent }
+}
+
+/** Empty-card copy for Tasks: distinguishes zero open tasks from open tasks already shown in Needs you or With the agent. */
+internal fun tasksEmptyCopy(lor: LorUi, t: LorTasks): String {
+    if (t.open == 0) return "No open tasks."
+    val flagged = lor.home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
+    val withAgent = lor.home?.agentQueue.orEmpty().mapTo(HashSet()) { it.id }
+    val hasFlagged = t.tasks.any { it.id in flagged }
+    val hasAgent = t.tasks.any { it.agent || it.id in withAgent }
+    return when {
+        hasFlagged && hasAgent -> "All open tasks are in Needs you or with the agent."
+        hasFlagged -> "All open tasks are in Needs you above."
+        hasAgent -> "All open tasks are with the agent."
+        else -> "No other open tasks."
+    }
 }
 
 /** The inner screen's Tasks card: every open task grouped by due date, as the web's Tasks groups them, then those done today. */
 @Composable
 private fun TasksCard(lor: LorUi, on: PanelActions, t: LorTasks) {
     SectionCard("Tasks", "${t.open} open") {
-        val groups = LorRows.groups(unflagged(lor, t), t.today)
-        if (groups.isEmpty()) Unseen("No open tasks.")
+        val groups = LorRows.groups(myDayTasks(lor, t), t.today)
+        if (groups.isEmpty()) Unseen(tasksEmptyCopy(lor, t))
         groups.forEach { g ->
             GroupHead(g.title, g.tasks.size)
             g.tasks.forEach { key(it.id) { TaskRow(lor, on, it, { _ -> LorRows.taskLine(it, t.today) }) } }
