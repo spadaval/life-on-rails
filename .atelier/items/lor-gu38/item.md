@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-gu38
 title: 'Phase A: Modernize Android visual kit (rounded surfaces, tone separation, 15sp body, 48dp targets)'
-status: changes_requested
+status: in_review
 mission: lor-gu0r
 labels:
 - android
@@ -69,3 +69,8 @@ What a reviewer should know:
 - **The Timer tab's `AssistChip`s are left alone.** They are Material's (8dp now, 48dp targets), and `lor-q5rj` removes the tab.
 - **One screenshot glitch, not reproduced.** In the first run of 14 states, the Settings shot drew four empty fields without borders and a dark Save button. Three more runs, alone and in sequence, drew it correctly, so I read it as a dropped frame in headless Chrome and not a fault in the kit.
 - At font scale 1.3 Today's event times ran into their titles once small print went from 12 to 13sp; the time column now keeps an 8dp gap at any size.
+
+### Responses
+
+- 1-7zjd.1: fixed in d80b7dba8668db75ac615cff5d20a23d24afbe56
+- 1-7zjd.2: fixed in d80b7dba8668db75ac615cff5d20a23d24afbe56
