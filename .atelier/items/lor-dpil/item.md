@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-dpil
 title: 'Phase 0: Add MacBook Android build script (android/mac-build.sh) with boat fallback and update AGENTS.md'
-status: changes_requested
+status: in_review
 mission: lor-gu0r
 labels:
 - android
@@ -56,3 +56,8 @@ Choices a reviewer may question:
 - `LOR_MAC_HOST` overrides the host; it is what made the fallback testable.
 
 Not changed, outside this item's scope: the verify skill (`.claude/skills/verify-lor/verify.mjs`, `SKILL.md`, `references/features/launcher.md`) still calls `boat-build.sh` directly, so `AGENTS.md` still says of it "it builds on boat". Moving it to `mac-build.sh` is a one-line change that needs its own item.
+
+### Responses
+
+- 1-n4n9.1: fixed in 114ea3a7b2f7d49bd7bbaaafe8f1b0c61cfb2383
+- 1-n4n9.2: fixed in 114ea3a7b2f7d49bd7bbaaafe8f1b0c61cfb2383
