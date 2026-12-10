@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-znz1
 title: 'Phase C: Restore Home icon drag-and-drop, zoomed-out overview with Widgets, and auto Drawer categories'
-status: in_review
+status: approved
 mission: lor-gu0r
 labels:
 - android
