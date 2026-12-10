@@ -164,6 +164,8 @@ open class WidgetFacts(
     val maxResizeWidth: Int,
     /** Its configure screen can be opened again (the menu's Settings). */
     val reconfigurable: Boolean,
+    /** Its provider declares vertical resizing (`AppWidgetProviderInfo.RESIZE_VERTICAL`). */
+    val resizableVertically: Boolean = true,
 )
 
 /** Where the last long press on a widget was, in the window; set by the widget's view. */

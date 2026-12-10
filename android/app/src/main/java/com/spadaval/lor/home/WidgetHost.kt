@@ -238,6 +238,7 @@ internal fun viewScrolls(root: ViewGroup, x: Int, y: Int, way: Way): Boolean {
 class LauncherWidgetFacts(val info: AppWidgetProviderInfo, label: String) : WidgetFacts(
     label, info.minHeight, info.minResizeHeight, info.maxResizeHeight, info.maxResizeWidth,
     reconfigurable = info.configure != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0,
+    resizableVertically = info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0,
 )
 
 /** A [WidgetProvider] on the phone, with Android's record of it. */

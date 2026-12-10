@@ -114,7 +114,8 @@ internal fun WidgetBlock(block: StackBlock.Widget, panelHeight: Float, ui: HomeU
     fun dp(px: Int) = px / density
     val label = info.label
     val reconfigurable = info.reconfigurable
-    val resizing = ui.resizing == block.id
+    val canResize = widgetCanResize(locked, info)
+    val resizing = ui.resizing == block.id && canResize
     val range = WidgetSize.resizeRange(dp(info.minHeight), dp(info.minResizeHeight), dp(info.maxResizeHeight), panelHeight)
     // The frame's height while a finger has its handle; the file's otherwise.
     var dragged by remember { mutableFloatStateOf(block.height.toFloat()) }
@@ -159,7 +160,7 @@ internal fun WidgetBlock(block: StackBlock.Widget, panelHeight: Float, ui: HomeU
                 // It points at the finger and rings the widget: a tall widget leaves no room beside its box.
                 val box = { spot.bounds()?.toBounds() }
                 Popover(ui.popovers, { press.at() ?: box() }, { menu.open = false }, PopoverRing.BOX, source = box) {
-                    if (!locked) PopoverItem("Resize") {
+                    if (canResize) PopoverItem("Resize") {
                         menu.open = false
                         dragged = block.height.toFloat()
                         ui.resizing = block.id
@@ -177,6 +178,9 @@ internal fun WidgetBlock(block: StackBlock.Widget, panelHeight: Float, ui: HomeU
         }
     }
 }
+
+/** Whether a widget's menu offers vertical Resize: only while Home is unlocked and its provider allows vertical resizing. */
+internal fun widgetCanResize(locked: Boolean, facts: WidgetFacts): Boolean = !locked && facts.resizableVertically
 
 /** Writes the widget's new [height], drawn at once while the write lands; a height unchanged writes nothing. */
 private fun resize(block: StackBlock.Widget, height: Int, ui: HomeUi, home: HomeContext) {

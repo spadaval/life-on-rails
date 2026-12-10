@@ -100,4 +100,14 @@ class WidgetEditTest {
         assertEquals(300f, WidgetSize.width(380f, 300f))
         assertEquals(380f, WidgetSize.width(380f, 500f))
     }
+
+    @Test
+    fun verticalResizeIsOfferedOnlyWhenProviderAllowsItAndHomeIsUnlocked() {
+        val fixed = WidgetFacts("Dino", 110, 0, 0, 0, reconfigurable = false, resizableVertically = false)
+        val resizable = WidgetFacts("Calendar", 180, 110, 0, 0, reconfigurable = false, resizableVertically = true)
+        assertEquals(false, widgetCanResize(locked = false, facts = fixed))
+        assertEquals(false, widgetCanResize(locked = true, facts = fixed))
+        assertEquals(true, widgetCanResize(locked = false, facts = resizable))
+        assertEquals(false, widgetCanResize(locked = true, facts = resizable))
+    }
 }
