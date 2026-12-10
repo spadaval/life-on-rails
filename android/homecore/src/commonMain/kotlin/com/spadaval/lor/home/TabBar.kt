@@ -29,7 +29,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -44,17 +43,17 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.spadaval.lor.ui.Chamfer
 import com.spadaval.lor.ui.Dim
-import com.spadaval.lor.ui.Edge
 import com.spadaval.lor.ui.Or
 import com.spadaval.lor.ui.Raised
 import com.spadaval.lor.ui.Txt
 import com.spadaval.lor.ui.Type
 import com.spadaval.lor.ui.Well
+import com.spadaval.lor.ui.Round
+import androidx.compose.ui.draw.clip
 
 /*
- * The drawer's floating controls (lor-iyc3), after the launcher-use mocks: a chamfered bar of tab
+ * The drawer's floating controls (lor-iyc3), after the launcher-use mocks: a rounded bar of tab
  * icons, the current one amber with its underline, and beside it a search button that grows into
  * the field. Both float over the list, which scrolls under them.
  */
@@ -70,25 +69,26 @@ private val Float = Raised.copy(alpha = 0.92f)
 internal fun TabBar(tabs: List<DrawerTab>, current: Int, tabWidth: Dp, choose: (Int) -> Unit) {
     Row(
         Modifier
-            .shadow(10.dp, Chamfer, ambientColor = Color.Black, spotColor = Color.Black)
-            .background(Float, Chamfer)
-            .border(1.dp, Edge, Chamfer)
-            .padding((BarSize.PADDING / 2).dp),
+            .shadow(10.dp, Round.medium, ambientColor = Color.Black, spotColor = Color.Black)
+            .background(Float, Round.medium)
+            .padding(horizontal = (BarSize.PADDING / 2).dp),
     ) {
         tabs.forEachIndexed { i, t ->
             val on = i == current
             val color = if (on) Or else Dim
+            // The whole height of the bar takes the press; the amber tint is drawn a little inside it.
             Box(
                 Modifier
                     .width(tabWidth)
-                    .height(BarHeight - 6.dp)
-                    .background(if (on) Or.copy(alpha = 0.1f) else Color.Transparent)
+                    .height(BarHeight)
+                    .clip(Round.small)
                     .semantics { role = Role.Tab; selected = on; contentDescription = t.name }
                     .clickable { choose(i) },
                 contentAlignment = Alignment.Center,
             ) {
+                if (on) Box(Modifier.matchParentSize().padding(vertical = (BarSize.PADDING / 2).dp).background(Or.copy(alpha = 0.1f), Round.small))
                 TabGlyph(t, color)
-                if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).width(20.dp).height(2.dp).background(Or))
+                if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp).width(20.dp).height(2.dp).background(Or, Round.pill))
             }
         }
     }
@@ -104,9 +104,9 @@ internal fun SearchButton(open: () -> Unit) {
     Box(
         Modifier
             .size(BarHeight)
-            .shadow(10.dp, RectangleShape, ambientColor = Color.Black, spotColor = Color.Black)
-            .background(Float)
-            .border(1.dp, Edge)
+            .shadow(10.dp, Round.medium, ambientColor = Color.Black, spotColor = Color.Black)
+            .background(Float, Round.medium)
+            .clip(Round.medium)
             .semantics { contentDescription = "Search" }
             .labAnchor("drawer-search")
             .clickable(role = Role.Button, onClick = open),
@@ -134,9 +134,10 @@ internal fun SearchField(
         Modifier
             .width(width)
             .height(BarHeight)
-            .shadow(10.dp, RectangleShape, ambientColor = Color.Black, spotColor = Color.Black)
-            .background(Well.copy(alpha = 0.95f))
-            .border(1.dp, Or.copy(alpha = 0.7f)),
+            .shadow(10.dp, Round.medium, ambientColor = Color.Black, spotColor = Color.Black)
+            .background(Well.copy(alpha = 0.95f), Round.medium)
+            .border(1.dp, Or.copy(alpha = 0.7f), Round.medium)
+            .clip(Round.medium),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.width(12.dp))

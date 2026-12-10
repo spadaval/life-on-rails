@@ -91,6 +91,27 @@ A screen in each of its states, by link (`android/web-dev.sh`, then `http://127.
 Both screen sizes are the link's `cover` and `inner`, for every state, and either turned on its side
 with `landscape` as the link's fifth part (`#current/demo/inner/dark/landscape`).
 
+## Checking the look
+
+The phone's visual rules are DESIGN.md's "On the phone" (radii of 8, 12 and 16 dp, cards told apart by
+tone, 15 sp body text, 48 dp touch targets, the app's column no wider than 600 dp). Each shows in a
+state that already exists, so a change to the kit (`ui/Look.kt`, `ui/Kit.kt`) is checked by looking at
+these, on `cover` and on `inner`:
+
+| What to look at | Where |
+| --- | --- |
+| Cards on the veil with no frame, the queue card's tile, small buttons, the segmented control | `agent-waiting`, and `thread-long` on `inner` for the selected row and card |
+| Home's notes and blocks over the wallpaper | `first-run` (the set-up and pairing cards), `demo` |
+| The floating menu's rounded frame and arrow, its 48 dp rows | `app-menu` |
+| The drawer's bar, the search field, the selected result, recent-search chips, the answer card | `{"base":"demo","where":{"open":"DRAWER"}}`, `search-mixed` |
+| The quick-send sheet (the one framed surface), its field and project chips | `{"base":"demo","where":{"open":"QUICK_SEND"}}` |
+| The app's cards, buttons, fields and tab row, and the 600 dp column | the Timer, Sensors and Settings links above, on `inner` |
+| The error card's own tone | `{"base":"failed","where":{"open":"APP_TAB","target":"timer"}}`, `sensors-failed` |
+| Choice chips and the undo bar in Home settings | `home-settings-tabs` |
+| 15 sp body text at Android's largest common font size | `large-text` |
+
+`node scripts/lab/snap.mjs --out <dir> <hash>...` writes one picture a link.
+
 ## Gestures
 
 The lab takes the mouse as a finger (a drag is a swipe, a held press a long press, the wheel

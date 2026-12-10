@@ -3,7 +3,6 @@ package com.spadaval.lor.agent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
@@ -60,13 +58,11 @@ import com.spadaval.lor.lor.LorRows
 import com.spadaval.lor.t3.T3Thread
 import com.spadaval.lor.t3.UserInput
 import com.spadaval.lor.ui.BodyText
-import com.spadaval.lor.ui.Chamfer
 import com.spadaval.lor.ui.Cy
 import com.spadaval.lor.ui.Dim
 import com.spadaval.lor.ui.Failed
 import com.spadaval.lor.ui.Field
 import com.spadaval.lor.ui.Frame
-import com.spadaval.lor.ui.Line
 import com.spadaval.lor.ui.LocalClock
 import com.spadaval.lor.ui.MenuItem
 import com.spadaval.lor.ui.More
@@ -84,9 +80,12 @@ import com.spadaval.lor.ui.Type
 import com.spadaval.lor.ui.Unreachable
 import com.spadaval.lor.ui.Unseen
 import com.spadaval.lor.ui.Veil
-import com.spadaval.lor.ui.framedPanel
 import com.spadaval.lor.ui.selection
 import kotlin.time.Duration
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.panel
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 
 /*
  * The agent page (T3 Launcher, Increment 3.3), the left-most page of home: Today from LoR, the
@@ -247,11 +246,11 @@ fun NeedsYou(
                         Modifier
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .fillMaxWidth()
-                            .border(1.dp, Line, RectangleShape)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .panel(StateFill)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
-                        Text("All clear.", style = BodyText.copy(fontSize = 13.sp))
-                        Text(AgentStates.next(h.day.events, h.now, h.zone), style = SmallText.copy(fontSize = 12.5.sp), modifier = Modifier.padding(top = 2.dp))
+                        Text("All clear.", style = BodyText)
+                        Text(AgentStates.next(h.day.events, h.now, h.zone), style = SmallText, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
                 AgentStates.Note.LOR_UNSEEN -> Unseen("LoR can't be read, so its flags aren't here.")
@@ -343,7 +342,7 @@ private fun TimerControls(lor: LorUi, on: PanelActions, running: LorHome.Running
 @Composable
 private fun StartMenu(on: PanelActions, chosen: (String?) -> Unit) {
     val recent = on.recentIntents()
-    DropdownMenu(true, { chosen(null) }, containerColor = Raised, shape = RectangleShape) {
+    DropdownMenu(true, { chosen(null) }, containerColor = Raised, shape = Round.medium) {
         Box(Modifier.labAnchor("timer-untitled")) { MenuItem("Untitled") { chosen("") } }
         val intents = recent?.value
         when {
@@ -364,7 +363,7 @@ private fun TodayBody(home: LorHome) {
         val since = LocalClock.time(running.start, zone)
         Text(
             if (running.paused) "Paused: ${running.title}" else "Timer: ${running.title} · since $since",
-            style = SmallText.copy(color = if (running.paused) Mute else Or, fontSize = 13.sp),
+            style = SmallText.copy(color = if (running.paused) Mute else Or),
             modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp),
         )
     }
@@ -380,7 +379,7 @@ private fun TodayBody(home: LorHome) {
         Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             events.forEach { e ->
                 Row {
-                    Text(LocalClock.time(e.start, zone), style = SmallText, modifier = Modifier.widthIn(min = 44.dp))
+                    Text(LocalClock.time(e.start, zone), style = SmallText, modifier = Modifier.widthIn(min = 44.dp).padding(end = 8.dp))
                     Text(e.title, style = SmallText.copy(color = Txt), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -446,7 +445,7 @@ private fun RunningRow(thread: T3Thread, open: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(6.dp).background(Cy, CircleShape))
-        Text(thread.title, style = BodyText.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
+        Text(thread.title, style = BodyText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
         Text(thread.projectTitle, style = SmallText, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
     }
 }
@@ -510,7 +509,7 @@ private fun Choices(card: T3Card, on: PanelActions, live: Boolean, busy: Boolean
                 // A question with a starting answer has it until something is chosen or typed.
                 val seeded = UserInput.seed(list, drafts)
                 list.forEachIndexed { qi, q ->
-                    Text(q.question, style = BodyText.copy(fontSize = 13.sp))
+                    Text(q.question, style = BodyText)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         q.options.forEachIndexed { oi, o ->
                             Box(Modifier.labAnchor("$anchor/q$qi/o$oi")) {
@@ -559,10 +558,10 @@ internal fun QueueCard(
     Column(
         Modifier
             .then(if (anchor != null) Modifier.labAnchor(anchor) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 3.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
             .fillMaxWidth()
-            .framedPanel(StateFill)
-            .then(if (selected) Modifier.selection(Chamfer) else Modifier)
+            .panel(StateFill)
+            .then(if (selected) Modifier.selection(Round.medium) else Modifier)
             .padding(start = 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -573,7 +572,8 @@ internal fun QueueCard(
                     // 32 dp, wider and taller when a large font needs it, so "LoR" is never clipped.
                     .widthIn(min = 32.dp)
                     .heightIn(min = 32.dp)
-                    .background(tileColor, RectangleShape)
+                    .background(tileColor, Round.small)
+                    .clip(Round.small)
                     .clickable(role = Role.Button, onClickLabel = tileLabel, onClick = onTile)
                     .semantics { contentDescription = tileLabel }
                     .padding(horizontal = 4.dp),
@@ -591,7 +591,7 @@ internal fun QueueCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(title, style = BodyText.copy(fontSize = 13.5.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = BodyText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     detail?.let { Text(it, style = SmallText.copy(color = detailColor), maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
@@ -637,7 +637,9 @@ private fun SendButton(modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
             .size(52.dp)
-            .background(Or)
+            .shadow(8.dp, Round.large, ambientColor = Color.Black, spotColor = Color.Black)
+            .background(Or, Round.large)
+            .clip(Round.large)
             .clickable(role = Role.Button, onClickLabel = "Quick send", onClick = onClick)
             .semantics { contentDescription = "Quick send" },
         contentAlignment = Alignment.Center,

@@ -44,19 +44,19 @@ import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.spadaval.lor.ui.Bg
-import com.spadaval.lor.ui.Chamfer
 import com.spadaval.lor.ui.Cy
-import com.spadaval.lor.ui.Edge
 import com.spadaval.lor.ui.Line
 import com.spadaval.lor.ui.LorTheme
 import com.spadaval.lor.ui.OnOr
 import com.spadaval.lor.ui.Or
 import com.spadaval.lor.ui.Raised
 import com.spadaval.lor.ui.Type
-import com.spadaval.lor.ui.Well
-import com.spadaval.lor.ui.framedPanel
 import com.spadaval.lor.ui.selection
 import kotlin.math.roundToInt
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.panel
+import com.spadaval.lor.ui.PanelFace
+import androidx.compose.ui.draw.clip
 
 /*
  * The lab's gesture test surface (version `gestures`): not a launcher, but one of each thing a
@@ -128,7 +128,7 @@ private fun Readout(s: GestureState, pager: PagerState, list: LazyListState, sce
         "tile ${s.tile.x.roundToInt()},${s.tile.y.roundToInt()} · menu ${if (s.menu) "open" else "shut"}${s.picked?.let { " · picked $it" } ?: ""} · double taps ${s.doubleTaps}",
         "back ${s.backs}${if (backProgress > 0f) " · back at ${(backProgress * 100).roundToInt()}%" else ""} · ${if (scene.widthDp >= 600) "two panes" else "one column"} ${scene.widthDp}×${scene.heightDp}",
     )
-    Column(Modifier.fillMaxWidth().framedPanel().padding(horizontal = 10.dp, vertical = 6.dp).labAnchor("readout")) {
+    Column(Modifier.fillMaxWidth().panel().padding(horizontal = 10.dp, vertical = 6.dp).labAnchor("readout")) {
         for (l in lines) Text(l.uppercase(), style = Type.label.copy(color = Cy))
     }
 }
@@ -136,7 +136,7 @@ private fun Readout(s: GestureState, pager: PagerState, list: LazyListState, sce
 @Composable
 private fun Pager(pager: PagerState, modifier: Modifier) {
     HorizontalPager(pager, modifier.labAnchor("pager"), pageSpacing = 10.dp) { page ->
-        Box(Modifier.fillMaxSize().framedPanel(if (page % 2 == 0) Raised else Well), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().panel(if (page % 2 == 0) Raised else PanelFace), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("${page + 1}", style = Type.display.copy(color = Or))
                 Text("PAGE ${page + 1} OF $PAGES · SWIPE", style = Type.label)
@@ -174,7 +174,7 @@ private fun Desk(s: GestureState, backProgress: Float, modifier: Modifier) {
                 }
                 // Drawn larger while held, after the pointer input so the finger's moves stay 1:1.
                 .scale(if (s.dragging) 1.12f else 1f)
-                .background(if (s.dragging) Or else Raised, Chamfer).border(1.dp, if (s.menu) Or else Edge, Chamfer),
+                .background(if (s.dragging) Or else Raised, Round.medium).then(if (s.menu) Modifier.border(1.dp, Or, Round.medium) else Modifier),
             contentAlignment = Alignment.Center,
         ) { Text("TILE", style = Type.title.copy(color = if (s.dragging) OnOr else Or)) }
         if (s.menu) Menu(s, backProgress, Modifier.offset(at.x.dp, (at.y.dp + TileSize + 6.dp).coerceAtMost(maxHeight - 132.dp)))
@@ -184,7 +184,7 @@ private fun Desk(s: GestureState, backProgress: Float, modifier: Modifier) {
 @Composable
 private fun Menu(s: GestureState, backProgress: Float, modifier: Modifier) {
     // A predictive back shrinks the menu as it comes, the way the system's back preview does.
-    Column(modifier.width(160.dp).scale(1f - 0.1f * backProgress).framedPanel(Raised).labAnchor("menu")) {
+    Column(modifier.width(160.dp).scale(1f - 0.1f * backProgress).panel(Raised).clip(Round.medium).labAnchor("menu")) {
         for (item in MenuItems) {
             Text(
                 item, style = Type.body,

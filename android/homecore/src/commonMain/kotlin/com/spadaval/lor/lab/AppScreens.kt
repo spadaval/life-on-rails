@@ -3,7 +3,6 @@
 package com.spadaval.lor.lab
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,7 +35,6 @@ import com.spadaval.lor.home.TabUi
 import com.spadaval.lor.home.tabLetter
 import com.spadaval.lor.ui.AppShell
 import com.spadaval.lor.ui.AppTabs
-import com.spadaval.lor.ui.Edge
 import com.spadaval.lor.ui.LiveUpdatesUi
 import com.spadaval.lor.ui.LorTheme
 import com.spadaval.lor.ui.Raised
@@ -63,6 +61,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import com.spadaval.lor.ui.TimerIntent as TabIntent
+import com.spadaval.lor.ui.Round
 
 /*
  * The app's own screens in the lab: the LoR app on a tab (`where.open` APP_TAB, `where.target`
@@ -202,10 +201,10 @@ private fun LabHomeSettings(scene: LabScene) {
 /** A lab icon pack's package name, made from its label. */
 private fun packOf(label: String) = "lab.pack." + label.lowercase().filter { it.isLetterOrDigit() }
 
-/** A hidden app's icon in the lab: its first letter in a square. */
+/** A hidden app's icon in the lab: its first letter on a Raised tile. */
 @Composable
 private fun Placeholder(label: String) {
-    Box(Modifier.size(40.dp).background(Raised).border(1.dp, Edge), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(40.dp).background(Raised, Round.small), contentAlignment = Alignment.Center) {
         Text(tabLetter(label), style = Type.title)
     }
 }

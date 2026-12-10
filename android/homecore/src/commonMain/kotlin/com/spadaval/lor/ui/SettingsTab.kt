@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,8 +65,8 @@ fun SettingsTab(ui: SettingsUi, on: SettingsActions, t3Pairing: @Composable () -
             OutlinedTextField(value = ui.device, onValueChange = on.device, label = { Text("This phone's name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("Recorded on everything this phone sends.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.save) { Text("Save") }
-                OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.test) { Text("Test connection") }
+                PrimaryButton(onClick = on.save) { Text("Save") }
+                SecondaryButton(onClick = on.test) { Text("Test connection") }
             }
             ui.result?.let { Text(it, modifier = Modifier.padding(top = 8.dp)) }
             t3Pairing()
@@ -80,8 +78,8 @@ fun SettingsTab(ui: SettingsUi, on: SettingsActions, t3Pairing: @Composable () -
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                if (ui.canAddTile) OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.addTile) { Text("Add the Ask tile") }
-                OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.chooseAssistant) { Text("Choose the assistant") }
+                if (ui.canAddTile) SecondaryButton(onClick = on.addTile) { Text("Add the Ask tile") }
+                SecondaryButton(onClick = on.chooseAssistant) { Text("Choose the assistant") }
             }
         }
         Section("Live Updates") {
@@ -114,9 +112,9 @@ private fun LiveUpdates(ui: LiveUpdatesUi, on: SettingsActions) {
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.padding(top = 8.dp),
     )
-    if (!ui.notify) OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.allowNotifications, modifier = Modifier.padding(top = 8.dp)) {
+    if (!ui.notify) SecondaryButton(onClick = on.allowNotifications, modifier = Modifier.padding(top = 8.dp)) {
         Text("Allow notifications")
-    } else if (!ui.promote) OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = on.turnOnLiveUpdates, modifier = Modifier.padding(top = 8.dp)) { Text("Turn on Live Updates") }
+    } else if (!ui.promote) SecondaryButton(onClick = on.turnOnLiveUpdates, modifier = Modifier.padding(top = 8.dp)) { Text("Turn on Live Updates") }
 }
 
 @Composable
@@ -125,14 +123,14 @@ fun T3PairingFields(
     addressChanged: (String) -> Unit, tokenChanged: (String) -> Unit,
     pair: () -> Unit, scan: () -> Unit, forget: () -> Unit,
 ) {
-    Text("T3 Code", style = Type.title, modifier = Modifier.padding(top = 16.dp))
+    Text("T3 CODE", style = Type.title, modifier = Modifier.padding(top = 16.dp))
     OutlinedTextField(address, addressChanged, label = { Text("T3 server address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(token, tokenChanged, label = { Text("Pairing token or link") }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(shape = androidx.compose.ui.graphics.RectangleShape, onClick = pair, enabled = !busy && token.isNotBlank()) { Text("Pair") }
-        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = scan, enabled = !busy) { Text("Scan QR") }
-        if (paired) OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = forget, enabled = !busy) { Text("Forget") }
+        PrimaryButton(onClick = pair, enabled = !busy && token.isNotBlank()) { Text("Pair") }
+        SecondaryButton(onClick = scan, enabled = !busy) { Text("Scan QR") }
+        if (paired) SecondaryButton(onClick = forget, enabled = !busy) { Text("Forget") }
     }
     Text(if (busy) "Pairing…" else message ?: if (paired) "Paired." else "Not paired.", style = Type.bodySmall)
 }

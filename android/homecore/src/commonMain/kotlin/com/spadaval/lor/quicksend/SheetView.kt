@@ -2,7 +2,6 @@ package com.spadaval.lor.quicksend
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,12 +31,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.spadaval.lor.agent.T3Link
 import com.spadaval.lor.ui.Bad
-import com.spadaval.lor.ui.Edge
 import com.spadaval.lor.ui.Field
 import com.spadaval.lor.ui.Mute
 import com.spadaval.lor.ui.Or
@@ -47,6 +44,7 @@ import com.spadaval.lor.ui.Scrim
 import com.spadaval.lor.ui.SmallText
 import com.spadaval.lor.ui.Txt
 import com.spadaval.lor.ui.framedPanel
+import com.spadaval.lor.ui.Round
 
 /*
  * The quick-send sheet (T3 Launcher, Increment 4): where the prompt will go and why ([Destination]),
@@ -136,12 +134,11 @@ fun QuickSendSheet(ui: SheetUi, on: SheetActions) {
             failure?.let { Text("Not sent: $it", style = SmallText.copy(color = Bad)) }
             connectionLine(ui.link)?.let { Text(it, style = SmallText) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                Pill("Close", enabled = !ui.sending, dense = true) { on.close() }
+                Pill("Close", enabled = !ui.sending) { on.close() }
                 Pill(
                     if (ui.sending) "Sending…" else "Send",
                     primary = true,
                     enabled = live && !ui.sending && target != null && choice.text.isNotBlank(),
-                    dense = true,
                 ) {
                     on.send(target!!, ui.projects[target] ?: target, choice.text, attach) { error ->
                         if (error == null) on.close() else failure = error
@@ -168,7 +165,7 @@ private fun Projects(projects: Map<String, String>, chosen: String?, pick: (Stri
         compareBy<Map.Entry<String, String>> { !it.value.equals(Destination.INBOX, ignoreCase = true) }.thenBy { it.value.lowercase() },
     )
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ordered.forEach { (id, title) -> Pill(title, primary = id == chosen, dense = true) { pick(id) } }
+        ordered.forEach { (id, title) -> Pill(title, primary = id == chosen, chip = true) { pick(id) } }
     }
 }
 
@@ -182,7 +179,7 @@ private fun ShotRow(capture: Shot, attach: Boolean, toggle: () -> Unit) {
                 bitmap,
                 contentDescription = "Screenshot",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.height(72.dp).widthIn(max = 40.dp).clip(RectangleShape).border(1.dp, Edge, RectangleShape),
+                modifier = Modifier.height(72.dp).widthIn(max = 40.dp).clip(Round.small),
             )
             bitmap != null -> {}
             !capture.done -> Text("Taking the screenshot…", style = SmallText)
@@ -193,7 +190,7 @@ private fun ShotRow(capture: Shot, attach: Boolean, toggle: () -> Unit) {
                 Text(if (attach) "The screen goes with it" else "The screen stays here", style = SmallText.copy(color = Txt))
                 capture.appLabel?.let { Text(it, style = SmallText) }
             }
-            Pill(if (attach) "Remove" else "Attach", dense = true) { toggle() }
+            Pill(if (attach) "Remove" else "Attach") { toggle() }
         }
     }
 }

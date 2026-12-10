@@ -82,7 +82,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.BoxScope
@@ -113,6 +112,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spadaval.lor.collect.LaunchFrom
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.panel
+import com.spadaval.lor.ui.PrimaryButton
+import com.spadaval.lor.ui.QuietButton
+import com.spadaval.lor.ui.TouchTarget
+import androidx.compose.ui.draw.clip
 
 /* Home, its Agent/LoR page and the drawer share this shell on Android and in the lab. */
 /** Home's look from `layout.json` (launcher polish 6.4), for everything home and the drawer draw. */
@@ -583,9 +588,10 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
         val notes = @Composable {
             if (layout is LayoutState.Broken) {
                 BrokenBanner(
-                    layout, appsLoad == AppsLoad.LOADED, Type.body.copy(color = Txt, fontSize = 13.sp),
+                    layout, appsLoad == AppsLoad.LOADED, Type.body,
                     Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth()
-                        .framedPanel(StateFill)
+                        .panel(StateFill)
+                        .clip(Round.medium)
                         .padding(horizontal = 14.dp),
                     home.actions::restore,
                 )
@@ -733,7 +739,7 @@ private fun Skeleton(items: List<LayoutItem>, columns: Int) {
                 row.forEach { item ->
                     Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                         Column(Modifier.fillMaxWidth().widthIn(max = 76.dp).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(iconSize).background(Line, if (item is Folder) RectangleShape else CircleShape))
+                            Box(Modifier.size(iconSize).background(Line, if (item is Folder) Round.medium else CircleShape))
                             // The label's height, so the rows sit where the tiles will.
                             Spacer(Modifier.height(5.dp))
                             Text("", style = labelStyle)
@@ -753,12 +759,13 @@ private fun HomeNote(title: String, detail: String?, onClick: (() -> Unit)? = nu
         Modifier
             .padding(horizontal = 12.dp)
             .fillMaxWidth()
-            .framedPanel(StateFill)
+            .panel(StateFill)
+            .clip(Round.medium)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Text(title, style = Type.body.copy(color = Txt, fontSize = 16.sp))
-        detail?.let { Text(it, style = Type.body.copy(color = Mute, fontSize = 14.sp), modifier = Modifier.padding(top = 4.dp)) }
+        detail?.let { Text(it, style = Type.body.copy(color = Mute), modifier = Modifier.padding(top = 4.dp)) }
     }
 }
 
@@ -1100,10 +1107,11 @@ private fun AppPicker(folder: ResolvedFolder, home: HomeContext, done: () -> Uni
                     home.file?.placesOf(app.id, home.installed)?.let { p -> p.folder?.let { "In $it" } ?: if (p.home) "On home" else null }
                 }
                 Row(
-                    Modifier.fillMaxWidth()
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = TouchTarget)
+                        .clip(Round.small)
                         .then(if (on) Modifier.selection() else Modifier)
                         .toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { picked = if (on) picked - app.id else picked + app.id }
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AppIcon(app, 36.dp)
@@ -1115,14 +1123,13 @@ private fun AppPicker(folder: ResolvedFolder, home: HomeContext, done: () -> Uni
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            TextButton(onClick = done, shape = RectangleShape, colors = DismissColors) { Text("Cancel") }
-            androidx.compose.material3.Button(
+            QuietButton(onClick = done, colors = DismissColors) { Text("Cancel") }
+            PrimaryButton(
                 onClick = {
                     addToFolder(folder, home, picked)
                     done()
                 },
                 enabled = picked.isNotEmpty(),
-                shape = RectangleShape,
             ) { Text(if (picked.isEmpty()) "Add" else "Add ${picked.size}") }
         }
     }

@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.spadaval.lor.agent.PairActions
 import com.spadaval.lor.agent.PairCalls
 import com.spadaval.lor.ui.Bad
@@ -25,7 +24,7 @@ import com.spadaval.lor.ui.Pill
 import com.spadaval.lor.ui.StateFill
 import com.spadaval.lor.ui.Txt
 import com.spadaval.lor.ui.Type
-import com.spadaval.lor.ui.framedPanel
+import com.spadaval.lor.ui.panel
 
 /*
  * Home's set-up card (launcher polish 3.5). Not a wizard: as Kvaesitso shows each missing piece
@@ -73,12 +72,12 @@ fun SetupCard(ui: SetupUi, on: SetupActions, modifier: Modifier = Modifier) {
     Column(
         modifier
             .fillMaxWidth()
-            .framedPanel(StateFill)
+            .panel(StateFill)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Set up this phone", style = Type.body.copy(color = Txt, fontSize = 15.sp), modifier = Modifier.weight(1f))
+            Text("Set up this phone", style = Type.body, modifier = Modifier.weight(1f))
             Pill("Skip set-up", onClick = on.skip)
         }
         val primary = left.firstOrNull()
@@ -111,8 +110,8 @@ private fun Step(mark: Mark, title: String, detail: String? = null, actions: @Co
     Row {
         StepMark(mark)
         Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = Type.body.copy(color = if (mark == Mark.DONE) Mute else Txt, fontSize = 14.sp))
-            detail?.let { Text(it, style = Type.body.copy(color = Mute, fontSize = 12.sp)) }
+            Text(title, style = Type.body.copy(color = if (mark == Mark.DONE) Mute else Txt))
+            detail?.let { Text(it, style = Type.bodySmall) }
             actions()
         }
     }

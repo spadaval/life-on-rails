@@ -3,9 +3,12 @@ package com.spadaval.lor.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -18,23 +21,24 @@ import androidx.compose.ui.unit.dp
  * the work.
  */
 
+/** A section of a tab: a [panel] on the page, a step lighter than it, with its [title] in condensed caps. */
 @Composable
 fun Section(title: String? = null, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Card(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
-            content()
-        }
+    Column(modifier.fillMaxWidth().padding(vertical = 6.dp).panel().padding(16.dp)) {
+        if (title != null) Text(title.uppercase(), style = Type.title, modifier = Modifier.padding(bottom = 8.dp))
+        content()
     }
 }
 
+/** What failed, in a card of its own tone (Breach Plate) under a coral dot, so it isn't one more grey card. */
 @Composable
 fun ErrorNote(message: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).panel(BadPlate).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(message, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(16.dp))
+        Box(Modifier.size(6.dp).background(Bad, CircleShape))
+        Text(message, style = Type.body, modifier = Modifier.padding(start = 10.dp))
     }
 }
 

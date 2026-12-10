@@ -3,7 +3,6 @@ package com.spadaval.lor.home
 import com.spadaval.lor.lab.labAnchor
 import com.spadaval.lor.ui.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,8 +24,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.Raised
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 
 /*
  * The Undo bar after an edit (launcher polish 4.2). As Kvaesitso's widget column (GPL-3.0,
@@ -73,16 +75,19 @@ fun UndoBar(state: UndoBarState, onUndo: () -> Unit, modifier: Modifier = Modifi
             .fillMaxWidth()
             .labAnchor("undo-bar")
             .heightIn(min = 48.dp)
-            // Opaque, unlike StateFill: it sits over icons on home and over text in Home settings.
-            .background(PanelFace).border(1.dp, Edge)
+            // Opaque, unlike StateFill: it sits over icons on home and over text in Home settings. It
+            // floats, so it is Raised over a shadow, with no edge.
+            .shadow(8.dp, Round.medium, ambientColor = Color.Black, spotColor = Color.Black)
+            .background(Raised, Round.medium)
+            .clip(Round.medium)
             .padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (message.failed) Spacer(Modifier.padding(end = 10.dp).size(6.dp).background(Bad, CircleShape))
-        Text(message.text, style = Type.body.copy(color = Txt, fontSize = 14.sp), modifier = Modifier.weight(1f).padding(vertical = 12.dp, horizontal = 0.dp).padding(end = 16.dp))
+        Text(message.text, style = Type.body, modifier = Modifier.weight(1f).padding(vertical = 12.dp, horizontal = 0.dp).padding(end = 16.dp))
         if (message.undoable) Text(
             "Undo",
-            style = Type.body.copy(color = Txt, fontSize = 14.sp, textDecoration = TextDecoration.Underline),
+            style = Type.body.copy(textDecoration = TextDecoration.Underline),
             modifier = Modifier
                 .clickable {
                     state.message = null

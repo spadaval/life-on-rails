@@ -1,6 +1,5 @@
 package com.spadaval.lor.home
 
-import androidx.compose.ui.graphics.RectangleShape
 import com.spadaval.lor.ui.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -27,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.panel
 
 /*
  * Search results drawn as rows (launcher polish 5.2 on): shortcuts and conversations, settings
@@ -63,7 +65,7 @@ internal fun openFound(value: Any, at: At, home: HomeContext, icon: IconSpot?) {
 
 @Composable
 internal fun ResultRow(value: Any, go: Boolean, at: At, home: HomeContext, icon: IconSpot) {
-    val shape = RectangleShape
+    val shape = Round.small
     Row(
         Modifier
             .fillMaxWidth()
@@ -118,7 +120,7 @@ private fun Gear() {
 private fun RowText(title: String, sub: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(start = 16.dp)) {
         Text(title, style = Type.body.copy(color = Txt, fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(sub, style = Type.body.copy(color = Mute, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(sub, style = Type.body.copy(color = Mute, fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -140,12 +142,12 @@ internal fun ShortcutIcon(s: SearchShortcut, home: HomeContext, modifier: Modifi
 @Composable
 internal fun AnswerCard(answer: Answer) {
     val platform = LocalHomePlatform.current
-    val shape = Chamfer
     Column(
         Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 12.dp)
-            .framedPanel(StateFill)
+            .panel(StateFill)
+            .clip(Round.medium)
             .clickable(role = Role.Button, onClickLabel = "Copy") {
                 platform.copy(answer.input, answer.value)
             }

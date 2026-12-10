@@ -23,6 +23,12 @@ object Palette {
     const val BAD = 0xFFE0735A         // Hull-Breach Coral
     const val ON_OR = 0xFF1A0D02       // text on a solid amber fill
 
+    /**
+     * Breach Plate: an error card's face, Hull-Breach Coral at 16% over Panel Face ([over]). Muted, so
+     * the card reads as broken beside its neighbours without shouting; Starlight and Coral both read on it.
+     */
+    const val BAD_PLATE = 0xFF322223
+
     /** The agent page's veil: Deep Space at 92% (launcher polish 6.3). */
     const val VEIL_ALPHA = 0xEB / 255.0
 

@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,8 +60,7 @@ fun SensorsTab(ui: SensorsUi, on: SensorsActions) {
             if (sync.errors.isNotBlank()) {
                 Text(sync.errors, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
-            Button(
-                shape = androidx.compose.ui.graphics.RectangleShape,
+            PrimaryButton(
                 enabled = !sync.syncing,
                 modifier = Modifier.padding(top = 8.dp),
                 onClick = on.sync,
@@ -77,7 +74,7 @@ fun SensorsTab(ui: SensorsUi, on: SensorsActions) {
             Section {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(sensor.label, style = MaterialTheme.typography.titleMedium)
+                        Text(sensor.label, style = Type.body)
                         Text(sensor.description, style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(checked = enabled, onCheckedChange = { on.turn(sensor, it) })
@@ -91,7 +88,7 @@ fun SensorsTab(ui: SensorsUi, on: SensorsActions) {
                     )
                     if (a.action != null) {
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
-                            OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { on.request(sensor) }) { Text(a.action) }
+                            SecondaryButton(onClick = { on.request(sensor) }) { Text(a.action) }
                         }
                     }
                 }

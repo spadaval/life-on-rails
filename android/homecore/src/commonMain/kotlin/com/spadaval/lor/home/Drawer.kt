@@ -11,15 +11,16 @@ import com.spadaval.lor.json.JSONObject
 
 /**
  * The floating bar's sizes in dp (TabBar.kt), kept here so [tabWidth] is tested on the JVM: the
- * search button (square, as tall as the bar), the gap before it and the bar's own padding.
+ * search button (as wide as the bar is tall), the gap before it and the bar's own padding. The bar
+ * is a full touch target tall (48 dp), and so is a tab wide whenever they all fit.
  */
 object BarSize {
-    const val SEARCH = 44f
+    const val SEARCH = 48f
     const val GAP = 8f
-    /** The bar's padding, both sides together. */
+    /** The bar's padding at its two ends together. */
     const val PADDING = 6f
-    /** A tab button's width when there is room, as in the mocks. */
-    const val TAB = 40f
+    /** A tab button's width when there is room. */
+    const val TAB = 48f
 }
 
 /**

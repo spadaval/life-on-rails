@@ -14,14 +14,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.spadaval.lor.ui.BodyText
 import com.spadaval.lor.ui.Failed
 import com.spadaval.lor.ui.Field
 import com.spadaval.lor.ui.Pill
 import com.spadaval.lor.ui.SmallText
 import com.spadaval.lor.ui.StateFill
-import com.spadaval.lor.ui.framedPanel
+import com.spadaval.lor.ui.panel
 
 /**
  * Pairing with T3 where it's needed (launcher polish 3.3): on the agent page while T3 isn't paired
@@ -34,13 +33,13 @@ fun PairCard(t3: T3Ui, calls: PairCalls, modifier: Modifier = Modifier) {
     Column(
         modifier
             .fillMaxWidth()
-            .framedPanel(StateFill)
+            .panel(StateFill)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             if (t3.link == T3Link.REJECTED) "T3 refused this phone: ${t3.error}. Pair again." else "Pair with T3",
-            style = BodyText.copy(fontSize = 14.sp),
+            style = BodyText,
         )
         Text("Scan the code in T3's Connections settings, or paste its pairing link.", style = SmallText)
         PairActions(calls)

@@ -62,7 +62,7 @@ internal fun NoResults(query: String, ways: List<Elsewhere>, line: Boolean, go: 
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
         if (line) Text(
             "Nothing matches \"${query.trim()}\".",
-            style = Type.body.copy(color = Mute, fontSize = 14.sp),
+            style = Type.body.copy(color = Mute),
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
         ways.forEach { way ->

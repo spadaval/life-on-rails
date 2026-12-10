@@ -18,7 +18,7 @@ import com.spadaval.lor.ui.LocalClock
 import com.spadaval.lor.ui.SmallText
 import com.spadaval.lor.ui.StateFill
 import com.spadaval.lor.ui.Unreachable
-import com.spadaval.lor.ui.framedPanel
+import com.spadaval.lor.ui.panel
 
 /** LoR's blocks a home stack can hold (`StackBlock`'s `today`, `needs-you`, `running`, `t3-queue`). */
 enum class LorBlockKind { TODAY, NEEDS_YOU, RUNNING, T3_QUEUE }
@@ -31,7 +31,7 @@ enum class LorBlockKind { TODAY, NEEDS_YOU, RUNNING, T3_QUEUE }
  */
 @Composable
 fun LorBlock(kind: LorBlockKind, ui: PanelUi, on: PanelActions, more: (() -> Unit)?) {
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().framedPanel(StateFill).padding(bottom = 10.dp)) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().panel(StateFill).padding(bottom = 10.dp)) {
         when (kind) {
             LorBlockKind.TODAY -> { Today(ui.lor, on); Notice(ui.notice) }
             LorBlockKind.NEEDS_YOU -> { NeedsYou(ui, on, max = 3, more = more, block = true); Stale(ui.lor, on); Notice(ui.notice) }
