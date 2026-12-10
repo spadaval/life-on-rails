@@ -73,3 +73,10 @@ Agent now shows only T3 and My Day only LoR, each page says one thing when its s
 ### Known rough edge
 
 - On the inner screen the Agent page's capture button sits at the list column's bottom corner and covers the last thread row's time until the list is scrolled (the list has 120 dp of bottom padding for it).
+
+### Responses
+
+- 1-i9h4.1: fixed in 63b134ee5f950db6b1e29c720c0796452607be06
+- 1-i9h4.2: fixed in 63b134ee5f950db6b1e29c720c0796452607be06
+- 1-i9h4.3: fixed in 63b134ee5f950db6b1e29c720c0796452607be06
+- 1-i9h4.4: fixed in 63b134ee5f950db6b1e29c720c0796452607be06
