@@ -24,6 +24,8 @@ open class HomeApp(
      * `LauncherActivityInfo.getFirstInstallTime` ignores the profile.
      */
     val firstInstalled: Long,
+    /** The category its developer declared (`ApplicationInfo.category`), which sorts the drawer's default tabs; null for none. */
+    val category: AppCategory? = null,
 ) {
     val mainProfile: Boolean get() = !id.work
     val id = AppId(packageName, className, work)

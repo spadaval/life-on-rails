@@ -40,6 +40,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.Animatable
@@ -216,10 +222,18 @@ class HomeUi(
      * back on, so the start is read for that screen's width.
      */
     var toStart by mutableStateOf(false)
-    /** Where in the window a long press on empty home opened the home menu, which points at it. */
-    var homeMenu by mutableStateOf<Offset?>(null)
-    /** The cell that long press was on, so only that cell draws the menu. */
-    var homeMenuCell by mutableStateOf<Cell?>(null)
+    /** The drag of a Home icon: what is held, and where it can go (lor-znz1). */
+    val drag = DragState()
+    /**
+     * The Home overview (lor-znz1): a long press on empty Home zooms the page out over a bar of
+     * Widgets, Wallpaper and Home settings. A tap on the page, back or a home press closes it.
+     */
+    var overview by mutableStateOf(false)
+    /** The Home page the widget picker adds to, while the picker is open. */
+    var widgetPicker by mutableStateOf<Cell?>(null)
+    /** The widget whose resize frame is up, by id, and where the frame is in the root. */
+    var resizing by mutableStateOf<Int?>(null)
+    var resizeFrame: Rect? = null
     /**
      * The open app or folder menu (with a folder's Rename dialog and Cover list), as the token of
      * the tile it was opened from; at most one (launcher polish 7.3, Increment 1's R5).
@@ -241,7 +255,7 @@ class HomeUi(
      * assistant gesture are the ways in from home; a double tap on empty home was one too, and
      * fired by accident (lor-3lm3).
      */
-    val atRest get() = folder == null && homeMenu == null && menu == null && grid.heading(grid.start) && grid.move == null
+    val atRest get() = folder == null && !overview && widgetPicker == null && resizing == null && menu == null && drag.held == null && grid.heading(grid.start) && grid.move == null
 
     /**
      * A home press ([animate] false when home wasn't on screen before it: then everything shuts
@@ -251,7 +265,11 @@ class HomeUi(
         snapFolder = !animate && folder != null
         grid.goTo(grid.start, animate)
         folder = null
-        homeMenu = null
+        // A held icon goes back where it was, and the overview and what it opened close.
+        drag.cancel()
+        overview = false
+        widgetPicker = null
+        resizing = null
         // Every floating view closes, as Launcher3's onNewIntent closes them (launcher polish 7.3).
         menu = null
         leaveDrawer()
@@ -260,7 +278,11 @@ class HomeUi(
 }
 
 /** What a back gesture will close (launcher polish 7.3). */
-private enum class Back { FOLDER, SEARCH, DRAWER, PAGE }
+private enum class Back { OVERVIEW, FOLDER, SEARCH, DRAWER, PAGE }
+
+/** How small the overview draws a Home page, and how dark the wallpaper around it. */
+private const val OVERVIEW_SCALE = 0.82f
+private const val OVERVIEW_DIM = 0.45f
 
 /** How much smaller back draws the drawer or a folder at the gesture's end (Material's predictive back). */
 private const val BACK_SCALE = 0.1f
@@ -317,7 +339,7 @@ internal class PlacedHome(val blocks: Map<BlockAt, List<Placed>>) {
     val all: List<Placed> get() = blocks.values.flatten()
 }
 
-private fun resolve(ref: AppRef, apps: List<HomeApp>): HomeApp? =
+internal fun resolve(ref: AppRef, apps: List<HomeApp>): HomeApp? =
     apps.firstOrNull { ref.matches(it.id) }
 
 private fun place(layout: Layout, apps: List<HomeApp>): PlacedHome {
@@ -334,6 +356,18 @@ private fun place(layout: Layout, apps: List<HomeApp>): PlacedHome {
 }
 
 /** The folder [item] at [at] with its installed apps, or null when none is installed. */
+/**
+ * What a press on [slot] picks up, looked up in the layout drawn now rather than kept from when
+ * its tile was laid out; null when it has gone or isn't installed.
+ */
+private fun HomeContext.pick(slot: Slot): Picked? {
+    val at = file?.current?.find(slot) ?: return null
+    return when (val item = at.item) {
+        is AppRef -> resolve(item, apps)?.let { Picked(at, item, it, null) }
+        is Folder -> placeFolder(item, at, apps)?.let { Picked(at, item, null, it) }
+    }
+}
+
 private fun placeFolder(item: Folder, at: From.At, apps: List<HomeApp>): ResolvedFolder? {
     val spot = at.spot as Spot.Apps
     return item.apps.mapIndexedNotNull { a, ref -> resolve(ref, apps)?.let { it to From.At(Spot.InFolder(spot.at, spot.index, a), ref) } }
@@ -351,7 +385,11 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
     // While the file is broken, everything draws from the last good layout (launcher polish 3.1).
     // What home draws straight on the wallpaper takes the wallpaper's ink (launcher polish 6.3).
     val ink = wallInk(rememberWallpaperInk())
-    val file = layout.shown
+    // While an icon is held, home draws the drag's working copy; just after a drop, what it wrote,
+    // until the store shows it (launcher polish 4.3).
+    val drag = ui.drag
+    val held = drag.held
+    val file = held?.work ?: drag.landing ?: layout.shown
     val home = remember(actions, file, apps) { HomeContext(actions, file, apps, ui) }
     val placed = remember(apps, file) { file?.let { place(it.current, apps) } }
     val folder = ui.folder?.let { open ->
@@ -373,7 +411,9 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
     // The grid drawn (lor-qdmy): the file's, else the default grid with nothing on home yet.
     val grid = ui.grid
     val drawn = file?.current ?: remember { com.spadaval.lor.home.Layout.grid("default", emptyList(), emptyList()) }
-    val panels = remember(drawn) { launcherPanels(drawn) }
+    // While something is held, an empty page follows the last, for a drop that makes one (launcher polish 4.5).
+    val newPanel = remember(held?.work) { held?.work?.current?.let(::heldPanel) }
+    val panels = remember(drawn, newPanel) { launcherPanels(drawn, newPanel) }
     val start = panels.filterIsInstance<Panel.Stack>().first().at
     val first = remember { booleanArrayOf(true) }
     grid.start = start
@@ -410,6 +450,60 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
     // Each move goes to its target, unless a finger has it; a home press from elsewhere jumps (7.1).
     SettlePages(grid)
     val haptics = LocalHapticFeedback.current
+    // A target waits 300 ms under the finger before the working copy takes it (Kvaesitso's attemptMove).
+    LaunchedEffect(held, held?.pending) {
+        val t = held?.pending ?: return@LaunchedEffect
+        delay(300)
+        held.step(t)
+        held.pending = null
+    }
+    // Held at the screen's edge for 500 ms, home turns a page that way, only to a Home page with
+    // apps: never to My Day, the Agent page or the drawer (launcher polish 4.5).
+    LaunchedEffect(held, held?.edge) {
+        val e = held?.edge ?: 0
+        if (e == 0) return@LaunchedEffect
+        while (true) {
+            delay(500)
+            val to = grid.nextMove(if (e > 0) Way.RIGHT else Way.LEFT)?.to ?: break
+            if (grid.panel(to)?.hasApps != true) break
+            // A turn once started finishes, or home would stop between pages (no finger moves them while held).
+            withContext(NonCancellable) {
+                grid.goTo(to, animate = true)
+                snapshotFlow { grid.move }.first { it == null }
+            }
+        }
+    }
+    // Letting go: the last move, then one write of the whole drag with Undo ([settleDrop]).
+    fun dropHeld(h: Held, t: Target?) {
+        drag.held = null
+        val d = settleDrop(h, t)
+        d.refused?.let(actions::refused)
+        haptics.performHapticFeedback(if (d.refused != null) HapticFeedbackType.Reject else HapticFeedbackType.GestureEnd)
+        val to = d.at
+        drag.settling = when {
+            to == null -> Settle(h.app, h.folder, h.finger, null, Settle.Kind.FADE)
+            // Into the app or folder it was dropped on: to that tile, which is the folder now.
+            d.refused == null && t is Target.Onto && to is Spot.InFolder -> Settle(h.app, h.folder, h.finger, to.folder, Settle.Kind.ONTO)
+            else -> Settle(h.app, h.folder, h.finger, to, Settle.Kind.SLOT)
+        }
+        if (d.file == h.original) return
+        drag.landing = d.file
+        actions.edit(d.said, after = { drag.landing = null }) { now -> landOver(now, h.original, d.file) }
+    }
+    // The icon let go goes to where it went, then is gone (launcher polish 7.5).
+    LaunchedEffect(drag.settling) {
+        val s = drag.settling ?: return@LaunchedEffect
+        s.progress.animateTo(1f, if (s.kind == Settle.Kind.FADE) Motion.quick() else Motion.move())
+        if (drag.settling === s) drag.settling = null
+    }
+    // The overview zooms the page out and back (lor-znz1). It is a Home page's: anything that
+    // takes home elsewhere closes it. A locked home's resize frame closes with the lock.
+    val overview = remember { Animatable(0f) }
+    LaunchedEffect(ui.overview) { overview.animateTo(if (ui.overview) 1f else 0f, Motion.move()) }
+    val onHomePage = grid.panel(grid.target) is Panel.Stack
+    LaunchedEffect(onHomePage, folder != null) { if (!onHomePage || folder != null) { ui.overview = false; ui.resizing = null } }
+    val locked = file?.locked == true
+    LaunchedEffect(locked) { if (locked) ui.resizing = null }
     // What is left of a back gesture's scale eases to 0 in one job (7's third review).
     val backScope = rememberCoroutineScope()
     val backEase = remember(backScope) { BackEase(ui, backScope) }
@@ -452,10 +546,11 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
     // A new open (a drawer opened or caught, a folder tapped mid-close) starts whole, though a back
     // gesture's close was caught before it ended (7's review, R2), as a cancelled gesture does.
     LaunchedEffect(ui.drawer, grid.follow.held) { if (ui.drawer || grid.follow.held) backEase.start() }
-    PredictiveBackHandler(enabled = ui.folder != null || ui.drawer || !grid.heading(grid.start)) { events ->
+    PredictiveBackHandler(enabled = ui.overview || ui.folder != null || ui.drawer || !grid.heading(grid.start)) { events ->
         // The gesture owns the scale from its start (7's third review).
         backEase.stop()
         val what = when {
+            ui.overview -> Back.OVERVIEW
             ui.folder != null -> Back.FOLDER
             ui.drawer && ui.searchOpen -> Back.SEARCH
             ui.drawer -> Back.DRAWER
@@ -470,6 +565,7 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
         }
         // The commit: the close runs from where the gesture left it; the scale goes with it.
         when (what) {
+            Back.OVERVIEW -> ui.overview = false
             Back.FOLDER -> ui.folder = null
             // Back folds the drawer's search first, the drawer staying open (lor-iyc3).
             Back.SEARCH -> ui.foldSearch()
@@ -484,10 +580,36 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
     CompositionLocalProvider(LocalHomeLook provides (file?.look ?: HomeLook()), LocalDots provides dots) {
     val barTop = rememberUpdatedState(barPx)
     val shownApps = remember(apps, home) { apps.filterNot(home::hidden) }
-    Box(Modifier.fillMaxSize().onSizeChanged { heightPx = it.height }.gridFinger(ui, haptics, actions::openNotificationShade) { barTop.value }) {
+    val homeNow = rememberUpdatedState(home)
+    val dropNow = rememberUpdatedState(::dropHeld)
+    Box(
+        Modifier.fillMaxSize().onSizeChanged { heightPx = it.height }
+            .closeResizeOutside(ui)
+            // Before the pages' finger, in the same pass: a held icon's moves are the drag's alone.
+            .dragging(ui, haptics, { homeNow.value }, { homeNow.value.pick(it) }) { h, t -> dropNow.value(h, t) }
+            .gridFinger(ui, haptics, actions::openNotificationShade) { barTop.value },
+    ) {
         // Home gives way to an open folder (lor-gnk0, as Smart Launcher's does): it fades out as the
         // folder opens, so the glass shows only the wallpaper, and back in as it closes.
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - folderShown.value }) {
+        // In the overview the page stands smaller on a dimmed wallpaper, as a card with round corners.
+        Box(
+            Modifier.fillMaxSize()
+                .drawBehind { if (overview.value > 0f) drawRect(Color.Black, alpha = OVERVIEW_DIM * overview.value) }
+                .graphicsLayer {
+                    alpha = 1f - folderShown.value
+                    val o = overview.value
+                    if (o > 0f) {
+                        val s = 1f - (1f - OVERVIEW_SCALE) * o
+                        scaleX = s
+                        scaleY = s
+                        // About a point above the middle, so the page clears the action bar under it.
+                        transformOrigin = TransformOrigin(0.5f, 0.36f)
+                        shape = RoundedCornerShape(28.dp.toPx() * o)
+                        clip = true
+                    }
+                }
+                .drawBehind { if (overview.value > 0f) drawRect(Txt, alpha = 0.08f * overview.value) },
+        ) {
             CompositionLocalProvider(LocalGridScrolls provides ui.scrolls) {
                 GridCells(grid) { p ->
                     when (p) {
@@ -535,6 +657,13 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
                 },
             )
         }
+        // The overview's bar, and a press that closes it, over the page (lor-znz1).
+        if (ui.overview || overview.value > 0f) HomeOverview(ui, home) { overview.value }
+        // Remove, the held icon and the one let go, above the pages and an open folder.
+        RemoveBar(drag, Modifier.align(Alignment.TopCenter).safeDrawingPadding())
+        held?.let { HeldItem(it) }
+        drag.settling?.let { SettleItem(it, drag, file?.current) { it.progress.value } }
+        ui.widgetPicker?.let { at -> WidgetPicker(at, home) { ui.widgetPicker = null } }
         // Above the drawer and folders, clear of the page dots.
         UndoBar(ui.undo, actions::undo, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 112.dp))
         // Over everything: a long-press menu dims home and points at what opened it (lor-fhk5).
@@ -556,27 +685,25 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
 private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, layout: LayoutState, appsLoad: AppsLoad, ui: HomeUi, home: HomeContext) {
     val haptics = LocalHapticFeedback.current
     val cell = panel.at
-    // A long press that no app, folder or widget took, on empty home, opens the home menu. Drawn
+    // A long press that no app, folder or widget took, on empty home, opens the overview. Drawn
     // under what it serves: overlapping siblings get a touch only when the ones drawn above it
     // don't, so a tap on an app is never delayed or taken.
     val emptyHome = @Composable { mod: Modifier ->
-        val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
         Box(
-            mod.onGloballyPositioned { at[0] = it }.pointerInput(Unit) {
+            mod.pointerInput(Unit) {
                 detectTapGestures(
-                    onLongPress = { p ->
+                    onLongPress = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val mine = at[0]
-                        ui.homeMenu = if (mine != null && mine.isAttached) mine.localToWindow(p) else p
-                        ui.homeMenuCell = cell
+                        ui.overview = true
                     },
                 )
             },
         )
     }
-    BoxWithConstraints(Modifier.fillMaxSize().cellInsetsPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().cellInsetsPadding().labAnchor("home-page:${cell.column}")) {
         emptyHome(Modifier.matchParentSize())
         val wide = maxWidth >= 600.dp
+        val panelHeight = maxHeight.value
         val widthDp = maxWidth.value
 
         val headerStyle = LocalHomeLook.current.header
@@ -608,7 +735,12 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
             val columns = LocalHomeLook.current.columnsFor(widthDp).home
             FillColumn(Modifier.layoutId(Fill).fillMaxWidth()) {
                 if (at.block == notesAt) notes()
-                Box(Modifier.layoutId(Fill).fillMaxWidth()) {
+                val drops = body == HomeBody.GRID || body == HomeBody.EMPTY
+                // The block's space, from its first row to what follows it, takes a drop after its last item.
+                Box(
+                    Modifier.layoutId(Fill).fillMaxWidth()
+                        .dropZone(home.drag, "apps" to at) { b -> if (drops) DropMark.Area(Space.Apps(at), b) else null },
+                ) {
                     when (body) {
                         HomeBody.NOTHING -> {}
                         HomeBody.SKELETON -> Skeleton(home.file!!.current.items(at).orEmpty(), columns)
@@ -683,7 +815,7 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
                             Column {
                                 when (block) {
                                     StackBlock.Clock -> header()
-                                    is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home) }
+                                    is StackBlock.Widget -> key(block.id) { WidgetBlock(block, panelHeight, ui, home) }
                                     StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
                                     is StackBlock.Apps -> Unit
                                 }
@@ -707,9 +839,6 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
             }
         } else {
             blocks(Modifier.fillMaxSize(), narrowScroll, null, all)
-        }
-        ui.homeMenu?.takeIf { ui.homeMenuCell == cell }?.let { at ->
-            HomeMenu(at, home) { ui.homeMenu = null }
         }
     }
 }
@@ -834,10 +963,29 @@ private fun HomeNote(title: String, detail: String?, onClick: (() -> Unit)? = nu
 /** Home's items in reading order, [columns] to a row: Launcher3's cells without coordinates. */
 @Composable
 private fun HomeGrid(items: List<Placed>, columns: Int, ui: HomeUi, home: HomeContext) {
+    val icon = rememberTileIcon()
+    val drag = home.drag
+    // Keyed by what each tile is, so a tile a drag moves eases from its old place (launcher polish 7.5);
+    // the same keys name it to a drag.
+    val layout = home.file?.current
+    val slots = remember(items, layout) { items.map { layout?.slotOf(it.at.spot) as? Slot.Tile } }
     CellGrid(columns, rowGap = 14.dp, modifier = Modifier.padding(horizontal = 8.dp)) {
-        items.forEach { item ->
-            key(item.at) {
-                Box(contentAlignment = Alignment.TopCenter) {
+        items.forEachIndexed { i, item ->
+            val slot = slots[i] ?: return@forEachIndexed
+            key(slot.key) {
+                val spot = item.at.spot as Spot.Apps
+                val tile = slot.block to slot.key
+                Box(
+                    Modifier
+                        .dropZone(drag, tile) { b -> DropMark.Item(slot, b, b.top + icon.top, icon.size) }
+                        .dragSource(drag, tile) { b -> Source(b, slot, 0) }
+                        // After the zone and source, so they report the slot, not where the tile is drawn mid-ease.
+                        .animatePlacement(drag)
+                        .alpha(if (drag.hides(spot)) 0f else 1f)
+                        // DESIGN.md's selection on the item a drop would go onto.
+                        .then(if (drag.held?.lit == Target.Onto(spot)) Modifier.selection(Round.medium) else Modifier),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
                     when (item) {
                         is Placed.App -> MenuTile(item.app, At(LaunchFrom.HOME), home, spot = item.at, label = LocalHomeLook.current.labels)
                         is Placed.InFolder -> FolderTile(item.folder, home) { from ->
@@ -935,6 +1083,8 @@ private fun FolderTile(folder: ResolvedFolder, home: HomeContext, onClick: (Rect
     // A long press opens the folder's menu (launcher polish 4.4); moving on from it picks the folder up.
     var menu by rememberFloatingMenu(home.ui)::open
     val haptics = LocalHapticFeedback.current
+    val held = home.drag.held
+    LaunchedEffect(held) { if (held != null) menu = false }
     // Rename… opens the folder with its name field focused (lor-gnk0), from its tile like a tap.
     val spot = remember { IconSpot() }
     if (menu) FolderMenu(folder, home, spot, rename = { home.ui.folderRename = true; onClick(icon[0]) }) { menu = false }
@@ -969,7 +1119,7 @@ private fun FolderTile(folder: ResolvedFolder, home: HomeContext, onClick: (Rect
  * label under it is all that is drawn in the wallpaper's ink.
  */
 @Composable
-private fun FolderIcon(folder: ResolvedFolder) {
+internal fun FolderIcon(folder: ResolvedFolder) {
     if (folder.cover != null) return AppIcon(folder.cover, iconSize)
     val gap = 4.dp
     val mini = (iconSize - gap) / 2
@@ -1004,6 +1154,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.folderGlass(shown: 
 private fun FolderPanel(folder: ResolvedFolder, home: HomeContext, blurred: Boolean, onClose: () -> Unit, shown: () -> Float, back: () -> Float, from: Rect?, layer: GraphicsLayer, onCard: (Rect) -> Unit) {
     var card by remember { mutableStateOf<Rect?>(null) }
     var adding by remember { mutableStateOf(false) }
+    val drag = home.drag
+    val icon = rememberTileIcon()
+    val layout = home.file?.current
+    // The folder's own tile, by what it is, for its card's drop zone.
+    val tile = remember(folder, layout) { layout?.slotOf(folder.at.spot) as? Slot.Tile }
     Box(Modifier.fillMaxSize().drawBehind { folderGlass(shown(), blurred) }.pointerInput(onClose) { detectTapGestures { onClose() } }) {
         // Its labels are on the glass, not the wallpaper.
         if (!adding) CompositionLocalProvider(LocalWallInk provides SurfaceInk) {
@@ -1035,6 +1190,8 @@ private fun FolderPanel(folder: ResolvedFolder, home: HomeContext, blurred: Bool
                             layer.alpha = 1f
                             drawLayer(layer)
                         }
+                        // Its name row and apps take a drop after the last app (launcher polish 4.4).
+                        .dropZone(drag, "card") { b -> tile?.let { DropMark.Area(Space.Card(it), b) } }
                         .swallowTaps(),
                 ) {
                     FolderName(folder, home) { adding = true }
@@ -1042,11 +1199,22 @@ private fun FolderPanel(folder: ResolvedFolder, home: HomeContext, blurred: Bool
                         Text(it, style = Type.body.copy(color = Txt, fontSize = 13.sp), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
                     }
                     Spacer(Modifier.height(16.dp))
+                    val slots = remember(folder, layout) { folder.apps.map { layout?.slotOf(it.second.spot) as? Slot.InFolder } }
                     Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                         CellGrid(columns, Modifier.fillMaxWidth().padding(bottom = 10.dp), rowGap = 10.dp) {
-                            folder.apps.forEach { (app, at) ->
-                                key(at) {
-                                    MenuTile(app, At(LaunchFrom.FOLDER, folder.folder.name), home, width = 72.dp, spot = at, label = LocalHomeLook.current.labels, beforeOpen = onClose)
+                            folder.apps.forEachIndexed { i, (app, at) ->
+                                val slot = slots[i] ?: return@forEachIndexed
+                                key(slot.key) {
+                                    Box(
+                                        Modifier
+                                            .dropZone(drag, "folder" to slot.key) { b -> DropMark.Item(slot, b, b.top + icon.top, icon.size) }
+                                            .dragSource(drag, "folder" to slot.key) { b -> Source(b, slot, 1) }
+                                            .animatePlacement(drag)
+                                            .alpha(if (drag.hides(at.spot)) 0f else 1f),
+                                        contentAlignment = Alignment.TopCenter,
+                                    ) {
+                                        MenuTile(app, At(LaunchFrom.FOLDER, folder.folder.name), home, width = 72.dp, spot = at, label = LocalHomeLook.current.labels, beforeOpen = onClose)
+                                    }
                                 }
                             }
                         }
@@ -1223,8 +1391,6 @@ private fun addToFolder(folder: ResolvedFolder, home: HomeContext, picked: List<
 internal fun Modifier.swallowTaps(): Modifier = pointerInput(Unit) { detectTapGestures {} }
 
 private fun Rect.toArray() = floatArrayOf(left, top, right, bottom)
-
-internal val BarClear = 80.dp
 
 /**
  * A folder's menu (launcher polish 4.4): Rename…, Cover app…, Remove from home. Rename… opens the

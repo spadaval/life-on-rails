@@ -33,13 +33,14 @@ import kotlin.math.roundToInt
  * elsewhere or back.
  *
  * The layout lock (lor-zzyy, decision lor-73li) follows Lawnchair (Apache-2.0, at aeb92c1):
- * `LauncherOptionsPopup.kt` toggles `lockHomeScreen` from the home menu and drops edit mode (and
- * Widgets) from it while locked, and `LawnchairShortcut.kt` drops an app's editing entries. Here
- * Uninstall stays, since it isn't a change to the layout.
+ * `LauncherOptionsPopup.kt` drops edit mode (and Widgets) from the home menu while locked, and
+ * `LawnchairShortcut.kt` drops an app's editing entries. Here Uninstall stays, since it isn't a
+ * change to the layout, and the lock itself is a switch in Home settings (lor-znz1): the overview
+ * that replaced the home menu holds only what opens something.
  */
 
 /** What the Undo bar says when a press would have edited a locked home (lor-zzyy). */
-const val LOCKED_SAY = "Home is locked. Unlock it from the home menu."
+const val LOCKED_SAY = "Home is locked. Unlock it in Home settings."
 
 /** The entries of an app's menu that edit `layout.json`, in the order drawn. */
 enum class AppEdit { REMOVE_FROM_FOLDER, REMOVE_FROM_HOME, ADD_TO_HOME, MOVE_TO_TAB, HIDE }
@@ -119,6 +120,15 @@ interface HomeActions {
     /** Puts a broken `layout.json` right ([HomeStore.restore]); the outcome shows as a toast. */
     fun restore()
 
+    /**
+     * Adds a widget of [provider] to the Home page [at] (lor-r0f9): binds it, runs its set-up
+     * screen if it has one, and only then writes its block, with Undo. Cancelled or refused
+     * anywhere on the way, nothing is written and the id it was given is released.
+     */
+    fun addWidget(at: Cell, provider: WidgetProvider)
+
+    /** Opens the set-up screen of the widget [id] again (a reconfigurable widget's Settings). */
+    fun widgetSettings(id: Int)
 
 }
 
@@ -144,9 +154,19 @@ fun Modifier.iconSpot(spot: IconSpot): Modifier = onGloballyPositioned(spot::pla
 
 /** What a screen of home needs to draw apps and their menus. */
 class HomeContext(val actions: HomePlatform, val file: LayoutFile?, val apps: List<HomeApp>, val ui: HomeUi) {
+    val drag: DragState get() = ui.drag
 
     /** The apps of both profiles in label order, as the edits resolve refs (launcher polish 4.1, lor-72c3). */
     val installed: List<AppId> = apps.map { it.id }
+
+    /** The drawer's tabs as drawn: the file's own, or the default categories while it has none (lor-znz1). */
+    val tabs: List<DrawerTab> by lazy { file?.let { f -> f.drawer.tabsFor(apps.filterNot(::hidden)) } ?: Drawer.DEFAULT_TABS }
+
+    /** A new folder's name from the drawer tab the two apps share. */
+    fun nameFor(a: AppRef, b: AppRef): String {
+        fun tab(r: AppRef) = installed.firstOrNull(r::matches)?.let { id -> tabs.firstOrNull { t -> t.kind == TabKind.LIST && t.apps.any { it.matches(id) } }?.name }
+        return folderName(tab(a), tab(b))
+    }
 
     /** How Add writes [app]: its package name when that is its one launchable activity in its profile; `work:` for the work profile's. */
     fun refFor(app: HomeApp): AppRef =
@@ -172,6 +192,9 @@ class HomeContext(val actions: HomePlatform, val file: LayoutFile?, val apps: Li
 fun WithAppMenu(app: HomeApp, at: At, home: HomeContext, spot: From.At? = null, icon: IconSpot, content: @Composable (onLongClick: () -> Unit) -> Unit) {
     var open by rememberFloatingMenu(home.ui)::open
     val haptics = LocalHapticFeedback.current
+    // Picking the app up closes its menu (launcher polish 4.3).
+    val held = home.drag.held
+    LaunchedEffect(held) { if (held != null) open = false }
     // A named state's menu (lor-xdoi): only in a lab, so the phone's tiles carry no such effect.
     if (home.ui.fixtureRequests) LaunchedEffect(home.ui.menuRequest) {
         if (home.ui.menuRequest == app.key) {
@@ -222,15 +245,16 @@ private fun AppMenu(app: HomeApp, at: At, home: HomeContext, spot: From.At?, ico
     var picking by remember(app) { mutableStateOf(false) }
     val anchor = { icon.bounds()?.toBounds() }
     if (picking && file != null) {
-        val current = file.drawer.tabOf(app.id)
+        // The tabs as drawn: the default categories too, which the first move writes (lor-znz1).
+        val lists = home.tabs.filter { it.kind == TabKind.LIST }
+        val current = lists.firstOrNull { t -> t.apps.any { it.matches(app.id) } }
         Popover(home.ui.popovers, anchor, close) {
-            val lists = file.drawer.tabs.filter { it.kind == TabKind.LIST }
             if (lists.isEmpty()) PopoverItem("No list tabs yet; add one in Home settings") { close(); actions.settings() }
             lists.forEach { t ->
                 val here = t === current
                 PopoverItem(if (here) "${t.name} ✓" else t.name) {
                     close()
-                    if (!here) actions.edit("${app.label} is in ${t.name} now.") { it.moveToTab(app.id, home.refFor(app), t.name, installed) }
+                    if (!here) actions.edit("${app.label} is in ${t.name} now.") { it.withShownTabs(home.apps).moveToTab(app.id, home.refFor(app), t.name, installed) }
                 }
             }
         }
@@ -284,14 +308,3 @@ private fun AppMenu(app: HomeApp, at: At, home: HomeContext, spot: From.At?, ico
 
 /** An [IntRect] in the window as [Bounds]. */
 internal fun IntRect.toBounds() = Bounds(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
-
-@Composable
-fun HomeMenu(at: Offset, home: HomeContext, close: () -> Unit) {
-    val locked = home.locked
-    Popover(home.ui.popovers, { Bounds(at.x, at.y, at.x, at.y) }, close, PopoverRing.NONE) {
-        PopoverItem("Wallpaper") { close(); home.actions.wallpaper() }
-        PopoverItem("Home settings") { close(); home.actions.settings() }
-        if (locked) PopoverItem("Unlock home") { close(); home.actions.edit("Home is unlocked.") { it.setLocked(false) } }
-        else PopoverItem("Lock home") { close(); home.actions.edit("Home is locked.") { it.setLocked(true) } }
-    }
-}

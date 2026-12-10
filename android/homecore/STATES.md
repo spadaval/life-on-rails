@@ -52,6 +52,9 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `app-menu`: WhatsApp's long-press menu on home.
 - `sensors-failed`: Sensors after a failed sync with two permissions missing.
 - `home-settings-tabs`: Home settings with hidden apps and four drawer tabs.
+- `home-overview`: The Home overview a long press on empty Home opens: the page zoomed out over Widgets, Wallpaper and Home settings.
+- `widget-picker`: The widget picker over the overview, with two made-up apps' widgets.
+- `drawer-categories`: The drawer of a file with no tabs of its own: Social, Work, Media and Travel sorted from the apps, open on Work.
 - `first-run`: A first-run home with the set-up card: not yet the home app, T3 unpaired, LoR not reached at the address.
 - `agent-waiting`: The Agent page with one approval, one question, a failed turn, a running turn and the agent's queue.
 - `agent-t3-stale`: The Agent page with T3 disconnected: one banner over what it saw 40 minutes ago.
@@ -76,7 +79,7 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 
 | Surface | States it draws |
 | --- | --- |
-| Home pages, Agent, My Day and the drawer | Every launcher fixture, including folders, app menus and search. Swipe right from the first Home page for My Day and again for Agent, or swipe up for all apps and sideways through the drawer's tabs. A double tap on empty Home does nothing. |
+| Home pages, Agent, My Day and the drawer | Every launcher fixture, including folders, app menus and search. Swipe right from the first Home page for My Day and again for Agent, or swipe up for all apps and sideways through the drawer's tabs. A double tap on empty Home does nothing. A long press on empty Home opens the overview (`where.open` `HOME_MENU`; with `where.target` `widgets`, its widget picker): `home-overview`, `widget-picker`. A drawer whose file has no tabs of its own sorts itself into category tabs: `drawer-categories`. |
 | The LoR app's tabs (`current`): `where.open` `APP_TAB`, `where.target` `timer`, `sensors`, or `settings` | Every state, as one-offs over it; the links below. |
 | Home settings (`current`): `where.open` `HOME_SETTINGS` | `home-settings-tabs`, and every state as a one-off; the links below. |
 | The Agent page (`current`, `where.cell` at the layout's `t3` panel, `[0, 0]` in the demo's) | T3's connection, cards, running turns and threads, and `/device/home`'s `agent_queue`; nothing else of LoR's. `where.open` THREAD with `where.target` a thread id opens that thread beside the list on the inner screen. `agent-waiting`, `thread-long`, its gates below, and any state with `"where":{"cell":[0,0]}`. |
@@ -139,6 +142,7 @@ these, on `cover` and on `inner`:
 | The app's cards, buttons, fields and tab row, and the 600 dp column | the Timer, Sensors and Settings links above, on `inner` |
 | The error card's own tone | `{"base":"failed","where":{"open":"APP_TAB","target":"timer"}}`, `sensors-failed` |
 | Choice chips and the undo bar in Home settings | `home-settings-tabs` |
+| The overview's rounded page and action bar, the picker sheet and its rows | `home-overview`, `widget-picker` |
 | 15 sp body text at Android's largest common font size | `large-text` |
 
 `node scripts/lab/snap.mjs --out <dir> <hash>...` writes one picture a link.
@@ -171,6 +175,19 @@ tab and the scroll through a fold). The pages left of Home carry the anchors `pa
 `page:my-day`, a drawer tab's page `drawer-page:<tab>`, and its button `drawer-tab:<tab>`, or
 `drawer-tab-on:<tab>` while it is the marked one.
 
+Dragging a Home icon, the overview and the default tabs (lor-znz1) have five more. On `demo`:
+`drag-reorder` (a hold let go keeps the menu; a hold then a move lifts the icon, turns no page,
+reorders the row and leaves one Undo), `drag-folder-remove` (a drop on an app makes a folder, on a
+folder joins it, on Remove takes the icon off home, each undone), `drag-pages` (a dwell at the
+screen's edge turns the page under the held icon, and a second reaches the empty page a drag
+offers) and `overview` (the long press on empty Home, the bar, the picker, then a widget added,
+resized and removed). On `drawer-categories`: `categories` (the tab order, each tab's apps, and
+Move to tab… keeping the tabs as shown). Their anchors: a Home page `home-page:<column>`, the icon
+under the finger `held`, the Remove bar `remove-bar`; the overview's press layer `overview`, its
+bar `overview-bar` and its actions `overview:widgets`, `overview:wallpaper` and
+`overview:settings`; the picker `widget-picker` and a row of it `widget-pick:<label>`; a widget
+on a page `widget:<label>` and its resize handle `widget-resize`.
+
 Opened on a phone (a touch screen under 1,000 px), the lab fills the screen: no toolbar or bezel
 until its Lab button is pressed, and the screen follows the viewport's width (the cover under 600 px,
 the inner one from there), so folding the phone flips it. `?fill` forces this, `?framed` turns it off.
@@ -179,3 +196,19 @@ the inner one from there), so folding the phone flips it. `?fill` forces this, `
 
 Widgets: a fixture's layout names a widget by its provider, and in the lab a widget is drawn as a
 labelled box of its height, not a snapshot image (`PlaceholderPlatform.WidgetView`).
+
+The lab has no widget host. Its picker offers two made-up apps' widgets
+(`PlaceholderPlatform.widgetProviders`), and a choice is taken as bound and set up at once: the
+block is written as the phone writes it once set-up succeeds (`LabPlatform.addWidget`). Android's
+bind dialog, a widget's own set-up screen, and the release of the id when either is cancelled are
+the phone's, and are checked on the emulator.
+
+## Default drawer tabs
+
+A fixture's app may carry the `category` its developer declared, by `AppCategory`'s name in lower
+case (`"game"`, `"social"`, `"productivity"`, `"maps"`, `"audio"`, `"video"`, `"image"`, `"news"`,
+`"accessibility"`), as Android's `ApplicationInfo.category` gives it on the phone. A layout with
+no `drawer.tabs` draws the default tabs from it and from the package names (`Categories.kt`):
+`drawer-categories` is the demo's apps, four of them with a category, over the demo's layout
+without its tabs. Home settings on that state lists the same tabs
+(`{"base":"drawer-categories","where":{"open":"HOME_SETTINGS"}}`).

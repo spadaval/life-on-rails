@@ -69,6 +69,10 @@ data class SettingsFileUi(
     val look: HomeLook = HomeLook(),
     /** `drawer.keyboard`: the drawer opens with the keyboard up. */
     val keyboard: Boolean = false,
+    /** `locked`: the layout lock (decision lor-73li), switched here since lor-znz1. */
+    val locked: Boolean = false,
+    /** [tabs] are the default categories, drawn from the installed apps and not yet in the file (lor-znz1). */
+    val autoTabs: Boolean = false,
 )
 
 /** An installed icon pack: its package, which the look names, and its label. */
@@ -100,6 +104,8 @@ sealed interface SettingsEdit {
     data class MoveTab(val name: String, val by: Int) : SettingsEdit
     data class DeleteTab(val name: String) : SettingsEdit
     data class Keyboard(val on: Boolean) : SettingsEdit
+    /** The layout lock, on or off. */
+    data class Lock(val on: Boolean) : SettingsEdit
     /** A change of the look the file holds when written, so two quick taps both land (6 review, R3). */
     class Look(val change: (HomeLook) -> HomeLook) : SettingsEdit
 }
@@ -132,6 +138,16 @@ fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions, connectionSettings
         if (broken != null) item {
             BrokenBanner(broken, MaterialTheme.typography.bodyMedium, Modifier.padding(horizontal = 20.dp), on.restore)
         }
+        // The layout lock (decision lor-73li): a switch here since the overview replaced the hold menu (lor-znz1).
+        if (file != null) {
+            item { Section("Home") }
+            item {
+                val locked = file.locked
+                Toggle("Lock home", "Icons, folders and widgets stay where they are", locked) {
+                    edit(if (locked) "Home is unlocked." else "Home is locked.", SettingsEdit.Lock(!locked))
+                }
+            }
+        }
         if (broken == null) item { Section("Hidden apps") }
         when {
             broken != null -> {}
@@ -151,6 +167,7 @@ fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions, connectionSettings
         }
         if (file != null) {
             item { Section("Drawer tabs") }
+            if (file.autoTabs) item { Note("Sorted from your apps. Change one and the tabs are yours to keep.") }
             val tabs = file.tabs
             // Keyed by name (unique, ignoring case), so a row's open dialog stays with its tab.
             items(tabs.size, key = { "tab:" + tabs[it].name.lowercase() }) { i ->

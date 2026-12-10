@@ -43,6 +43,11 @@ import com.spadaval.lor.home.SearchTargets
 import com.spadaval.lor.home.ShortcutHit
 import com.spadaval.lor.home.Spot
 import com.spadaval.lor.home.StackBlock
+import com.spadaval.lor.home.AppCategory
+import com.spadaval.lor.home.WidgetProvider
+import com.spadaval.lor.home.WidgetSize
+import com.spadaval.lor.home.addWidget
+import com.spadaval.lor.home.tabsFor
 import com.spadaval.lor.home.opensKey
 import com.spadaval.lor.net.DeviceHome
 import com.spadaval.lor.ui.LorTheme
@@ -72,6 +77,7 @@ fun App.toHome(): HomeApp = HomeApp(
     key = "$pkg/$cls#${if (work) WORK else MAIN}",
     profile = if (work) WORK else MAIN,
     firstInstalled = Instant.parse(installed).toEpochMilliseconds(),
+    category = category?.let { c -> AppCategory.entries.firstOrNull { it.name.equals(c, ignoreCase = true) } },
 )
 
 /** The fixture's `layout.json` as home's store would read it: a file that doesn't parse shows its last good one, which the lab has none of. */
@@ -183,6 +189,18 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
 
     override fun refused(reason: String) = ui.undo.say("Can't: $reason.", failed = false)
 
+    /**
+     * The lab has no widget host, so a picked widget is taken as bound and set up at once: its
+     * block is written as the phone writes it after set-up, with an id no block has yet.
+     */
+    override fun addWidget(at: Cell, provider: WidgetProvider) {
+        val label = provider.provider.substringAfterLast('.').ifEmpty { provider.provider }
+        edit("$label is on home.") { f ->
+            val ids = f.layouts.flatMap { l -> l.panels.filterIsInstance<Panel.Stack>().flatMap { it.blocks.filterIsInstance<StackBlock.Widget>() } }.map { it.id }
+            f.addWidget(at, (ids.maxOrNull() ?: 0) + 1, provider.provider, WidgetSize.newHeight(110f))
+        }
+    }
+
     // ---- The panels and blocks lor-rgx4 moved: drawn from the fixture as LabPanels makes them ----
 
     private var panelUi by mutableStateOf(LabPanels.ui(fixture))
@@ -251,7 +269,7 @@ fun LabHome(scene: LabScene) {
         // After the first frame, as on the phone, where the first layout puts home on its start.
         withFrameNanos {}
         withFrameNanos {}
-        ui.applyWhere(f.where, (layout as? LayoutState.Ready)?.file ?: (layout as? LayoutState.Broken)?.lastGood)
+        ui.applyWhere(f.where, (layout as? LayoutState.Ready)?.file ?: (layout as? LayoutState.Broken)?.lastGood, apps)
     }
     LorTheme {
         HomeScreen(apps, load, layout, 0, stats, search, ui, platform)
@@ -271,8 +289,11 @@ fun keyOfRef(ref: String): String {
     return "${ref.removePrefix("work:")}#${if (work) WORK else MAIN}"
 }
 
-/** Puts home where [where] says: on a saved page, with the drawer, search or a folder open. */
-fun HomeUi.applyWhere(where: Where, file: LayoutFile?) {
+/**
+ * Puts home where [where] says: on a saved page, with the drawer, search, a folder or the overview
+ * open. [apps] are the installed ones, which name the drawer's default tabs.
+ */
+fun HomeUi.applyWhere(where: Where, file: LayoutFile?, apps: List<HomeApp> = emptyList()) {
     where.cell?.let { (c, r) ->
         when (val panel = file?.current?.panelAt(Cell(c, r))) {
             // The file's `t3` or `lor` panel names the page left of Home that draws it.
@@ -286,7 +307,7 @@ fun HomeUi.applyWhere(where: Where, file: LayoutFile?) {
     when (where.open) {
         Opened.DRAWER -> {
             openDrawer(animate = false)
-            file?.drawer?.tabs?.indexOfFirst { it.name == where.target }?.takeIf { it >= 0 }?.let { tab = it }
+            file?.let { f -> f.drawer.tabsFor(apps.filterNot { f.isHidden(it.id) }) }?.indexOfFirst { it.name == where.target }?.takeIf { it >= 0 }?.let { tab = it }
             scrollRequest = where.scroll
         }
         Opened.SEARCH -> {
@@ -314,6 +335,12 @@ fun HomeUi.applyWhere(where: Where, file: LayoutFile?) {
                 query = where.typed
             }
             menuRequest = where.target?.let(::keyOfRef)
+        }
+        // The overview a long press on empty Home opens (lor-znz1), which replaced the home menu;
+        // with the target "widgets", its widget picker over it.
+        Opened.HOME_MENU -> {
+            overview = true
+            if (where.target == "widgets") widgetPicker = grid.cell
         }
         else -> {}
     }

@@ -31,6 +31,7 @@ import com.spadaval.lor.home.HomeSettingsUi
 import com.spadaval.lor.home.IconPackUi
 import com.spadaval.lor.home.SettingsFileUi
 import com.spadaval.lor.home.TabKind
+import com.spadaval.lor.home.defaultTabs
 import com.spadaval.lor.home.TabUi
 import com.spadaval.lor.home.tabLetter
 import com.spadaval.lor.ui.AppShell
@@ -236,13 +237,16 @@ internal fun readSettings(f: Fixture): SettingsRead {
         HiddenUi(ref, app?.label ?: ref, name.substringBefore('/'), work, app != null)
     }
     val drawer = layout["drawer"] as? JsonObject
-    val tabs = (drawer?.get("tabs") as? JsonArray)?.map { it as JsonObject }?.map { t ->
+    val own = (drawer?.get("tabs") as? JsonArray)?.map { it as JsonObject }?.map { t ->
         val kind = when (t.text("kind")) { "quick" -> TabKind.QUICK; "all" -> TabKind.ALL; else -> TabKind.LIST }
         TabUi(t.text("name") ?: "", t.text("icon") ?: "", kind, (t["apps"] as? JsonArray)?.size ?: 0)
-    } ?: DEFAULT_TABS
+    }
+    // No tabs of its own: the default categories, as the drawer draws them (lor-znz1).
+    val sorted = if (own == null) defaultTabs(f.apps.list.map { it.toHome() }).map { TabUi(it.name, it.icon, it.kind, it.apps.size) } else null
+    val tabs = own ?: sorted!!
     val iconPack = f.settings.iconPack?.let(::packOf)
     return SettingsRead(
-        SettingsFileUi(hidden, tabs, tabs.size < MAX_TABS, readLook(layout["look"] as? JsonObject).let { if (iconPack != null) it.copy(iconPack = iconPack) else it }, drawer?.bool("keyboard") ?: false),
+        SettingsFileUi(hidden, tabs, tabs.size < MAX_TABS, readLook(layout["look"] as? JsonObject).let { if (iconPack != null) it.copy(iconPack = iconPack) else it }, drawer?.bool("keyboard") ?: false, locked = layout.bool("locked") ?: false, autoTabs = sorted != null && sorted.size > DEFAULT_TABS.size),
         null,
     )
 }

@@ -765,7 +765,7 @@ data class AppRef(val packageName: String, val className: String? = null, val wo
 class LayoutError(message: String) : Exception(message)
 
 /** Why [LayoutStore.edit] refuses an edit to home while the file is locked (decision lor-73li). */
-const val LOCKED = "home is locked; unlock it from the home menu"
+const val LOCKED = "home is locked; unlock it in Home settings"
 
 /**
  * The drawer's part of the file: its [tabs] in order (lor-iyc3), quick dial first and All last,

@@ -103,6 +103,24 @@ object Fixtures {
         where = Where(open = Opened.HOME_SETTINGS),
     )
 
+    // ---- The overview, the widget picker and the default drawer tabs (lor-znz1) ----
+
+    val homeOverview = demo.copy(
+        name = "home-overview", about = "The Home overview a long press on empty Home opens: the page zoomed out over Widgets, Wallpaper and Home settings",
+        where = Where(open = Opened.HOME_MENU),
+    )
+
+    val widgetPicker = demo.copy(
+        name = "widget-picker", about = "The widget picker over the overview, with two made-up apps' widgets",
+        where = Where(open = Opened.HOME_MENU, target = "widgets"),
+    )
+
+    val drawerCategories = demo.copy(
+        name = "drawer-categories", about = "The drawer of a file with no tabs of its own: Social, Work, Media and Travel sorted from the apps, open on Work",
+        layout = Parts.bareDrawerLayout, apps = Apps(Load.OK, Parts.categorizedApps),
+        where = Where(open = Opened.DRAWER, target = "Work"),
+    )
+
     // ---- The agent page, the LoR panel, the set-up card (lor-rgx4) ----
 
     /** The Agent page's cell in the demo layout, the left-most page. */
@@ -232,7 +250,7 @@ object Fixtures {
     )
 
     /** The State dropdown, in order; the first is what a link without a state opens. */
-    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired)
+    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired)
 
     fun named(name: String): Fixture? = all.firstOrNull { it.name == name }
 

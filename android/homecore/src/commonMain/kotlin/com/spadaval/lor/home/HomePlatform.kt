@@ -2,6 +2,12 @@ package com.spadaval.lor.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import com.spadaval.lor.ui.Round
+import com.spadaval.lor.ui.StateFill
+import com.spadaval.lor.ui.panel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -75,9 +81,15 @@ interface HomePlatform : HomeActions {
     /** The label of [provider]'s app, a disabled one too; its package name when it isn't installed. */
     fun appLabel(provider: String): String
 
-    /** The bound widget drawn at its saved size. */
+    /** The widgets the picker offers, by app, each preview fitted to [previewWidthPx] by [previewHeightPx]. Slow: off the main thread. */
+    suspend fun widgetProviders(previewWidthPx: Int, previewHeightPx: Int, density: Float): List<PickerApp>
+
+    /**
+     * The widget's own view, filling [modifier], told [widthDp] by its block's height; a long press
+     * on it calls [onLongPress] when not null. [press] is where that press was.
+     */
     @Composable
-    fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, modifier: Modifier)
+    fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, onLongPress: (() -> Unit)?, press: WidgetPress, modifier: Modifier)
 
     // ---- The header and quick dial: the clock, the alarm, LoR's reply ----
 
@@ -146,8 +158,37 @@ data class LorRead(val home: DeviceHome? = null, val current: Boolean = false, v
 /** A bound widget's facts from its provider: its label, and its limits in px, as Android gives them. */
 open class WidgetFacts(
     val label: String,
+    val minHeight: Int,
+    val minResizeHeight: Int,
+    val maxResizeHeight: Int,
     val maxResizeWidth: Int,
+    /** Its configure screen can be opened again (the menu's Settings). */
+    val reconfigurable: Boolean,
+    /** Its provider declares vertical resizing (`AppWidgetProviderInfo.RESIZE_VERTICAL`). */
+    val resizableVertically: Boolean = true,
 )
+
+/** Where the last long press on a widget was, in the window; set by the widget's view. */
+class WidgetPress {
+    var at: () -> Bounds? = { null }
+}
+
+/**
+ * A widget provider the picker offers. The app's version holds Android's
+ * `AppWidgetProviderInfo`, which binding it needs.
+ */
+open class WidgetProvider(
+    /** `package/class`. */
+    val provider: String,
+    val packageName: String,
+)
+
+/** A widget the picker offers: its provider, label, preview (else its app's icon) and minimum size in dp. */
+class PickerWidget(val info: WidgetProvider, val label: String, val image: ImageBitmap?, val minWidth: Int, val minHeight: Int)
+
+/** An app's widgets in the picker. */
+class PickerApp(val label: String, val icon: ImageBitmap?, val widgets: List<PickerWidget>)
+
 /** The platform home's screens draw with; the lab's placeholder until a screen provides one. */
 val LocalHomePlatform = staticCompositionLocalOf<HomePlatform> { PlaceholderPlatform() }
 
@@ -196,14 +237,29 @@ open class PlaceholderPlatform(
     override fun LorBlock(block: StackBlock, grid: LauncherPages) = Box(Modifier.padding(12.dp)) { Note("LoR's ${block.type} block (lor-rgx4)") }
 
     override fun widget(id: Int, provider: String): WidgetFacts? =
-        WidgetFacts(provider.substringAfterLast('.').ifEmpty { provider }, 10_000)
+        WidgetFacts(provider.substringAfterLast('.').ifEmpty { provider }, 40, 40, 1_000, 10_000, reconfigurable = false)
+
+    /** The lab's picker offers two made-up apps' widgets, so the sheet can be drawn and a choice made. */
+    override suspend fun widgetProviders(previewWidthPx: Int, previewHeightPx: Int, density: Float): List<PickerApp> = listOf(
+        PickerApp("Almanac", null, listOf(
+            PickerWidget(WidgetProvider("org.example.almanac/.AgendaWidget", "org.example.almanac"), "Agenda", null, 250, 110),
+            PickerWidget(WidgetProvider("org.example.almanac/.MonthWidget", "org.example.almanac"), "Month", null, 250, 180),
+        )),
+        PickerApp("Weatherglass", null, listOf(
+            PickerWidget(WidgetProvider("org.example.weatherglass/.ForecastWidget", "org.example.weatherglass"), "Forecast", null, 180, 110),
+        )),
+    )
 
     override fun appLabel(provider: String): String = provider.substringBefore('/')
 
 
     @Composable
-    override fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, modifier: Modifier) {
-        Box(modifier.border(1.dp, Mute), contentAlignment = Alignment.Center) { Note("${facts.label}, ${block.height} dp") }
+    @OptIn(ExperimentalFoundationApi::class)
+    override fun WidgetView(block: StackBlock.Widget, facts: WidgetFacts, widthDp: Float, onLongPress: (() -> Unit)?, press: WidgetPress, modifier: Modifier) {
+        Box(
+            modifier.panel(StateFill).clip(Round.medium).combinedClickable(onLongClick = onLongPress, onClick = { say("tap ${facts.label}") }),
+            contentAlignment = Alignment.Center,
+        ) { Note("${facts.label}, ${block.height} dp") }
     }
 
     @Composable
@@ -254,6 +310,8 @@ open class PlaceholderPlatform(
     override fun clearSearches() = say("clear searches")
     override fun elsewhere(way: Elsewhere, query: String) = say("elsewhere: ${way.kind}")
     override fun restore() = say("restore the layout")
+    override fun addWidget(at: Cell, provider: WidgetProvider) = say("add widget ${provider.provider} at $at")
+    override fun widgetSettings(id: Int) = say("widget settings $id")
 }
 
 @Composable

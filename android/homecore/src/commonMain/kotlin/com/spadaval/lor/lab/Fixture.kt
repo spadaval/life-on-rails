@@ -66,6 +66,8 @@ data class App(
     val icon: String? = null,
     /** When it was first installed, ISO; quick dial's New reads it. */
     val installed: String = "2026-01-01T00:00:00Z",
+    /** The category its developer declared, as [com.spadaval.lor.home.AppCategory] names it in lower case ("game", "social"); null for none. */
+    val category: String? = null,
 ) {
     /** How `layout.json` names it: `pkg/cls`, with `work:` in front for the work profile. */
     val ref: String get() = (if (work) "work:" else "") + "$pkg/$cls"
