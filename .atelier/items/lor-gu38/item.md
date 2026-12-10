@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-gu38
 title: 'Phase A: Modernize Android visual kit (rounded surfaces, tone separation, 15sp body, 48dp targets)'
-status: in_review
+status: changes_requested
 mission: lor-gu0r
 labels:
 - android
