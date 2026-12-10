@@ -75,3 +75,4 @@ What a reviewer should know:
 - 1-7zjd.1: fixed in d80b7dba8668db75ac615cff5d20a23d24afbe56
 - 1-7zjd.2: fixed in d80b7dba8668db75ac615cff5d20a23d24afbe56
 - 2-dphm.3: fixed in 7f21c621bef29750bf2678488610388573016d8d
+- 3-b2k3.2: fixed in df83817e277d65bd6f8a6c0c063dfe1960eb54f2
