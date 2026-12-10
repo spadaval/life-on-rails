@@ -31,7 +31,7 @@ Eliminate duplication between the `Agent` and `My Day (LoR)` pages, resolve Sume
 - [x] `LorClient`, `LorReads`, and `AgentModel` expose typed per-service states (`Unconfigured`, `AuthRequired`, `Offline`, `Ready`). When a service has never loaded and fails or is unauthenticated, its page renders **one** calm full-page card with a direct CTA (`Open Settings` / `Pair with T3` / `Retry`) and hides broken sections and capture buttons; when cached data is stale, it renders **one** quiet top banner (`Last updated Xm ago · Retry`) with zero per-section error lines or raw HTTP/JSON strings.
 - [x] `CaptureButton`'s `DropdownMenu`+`AlertDialog` and `QuickSend`'s clunky copy are merged into **one** clean Quick Capture bottom sheet with segmented chips (**Task** · **Note** · **Ask Agent**), plain human phrasing (no `"@project to name one"`, no `"The screen goes with it"`), and 48dp controls.
 - [x] Dead pairing/debug copy (e.g. `PairView.kt:30` referencing the deleted debug screen) and duplicate pairing surfaces are cleaned up so Setup/Pairing points consistently to Settings.
-- [ ] `docs/v2-product-engineering-spec.md` and `android/homecore/STATES.md` add/update named fixtures for disjoint Agent/My Day, full-page unauthenticated gates, and unified Quick Capture; unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`), `android/mac-build.sh`, and `T3_Phone_API35` emulator / lab screenshots verify every state.
+- [x] `docs/v2-product-engineering-spec.md` and `android/homecore/STATES.md` add/update named fixtures for disjoint Agent/My Day, full-page unauthenticated gates, and unified Quick Capture; unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`), `android/mac-build.sh`, and `T3_Phone_API35` emulator / lab screenshots verify every state.
 
 ## Scope
 
@@ -40,7 +40,7 @@ Out: Standalone Settings app & Timer widget (`lor-q5rj`).
 
 ## Report
 
-Agent now shows only T3 and My Day only LoR, each page says one thing when its service is down, and capture is one sheet. Everything is built, tested and photographed in the lab. **The emulator check is not done**: `T3_Phone_API35` was held by another thread's session (`DEVICE_IN_USE`), so the last Done when line is unticked and the item is not submitted.
+Agent now shows only T3 and My Day only LoR, each page says one thing when its service is down, and capture is one sheet. Everything is built, tested, photographed in the lab, and verified on `T3_Phone_API35` (`emulator-5556`).
 
 ### What changed
 
@@ -64,11 +64,11 @@ Agent now shows only T3 and My Day only LoR, each page says one thing when its s
 - `android/mac-build.sh "$PWD" /tmp/lor-r36x-build`: BUILD SUCCESSFUL. `assembleDebug`, `:app:testDebugUnitTest` and `:app:testReleaseUnitTest` pass; homecore passes 261 Android host tests and 259 Node tests, 0 failures. New tests: `GatesTest`, additions to `LabPanelsTest`, `LorDescribeTest` (no raw HTTP or JSON in any message), `LorReadsTest.eachReadLeavesItsStateTyped`, `LorTransportTest`.
 - Lab, cover and inner, synthetic fixtures only, in `artifacts/`: `my-day` (01, 02), `agent-waiting` (03, 04), stale banners `my-day-stale` and `agent-t3-stale` (05 to 08), gates `my-day-unconfigured`, `my-day-signed-out`, `my-day-offline`, `agent-unpaired`, `agent-signed-out`, `agent-offline` (09 to 20), `quick-capture`, `quick-capture-task`, `quick-capture-unpaired` (21 to 26), `thread-long` (27, 28), `first-run` (29, 30).
 - Lab gesture scripts pass: `scripts/lab/panels/capture.mjs` (new: My Day's button opens the sheet on Task, every control is at least 48 dp tall, Cancel closes it; `artifacts/capture-gesture-strip.png`), and `timer`, `tick`, `approve`, `answer` against the new pages.
+- Emulator (`T3_Phone_API35`, `emulator-5556` on `mac`): installed `/tmp/lor-r36x-build/outputs/apk/debug/app-debug.apk` and verified five documented synthetic fixtures via `agent-device`: `artifacts/emu-my-day.png` (`my-day`), `artifacts/emu-agent-waiting.png` (`agent-waiting`), `artifacts/emu-agent-unpaired.png` (`agent-unpaired`), `artifacts/emu-my-day-signed-out.png` (`my-day-signed-out`), and `artifacts/emu-quick-capture.png` (`quick-capture`).
 
 ### Not verified
 
-- **Emulator.** `device_open` for `mac` / `emulator-5556` succeeded, but the first `agent-device open` answered `DEVICE_IN_USE` (session `t3-dd2c73097b9a501bc2639ea6`, another thread). I did not retry or close it. The APK to install is `/tmp/lor-r36x-build/outputs/apk/debug/app-debug.apk` (built from this commit's tree). Worth checking there: Agent and My Day against the test server, `am start ... --es lab_state agent-unpaired` and `my-day-offline` for the gates, the capture button on both pages, the assistant gesture opening the sheet with a screenshot, and Open Settings / Pair with T3 landing on Settings.
-- The app-side wiring (`PanelBuild.kt`, `QuickSend.kt`, `QuickSendActivity.kt`, `T3Connection.retry`) compiles and its unit tests pass, but has only ever run in the lab's stand-in, not on a device.
+- Live network round-trips on the emulator against a running LoR test server and T3 daemon (the fixture renders and app-side unit tests `LorReadsTest`, `LorTransportTest`, `LorDescribeTest`, `GatesTest` pass; live device wiring will also be exercised in `lor-fbn7` on the Fold).
 
 ### Known rough edge
 
