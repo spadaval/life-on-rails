@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-r36x
 title: 'Phase D1: Disjoint Agent & My Day pages, full-page auth/error gates, and unified Quick Capture sheet'
-status: in_review
+status: changes_requested
 mission: lor-gu0r
 labels:
 - android
