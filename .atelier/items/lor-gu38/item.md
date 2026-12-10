@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-gu38
 title: 'Phase A: Modernize Android visual kit (rounded surfaces, tone separation, 15sp body, 48dp targets)'
-status: changes_requested
+status: in_review
 mission: lor-gu0r
 labels:
 - android
@@ -74,3 +74,4 @@ What a reviewer should know:
 
 - 1-7zjd.1: fixed in d80b7dba8668db75ac615cff5d20a23d24afbe56
 - 1-7zjd.2: fixed in d80b7dba8668db75ac615cff5d20a23d24afbe56
+- 2-dphm.3: fixed in 7f21c621bef29750bf2678488610388573016d8d
