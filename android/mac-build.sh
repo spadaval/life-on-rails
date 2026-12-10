@@ -61,7 +61,7 @@ if [ "${1:-}" != --locked ]; then
   exec python3 -c 'import fcntl, os, subprocess, sys
 r, script, name = sys.argv[1], sys.argv[2], sys.argv[3]
 raw = open(os.path.join(r, "tasks.nul"), "rb").read()
-tasks = [t.decode("utf-8") for t in raw.split(b"\0") if t]
+tasks = [os.fsdecode(t) for t in (raw[:-1].split(b"\0") if raw.endswith(b"\0") else raw.split(b"\0"))]
 f = open("/tmp/lor-build.lock", "w")
 fcntl.flock(f, fcntl.LOCK_EX)
 sys.exit(subprocess.call(["bash", script, "--locked", r, name] + tasks))' "$R" "$0" "$NAME"
@@ -79,15 +79,18 @@ for m in app homecore; do
 done
 rm -rf "$D/app/build/outputs/apk" "$D/app/build/reports/tests" "$D/app/build/test-results" \
   "$D/homecore/build/test-results" "$D/homecore/build/reports/tests" "$D/homecore/build/dist"
-rc=0
-{
+set +e
+(
+  set -euo pipefail
   [ -x "$JAVA_HOME/bin/java" ] || { echo "mac-build: no JDK at $JAVA_HOME"; exit 1; }
   [ -d "$ANDROID_HOME/platforms" ] || { echo "mac-build: no Android SDK at $ANDROID_HOME"; exit 1; }
   tar xzf "$R/src.tgz" -C ~/w/"$NAME"
   cd "$D"
   echo "sdk.dir=$ANDROID_HOME" > local.properties
   ./gradlew --console=plain "$@"
-} > "$R/build.log" 2>&1 || rc=$?
+) > "$R/build.log" 2>&1
+rc=$?
+set -e
 if [ "$rc" != 0 ]; then
   exit "$rc"
 fi
