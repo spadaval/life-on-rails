@@ -61,4 +61,22 @@ Out: Web dashboard (`src/routes/`), Postgres schema, server APIs (unless a tiny 
   4. **2026-12-10:** Use **two distinct swipeable pages** left of Home (`Home ← My Day ← Agent`) with disjoint content.
 - Real Fold install (`lor-fbn7`) happens only when Sumeet asks.
 
+## Plan responses
+
+- 1-7997.1: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.2: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.3: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.4: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.5: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.6: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.7: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.8: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.9: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-7997.10: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-8i83.1: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-8i83.2: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-8i83.3: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-8i83.4: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+- 1-8i83.5: fixed in dc24a4a56bf999c49d1b54449beafee5f1f68d08
+
 ## Result
