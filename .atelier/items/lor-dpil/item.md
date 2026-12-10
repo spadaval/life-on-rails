@@ -13,6 +13,7 @@ priority: high
 blocked_by: []
 implementers:
 - thread:delegated-task:command%3Amcp%3Aeef553fe-4c1f-4028-be79-3f43877db76f%3Adelegate-task%3Af152eac9-7f27-48b6-9e17-031f4c5af22d
+- mcp:launch:783e96e0438d0eab5d2f8dd6a76a619d0699c7dd5d338c2c4d969e81375e5623
 ready: null
 trivial: null
 caused_by: null
