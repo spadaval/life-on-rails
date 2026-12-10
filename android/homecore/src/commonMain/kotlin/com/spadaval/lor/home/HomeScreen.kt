@@ -33,6 +33,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.composed
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +54,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -621,21 +623,67 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
         // goes after the others, so they sit under the header. The clock is home's header, drawn
         // where it stands in the stack (lor-9uc1 orders it); a column without a clock at the top
         // clears the status bar before its first block.
-        // The page's scroll, kept through a fold (lor-3lm3): the narrow column and the wide form's
-        // left column are one place, so unfolding or folding leaves the page where it was read.
-        val kept = rememberScrollState()
-        val blocks = @Composable { mod: Modifier, scroll: ScrollState, list: List<IndexedValue<StackBlock>> ->
+        // Preserve the visible block and its offset across fold/unfold reflow (lor-3lm3),
+        // including when the wide right column is scrolled and folded into the single narrow stack.
+        val narrowScroll = rememberScrollState()
+        val leftScroll = rememberScrollState()
+        val rightScroll = rememberScrollState()
+        val narrowTops = remember { mutableStateMapOf<Int, Int>() }
+        val wideTops = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
+        var lastWideCol by remember { mutableStateOf(0) }
+        LaunchedEffect(leftScroll.value) { if (wide && leftScroll.value > 0) lastWideCol = 0 }
+        LaunchedEffect(rightScroll.value) { if (wide && rightScroll.value > 0) lastWideCol = 1 }
+        var prevWide by remember { mutableStateOf(wide) }
+        var pendingAnchor by remember { mutableStateOf<StackFlow.ScrollAnchor?>(null) }
+        if (prevWide != wide) {
+            pendingAnchor = if (prevWide) {
+                val col = StackFlow.activeWideColumn(leftScroll.value, rightScroll.value, lastWideCol)
+                val colTops = wideTops.filterValues { it.first == col }.mapValues { it.value.second }
+                val colScroll = if (col == 1) rightScroll.value else leftScroll.value
+                StackFlow.anchorForScroll(colTops, colScroll)
+            } else {
+                StackFlow.anchorForScroll(narrowTops, narrowScroll.value)
+            }
+            prevWide = wide
+        }
+        LaunchedEffect(wide, pendingAnchor) {
+            val anchor = pendingAnchor ?: return@LaunchedEffect
+            // Wait one frame for the reflowed column to record block tops via onPlaced.
+            withFrameNanos { }
+            if (wide) {
+                val entry = wideTops[anchor.blockIndex]
+                if (entry != null) {
+                    val (col, top) = entry
+                    val target = (top + anchor.offsetPx).coerceAtLeast(0)
+                    lastWideCol = col
+                    (if (col == 1) rightScroll else leftScroll).scrollTo(target)
+                }
+            } else {
+                StackFlow.scrollTargetForAnchor(narrowTops, anchor)?.let { narrowScroll.scrollTo(it) }
+            }
+            pendingAnchor = null
+        }
+        val blocks = @Composable { mod: Modifier, scroll: ScrollState, colIndex: Int?, list: List<IndexedValue<StackBlock>> ->
             StackScroll(mod, scroll, background = emptyHome) {
                 if (list.firstOrNull()?.value !is StackBlock.Clock) clear()
                 list.forEach { (i, block) ->
-                    when (block) {
-                        StackBlock.Clock -> header()
-                        is StackBlock.Apps -> apps(BlockAt(cell, i))
-                        is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home) }
-                        StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
+                    Box(
+                        Modifier.onPlaced { coords ->
+                            val y = coords.positionInParent().y.toInt()
+                            if (colIndex != null) wideTops[i] = colIndex to y else narrowTops[i] = y
+                        },
+                    ) {
+                        Column {
+                            when (block) {
+                                StackBlock.Clock -> header()
+                                is StackBlock.Apps -> apps(BlockAt(cell, i))
+                                is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home) }
+                                StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
+                            }
+                            // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).
+                            if (i == notesAt && block !is StackBlock.Apps) notes()
+                        }
                     }
-                    // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).
-                    if (i == notesAt && block !is StackBlock.Apps) notes()
                 }
                 if (list.none { it.value is StackBlock.Apps }) Spacer(Modifier.layoutId(Fill))
             }
@@ -646,11 +694,11 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
             // rest right; a page of only apps is one column. Each column scrolls on its own.
             Row(Modifier.fillMaxSize()) {
                 StackFlow.wide(all).forEachIndexed { i, column ->
-                    blocks(Modifier.weight(1f).fillMaxSize(), if (i == 0) kept else rememberScrollState(), column)
+                    blocks(Modifier.weight(1f).fillMaxSize(), if (i == 0) leftScroll else rightScroll, i, column)
                 }
             }
         } else {
-            blocks(Modifier.fillMaxSize(), kept, all)
+            blocks(Modifier.fillMaxSize(), narrowScroll, null, all)
         }
         ui.homeMenu?.takeIf { ui.homeMenuCell == cell }?.let { at ->
             HomeMenu(at, home) { ui.homeMenu = null }

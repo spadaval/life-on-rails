@@ -104,6 +104,19 @@ class DrawerTest {
     }
 
     @Test
+    fun settledDrawerTabUsesLiveTabListAfterAdditionOrRename() {
+        val initial = Drawer.DEFAULT_TABS // Quick dial (0), All (1)
+        val grown = listOf(initial[0], DrawerTab("Work", "brief"), initial[1])
+        // Swiping to the new last page (index 2) after a tab is added resolves against `grown`.
+        assertEquals(2 to "All", settledDrawerTab(page = 2, currentTab = 0, tabs = grown))
+        // Renaming a tab flashes its new name, not the stale one.
+        val renamed = listOf(initial[0], DrawerTab("Focus", "brief"), initial[1])
+        assertEquals(1 to "Focus", settledDrawerTab(page = 1, currentTab = 0, tabs = renamed))
+        // Settling on the already-selected tab emits nothing.
+        assertNull(settledDrawerTab(page = 1, currentTab = 1, tabs = renamed))
+    }
+
+    @Test
     fun anOlderDrawersSectionsAndViewAreReadAndDropped() {
         val f = parse("""{"view": "az", "keyboard": true, "sections": [{"name": "Work", "category": "work", "apps": ["com.slack"]}]}""")
         assertEquals(Drawer(keyboard = true), f.drawer)

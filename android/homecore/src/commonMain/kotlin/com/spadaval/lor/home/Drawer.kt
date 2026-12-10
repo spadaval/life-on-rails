@@ -34,6 +34,13 @@ fun tabWidth(@Suppress("UNUSED_PARAMETER") room: Float, @Suppress("UNUSED_PARAME
 fun tabBarMaxWidth(room: Float): Float =
     (room - BarSize.SEARCH - BarSize.GAP).coerceAtLeast(BarSize.TAB + BarSize.PADDING)
 
+/**
+ * Resolves a settled drawer pager index against the live [tabs] list. Returns `(page, name)` when
+ * the settled page differs from [currentTab] and lies within the current list, else null.
+ */
+fun settledDrawerTab(page: Int, currentTab: Int, tabs: List<DrawerTab>): Pair<Int, String>? =
+    if (page != currentTab && page in tabs.indices) page to tabs[page].name else null
+
 /** True when [tabs] 48 dp buttons plus bar padding exceed [tabBarMaxWidth] and need horizontal scroll. */
 fun tabBarOverflows(room: Float, tabs: Int): Boolean =
     tabs.coerceAtLeast(1) * BarSize.TAB + BarSize.PADDING > tabBarMaxWidth(room)

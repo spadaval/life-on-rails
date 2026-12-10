@@ -323,14 +323,20 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
         }
     }
     // The tabs as pages (lor-3lm3). `ui.tab` is the tab chosen; the pager turns to it, and a swipe
-    // that settles on another page chooses that one.
-    val pager = rememberPagerState(initialPage = current) { tabs.size }
+    // that settles on another page chooses that one. Read `latestTabs` inside the collector so live
+    // tab additions/renames while the drawer is open never leave `ui.tab` and the visible page out of sync.
+    val latestTabs by rememberUpdatedState(tabs)
+    val pager = rememberPagerState(initialPage = current) { latestTabs.size }
+    LaunchedEffect(tabs.size) {
+        val clamped = ui.tab.coerceIn(tabs.indices)
+        if (clamped != ui.tab) ui.tab = clamped
+    }
     LaunchedEffect(current) { if (pager.targetPage != current) pager.animateScrollToPage(current) }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { page ->
-            if (page != ui.tab && page in tabs.indices) {
-                ui.tab = page
-                flash = tabs[page].name to nanoTime()
+            settledDrawerTab(page, ui.tab, latestTabs)?.let { (next, name) ->
+                ui.tab = next
+                flash = name to nanoTime()
             }
         }
     }
