@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-q5rj
 title: 'Phase D2: Pure Settings app (folded Sensors & truthful Permissions) and Timer Home widget'
-status: open
+status: building
 mission: lor-gu0r
 labels:
 - android
@@ -14,7 +14,8 @@ blocked_by:
 - lor-gu38
 - lor-znz1
 - lor-r36x
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aeef553fe-4c1f-4028-be79-3f43877db76f%3Adelegate-task%3Ad2ecd60d-18f9-42e4-959e-be772c6a4798
 ready: null
 trivial: null
 caused_by: null
