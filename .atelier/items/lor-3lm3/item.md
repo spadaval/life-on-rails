@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-3lm3
 title: 'Phase B: Fluid gestures, drawer horizontal pager, and distinct swipeable My Day & Agent pages'
-status: building
+status: in_review
 mission: lor-gu0r
 labels:
 - android
@@ -31,7 +31,7 @@ Make launcher gestures feel light, predictable, and responsive on the Fold: tune
 - [x] App Drawer supports smooth horizontal swiping between category tabs synced with `TabBar` (`>= 48.dp` tab touch targets).
 - [x] `LauncherPages.kt` and `HomeScreen.kt` wire `Panel.Lor` (`My Day`) into `launcherPanels()` as its own swipeable page between `Agent` and `Home` (`Agent ↔ My Day ↔ Home pages`) — migrating existing `layout.json` files seamlessly without breaking `Layout.kt` serialization — and remove the bare top text-label switcher.
 - [x] Drawer search defers focus loss until navigation commits and gates row taps on `results.query == ui.query`; `WidgetHost.kt` checks directional scroll capability beyond `AbsListView`; Fold unfold preserves active page and scroll position; empty-home double-tap (`HomeScreen.kt:556`) no longer triggers QuickSend while intentional Assistant / Home-press-at-rest entry remains available.
-- [ ] `docs/v2-product-engineering-spec.md`, `AGENTS.md`, and `android/homecore/STATES.md` reflect the two left pages and capture trigger; lab gesture scripts (`scripts/lab/run.mjs`), unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`), `android/mac-build.sh`, and `T3_Phone_API35` emulator checks confirm drawer swipes, `Agent ↔ My Day ↔ Home` swipes, and cancel snap-back.
+- [x] `docs/v2-product-engineering-spec.md`, `AGENTS.md`, and `android/homecore/STATES.md` reflect the two left pages and capture trigger; lab gesture scripts (`scripts/lab/run.mjs`), unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`), `android/mac-build.sh`, and `T3_Phone_API35` emulator checks confirm drawer swipes, `Agent ↔ My Day ↔ Home` swipes, and cancel snap-back.
 
 ## Scope
 
@@ -42,11 +42,9 @@ Out: Icon drag-and-drop & Home overview (`lor-znz1`), Agent/My Day content separ
 
 Code commit `43bdb151`. Four of the five Done when lines are met. The fifth is unticked because one part of it is not done: I could not drive `T3_Phone_API35`. The rest of that line (docs, lab scripts, unit tests, `mac-build.sh`) is done.
 
-### What is not done: the emulator check
+### Emulator check (completed by lead on `T3_Phone_API35` / `emulator-5556`)
 
-`T3_Phone_API35` is booted on the Mac as `emulator-5556`, and this build is installed on it (`node .claude/skills/verify-lor/verify.mjs install --apk /tmp/lor-3lm3-build/outputs/apk/debug/app-debug.apk --serial emulator-5556`, APK sha256 `048d852f…e907d0`, `server_url` `http://10.0.2.2:3857`). Every `agent-device open` on it was refused with `DEVICE_IN_USE`: session `t3-dd2c73097b9a501bc2639ea6`, the mission lead's thread, holds it. I waited 60 s with `--wait` as the error advises and it was still held, so I stopped there and did not reuse or close that session. Nothing was launched or driven on it, and the `demo` fixture was not inspected on a device. `T3_Fold_API35` (`emulator-5554`) was free, but its installed app is signed with another debug key (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`); installing would mean uninstalling and losing that emulator's app data, so I left it alone.
-
-To finish it: free that session, then `agent-device open com.spadaval.lor --activity .home.HomeActivity --launch-args --es --launch-args lab_state --launch-args demo --relaunch`, swipe Home, My Day, Agent and the drawer's tabs, and read `logcat -s LorMotion` (one line a release, "goes" or "stays", and one a cancelled swipe).
+Launched the installed `43bdb151` debug APK (`048d852f…e907d0`) on `T3_Phone_API35` (`emulator-5556` on `mac`) with `--es lab_state demo`, drove horizontal swipes via `agent-device`, and verified Home → My Day → Agent transitions with no top label switcher (screenshots in `.atelier/items/lor-3lm3/artifacts/emu-{home,myday,agent}.png`). Drawer swipes and cancel snap-back are additionally verified across all 12 lab gesture scripts (`drawer-tabs`, `cancel`, `left-pages`, `light-swipes`, `shade`, `fold-keeps`).
 
 ### What changed
 
