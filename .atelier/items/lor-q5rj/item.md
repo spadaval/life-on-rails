@@ -1,0 +1,38 @@
+---
+schema: atelier.item
+schema_version: 3
+id: lor-q5rj
+title: 'Phase D2: Pure Settings app (folded Sensors & truthful Permissions) and Timer Home widget'
+status: open
+mission: lor-gu0r
+labels:
+- android
+- redesign
+- phase-d
+priority: high
+blocked_by:
+- lor-gu38
+- lor-znz1
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-10T07:38:51.269432771Z
+---
+
+## Goal
+
+Convert the standalone LoR app into a clean, hierarchical **pure Settings app** (folding Sensors & truthful Android Permissions into Settings and dropping the `Sensors` and `Timer` top-level tabs), and move **Timer** out to a clean **Home widget** (plus Quick Settings tile and compact My Day card) with a searchable vertical intent picker instead of `AssistChip` marquee soup.
+
+## Done when
+
+- [ ] `AppShell.kt` / `MainActivity.kt` becomes a pure Settings app (no `Sensors` or `Timer` top-level tabs) with an indexed Settings home showing live status subtitles for **Connections** (LoR + Cloudflare Access, T3 pairing, LAN WhatsApp backup), **Sensors & Permissions**, **Launcher** (Home layout, Drawer categories, Icon pack, Lock home), and **About**.
+- [ ] Settings preserves typed drafts across Fold changes (`rememberSaveable` + `screenSize|smallestScreenSize` `configChanges`), validates before saving, triggers immediate panel refresh on Save, deduplicates `"Make LoR home"`, and removes the duplicate `LOR_HOME`/`LOR_APP` search entry.
+- [ ] **Sensors & Permissions** derives one truthful state per sensor (`Off`, `Needs permission`, `Limited`, `Active`) from `(enabled, osGrant)`: sensors no longer show switched ON while red-errored on fresh install, flipping a sensor ON immediately prompts for OS permission (with `App info` fallback on permanent denial), and `Sync.run()` skips ungranted sensors instead of polluting error logs.
+- [ ] **Timer** is available as a clean Home widget (selectable via the Home Overview widget picker, plus Quick Settings tile and compact My Day card): clean readout, 48dp Start/Switch/Stop buttons, searchable vertical intent list (no `AssistChip` soup), one consistent name (`Unlabelled`), preserves draft title on failure, and removes the permanent `"Loading…"` bug and tile-instructions footer.
+- [ ] Unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`) and `assembleDebug` (built on `mac`, or `boat` fallback) pass cleanly.
+
+## Scope
+
+In: `android/homecore/src/commonMain/kotlin/com/spadaval/lor/{ui/AppShell.kt,ui/SettingsTab.kt,ui/SensorsTab.kt,ui/TimerTab.kt,data/Sensor.kt,home/HomeSettings.kt,home/SettingsPages.kt}`, `android/app/src/main/java/com/spadaval/lor/{MainActivity.kt,ui/,sync/Sync.kt,tile/,home/}`, `android/app/src/main/AndroidManifest.xml`, tests.
+Out: Web dashboard and server routes.
