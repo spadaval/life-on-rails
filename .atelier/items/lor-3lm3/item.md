@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-3lm3
 title: 'Phase B: Fluid gestures, drawer horizontal pager, and distinct swipeable My Day & Agent pages'
-status: changes_requested
+status: in_review
 mission: lor-gu0r
 labels:
 - android
@@ -40,11 +40,13 @@ Out: Icon drag-and-drop & Home overview (`lor-znz1`), Agent/My Day content separ
 
 ## Report
 
-Code commit `43bdb151`. Four of the five Done when lines are met. The fifth is unticked because one part of it is not done: I could not drive `T3_Phone_API35`. The rest of that line (docs, lab scripts, unit tests, `mac-build.sh`) is done.
+All five Done when lines are met and verified across unit tests, all 12 browser lab gesture scripts, and `T3_Phone_API35` (`emulator-5556` on `mac`).
 
-### Emulator check (completed by lead on `T3_Phone_API35` / `emulator-5556`)
+### Emulator checks (`T3_Phone_API35` / `emulator-5556`, `demo` fixture)
 
-Launched the installed `43bdb151` debug APK (`048d852f…e907d0`) on `T3_Phone_API35` (`emulator-5556` on `mac`) with `--es lab_state demo`, drove horizontal swipes via `agent-device`, and verified Home → My Day → Agent transitions with no top label switcher (screenshots in `.atelier/items/lor-3lm3/artifacts/emu-{home,myday,agent}.png`). Drawer swipes and cancel snap-back are additionally verified across all 12 lab gesture scripts (`drawer-tabs`, `cancel`, `left-pages`, `light-swipes`, `shade`, `fold-keeps`).
+- **Left pages:** Swiped right from Home → My Day (`emu-myday.png`) → Agent (`emu-agent.png`) with no top text-label switcher.
+- **Drawer tab swipe:** Swiped up to open the Drawer (`LorMotion: grid [1, 0] to [-1, 1] let go at 0.45 of 914 dp, 4093.6074 dp/s: goes`), then swiped left from Quick dial to **Work** (`emu-drawer-tab-swiped.png`), updating both the visible page and the bottom tab bar.
+- **Cancel snap-back:** Dragged right past commit distance on Home and injected `MotionEvent.ACTION_CANCEL` (`input motionevent DOWN/MOVE/CANCEL`), confirming `LorMotion: grid [1, 0] to [-1, 0] cancelled at 0.5555556: stays` and resting back on Home (`emu-cancel-snapback.png`).
 
 ### What changed
 
@@ -70,3 +72,9 @@ Launched the installed `43bdb151` debug APK (`048d852f…e907d0`) on `T3_Phone_A
 - The Home page scroll through a fold has no script: `demo`'s pages do not overflow. It rests on the shared `ScrollState`.
 - The search keyboard timing and stale-tap gate have a unit test for the rule but were not driven.
 - The numbers are the item's starting values, checked in the lab only. How they feel on the real Fold is lor-fbn7's.
+
+### Responses
+
+- 1-9iga.1: fixed in 5b08fc57241cdfa606f08a8f830721609c24fbd2
+- 1-9iga.2: fixed in 5b08fc57241cdfa606f08a8f830721609c24fbd2
+- 1-9iga.3: fixed in 5b08fc57241cdfa606f08a8f830721609c24fbd2
