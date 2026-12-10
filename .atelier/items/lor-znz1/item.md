@@ -63,8 +63,9 @@ The code, tests, lab scripts, docs, and `T3_Phone_API35` emulator checks are don
 ### Checked on `T3_Phone_API35` (`emulator-5556` on `mac`)
 
 - **Synthetic fixtures** via `agent-device`: `artifacts/emu-home-overview.png` (`home-overview`), `artifacts/emu-widget-picker.png` (`widget-picker`), and `artifacts/emu-drawer-categories.png` (`drawer-categories`).
-- **Live `HomeActivity`:**
+  - **Live `HomeActivity`:**
   - Stationary icon long-press kept the context menu open (`Move to tab…`, `App info`, `Remove`, `Hide`).
+  - **Drag-reorder & Undo:** `agent-device gesture drag 'label="Phone"' 'label="Camera"' 800 600 100` reordered row 1 from `['Phone', 'Messages', 'Chrome', 'Camera']` to `['Messages', 'Chrome', 'Camera', 'Phone']` without turning pages; tapping **Undo** restored `['Phone', 'Messages', 'Chrome', 'Camera']`.
   - Empty-space long-press zoomed out to `Home overview. Tap to close.` with `Widgets`, `Wallpaper`, and `Home settings`.
   - **Widgets picker & `WidgetHost`:** listed real Android providers (`Calendar month view`, `Calendar schedule`, `Chrome bookmarks`, `Chrome Dino`, `Chrome search`). Selecting `Chrome Dino` opened Android's `Create widget and allow access?` dialog; tapping **Cancel** logged `LorWidgets: deleted 2: the bind dialog was cancelled` and wrote no block. Re-opening and tapping **Create** logged `LorWidgets: bound 3 ... (the dialog allowed it)`, `LorHome: wrote layout.json (an edit from the phone)`, `LorWidgets: size 3: 387x110 dp`, and `LorWidgets: added 3 (...) at [1, 0], 110 dp`.
   - **Live Drawer auto-categories:** swiping up from Home on the emulator's 21 installed apps (with default bare `layout.json`) auto-populated `Quick dial`, `Social`, `Work`, `Media`, `All` (plus `Search`).
@@ -73,5 +74,9 @@ The code, tests, lab scripts, docs, and `T3_Phone_API35` emulator checks are don
 
 - Deleting every list tab leaves the bare Quick dial and All, so the automatic categories come back. There is no "no categories" setting.
 - An app dragged out of a folder onto Home says "Moved.".
-- The lab's picker simulates the bind (two made-up providers); `WidgetHost`'s bind, set-up and cancel paths ran nowhere yet.
+- The lab's picker simulates the bind (two made-up providers); on `T3_Phone_API35`, the real Android bind allow/cancel dialog and widget placement were exercised on `Chrome Dino` (which has no separate provider configure activity, so provider configure screens remain verified by unit/code inspection).
 - The resize handle spends touch slop before it moves, so the widget grows about 8 dp less than the pull.
+
+### Responses
+
+- 1-p4fd.1: fixed in 106c97299428c891900ef83d4a9b60fb11287d9b
