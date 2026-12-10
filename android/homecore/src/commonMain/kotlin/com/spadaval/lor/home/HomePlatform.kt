@@ -254,7 +254,6 @@ open class PlaceholderPlatform(
     override fun clearSearches() = say("clear searches")
     override fun elsewhere(way: Elsewhere, query: String) = say("elsewhere: ${way.kind}")
     override fun restore() = say("restore the layout")
-    override fun quickSend() = say("quick send")
 }
 
 @Composable

@@ -12,7 +12,6 @@ import android.util.Log
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AbsListView
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -95,23 +94,10 @@ class LorWidgetView(context: Context) : AppWidgetHostView(context) {
     private var told: SizeF? = null
 
     /**
-     * Whether a list the widget holds, under ([x], [y]) in this view's px, takes a swipe that would
-     * move the grid [way]: it can still scroll that way ([listTakes]).
+     * Whether something the widget holds, under ([x], [y]) in this view's px, takes a swipe that
+     * would move the grid [way] ([viewScrolls]).
      */
-    fun scrolls(x: Float, y: Float, way: Way): Boolean {
-        val r = android.graphics.Rect()
-        fun under(v: View): Boolean {
-            if (v.visibility != View.VISIBLE) return false
-            if (v is AbsListView) {
-                v.getDrawingRect(r)
-                offsetDescendantRectToMyCoords(v, r)
-                if (r.contains(x.toInt(), y.toInt()) && listTakes(way, v.canScrollVertically(1), v.canScrollVertically(-1), reversed = false)) return true
-            }
-            if (v is ViewGroup) for (i in 0 until v.childCount) if (under(v.getChildAt(i))) return true
-            return false
-        }
-        return under(this)
-    }
+    fun scrolls(x: Float, y: Float, way: Way): Boolean = viewScrolls(this, x.toInt(), y.toInt(), way)
 
     /** Tells the widget [id] it is [width] by [height] dp, when that changed (decision lor-9wlx). */
     fun tellSize(id: Int, width: Float, height: Float) {
@@ -122,6 +108,30 @@ class LorWidgetView(context: Context) : AppWidgetHostView(context) {
         Log.i(TAG, "size $id: ${width.roundToInt()}x${height.roundToInt()} dp")
     }
 
+}
+
+/**
+ * Whether a visible view of [root] under ([x], [y]), in [root]'s px, can still scroll the way a
+ * swipe that would move the grid [way] scrolls it (lor-3lm3). Any view answers for itself, by
+ * `canScrollVertically` or `canScrollHorizontally`: a `ScrollView`, a `StackView` or a
+ * horizontal list as well as the `AbsListView` this used to look for alone, and sideways as well
+ * as up and down. [root] itself is not asked: it is the widget's frame.
+ */
+internal fun viewScrolls(root: ViewGroup, x: Int, y: Int, way: Way): Boolean {
+    val r = android.graphics.Rect()
+    fun under(v: View): Boolean {
+        if (v.visibility != View.VISIBLE) return false
+        if (v !== root) {
+            v.getDrawingRect(r)
+            root.offsetDescendantRectToMyCoords(v, r)
+            if (!r.contains(x, y)) return false
+            // The grid moves the way the content does: a finger going up moves both down.
+            if (if (way.horizontal) v.canScrollHorizontally(way.sign) else v.canScrollVertically(way.sign)) return true
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) if (under(v.getChildAt(i))) return true
+        return false
+    }
+    return under(root)
 }
 
 /** A bound widget's facts, with Android's record of its provider, which its view needs. */

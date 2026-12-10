@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.FocusRequester
@@ -32,6 +33,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.composed
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +54,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -119,7 +122,7 @@ import com.spadaval.lor.ui.QuietButton
 import com.spadaval.lor.ui.TouchTarget
 import androidx.compose.ui.draw.clip
 
-/* Home, its Agent/LoR page and the drawer share this shell on Android and in the lab. */
+/* Home, the Agent and My Day pages left of it and the drawer share this shell on Android and in the lab. */
 /** Home's look from `layout.json` (launcher polish 6.4), for everything home and the drawer draw. */
 val LocalHomeLook = staticCompositionLocalOf { HomeLook() }
 
@@ -233,7 +236,11 @@ class HomeUi(
     val undo = UndoBarState()
     /** The long-press menu open over home (lor-fhk5), drawn at home's root. */
     val popovers = PopoverHost()
-    /** Home with nothing open over it: a home press here opens quick send instead. */
+    /**
+     * Home with nothing open over it: a home press here opens quick send instead. That and the
+     * assistant gesture are the ways in from home; a double tap on empty home was one too, and
+     * fired by accident (lor-3lm3).
+     */
     val atRest get() = folder == null && homeMenu == null && menu == null && grid.heading(grid.start) && grid.move == null
 
     /**
@@ -484,8 +491,8 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
             CompositionLocalProvider(LocalGridScrolls provides ui.scrolls) {
                 GridCells(grid) { p ->
                     when (p) {
-                        is Panel.T3 -> AgentSurface(grid, actions)
-                        is Panel.Lor -> actions.LorPanel()
+                        is Panel.T3 -> LeftPage("agent") { actions.AgentPanel() }
+                        is Panel.Lor -> LeftPage("my-day") { actions.LorPanel() }
                         // The drawer, wherever the finger or its settle has it (launcher polish 7.1).
                         is Panel.Drawer -> Box(
                             Modifier.fillMaxSize().graphicsLayer {
@@ -549,16 +556,14 @@ private fun HomeScreenOn(apps: List<HomeApp>, appsLoad: AppsLoad, layout: Layout
 private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, layout: LayoutState, appsLoad: AppsLoad, ui: HomeUi, home: HomeContext) {
     val haptics = LocalHapticFeedback.current
     val cell = panel.at
-    // A long press that no app, folder or widget took, on empty home, opens the home menu, and a
-    // double tap opens quick send. Drawn under what it
-    // serves: overlapping siblings get a touch only when the ones drawn above it don't, so a tap
-    // on an app is never delayed or taken.
+    // A long press that no app, folder or widget took, on empty home, opens the home menu. Drawn
+    // under what it serves: overlapping siblings get a touch only when the ones drawn above it
+    // don't, so a tap on an app is never delayed or taken.
     val emptyHome = @Composable { mod: Modifier ->
         val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
         Box(
             mod.onGloballyPositioned { at[0] = it }.pointerInput(Unit) {
                 detectTapGestures(
-                    onDoubleTap = { home.actions.quickSend() },
                     onLongPress = { p ->
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         val mine = at[0]
@@ -618,18 +623,75 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
         // goes after the others, so they sit under the header. The clock is home's header, drawn
         // where it stands in the stack (lor-9uc1 orders it); a column without a clock at the top
         // clears the status bar before its first block.
-        val blocks = @Composable { mod: Modifier, list: List<IndexedValue<StackBlock>> ->
-            StackScroll(mod, background = emptyHome) {
+        // Preserve the visible block and its offset across fold/unfold reflow (lor-3lm3),
+        // including when the wide right column is scrolled and folded into the single narrow stack.
+        val narrowScroll = rememberScrollState()
+        val leftScroll = rememberScrollState()
+        val rightScroll = rememberScrollState()
+        val narrowTops = remember { mutableStateMapOf<Int, Int>() }
+        val wideTops = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
+        var lastWideCol by remember { mutableStateOf(0) }
+        LaunchedEffect(leftScroll.value) { if (wide && leftScroll.value > 0) lastWideCol = 0 }
+        LaunchedEffect(rightScroll.value) { if (wide && rightScroll.value > 0) lastWideCol = 1 }
+        var prevWide by remember { mutableStateOf(wide) }
+        var pendingAnchor by remember { mutableStateOf<StackFlow.ScrollAnchor?>(null) }
+        if (prevWide != wide) {
+            pendingAnchor = if (prevWide) {
+                val col = StackFlow.activeWideColumn(leftScroll.value, rightScroll.value, lastWideCol)
+                val colTops = wideTops.filterValues { it.first == col }.mapValues { it.value.second }
+                val colScroll = if (col == 1) rightScroll.value else leftScroll.value
+                StackFlow.anchorForScroll(colTops, colScroll)
+            } else {
+                StackFlow.anchorForScroll(narrowTops, narrowScroll.value)
+            }
+            prevWide = wide
+        }
+        LaunchedEffect(wide, pendingAnchor) {
+            val anchor = pendingAnchor ?: return@LaunchedEffect
+            // Wait one frame for the reflowed column to record block tops via onPlaced.
+            withFrameNanos { }
+            if (wide) {
+                val entry = wideTops[anchor.blockIndex]
+                if (entry != null) {
+                    val (col, top) = entry
+                    val target = (top + anchor.offsetPx).coerceAtLeast(0)
+                    lastWideCol = col
+                    (if (col == 1) rightScroll else leftScroll).scrollTo(target)
+                }
+            } else {
+                StackFlow.scrollTargetForAnchor(narrowTops, anchor)?.let { narrowScroll.scrollTo(it) }
+            }
+            pendingAnchor = null
+        }
+        val blocks = @Composable { mod: Modifier, scroll: ScrollState, colIndex: Int?, list: List<IndexedValue<StackBlock>> ->
+            StackScroll(mod, scroll, background = emptyHome) {
                 if (list.firstOrNull()?.value !is StackBlock.Clock) clear()
                 list.forEach { (i, block) ->
-                    when (block) {
-                        StackBlock.Clock -> header()
-                        is StackBlock.Apps -> apps(BlockAt(cell, i))
-                        is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home) }
-                        StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
+                    val isApps = block is StackBlock.Apps
+                    Box(
+                        Modifier
+                            .then(if (isApps) Modifier.layoutId(Fill) else Modifier)
+                            .onPlaced { coords ->
+                                val y = coords.positionInParent().y.toInt()
+                                if (colIndex != null) wideTops[i] = colIndex to y else narrowTops[i] = y
+                            },
+                        propagateMinConstraints = isApps,
+                    ) {
+                        if (isApps) {
+                            apps(BlockAt(cell, i))
+                        } else {
+                            Column {
+                                when (block) {
+                                    StackBlock.Clock -> header()
+                                    is StackBlock.Widget -> key(block.id) { WidgetBlock(block, home) }
+                                    StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
+                                    is StackBlock.Apps -> Unit
+                                }
+                                // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).
+                                if (i == notesAt) notes()
+                            }
+                        }
                     }
-                    // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).
-                    if (i == notesAt && block !is StackBlock.Apps) notes()
                 }
                 if (list.none { it.value is StackBlock.Apps }) Spacer(Modifier.layoutId(Fill))
             }
@@ -639,12 +701,12 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
             // The platform's flow (lor-j87u): the clock and the first half of the blocks left, the
             // rest right; a page of only apps is one column. Each column scrolls on its own.
             Row(Modifier.fillMaxSize()) {
-                StackFlow.wide(all).forEach { column ->
-                    blocks(Modifier.weight(1f).fillMaxSize(), column)
+                StackFlow.wide(all).forEachIndexed { i, column ->
+                    blocks(Modifier.weight(1f).fillMaxSize(), if (i == 0) leftScroll else rightScroll, i, column)
                 }
             }
         } else {
-            blocks(Modifier.fillMaxSize(), all)
+            blocks(Modifier.fillMaxSize(), narrowScroll, null, all)
         }
         ui.homeMenu?.takeIf { ui.homeMenuCell == cell }?.let { at ->
             HomeMenu(at, home) { ui.homeMenu = null }
@@ -707,7 +769,7 @@ internal fun FillColumn(modifier: Modifier = Modifier, endPad: () -> Int = { 0 }
  * (the stack's column), and what lies below the scroll, if anything, already covers part of that.
  */
 @Composable
-internal fun StackScroll(modifier: Modifier, background: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) {
+internal fun StackScroll(modifier: Modifier, scroll: ScrollState = rememberScrollState(), background: @Composable (Modifier) -> Unit, content: @Composable () -> Unit) {
     val dotsTop = with(LocalDensity.current) { (DotsAbove + DotSize + DotsGap).roundToPx() }
     // The scroll's height above the parent's bottom, in px: what lies under it there.
     var below by remember { mutableIntStateOf(0) }
@@ -717,7 +779,6 @@ internal fun StackScroll(modifier: Modifier, background: @Composable (Modifier) 
             below = (parent.size.height - c.positionInParent().y.roundToInt() - c.size.height).coerceAtLeast(0)
         },
     ) {
-        val scroll = rememberScrollState()
         val space = maxHeight
         Box(Modifier.fillMaxWidth().scrollsInGrid(scroll).verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
             background(Modifier.matchParentSize())
@@ -818,7 +879,7 @@ private fun RowDots(grid: LauncherPages, of: Cell, ink: WallInk, heightPx: () ->
     val row = grid.panels.filterNot { it is Panel.Drawer }
     if (of == grid.drawerCell || row.size < 2) return
     val lit = grid.move?.takeIf { it.way.horizontal && grid.follow.position >= 0.5f }?.to ?: of
-    val mark = if (grid.panel(lit) is Panel.T3) SurfaceInk.mark else ink.mark
+    val mark = if (grid.panel(lit).let { it is Panel.T3 || it is Panel.Lor }) SurfaceInk.mark else ink.mark
     Row(modifier.offset { IntOffset(0, grid.offsetOf(of, 0, heightPx())?.y ?: 0) }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         row.forEach { s ->
             val color = if (s.at == lit) mark.copy(alpha = 0.8f) else mark.copy(alpha = 0.5f)
@@ -835,10 +896,11 @@ private val DotsGap = 8.dp
 
 /** An app tile whose tap opens it from [at] and whose long press opens its menu. */
 @Composable
-internal fun MenuTile(app: HomeApp, at: At, home: HomeContext, width: Dp = 76.dp, dot: Boolean = false, spot: From.At? = null, label: Boolean = true, icon: IconSpot = remember { IconSpot() }, beforeOpen: () -> Unit = {}) {
+internal fun MenuTile(app: HomeApp, at: At, home: HomeContext, width: Dp = 76.dp, dot: Boolean = false, spot: From.At? = null, label: Boolean = true, icon: IconSpot = remember { IconSpot() }, live: () -> Boolean = { true }, beforeOpen: () -> Unit = {}) {
     WithAppMenu(app, at, home, spot, icon) { menu ->
-        // Open from the tile so Android animates from its on-screen bounds.
-        AppTile(app, width, menu, dot, label, icon, anchor = "${at.from.wire}:${app.label}") { beforeOpen(); home.actions.open(app, at, icon) }
+        // Open from the tile so Android animates from its on-screen bounds. A tile that isn't
+        // [live] (a search result for text no longer in the field) takes the tap and opens nothing.
+        AppTile(app, width, menu, dot, label, icon, anchor = "${at.from.wire}:${app.label}") { if (live()) { beforeOpen(); home.actions.open(app, at, icon) } }
     }
 }
 
@@ -1198,15 +1260,11 @@ private fun FolderMenu(folder: ResolvedFolder, home: HomeContext, icon: IconSpot
 @Composable
 private fun FolderMenuItem(text: String, onClick: () -> Unit) = PopoverItem(text, onClick = onClick)
 
+/**
+ * A page left of Home (lor-3lm3): Agent, then My Day, each its own page on the dark veil. A swipe
+ * moves between them and on to Home; neither page has a switcher to the other.
+ */
 @Composable
-private fun AgentSurface(grid: LauncherPages, actions: HomePlatform) {
-    Column(Modifier.fillMaxSize().cellInsetsPadding().background(Bg)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            for ((label, lor) in listOf("Agent" to false, "LoR" to true)) {
-                Text(label, style = Type.body.copy(color = if (lor == grid.showLor) Or else Txt),
-                    modifier = Modifier.clickable { grid.showLor = lor }.padding(12.dp))
-            }
-        }
-        if (grid.showLor) actions.LorPanel() else actions.AgentPanel()
-    }
+private fun LeftPage(name: String, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().cellInsetsPadding().background(Bg).labAnchor("page:$name")) { content() }
 }

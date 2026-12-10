@@ -64,11 +64,11 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 
 | Surface | States it draws |
 | --- | --- |
-| Home pages, Agent/LoR and the drawer | Every launcher fixture, including folders, app menus and search. Swipe right from the first Home page for Agent/LoR or swipe up for all apps. |
+| Home pages, Agent, My Day and the drawer | Every launcher fixture, including folders, app menus and search. Swipe right from the first Home page for My Day and again for Agent, or swipe up for all apps and sideways through the drawer's tabs. A double tap on empty Home does nothing. |
 | The LoR app's tabs (`current`): `where.open` `APP_TAB`, `where.target` `timer`, `sensors`, or `settings` | Every state, as one-offs over it; the links below. |
 | Home settings (`current`): `where.open` `HOME_SETTINGS` | `home-settings-tabs`, and every state as a one-off; the links below. |
 | The agent page (`current`, `where.cell` at the layout's `t3` panel, `[0, 0]` in the demo's) | Today from LoR's `/device/home`, T3's connection, cards and threads; `where.open` THREAD with `where.target` a thread id opens that thread beside the page on the inner screen. `agent-waiting`, `agent-t3-stale`, `thread-long`, and any state with `"where":{"cell":[0,0]}`. |
-| LoR on the left surface (the LoR tab, or the saved LoR panel address in a fixture) | `/device/home`, `/device/tasks`, `/device/people`; on the inner screen the Tasks tab, or People with `where.target` "people". |
+| My Day, the page between Agent and Home (`current`, `where.cell` at the layout's `lor` panel, `[3, 0]` in the demo's, as in `{"base":"demo","where":{"cell":[3,0]}}`; or a swipe right from Home) | `/device/home`, `/device/tasks`, `/device/people`; on the inner screen the Tasks tab, or People with `where.target` "people". |
 | LoR's blocks (`current`, `where.cell` at a stack holding `today`, `needs-you`, `running` or `t3-queue`) | Those blocks one under another, as the stack draws them (home's other blocks are lor-xdoi's). |
 | The set-up card (`current`, a state with no layout file and `settings.setupDone` false) | The home role (`phone.permissions.home`), T3's pairing, LoR's `/device/home` read (OK reached, loading checking, else failed). `first-run`, `empty`. |
 | The quick-send sheet (`current`, `where.open` QUICK_SEND) | T3's connection and its threads' projects, `where.typed` as the field's start; `where.target` "assist" opens it as the assistant does, with a stand-in screenshot. |
@@ -131,7 +131,14 @@ screens carry none. `type()` types into the field that has focus, and `expect()`
 anchors don't show what a gesture should have done.
 
 Home's scripts are `scripts/lab/gestures/home/` (`--version current --state demo`): `drawer` (open
-and close by swipe), `pages` (left and right), `app-menu`, `search` and `back-folder`.
+and close by swipe), `pages` (left and right), `app-menu`, `search` and `back-folder`; and for the
+gesture rules (lor-3lm3) `left-pages` (Home, My Day, Agent and back), `drawer-tabs` (the drawer's
+tabs as pages, the bar following), `light-swipes` (how little a swipe needs), `cancel` (a swipe the
+system takes away commits nothing; `cancel()` in `gesture.mjs` sends the `touchcancel`), `shade`
+(the pull that opens notifications, which the lab's bar reports) and `fold-keeps` (the page, the
+tab and the scroll through a fold). The pages left of Home carry the anchors `page:agent` and
+`page:my-day`, a drawer tab's page `drawer-page:<tab>`, and its button `drawer-tab:<tab>`, or
+`drawer-tab-on:<tab>` while it is the marked one.
 
 Opened on a phone (a touch screen under 1,000 px), the lab fills the screen: no toolbar or bezel
 until its Lab button is pressed, and the screen follows the viewport's width (the cover under 600 px,

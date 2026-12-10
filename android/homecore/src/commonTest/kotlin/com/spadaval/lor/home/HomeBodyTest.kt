@@ -10,9 +10,10 @@ class HomeBodyTest {
     @Test
     fun onlyDraggingDownOnAHomePageOpensTheShade() {
         val pages = launcherPanels(Layout.grid("default", emptyList()))
-        val down = Way.ofSwipe(4f, 80f)
+        val down = Way.ofSwipe(4f, 80f)!!
         for (panel in pages) assertEquals(panel is Panel.Stack, opensShade(panel, down))
-        for (way in Way.entries.filter { it != down }) assertEquals(false, opensShade(pages[1], way))
+        val home = pages.first { it is Panel.Stack }
+        for (way in Way.entries.filter { it != down }) assertEquals(false, opensShade(home, way))
     }
 
     @Test

@@ -34,9 +34,32 @@ fun tabWidth(@Suppress("UNUSED_PARAMETER") room: Float, @Suppress("UNUSED_PARAME
 fun tabBarMaxWidth(room: Float): Float =
     (room - BarSize.SEARCH - BarSize.GAP).coerceAtLeast(BarSize.TAB + BarSize.PADDING)
 
+/**
+ * Resolves a settled drawer pager index against the live [tabs] list. Returns `(page, name)` when
+ * the settled page differs from [currentTab] and lies within the current list, else null.
+ */
+fun settledDrawerTab(page: Int, currentTab: Int, tabs: List<DrawerTab>): Pair<Int, String>? =
+    if (page != currentTab && page in tabs.indices) page to tabs[page].name else null
+
 /** True when [tabs] 48 dp buttons plus bar padding exceed [tabBarMaxWidth] and need horizontal scroll. */
 fun tabBarOverflows(room: Float, tabs: Int): Boolean =
     tabs.coerceAtLeast(1) * BarSize.TAB + BarSize.PADDING > tabBarMaxWidth(room)
+
+/**
+ * Where the tab bar scrolls to (px) so the tab at [current] of [tabs], each [tabPx] wide after
+ * [padPx] of padding, is wholly in sight: [value] when it already is, else the nearest scroll that
+ * shows it. [max] is the bar's scroll range, so the bar shows its content's width less [max].
+ */
+fun tabBarScroll(current: Int, tabs: Int, tabPx: Float, padPx: Float, value: Float, max: Float): Float {
+    val view = tabs * tabPx + 2 * padPx - max
+    val left = padPx + current * tabPx
+    val right = left + tabPx
+    return when {
+        left < value -> left - padPx
+        right > value + view -> right + padPx - view
+        else -> value
+    }.coerceIn(0f, max.coerceAtLeast(0f))
+}
 
 /**
  * How often and how lately each app was opened from the launcher, keyed by [HomeApp.key]

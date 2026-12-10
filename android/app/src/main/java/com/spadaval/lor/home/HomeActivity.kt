@@ -413,7 +413,6 @@ class HomeActivity : ComponentActivity() {
 
         override fun refused(reason: String) = say("Can't: $reason.")
 
-        override fun quickSend() = QuickSend.open(this@HomeActivity, QuickSend.From.HOME)
 
 
         override fun undo() {

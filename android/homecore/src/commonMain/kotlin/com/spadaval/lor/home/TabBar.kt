@@ -22,6 +22,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -67,16 +69,29 @@ internal val BarHeight = BarSize.SEARCH.dp
 /** Floating things' face: Raised, a little see-through, as the mock's 86% (DESIGN.md: menus float). */
 private val Float = Raised.copy(alpha = 0.92f)
 
-/** The bar of one icon per tab, each [tabWidth] wide, scrolling horizontally inside [maxWidth] so every tab keeps a full touch target beside search. */
+/**
+ * The bar of one icon per tab, each [tabWidth] wide, scrolling horizontally inside [maxWidth] so
+ * every tab keeps a full touch target beside search. It scrolls to keep the [current] tab in
+ * sight, so a swipe between the drawer's pages never leaves its mark off the bar (lor-3lm3).
+ */
 @Composable
 internal fun TabBar(tabs: List<DrawerTab>, current: Int, tabWidth: Dp, maxWidth: Dp = Dp.Unspecified, choose: (Int) -> Unit) {
+    val scroll = rememberScrollState()
+    val tabPx = with(LocalDensity.current) { tabWidth.toPx() }
+    val padPx = with(LocalDensity.current) { (BarSize.PADDING / 2).dp.toPx() }
+    LaunchedEffect(current, tabPx, scroll.maxValue) {
+        // Not measured yet: the range isn't known.
+        if (scroll.maxValue == Int.MAX_VALUE) return@LaunchedEffect
+        val to = tabBarScroll(current, tabs.size, tabPx, padPx, scroll.value.toFloat(), scroll.maxValue.toFloat())
+        if (to.toInt() != scroll.value) scroll.animateScrollTo(to.toInt())
+    }
     Row(
         Modifier
             .widthIn(max = maxWidth)
             .shadow(10.dp, Round.medium, ambientColor = Color.Black, spotColor = Color.Black)
             .background(Float, Round.medium)
             .clip(Round.medium)
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scroll)
             .padding(horizontal = (BarSize.PADDING / 2).dp),
     ) {
         tabs.forEachIndexed { i, t ->
@@ -89,6 +104,7 @@ internal fun TabBar(tabs: List<DrawerTab>, current: Int, tabWidth: Dp, maxWidth:
                     .height(BarHeight)
                     .clip(Round.small)
                     .semantics { role = Role.Tab; selected = on; contentDescription = t.name }
+                    .labAnchor(if (on) "drawer-tab-on:${t.name}" else "drawer-tab:${t.name}")
                     .clickable { choose(i) },
                 contentAlignment = Alignment.Center,
             ) {

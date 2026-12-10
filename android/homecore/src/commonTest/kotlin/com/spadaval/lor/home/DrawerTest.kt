@@ -104,6 +104,19 @@ class DrawerTest {
     }
 
     @Test
+    fun settledDrawerTabUsesLiveTabListAfterAdditionOrRename() {
+        val initial = Drawer.DEFAULT_TABS // Quick dial (0), All (1)
+        val grown = listOf(initial[0], DrawerTab("Work", "brief"), initial[1])
+        // Swiping to the new last page (index 2) after a tab is added resolves against `grown`.
+        assertEquals(2 to "All", settledDrawerTab(page = 2, currentTab = 0, tabs = grown))
+        // Renaming a tab flashes its new name, not the stale one.
+        val renamed = listOf(initial[0], DrawerTab("Focus", "brief"), initial[1])
+        assertEquals(1 to "Focus", settledDrawerTab(page = 1, currentTab = 0, tabs = renamed))
+        // Settling on the already-selected tab emits nothing.
+        assertNull(settledDrawerTab(page = 1, currentTab = 1, tabs = renamed))
+    }
+
+    @Test
     fun anOlderDrawersSectionsAndViewAreReadAndDropped() {
         val f = parse("""{"view": "az", "keyboard": true, "sections": [{"name": "Work", "category": "work", "apps": ["com.slack"]}]}""")
         assertEquals(Drawer(keyboard = true), f.drawer)
@@ -207,5 +220,34 @@ class DrawerTest {
         assertEquals(on, LayoutFile.parse(on.toJson()))
         assertTrue(on.toJson().contains("\"keyboard\": true") || on.toJson().contains("\"keyboard\":true"))
         assertFalse(parse("""{"keyboard": false}""").toJson().contains("keyboard"))
+    }
+
+    @Test
+    fun theTabBarScrollsToKeepTheCurrentTabInSight() {
+        // lor-3lm3: 8 tabs of 48 px and 3 px of padding each end, in a bar that shows 198 px: the range is 192.
+        val max = 8 * 48f + 6f - 198f
+        fun to(current: Int, value: Float) = tabBarScroll(current, 8, 48f, 3f, value, max)
+        // In sight: it stays.
+        assertEquals(0f, to(0, 0f), 1e-4f)
+        assertEquals(0f, to(3, 0f), 1e-4f)
+        // Tab 4 ends at 243: the bar scrolls until its end, and the padding, show.
+        assertEquals(48f, to(4, 0f), 1e-4f)
+        // The last tab takes it to the end of its range.
+        assertEquals(max, to(7, 0f), 1e-4f)
+        // Back to a tab off the left: its start.
+        assertEquals(48f, to(1, max), 1e-4f)
+        assertEquals(0f, to(0, max), 1e-4f)
+        // A bar that fits never scrolls.
+        assertEquals(0f, tabBarScroll(2, 3, 48f, 3f, 0f, 0f), 1e-4f)
+    }
+
+    @Test
+    fun aResultOpensOnlyWhileItIsForTheTextInTheField() {
+        // lor-3lm3: "ma" is typed and the list still shows what "m" found: a tap opens nothing.
+        assertFalse(resultsLive(searching = true, resultsFor = "m", typed = "ma"))
+        assertTrue(resultsLive(searching = true, resultsFor = "ma", typed = "ma"))
+        // A tab's tiles are never stale.
+        assertTrue(resultsLive(searching = false, resultsFor = "", typed = ""))
+        assertTrue(resultsLive(searching = false, resultsFor = "old", typed = ""))
     }
 }

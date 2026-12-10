@@ -24,7 +24,9 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout as ComposeLayout
@@ -39,11 +41,17 @@ import kotlin.math.roundToInt
 
 data class PageMove(val to: Cell, val way: Way)
 
-/** Stored cells identify content only. Horizontal navigation follows this list in order. */
+/**
+ * The launcher's pages in swipe order: Agent, My Day, the Home pages, and the drawer under them
+ * (lor-3lm3). Stored cells identify content only: the file's stacks become the Home pages, its
+ * start stack first, and the two pages left of Home and the drawer are always there, whatever
+ * `t3`, `lor` or `drawer` panels the file holds. So every `layout.json` gets both left pages
+ * without being rewritten. Their cells are off the file's grid, which has no negative cells.
+ */
 internal fun launcherPanels(layout: Layout): List<Panel> {
     val stacks = layout.panels.filterIsInstance<Panel.Stack>()
         .sortedWith(compareBy({ it.at != layout.start.narrow }, { it.at.row }, { it.at.column }))
-    return listOf(Panel.T3(Cell(-1, 0))) +
+    return listOf(Panel.T3(Cell(-2, 0)), Panel.Lor(Cell(-1, 0))) +
         stacks.ifEmpty { listOf(Panel.Stack(Layout.HOME, listOf(StackBlock.Clock, StackBlock.Apps(emptyList())))) } +
         Panel.Drawer(Cell(-1, 1))
 }
@@ -55,7 +63,6 @@ class LauncherPages {
     var start by mutableStateOf(Layout.HOME)
     var panels by mutableStateOf<List<Panel>>(emptyList())
         private set
-    var showLor by mutableStateOf(false)
     var onLeftDrawer: () -> Unit = {}
     val drawerCell get() = panels.last().at
     var returnPage by mutableStateOf(Layout.HOME)
@@ -106,10 +113,11 @@ class LauncherPages {
 
     fun arrive() { move?.let { goTo(it.to, false) } }
 
-    fun openAgent(lor: Boolean) {
-        showLor = lor
-        panels.firstOrNull()?.let { goTo(it.at, true) }
-    }
+    /** Goes to the Agent page, from a block's "N more". */
+    fun openAgent() { panels.firstOrNull { it is Panel.T3 }?.let { goTo(it.at, true) } }
+
+    /** Goes to the My Day page. */
+    fun openLor() { panels.firstOrNull { it is Panel.Lor }?.let { goTo(it.at, true) } }
 
     fun offsetOf(at: Cell, w: Int, h: Int): IntOffset? {
         val m = move ?: return if (cell == at) IntOffset.Zero else null
@@ -174,17 +182,18 @@ class GridScrolls {
 val LocalGridScrolls = staticCompositionLocalOf<GridScrolls?> { null }
 
 /** Reports this as a block that takes a vertical swipe while [scrolls] says it can scroll that way. */
-fun Modifier.scrollsInGrid(scrolls: (Way) -> Boolean): Modifier = scrollsInGridAt { _, way -> scrolls(way) }
+fun Modifier.scrollsInGrid(scrolls: (Way) -> Boolean): Modifier = scrollsInGridAt { _, way -> !way.horizontal && scrolls(way) }
 
 /**
- * Reports this as a block that takes a vertical swipe pressed at a point of it (in its px) while
- * [scrolls] says what is there can scroll that way: a widget's list, not the widget around it (lor-r0f9).
+ * Reports this as a block that takes a swipe pressed at a point of it (in its px) while [scrolls]
+ * says what is there can scroll that way, sideways included: a widget's list, not the widget
+ * around it (lor-r0f9), and a widget that scrolls sideways keeps its swipe from the pages (lor-3lm3).
  */
 fun Modifier.scrollsInGridAt(scrolls: (Offset, Way) -> Boolean): Modifier = composed {
     val registry = LocalGridScrolls.current ?: return@composed Modifier
     val key = remember { Any() }
     DisposableEffect(registry, key) { onDispose { registry.remove(key) } }
-    onGloballyPositioned { registry.put(key, it) { at, way -> !way.horizontal && scrolls(at, way) } }
+    onGloballyPositioned { registry.put(key, it, scrolls) }
 }
 
 /** Reports [state]'s list as a block that takes a vertical swipe until it reaches its edge. */
@@ -200,13 +209,32 @@ fun listTakes(way: Way, forward: Boolean, backward: Boolean, reversed: Boolean):
     // A finger going up moves the grid down, and scrolls a list toward its end: forward, or backward when reversed.
     if ((way == Way.DOWN) != reversed) forward else backward
 
+/** Whether a pull that would move the grid [way] on [panel] is the notification shade's: a finger going down on a Home page. */
+internal fun opensShade(panel: Panel?, way: Way): Boolean = panel is Panel.Stack && way == Way.UP
+
+/**
+ * Follows [down]'s finger to its lift, taking its moves, and says whether it pulled the shade
+ * open: lifted, not cancelled, [FollowMotion.SHADE_PULL_DP] or more below where it pressed. The
+ * shade opens on the lift, so a tap that drifts down a little never opens it (lor-3lm3).
+ */
+private suspend fun AwaitPointerEventScope.awaitShadePull(down: PointerInputChange): Boolean {
+    while (true) {
+        val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return false
+        if (!c.pressed) {
+            if (c.isConsumed) return false
+            c.consume()
+            return FollowMotion.pullsShade((c.position.y - down.position.y) / density)
+        }
+        c.consume()
+    }
+}
+
 /**
  * The finger on the grid, on home's root in the Initial pass as the drag is, measured where nothing
- * moves (the cells move with it). Past the touch slop it picks the axis by the larger component; a
- * vertical swipe a scrolling block can take, or one from the status bar ([topPx]: the shade's),
- * is left alone. A press while a move settles takes it from where it is, on its axis.
+ * moves (the cells move with it). Past the touch slop it takes the axis the finger leans along
+ * ([Way.ofSwipe]); a swipe a scrolling block can take, or one from the status bar ([topPx]: the
+ * shade's), is left alone. A press while a move settles takes it from where it is, on its axis.
  */
-internal fun opensShade(panel: Panel?, way: Way): Boolean = panel is Panel.Stack && way == Way.UP
 
 internal fun Modifier.gridFinger(ui: HomeUi, haptics: HapticFeedback, openShade: () -> Unit, topPx: () -> Int): Modifier = pointerInput(ui, openShade) {
     val grid = ui.grid
@@ -217,23 +245,27 @@ internal fun Modifier.gridFinger(ui: HomeUi, haptics: HapticFeedback, openShade:
         if (down.isConsumed || ui.folder != null || down.position.y < topPx()) return@awaitEachGesture
         val tracker = VelocityTracker()
         val first = awaitSlop(down, tracker, PointerEventPass.Initial) ?: return@awaitEachGesture
-        val way = (first.position - down.position).let { Way.ofSwipe(it.x, it.y) }
+        val way = (first.position - down.position).let { Way.ofSwipe(it.x, it.y) } ?: return@awaitEachGesture
         val under = grid.move
         val move = if (under != null) {
             if (under.way.horizontal != way.horizontal) return@awaitEachGesture
             under
         } else {
-            if (!way.horizontal && ui.scrolls.takes(down.position, way)) return@awaitEachGesture
+            if (ui.scrolls.takes(down.position, way)) return@awaitEachGesture
             if (opensShade(grid.panel(grid.cell), way)) {
                 first.consume()
-                openShade()
+                if (awaitShadePull(down)) openShade()
                 return@awaitEachGesture
             }
             grid.nextMove(way) ?: return@awaitEachGesture
         }
         val from = grid.cell
         val sizePx = (if (move.way.horizontal) size.width else size.height).toFloat()
-        val finger = FollowFinger(grid.follow, sizePx, density, vertical = !move.way.horizontal, onTick = { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }) { toOne, dpS ->
+        val finger = FollowFinger(
+            grid.follow, sizePx, density, vertical = !move.way.horizontal,
+            onTick = { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) },
+            onCancel = { Log.d("LorMotion", "grid $from to ${move.to} cancelled at ${grid.follow.position}: stays") },
+        ) { toOne, dpS ->
             // One line per release, which the emulator checks read (as the drawer's did, launcher polish 7.1).
             Log.d("LorMotion", "grid $from to ${move.to} let go at ${grid.follow.position} of ${(sizePx / density).toInt()} dp, $dpS dp/s: ${if (toOne) "goes" else "stays"}")
         }

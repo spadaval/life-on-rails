@@ -9,57 +9,66 @@ package com.spadaval.lor.home
  */
 object FollowMotion {
     /**
-     * The share of the travel left, from where a gesture started toward the other end, past which
-     * a horizontal release commits: 30% of the way from fully closed or open (see [commitPoint]).
+     * The most of the travel left, from where a gesture started toward the other end, that a
+     * release has to cover to commit: 30%, so a follow caught mid-settle near one end still has a
+     * point short of the other (see [commitPoint]).
      */
     const val COMMIT = 0.3f
 
-    /** A horizontal fling faster than this (dp/s) decides by its direction alone. */
-    const val FLING = 800f
+    /** A horizontal move commits a fifth of the width from where it started, or [COMMIT_DP_H] when that is less (lor-3lm3). */
+    const val COMMIT_SHARE_H = 0.2f
+    const val COMMIT_DP_H = 64f
 
     /**
      * A vertical move (the drawer's included) commits once the finger has gone this far (dp)
-     * toward the other cell (lor-83uq): on the Fold's cover, 30% of the screen was about 290 dp,
-     * and swipes of 150 to 190 dp fell back.
+     * toward the other cell. It was 30% of the screen (about 290 dp on the Fold's cover), then
+     * 110 dp (lor-83uq), and Sumeet still found most swipes fell back (2026-12-09, lor-3lm3).
      */
-    const val COMMIT_DP = 110f
+    const val COMMIT_DP_V = 80f
 
-    /** A vertical fling faster than this (dp/s) decides by its direction, once it has gone [FLING_MIN_DP]. */
-    const val FLING_V = 400f
+    /** A fling faster than this (dp/s) decides by its direction, once it has gone [FLING_MIN_DP]. */
+    const val FLING = 350f
 
-    /** How far (dp) a vertical fling toward the other cell must have gone to commit, so a flick in place doesn't. */
-    const val FLING_MIN_DP = 24f
+    /** How far (dp) a fling toward the other cell must have gone to commit, so a flick in place doesn't. */
+    const val FLING_MIN_DP = 16f
+
+    /** A swipe takes an axis once its travel along it is this many times its travel across it ([Way.ofSwipe]). */
+    const val DOMINANCE = 1.25f
+
+    /** How far down (dp) a finger must be when it lifts for a pull on home to open the notification shade. */
+    const val SHADE_PULL_DP = 36f
+
+    /** Whether a finger that lifted [downDp] below where it pressed pulled the shade open. */
+    fun pullsShade(downDp: Float): Boolean = downDp >= SHADE_PULL_DP
+
+    /** How far (dp) a slow release must have gone across a cell [sizeDp] along the move's axis. */
+    fun commitDp(sizeDp: Float, vertical: Boolean): Float =
+        if (vertical) COMMIT_DP_V else minOf(COMMIT_SHARE_H * sizeDp, COMMIT_DP_H)
 
     /**
-     * Where a gesture that started at [start] commits: 30% of the travel left toward the other
-     * end, so a follow caught mid-settle near one end still has a point short of the other. A
-     * vertical move passes its height as [sizeDp] and commits [COMMIT_DP] from [start] instead,
-     * or sooner when that is past the 30% point.
+     * Where a gesture that started at [start] commits: [commitDp] from [start] toward the other
+     * end, or 30% of the travel left when that is nearer.
      */
-    fun commitPoint(fromOpen: Boolean, start: Float, sizeDp: Float? = null): Float {
+    fun commitPoint(fromOpen: Boolean, start: Float, sizeDp: Float, vertical: Boolean = false): Float {
         val left = if (fromOpen) start else 1f - start
-        val share = if (sizeDp == null) COMMIT * left else minOf(COMMIT_DP / sizeDp, COMMIT * left)
+        val share = minOf(commitDp(sizeDp, vertical) / sizeDp, COMMIT * left)
         return if (fromOpen) start - share else start + share
     }
 
     /**
      * Whether it ends open (at 1) when a finger that started at [start] (taking it from open or
-     * not: [fromOpen]) lets go at [shown], moving toward 1 at [upDpS] dp/s (negative: toward 0).
-     * [sizeDp] is a vertical move's height, which takes the vertical rule ([COMMIT_DP], [FLING_V]).
+     * not: [fromOpen]) lets go at [shown], moving toward 1 at [upDpS] dp/s (negative: toward 0),
+     * across a cell [sizeDp] along the move's axis. A fling back toward where it started stays; a
+     * fling onward past [FLING_MIN_DP] goes; anything slower goes by its side of [commitPoint].
      */
-    fun settles(fromOpen: Boolean, start: Float, shown: Float, upDpS: Float, sizeDp: Float? = null): Boolean {
-        val point = commitPoint(fromOpen, start, sizeDp)
-        if (sizeDp == null) return when {
-            upDpS > FLING -> true
-            upDpS < -FLING -> false
-            else -> shown > point
-        }
-        // Toward the other end: up (toward 1) from closed, down from open.
+    fun settles(fromOpen: Boolean, start: Float, shown: Float, upDpS: Float, sizeDp: Float, vertical: Boolean = false): Boolean {
+        val point = commitPoint(fromOpen, start, sizeDp, vertical)
+        // Toward the other end: toward 1 from closed, toward 0 from open.
         val away = if (fromOpen) -upDpS else upDpS
         val gone = (if (fromOpen) start - shown else shown - start) * sizeDp
         val commits = when {
-            away < -FLING_V -> false
-            away > FLING_V && gone >= FLING_MIN_DP -> true
+            away < -FLING -> false
+            away > FLING && gone >= FLING_MIN_DP -> true
             else -> if (fromOpen) shown < point else shown > point
         }
         return commits != fromOpen
