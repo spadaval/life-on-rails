@@ -48,8 +48,9 @@ data class PageMove(val to: Cell, val way: Way)
  * `t3`, `lor` or `drawer` panels the file holds. So every `layout.json` gets both left pages
  * without being rewritten. Their cells are off the file's grid, which has no negative cells.
  */
-internal fun launcherPanels(layout: Layout): List<Panel> {
-    val stacks = layout.panels.filterIsInstance<Panel.Stack>()
+internal fun launcherPanels(layout: Layout, extra: Panel.Stack? = null): List<Panel> {
+    // [extra] is the empty page a drag shows for a drop that makes one, where the file will have it.
+    val stacks = (layout.panels.filterIsInstance<Panel.Stack>() + listOfNotNull(extra))
         .sortedWith(compareBy({ it.at != layout.start.narrow }, { it.at.row }, { it.at.column }))
     return listOf(Panel.T3(Cell(-2, 0)), Panel.Lor(Cell(-1, 0))) +
         stacks.ifEmpty { listOf(Panel.Stack(Layout.HOME, listOf(StackBlock.Clock, StackBlock.Apps(emptyList())))) } +
@@ -243,6 +244,9 @@ internal fun Modifier.gridFinger(ui: HomeUi, haptics: HapticFeedback, openShade:
         // Under an open menu (lor-fhk5) a press only closes it.
         if (ui.popovers.open != null) return@awaitEachGesture
         if (down.isConsumed || ui.folder != null || down.position.y < topPx()) return@awaitEachGesture
+        // A held icon's pointer is the drag's (lor-znz1), a sheet over home takes its own swipes, and a
+        // press that left a widget's resize frame open is inside it: the handle's, not a page turn or the shade.
+        if (ui.drag.held != null || ui.widgetPicker != null || ui.resizing != null) return@awaitEachGesture
         val tracker = VelocityTracker()
         val first = awaitSlop(down, tracker, PointerEventPass.Initial) ?: return@awaitEachGesture
         val way = (first.position - down.position).let { Way.ofSwipe(it.x, it.y) } ?: return@awaitEachGesture
@@ -257,7 +261,10 @@ internal fun Modifier.gridFinger(ui: HomeUi, haptics: HapticFeedback, openShade:
                 if (awaitShadePull(down)) openShade()
                 return@awaitEachGesture
             }
-            grid.nextMove(way) ?: return@awaitEachGesture
+            val next = grid.nextMove(way) ?: return@awaitEachGesture
+            // The overview is of the Home pages: a swipe turns between them and goes nowhere else.
+            if (ui.overview && (!way.horizontal || grid.panel(next.to) !is Panel.Stack)) return@awaitEachGesture
+            next
         }
         val from = grid.cell
         val sizePx = (if (move.way.horizontal) size.width else size.height).toFloat()

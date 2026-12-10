@@ -72,6 +72,22 @@ object Parts {
 
     private fun ref(label: String) = demoApps.first { it.label == label }.ref
 
+    /**
+     * The demo's apps as a phone reports them, some with the category their developer declared
+     * (lor-znz1): the drawer's default tabs read it, and place the rest by package name.
+     */
+    val categorizedApps = demoApps.map { a ->
+        when (a.label) {
+            "Linear", "Figma", "Notion" -> a.copy(category = "productivity")
+            "Komoot" -> a.copy(category = "maps")
+            "Strava" -> a.copy(category = "social")
+            else -> a
+        }
+    }
+
+    /** The demo's layout with no drawer tabs of its own, so the drawer sorts itself. */
+    val bareDrawerLayout: JsonObject get() = JsonObject(demoLayout - "drawer")
+
     /** 200 apps: the demo's, then made-up ones with long names, for the drawer's and search's overfull states. */
     val manyApps = demoApps + List(200 - demoApps.size) { i ->
         val n = i + 1

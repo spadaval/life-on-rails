@@ -244,7 +244,8 @@ internal fun searchAll(query: String, apps: List<HomeApp>, sources: SearchSource
 
 @Composable
 internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSources, ui: HomeUi, home: HomeContext) {
-    val tabs = home.file?.drawer?.tabs ?: Drawer.DEFAULT_TABS
+    // The file's tabs, or the default categories while it has none of its own (lor-znz1).
+    val tabs = home.tabs
     val current = ui.tab.coerceIn(tabs.indices)
     val platform = home.actions
     // Quick dial's counts, read up to now each time the drawer opens (lor-2imw).

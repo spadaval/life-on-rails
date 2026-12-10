@@ -191,7 +191,7 @@ class LayoutStoreTest {
             assertEquals(name, text, store.file.readText())
             assertEquals(name, 1_000_000L, store.file.lastModified())
         }
-        assertTrue("the words name the home menu", LOCKED.contains("home menu"))
+        assertTrue("the words name Home settings, where the switch is", LOCKED.contains("Home settings"))
         // Taken while locked: what leaves the grid alone.
         val taken: List<Pair<String, (LayoutFile) -> LayoutFile>> = listOf(
             "a drawer keyboard change" to { it.copy(drawer = it.drawer.copy(keyboard = !it.drawer.keyboard)) },

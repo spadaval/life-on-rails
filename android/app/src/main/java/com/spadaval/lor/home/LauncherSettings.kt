@@ -98,15 +98,19 @@ private fun HomeSettingsScreen(
     val packs by produceState<List<InstalledPack>?>(null) { value = withContext(Dispatchers.IO) { installedPacks(context.packageManager) } }
     val dots = rememberDotsAccess(open)
     val contacts = rememberContactsAccess(open)
+    // The tabs as the drawer draws them: the default categories while the file has none of its own (lor-znz1).
+    val tabs = remember(apps, file) { file?.let { f -> f.drawer.tabsFor(apps.filterNot { f.isHidden(it.id) }) }.orEmpty() }
     HomeSettings(
         HomeSettingsUi(
             file = file?.let { f ->
                 SettingsFileUi(
                     hidden = hidden.map { (ref, app) -> HiddenUi(ref.toString(), app?.label ?: ref.toString(), ref.packageName, ref.work, app != null) },
-                    tabs = f.drawer.tabs.map { TabUi(it.name, it.icon, it.kind, it.apps.size) },
-                    canAddTab = f.drawer.tabs.size < Drawer.MAX_TABS,
+                    tabs = tabs.map { TabUi(it.name, it.icon, it.kind, it.apps.size) },
+                    canAddTab = tabs.size < Drawer.MAX_TABS,
                     look = f.look,
                     keyboard = f.drawer.keyboard,
+                    locked = f.locked,
+                    autoTabs = f.drawer.sortsItself && tabs.size > Drawer.DEFAULT_TABS.size,
                 )
             },
             broken = (layout as? LayoutState.Broken)?.let { brokenUi(it, appsLoaded) },
@@ -116,7 +120,7 @@ private fun HomeSettingsScreen(
             contacts = contacts.ui,
         ),
         HomeSettingsActions(
-            edit = { done, change -> edit(done, change.toFileChange()) },
+            edit = { done, change -> edit(done, change.toFileChange(apps)) },
             restore = restore,
             dots = dots.open,
             contacts = contacts.tap,
@@ -127,15 +131,20 @@ private fun HomeSettingsScreen(
     )
 }
 
-/** The change to `layout.json` that a Home settings edit asks for. */
-private fun SettingsEdit.toFileChange(): (LayoutFile) -> LayoutFile = when (this) {
+/**
+ * The change to `layout.json` that a Home settings edit asks for. An edit of a tab starts from the
+ * tabs shown: the default categories are written first when the file has none of its own, made
+ * from [apps] (lor-znz1).
+ */
+internal fun SettingsEdit.toFileChange(apps: List<HomeApp>): (LayoutFile) -> LayoutFile = when (this) {
     is SettingsEdit.Unhide -> { f -> f.unhide(pkg, work) }
-    is SettingsEdit.NewTab -> { f -> f.newTab(name) }
-    is SettingsEdit.RenameTab -> { f -> f.renameTab(name, to) }
-    is SettingsEdit.SetTabIcon -> { f -> f.setTabIcon(name, icon) }
-    is SettingsEdit.MoveTab -> { f -> f.moveTab(name, by) }
-    is SettingsEdit.DeleteTab -> { f -> f.deleteTab(name) }
+    is SettingsEdit.NewTab -> { f -> f.withShownTabs(apps).newTab(name) }
+    is SettingsEdit.RenameTab -> { f -> f.withShownTabs(apps).renameTab(name, to) }
+    is SettingsEdit.SetTabIcon -> { f -> f.withShownTabs(apps).setTabIcon(name, icon) }
+    is SettingsEdit.MoveTab -> { f -> f.withShownTabs(apps).moveTab(name, by) }
+    is SettingsEdit.DeleteTab -> { f -> f.withShownTabs(apps).deleteTab(name) }
     is SettingsEdit.Keyboard -> { f -> f.copy(drawer = f.drawer.copy(keyboard = on)) }
+    is SettingsEdit.Lock -> { f -> f.setLocked(on) }
     is SettingsEdit.Look -> { f -> f.copy(look = change(f.look)) }
 }
 

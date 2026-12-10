@@ -15,6 +15,8 @@ class LauncherApp(label: String, val info: LauncherActivityInfo) : HomeApp(
     key = "${info.componentName.flattenToString()}#${info.user}",
     profile = info.user.toString(),
     firstInstalled = info.firstInstallTime,
+    // What its developer declared, which sorts the drawer's default tabs (lor-znz1).
+    category = AppCategory.of(info.applicationInfo.category),
 ) {
     override val removable: Boolean get() = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0
 }
