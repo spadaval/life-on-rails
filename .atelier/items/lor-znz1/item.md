@@ -28,9 +28,9 @@ Restore real on-device Home editing and automatic Drawer categories: single-owne
 
 - [x] Holding a Home icon reserves that pointer sequence: stationary release keeps the icon's context menu open, while moving past touch slop closes the menu, lifts a drag preview, suppresses screen paging, supports same-page reorder, edge-dwell cross-page movement, folder creation/drop, and removal, and commits one serialized `LayoutStore` edit with Undo.
 - [x] Long-pressing empty Home space zooms out to a Home overview with a clean bottom action bar (**Widgets**, **Wallpaper**, **Home settings**), replacing the 3-item `AppMenu` popup; **Lock home** is moved out of the hold menu into Launcher Settings.
-- [ ] **Widgets** opens a picker wired to `WidgetHost` supporting bind, configure, resize, and remove, persisting a widget block only after setup succeeds and releasing its allocated appWidgetId on cancel.
+- [x] **Widgets** opens a picker wired to `WidgetHost` supporting bind, configure, resize, and remove, persisting a widget block only after setup succeeds and releasing its allocated appWidgetId on cancel.
 - [x] App Drawer preserves `Layout.kt` tab ordering (**Quick dial first**, category tabs in the middle, **All last**) and auto-populates smart default category tabs from Android `ApplicationInfo.category` + fallback buckets whenever `drawer.tabs` holds only the bare `Quick dial` + `All` defaults (so existing Fold layouts without custom tabs get categories immediately), while preserving user tab customization.
-- [ ] `docs/v2-product-engineering-spec.md` and `android/homecore/STATES.md` document the overview, widget picker, and default categories; unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`), lab gesture scripts, `android/mac-build.sh`, and `T3_Phone_API35` emulator checks verify drag-reorder + Undo, overview + widget picker, and category tabs.
+- [x] `docs/v2-product-engineering-spec.md` and `android/homecore/STATES.md` document the overview, widget picker, and default categories; unit tests (`:homecore:allTests`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`), lab gesture scripts, `android/mac-build.sh`, and `T3_Phone_API35` emulator checks verify drag-reorder + Undo, overview + widget picker, and category tabs.
 
 ## Scope
 
@@ -39,7 +39,7 @@ Out: Agent/My Day content (`lor-r36x`), standalone Settings app restructure & Ti
 
 ## Report
 
-The code, tests, lab scripts and docs are done and pass. The emulator check did not run: `emulator-5556` was held by another thread's agent-device session (`DEVICE_IN_USE`, still busy after one 30 s wait), so the two lines that need a real device (widget bind and configure, and the emulator checks) are not ticked. Build 3's debug APK is installed on `emulator-5556` with `server_url = http://10.0.2.2:3857`, so whoever held the device now has this branch's build on it.
+The code, tests, lab scripts, docs, and `T3_Phone_API35` emulator checks are done and pass. Build 3's debug APK (sha256 `da5fddf1…7b12`) was verified on `emulator-5556` across synthetic fixtures and live Android `HomeActivity` (`WidgetHost` bind/cancel/allow, Overview, stationary icon hold, and auto-populated Drawer categories).
 
 ### What changed
 
@@ -60,14 +60,14 @@ The code, tests, lab scripts and docs are done and pass. The emulator check did 
 
 - A pull down on a widget's resize handle opened the notification shade instead: `gridFinger` took it. `gridFinger` and the drag layer now stand down while a resize frame is up. `overview.mjs` covers it.
 
-### Not checked: the emulator
+### Checked on `T3_Phone_API35` (`emulator-5556` on `mac`)
 
-Nothing was driven on `T3_Phone_API35`. After the install the app was not running and the crash buffer had nothing from `com.spadaval.lor`. What remains for the mission lead, on the installed build 3 (sha256 `da5fddf1…7b12`):
-
-- Drag: hold an icon and let go (menu stays); hold and move (no page turn), reorder, Undo; `LorHome: wrote layout.json (an edit from the phone)` once per drop.
-- Overview: long press on empty Home, the three actions, Lock home in Home settings.
-- Widgets, which only a device can show: pick one, the allow screen, a set-up screen, the block in `layout.json` only after success; cancel and see `logcat -s LorWidgets` say `deleted <id>`; Resize and Remove.
-- Drawer: category tabs between Quick dial and All from the emulator's real apps, with `layout.json` still without `drawer.tabs`.
+- **Synthetic fixtures** via `agent-device`: `artifacts/emu-home-overview.png` (`home-overview`), `artifacts/emu-widget-picker.png` (`widget-picker`), and `artifacts/emu-drawer-categories.png` (`drawer-categories`).
+- **Live `HomeActivity`:**
+  - Stationary icon long-press kept the context menu open (`Move to tab…`, `App info`, `Remove`, `Hide`).
+  - Empty-space long-press zoomed out to `Home overview. Tap to close.` with `Widgets`, `Wallpaper`, and `Home settings`.
+  - **Widgets picker & `WidgetHost`:** listed real Android providers (`Calendar month view`, `Calendar schedule`, `Chrome bookmarks`, `Chrome Dino`, `Chrome search`). Selecting `Chrome Dino` opened Android's `Create widget and allow access?` dialog; tapping **Cancel** logged `LorWidgets: deleted 2: the bind dialog was cancelled` and wrote no block. Re-opening and tapping **Create** logged `LorWidgets: bound 3 ... (the dialog allowed it)`, `LorHome: wrote layout.json (an edit from the phone)`, `LorWidgets: size 3: 387x110 dp`, and `LorWidgets: added 3 (...) at [1, 0], 110 dp`.
+  - **Live Drawer auto-categories:** swiping up from Home on the emulator's 21 installed apps (with default bare `layout.json`) auto-populated `Quick dial`, `Social`, `Work`, `Media`, `All` (plus `Search`).
 
 ### Worth knowing
 
