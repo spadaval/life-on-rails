@@ -5,7 +5,7 @@ id: lor-c0o2
 title: Make recorded time explainable and turn goal progress into useful daily actions
 status: open
 labels: []
-lead: null
+lead: thread:delegated-task:command%3Amcp%3Ac84542e6-83ac-4283-bf0a-5a5c6bc5306e%3Adelegate-task%3Aef8e58ea-62cc-43e9-81b6-ef8dab7a086d
 planners:
 - 81d6a462-6e6f-4393-981c-a6756bb36fae
 created_at: 2026-12-12T18:47:02.079827855Z
