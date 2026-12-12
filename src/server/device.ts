@@ -175,7 +175,7 @@ export interface DeviceHome {
     wake_end: string;
     remaining_s: number;
     remaining_fraction: number;
-    running: { title: string; intent_id: string | null; start: string; paused: boolean; paused_at: string | null } | null;
+    running: { title: string; note: string | null; intent_id: string | null; start: string; paused: boolean; paused_at: string | null } | null;
     /** Timed events today not yet over (the one under way included), in order, at most HOME_EVENTS. */
     events: { title: string; start: string; end: string }[];
   };
@@ -236,7 +236,7 @@ export async function deviceHome(now = clockNow(), weatherNow: WeatherCache = we
       wake_end: today.wake_end,
       remaining_s: today.remaining_s,
       remaining_fraction: today.remaining_fraction,
-      running: r ? { title: r.intent === "Uncategorized" && r.title ? r.title : runningName(r), intent_id: r.intent_id, start: r.t_start, paused: r.paused_at !== null, paused_at: r.paused_at } : null,
+      running: r ? { title: r.intent === "Uncategorized" && r.title ? r.title : runningName(r), note: r.title, intent_id: r.intent_id, start: r.t_start, paused: r.paused_at !== null, paused_at: r.paused_at } : null,
       events: today.planned
         .filter((e) => !e.all_day && Date.parse(e.t_end) > now.getTime())
         .slice(0, HOME_EVENTS)

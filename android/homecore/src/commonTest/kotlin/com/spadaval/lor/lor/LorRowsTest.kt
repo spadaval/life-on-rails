@@ -18,6 +18,16 @@ import kotlin.time.Instant
 
 /** What the `lor` panel and LoR's blocks write in their rows, and which rows they show (lor-lz97), against the web's wording. */
 class LorRowsTest {
+    @Test fun restartedSessionMatchesItsNoteAndGoal() {
+        val timer = LorHome.Running("Spanish", Instant.fromEpochSeconds(0), false, intentId = "es", note = "Lesson 4")
+        assertEquals(true, timer.matches("es", "Lesson 4"))
+        assertEquals(true, timer.matches("es", null))
+        assertEquals(false, timer.matches("fr", "Lesson 4"))
+        assertEquals(false, timer.matches("es", "Lesson 5"))
+        assertEquals(true, timer.matches(null, "Lesson 4"))
+        assertEquals(false, timer.matches(null, null))
+    }
+
     private val today = LocalDate.parse("2026-10-14") // a Wednesday
     private val tasks = LorReplies.tasks(read(TASKS))
 

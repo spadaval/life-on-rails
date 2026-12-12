@@ -199,7 +199,7 @@ internal fun DeviceHome.common(): LorHome = LorHome(
         wakeStart = day.wakeStart,
         wakeEnd = day.wakeEnd,
         remainingFraction = day.remainingFraction,
-        running = day.running?.let { LorHome.Running(it.title, it.start, it.paused, it.pausedAt, it.intentId) },
+        running = day.running?.let { LorHome.Running(it.title, it.start, it.paused, it.pausedAt, it.intentId, it.note) },
         events = day.events.map { LorHome.Event(it.title, it.start, it.end) },
     ),
     focus = focus,

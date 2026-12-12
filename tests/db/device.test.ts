@@ -164,6 +164,12 @@ dbDescribe("device timer and state", () => {
 });
 
 dbDescribe("device home", () => {
+  it("keeps the running session note separate from its goal name", async () => {
+    const goal = await createIntent(sql, { type: "goal", title: "Spanish" }, { via: "ui" });
+    await deviceTimer({ action: "start", intent_id: goal.id, title: "Lesson 4" }, "me");
+    expect((await deviceHome()).day.running).toMatchObject({ intent_id: goal.id, title: "Spanish", note: "Lesson 4" });
+  });
+
   it("keeps habit logs separate from hours and exposes the last timed goal", async () => {
     const ui = { via: "ui" as const };
     const goal = await createIntent(sql, { type: "goal", title: "Studio" }, ui);

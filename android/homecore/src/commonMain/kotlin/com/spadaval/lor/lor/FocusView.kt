@@ -27,7 +27,7 @@ internal fun minutesLabel(minutes: Int): String = when {
 @Composable
 internal fun StartHere(lor: LorUi, on: PanelActions, id: String?, note: String? = null, again: Boolean = false) {
     val running = lor.home?.day?.running
-    if (running != null && (if (note != null) running.title == note else id != null && running.intentId == id)) {
+    if (running != null && running.matches(id, note)) {
         Text(if (running.paused) "Paused" else "Running", style = Type.bodySmall, color = Or)
         return
     }

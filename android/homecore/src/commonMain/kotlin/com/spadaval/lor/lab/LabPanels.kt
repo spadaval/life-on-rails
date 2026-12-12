@@ -267,7 +267,7 @@ object LabPanels {
                 home { h ->
                     val running = h.day.running
                     val next = when (action) {
-                        "start" -> LorHome.Running(f.timer.intents.firstOrNull { it.id == intentId }?.title ?: h.focus?.goals?.find { it.id == intentId }?.title ?: get().lor.tasks.value?.tasks?.find { it.id == intentId }?.title ?: title ?: Timers.UNLABELLED, h.now, paused = false, intentId = intentId)
+                        "start" -> LorHome.Running(f.timer.intents.firstOrNull { it.id == intentId }?.title ?: h.focus?.goals?.find { it.id == intentId }?.title ?: get().lor.tasks.value?.tasks?.find { it.id == intentId }?.title ?: title ?: Timers.UNLABELLED, h.now, paused = false, intentId = intentId, note = title)
                         "pause" -> running?.copy(paused = true, pausedAt = h.now)
                         "resume" -> running?.copy(paused = false, pausedAt = null)
                         else -> null
