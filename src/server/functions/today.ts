@@ -3,9 +3,10 @@ import { z } from "zod";
 import { sql } from "../../db/client.js";
 import { type Ymd, addDays, localTimeOnDay, localYmd } from "../../shared/localTime.js";
 import {
-  deleteBlock, editBlock, recategorizeBlock, resumeRunningBlock, splitBlock,
-  startManualBlock, stopRunningBlock, uncommitBlock, undoBlockChange, type BlockSnapshot,
+  deleteBlock, editBlock, recategorizeBlocks, resumeRunningBlock, splitBlock,
+  startManualBlock, stopRunningBlock, uncommitBlocks, undoBlockChanges, type BlockSnapshot,
 } from "../attribution/blocks.js";
+import { releaseExclusion } from "../attribution/reconstruct.js";
 import { askFromDashboard, channelConfigured, t3Handoff } from "../channel/channel.js";
 import { env } from "../env.js";
 import { BadInput } from "../errors.js";
@@ -32,11 +33,15 @@ function onDay(date: Ymd, hm: string): Date {
 }
 
 export const getTodayFn = createServerFn({ method: "GET" })
-  .inputValidator((d: unknown) => z.object({ date: z.string().optional(), obs: z.string().uuid().optional() }).parse(d ?? {}))
+  .inputValidator((d: unknown) => z.object({ date: z.string().optional(), obs: z.string().uuid().optional(), block: z.string().optional() }).parse(d ?? {}))
   .handler(async ({ data }) => {
     const now = clockNow();
-    // A link to one record opens the day it happened on.
-    const at = data.obs && !data.date ? (await sql<{ t_start: Date }[]>`SELECT t_start FROM observation WHERE id = ${data.obs}`)[0]?.t_start : undefined;
+    // A link to one record or one block opens the day it happened on.
+    const block = data.block && z.string().uuid().safeParse(data.block).success ? data.block : undefined;
+    const at = data.date ? undefined
+      : data.obs ? (await sql<{ t_start: Date }[]>`SELECT t_start FROM observation WHERE id = ${data.obs}`)[0]?.t_start
+      : block ? (await sql<{ t_start: Date }[]>`SELECT t_start FROM time_block WHERE id = ${block}`)[0]?.t_start
+      : undefined;
     const date = at ? localYmd(env.LOR_TZ, at) : resolveDate(data.date, now);
     const [today, graph] = await Promise.all([getToday(sql, date, now), getGraph(sql, now)]);
     const doneToday = await doneTodayTasks(sql, graph.nodes, date);
@@ -95,19 +100,33 @@ export const timerFn = createServerFn({ method: "POST" })
     return { ok: true, undo: null };
   });
 
+const BlockIds = z.array(z.string().uuid()).min(1).max(200);
+/** One block (`blockId`) or a session's pieces (`blockIds`). */
+const blocksOf = (d: { blockId?: string; blockIds?: string[] }) => d.blockIds ?? [d.blockId!];
+
+/** Label a block, or every piece of a session. Offers Undo unless it also made a rule, which Undo would not take back. */
 export const recategorizeFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ blockId: z.string().uuid(), intentId: z.string().uuid(), rememberTitle: z.boolean().optional(), remember: z.boolean().optional() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ blockId: z.string().uuid().optional(), blockIds: BlockIds.optional(), intentId: z.string().uuid(), rememberTitle: z.boolean().optional(), remember: z.boolean().optional() })
+      .refine((x) => !!x.blockId !== !!x.blockIds, "give blockId or blockIds").parse(d))
   .handler(async ({ data }) => {
-    await recategorizeBlock(sql, data.blockId, data.intentId, ui, { rememberTitle: data.rememberTitle, remember: data.remember });
-    return { ok: true };
+    const undo = await recategorizeBlocks(sql, blocksOf(data), data.intentId, ui, { rememberTitle: data.rememberTitle, remember: data.remember });
+    return { ok: true, undo: data.rememberTitle || data.remember ? null : undo };
   });
 
+/** Stop a block, or every piece of a session, from counting. An inferred piece goes, and its time is left unknown. */
 export const uncommitFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ blockId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ blockId: z.string().uuid().optional(), blockIds: BlockIds.optional() }).refine((x) => !!x.blockId !== !!x.blockIds, "give blockId or blockIds").parse(d))
   .handler(async ({ data }) => {
-    await uncommitBlock(sql, data.blockId);
-    return { ok: true };
+    const undo = await uncommitBlocks(sql, blocksOf(data));
+    return { ok: true, undo: undo.length > 0 ? undo : null };
   });
+
+/** Let reconstruction use time the owner left unknown again; the days it covers are redone on the next run. */
+export const releaseExclusionFn = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => releaseExclusion(sql, data.id));
 
 export const editBlockFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ blockId: z.string().uuid(), date: DateInput, start: Hm.optional(), end: Hm.optional() }).parse(d))
@@ -142,11 +161,11 @@ export const blockSnapshotSchema = z.object({
   inference: z.array(snapshotRowSchema).optional(),
 });
 
-/** Put back what a stop or a delete changed, from the snapshot that call returned. */
+/** Put back what a stop, delete, relabel or uncommit changed, from the snapshot (or a session's snapshots) that call returned. */
 export const undoBlockFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => blockSnapshotSchema.parse(d) as BlockSnapshot)
+  .inputValidator((d: unknown) => z.union([blockSnapshotSchema, z.array(blockSnapshotSchema).min(1).max(200)]).parse(d) as BlockSnapshot | BlockSnapshot[])
   .handler(async ({ data }) => {
-    await undoBlockChange(sql, data);
+    await undoBlockChanges(sql, Array.isArray(data) ? data : [data]);
     return { ok: true };
   });
 

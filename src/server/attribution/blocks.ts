@@ -196,29 +196,48 @@ export interface RecategorizeOptions {
   remember?: boolean;
 }
 
-export async function recategorizeBlock(db: Sql, blockId: string, intentId: string, who: Who, opts: RecategorizeOptions = {}, now = clockNow()): Promise<void> {
+/**
+ * Label a block, committing it. Returns what it was before, for Undo; undo does not take back a rule
+ * the `remember` options made.
+ */
+export async function recategorizeBlock(db: Sql, blockId: string, intentId: string, who: Who, opts: RecategorizeOptions = {}, now = clockNow()): Promise<BlockSnapshot> {
+  return (await recategorizeBlocks(db, [blockId], intentId, who, opts, now))[0]!;
+}
+
+/** Label several blocks the same way in one write: a reconstructed session's pieces, say. One snapshot per block, for Undo. */
+export async function recategorizeBlocks(db: Sql, blockIds: string[], intentId: string, who: Who, opts: RecategorizeOptions = {}, now = clockNow()): Promise<BlockSnapshot[]> {
+  if (blockIds.length === 0) throw new BadInput("no blocks to label");
+  const undo: BlockSnapshot[] = [];
   await db.begin(async (tx) => {
     await lockBlocks(tx);
-    const block = await getBlock(tx, blockId);
     await requireLiveIntent(tx, intentId);
-    await commitBlock(tx, block, intentId, who, now);
-    if (opts.rememberTitle && block.origin === "calendar" && block.title) {
-      const pattern = `^${block.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
-      if (pattern.length <= 200) await replaceRule(tx, { title: pattern }, intentId);
+    const touched: (Date | null)[] = [];
+    const before: Omit<BlockSnapshot, "after">[] = [];
+    for (const blockId of new Set(blockIds)) {
+      const block = await getBlock(tx, blockId);
+      before.push(await snapshotOf(tx, blockId));
+      await commitBlock(tx, block, intentId, who, now);
+      if (opts.rememberTitle && block.origin === "calendar" && block.title) {
+        const pattern = `^${block.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
+        if (pattern.length <= 200) await replaceRule(tx, { title: pattern }, intentId);
+      }
+      if (opts.remember && block.origin === "auto_activity") {
+        const main = await tx<{ app: string }[]>`
+          SELECT o.app FROM time_block_observation l JOIN observation o ON o.id = l.observation_id
+          WHERE l.block_id = ${block.id} AND o.app IS NOT NULL
+          GROUP BY o.app ORDER BY sum(extract(epoch FROM o.t_end - o.t_start)) DESC LIMIT 1`;
+        if (main[0]) await replaceRule(tx, { app: main[0].app }, intentId);
+      }
+      if (opts.remember && block.origin === "place") {
+        const placeId = await placeForBlock(tx, block.id);
+        if (placeId) await replaceRule(tx, { placeId }, intentId);
+      }
+      touched.push(block.t_start, block.t_end);
     }
-    if (opts.remember && block.origin === "auto_activity") {
-      const main = await tx<{ app: string }[]>`
-        SELECT o.app FROM time_block_observation l JOIN observation o ON o.id = l.observation_id
-        WHERE l.block_id = ${block.id} AND o.app IS NOT NULL
-        GROUP BY o.app ORDER BY sum(extract(epoch FROM o.t_end - o.t_start)) DESC LIMIT 1`;
-      if (main[0]) await replaceRule(tx, { app: main[0].app }, intentId);
-    }
-    if (opts.remember && block.origin === "place") {
-      const placeId = await placeForBlock(tx, block.id);
-      if (placeId) await replaceRule(tx, { placeId }, intentId);
-    }
-    await resync(tx, now, block.t_start, block.t_end);
+    await resync(tx, now, ...touched);
+    for (const b of before) undo.push({ ...b, after: await rowJson(tx, b.block.id) });
   });
+  return undo;
 }
 
 /**
@@ -270,24 +289,40 @@ async function placeForBlock(tx: Tx, blockId: string): Promise<string | null> {
  * It drops its rule too, so an auto-apply rule does not commit it straight back.
  * An inferred block is only its commitment, so it goes, and its time is left unknown: reconstruction
  * does not write it back (an exclusion), and fill shows what the evidence there was.
+ * Returns what it was before, for Undo, or null when it did not count anyway.
  */
-export async function uncommitBlock(db: Sql, blockId: string, now = clockNow()): Promise<void> {
+export async function uncommitBlock(db: Sql, blockId: string, now = clockNow()): Promise<BlockSnapshot | null> {
+  return (await uncommitBlocks(db, [blockId], now))[0] ?? null;
+}
+
+/** `uncommitBlock` for several blocks in one write: "Don't count it" on a whole session. One snapshot per block that counted. */
+export async function uncommitBlocks(db: Sql, blockIds: string[], now = clockNow()): Promise<BlockSnapshot[]> {
+  const undo: BlockSnapshot[] = [];
   await db.begin(async (tx) => {
     await lockBlocks(tx);
-    const block = await getBlock(tx, blockId);
-    if (!block.committed) return;
-    if (block.origin === "inferred" && block.t_end) {
-      await tx`UPDATE time_block SET commitment_id = NULL WHERE id = ${blockId}`;
-      await tx`DELETE FROM commitment WHERE time_block_id = ${blockId}`;
-      await tx`DELETE FROM time_block WHERE id = ${blockId}`;
-      await insertExclusion(tx, { tStart: block.t_start, tEnd: block.t_end, note: "not counted, from Today" }, { via: "ui" });
-      await resync(tx, now, block.t_start, block.t_end);
-      return;
+    const touched: (Date | null)[] = [];
+    const changed: Omit<BlockSnapshot, "after">[] = [];
+    for (const blockId of new Set(blockIds)) {
+      const block = await getBlock(tx, blockId);
+      if (!block.committed) continue;
+      const before = await snapshotOf(tx, blockId);
+      touched.push(block.t_start, block.t_end);
+      if (block.origin === "inferred" && block.t_end) {
+        await tx`UPDATE time_block SET commitment_id = NULL WHERE id = ${blockId}`;
+        await tx`DELETE FROM commitment WHERE time_block_id = ${blockId}`;
+        await tx`DELETE FROM time_block WHERE id = ${blockId}`;
+        const exclusion = await insertExclusion(tx, { tStart: block.t_start, tEnd: block.t_end, note: "not counted, from Time" }, { via: "ui" });
+        undo.push({ ...before, after: null, exclusions: [exclusion] });
+        continue;
+      }
+      await tx`DELETE FROM commitment WHERE kind = 'time_spent' AND time_block_id = ${blockId}`;
+      await tx`UPDATE time_block SET committed = false, commitment_id = NULL, rule_id = NULL, updated_at = ${clockNow()} WHERE id = ${blockId}`;
+      changed.push(before);
     }
-    await tx`DELETE FROM commitment WHERE kind = 'time_spent' AND time_block_id = ${blockId}`;
-    await tx`UPDATE time_block SET committed = false, commitment_id = NULL, rule_id = NULL, updated_at = ${clockNow()} WHERE id = ${blockId}`;
-    await resync(tx, now, block.t_start, block.t_end);
+    await resync(tx, now, ...touched);
+    for (const b of changed) undo.push({ ...b, after: await rowJson(tx, b.block.id) });
   });
+  return undo;
 }
 
 // ---- fixing a block ----
@@ -350,8 +385,8 @@ export async function deleteBlock(db: Sql, blockId: string, now = clockNow()): P
 type RowJson = JsonObject;
 
 /**
- * What a stop or a delete changed, as it was just before: the block, its
- * commitments and evidence links. `after` is the block as the
+ * What a stop, a delete, a relabel or an uncommit changed, as it was just
+ * before: the block, its commitments and evidence links. `after` is the block as the
  * change left it, or null when the change removed it; undo refuses if the
  * block is not still in that state. JSON-safe, so the page holds it while it
  * offers Undo and sends it back.
@@ -387,72 +422,82 @@ async function snapshotOf(tx: Tx, blockId: string): Promise<Omit<BlockSnapshot, 
 }
 
 /**
- * Put back what a stop or a delete changed. Refused, changing nothing, when a
+ * Put back what a stop, a delete, a relabel or an uncommit changed. Refused, changing nothing, when a
  * later write is in the way: the block changed since, another timer started,
  * or the restored span (an open block's runs to now) would overlap timer,
  * manual or confirmed time. Uncommitted fill under it yields, as it does to
  * any block the owner times.
  */
 export async function undoBlockChange(db: Sql, snap: BlockSnapshot, now = clockNow()): Promise<void> {
-  const json = (v: unknown) => db.json(v as never);
-  const id = snap.block.id;
+  await undoBlockChanges(db, [snap], now);
+}
+
+/** Put back several blocks one action changed (a session's pieces), all or none. */
+export async function undoBlockChanges(db: Sql, snaps: BlockSnapshot[], now = clockNow()): Promise<void> {
+  if (snaps.length === 0) throw new BadInput("nothing to undo");
   await db.begin(async (tx) => {
     await lockBlocks(tx);
-    const current = await tx<{ same: boolean }[]>`
-      SELECT b IS NOT DISTINCT FROM jsonb_populate_record(NULL::time_block, ${json(snap.after ?? {})}::jsonb) AS same
-      FROM time_block b WHERE id = ${id} FOR UPDATE`;
-    if (snap.after === null && current[0]) throw new Refused("undone", "Nothing to undo: that block is already back.");
-    if (snap.after !== null && !current[0]?.same) throw new Refused("changed", "Can't undo: that block was changed since.");
-
-    const [r] = await tx<{ t_start: Date; t_end: Date | null }[]>`
-      SELECT t_start, t_end FROM jsonb_populate_record(NULL::time_block, ${json(snap.block)}::jsonb)`;
-    if (!r) throw new BadInput("not a block");
-    if (r.t_end === null) {
-      const other = await tx`SELECT 1 FROM time_block WHERE t_end IS NULL AND id <> ${id}`;
-      if (other.length > 0) throw new Refused("timer-running", "Can't undo: another timer has started since. Stop it first.");
-    }
-    const clash = await tx<{ id: string; title: string | null; intent: string | null }[]>`
-      SELECT b.id, b.title, i.title AS intent FROM time_block b LEFT JOIN intent i ON i.id = b.intent_id
-      WHERE b.id <> ${id} AND (b.origin IN ('manual', 'merged') OR b.committed)
-        AND b.t_start < ${r.t_end ?? now} AND coalesce(b.t_end, 'infinity') > ${r.t_start}
-      ORDER BY b.t_start LIMIT 1`;
-    if (clash[0]) {
-      const name = clash[0].intent ?? clash[0].title ?? "another block";
-      throw new Refused("overlaps", `Can't undo: ${name} now covers part of that time.`, { block_id: clash[0].id });
-    }
-    const intents = [snap.block.intent_id, ...snap.commitments.map((c) => c.intent_id)].filter(
-      (x): x is string => typeof x === "string",
-    );
-    const known = await tx<{ id: string }[]>`SELECT id FROM intent WHERE id = ANY(${intents}::uuid[])`;
-    if (new Set(known.map((k) => k.id)).size < new Set(intents).size) throw new Refused("intent-gone", "Can't undo: a goal it was labelled with has been deleted.");
-
-    // The block goes back with its own id, so everything that pointed at it points at it again.
-    // The cycle block -> commitment -> block means the block goes in first and gets its commitment last.
-    if (current[0]) {
-      // The commitment the stop made goes with the block it was made for.
-      await tx`UPDATE time_block SET commitment_id = NULL WHERE id = ${id}`;
-      await tx`DELETE FROM commitment WHERE time_block_id = ${id}`;
-      await tx`DELETE FROM time_block WHERE id = ${id}`;
-    }
-    await tx`INSERT INTO time_block SELECT * FROM jsonb_populate_record(NULL::time_block, ${json({ ...snap.block, commitment_id: null })}::jsonb)`;
-    if (snap.proposals?.length) {
-      await tx`INSERT INTO proposal SELECT * FROM jsonb_populate_recordset(NULL::proposal, ${json(snap.proposals)}::jsonb)`;
-    }
-    if (snap.commitments.length) await tx`INSERT INTO commitment SELECT * FROM jsonb_populate_recordset(NULL::commitment, ${json(snap.commitments)}::jsonb)`;
-    await tx`UPDATE time_block SET commitment_id = ${(snap.block.commitment_id as string | null) ?? null} WHERE id = ${id}`;
-    if (snap.inference?.length) {
-      await tx`INSERT INTO time_inference SELECT * FROM jsonb_populate_recordset(NULL::time_inference, ${json(snap.inference)}::jsonb)
-        ON CONFLICT (block_id) DO NOTHING`;
-    }
-    if (snap.exclusions?.length) await tx`DELETE FROM time_exclusion WHERE id = ANY(${snap.exclusions}::uuid[])`;
-    if (snap.links.length) {
-      await tx`INSERT INTO time_block_observation
-        SELECT l.* FROM jsonb_populate_recordset(NULL::time_block_observation, ${json(snap.links)}::jsonb) l
-        WHERE EXISTS (SELECT 1 FROM observation o WHERE o.id = l.observation_id)`;
-    }
-    const afterEnd = snap.after?.t_end;
-    await resync(tx, now, r.t_start, r.t_end, typeof afterEnd === "string" ? new Date(afterEnd) : null);
+    for (const snap of snaps) await undoOne(tx, snap, now);
   });
+}
+
+async function undoOne(tx: Tx, snap: BlockSnapshot, now: Date): Promise<void> {
+  const json = (v: unknown) => tx.json(v as never);
+  const id = snap.block.id;
+  const current = await tx<{ same: boolean }[]>`
+    SELECT b IS NOT DISTINCT FROM jsonb_populate_record(NULL::time_block, ${json(snap.after ?? {})}::jsonb) AS same
+    FROM time_block b WHERE id = ${id} FOR UPDATE`;
+  if (snap.after === null && current[0]) throw new Refused("undone", "Nothing to undo: that block is already back.");
+  if (snap.after !== null && !current[0]?.same) throw new Refused("changed", "Can't undo: that block was changed since.");
+
+  const [r] = await tx<{ t_start: Date; t_end: Date | null }[]>`
+    SELECT t_start, t_end FROM jsonb_populate_record(NULL::time_block, ${json(snap.block)}::jsonb)`;
+  if (!r) throw new BadInput("not a block");
+  if (r.t_end === null) {
+    const other = await tx`SELECT 1 FROM time_block WHERE t_end IS NULL AND id <> ${id}`;
+    if (other.length > 0) throw new Refused("timer-running", "Can't undo: another timer has started since. Stop it first.");
+  }
+  const clash = await tx<{ id: string; title: string | null; intent: string | null }[]>`
+    SELECT b.id, b.title, i.title AS intent FROM time_block b LEFT JOIN intent i ON i.id = b.intent_id
+    WHERE b.id <> ${id} AND (b.origin IN ('manual', 'merged') OR b.committed)
+      AND b.t_start < ${r.t_end ?? now} AND coalesce(b.t_end, 'infinity') > ${r.t_start}
+    ORDER BY b.t_start LIMIT 1`;
+  if (clash[0]) {
+    const name = clash[0].intent ?? clash[0].title ?? "another block";
+    throw new Refused("overlaps", `Can't undo: ${name} now covers part of that time.`, { block_id: clash[0].id });
+  }
+  const intents = [snap.block.intent_id, ...snap.commitments.map((c) => c.intent_id)].filter(
+    (x): x is string => typeof x === "string",
+  );
+  const known = await tx<{ id: string }[]>`SELECT id FROM intent WHERE id = ANY(${intents}::uuid[])`;
+  if (new Set(known.map((k) => k.id)).size < new Set(intents).size) throw new Refused("intent-gone", "Can't undo: a goal it was labelled with has been deleted.");
+
+  // The block goes back with its own id, so everything that pointed at it points at it again.
+  // The cycle block -> commitment -> block means the block goes in first and gets its commitment last.
+  if (current[0]) {
+    // The commitment the change made goes with the block it was made for.
+    await tx`UPDATE time_block SET commitment_id = NULL WHERE id = ${id}`;
+    await tx`DELETE FROM commitment WHERE time_block_id = ${id}`;
+    await tx`DELETE FROM time_block WHERE id = ${id}`;
+  }
+  await tx`INSERT INTO time_block SELECT * FROM jsonb_populate_record(NULL::time_block, ${json({ ...snap.block, commitment_id: null })}::jsonb)`;
+  if (snap.proposals?.length) {
+    await tx`INSERT INTO proposal SELECT * FROM jsonb_populate_recordset(NULL::proposal, ${json(snap.proposals)}::jsonb)`;
+  }
+  if (snap.commitments.length) await tx`INSERT INTO commitment SELECT * FROM jsonb_populate_recordset(NULL::commitment, ${json(snap.commitments)}::jsonb)`;
+  await tx`UPDATE time_block SET commitment_id = ${(snap.block.commitment_id as string | null) ?? null} WHERE id = ${id}`;
+  if (snap.inference?.length) {
+    await tx`INSERT INTO time_inference SELECT * FROM jsonb_populate_recordset(NULL::time_inference, ${json(snap.inference)}::jsonb)
+      ON CONFLICT (block_id) DO NOTHING`;
+  }
+  if (snap.exclusions?.length) await tx`DELETE FROM time_exclusion WHERE id = ANY(${snap.exclusions}::uuid[])`;
+  if (snap.links.length) {
+    await tx`INSERT INTO time_block_observation
+      SELECT l.* FROM jsonb_populate_recordset(NULL::time_block_observation, ${json(snap.links)}::jsonb) l
+      WHERE EXISTS (SELECT 1 FROM observation o WHERE o.id = l.observation_id)`;
+  }
+  const afterEnd = snap.after?.t_end;
+  await resync(tx, now, r.t_start, r.t_end, typeof afterEnd === "string" ? new Date(afterEnd) : null);
 }
 
 /** Split a closed block at `at`: the left part keeps the id, the right part is new. */

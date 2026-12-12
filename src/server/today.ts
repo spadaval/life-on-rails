@@ -5,6 +5,7 @@ import { type Ymd, addDays, localDayBounds, localTimeOnDay, localYmd } from "../
 import { type PhoneStats, phoneStats } from "./attribution/activity.js";
 import { FILLS_ACTUAL_SQL } from "./attribution/fill.js";
 import { type Evidence, UNTOUCHED_SQL, dayRevision } from "./attribution/reconstruct.js";
+import { evidenceTouches, groupSessions } from "./attribution/sessions.js";
 import { type Span, attributionCoverage, subtractSpans } from "./attribution/intervals.js";
 import { NON_GOAL_CATEGORIES } from "../db/seed.js";
 import { env } from "./env.js";
@@ -62,6 +63,52 @@ export interface ReconstructionView {
   queued_at: string | null;
   /** Time the owner said to leave unknown. */
   exclusions: { id: string; t_start: string; t_end: string; note: string | null }[];
+}
+
+/**
+ * A stretch the nightly reconstructed, read as one session: its pieces (inferred blocks of one label,
+ * at most 15 minutes apart) and any time the owner excluded beside them. It counts only its pieces'
+ * seconds; the minutes between them are not bridged.
+ */
+export interface SessionView {
+  /** The first piece's block id: a link to any piece opens the session. */
+  id: string;
+  blocks: string[];
+  intent_id: string;
+  intent: string | null;
+  t_start: string;
+  t_end: string;
+  counted_s: number;
+  /** Seconds between the pieces that this session does not count. */
+  between_s: number;
+  spans: SessionSpan[];
+}
+
+export interface SessionSpan {
+  /** A piece the nightly wrote, or time the owner said to leave unknown. */
+  kind: "inferred" | "excluded";
+  block_id: string | null;
+  exclusion_id: string | null;
+  t_start: string;
+  t_end: string;
+  counts: boolean;
+  /** For a piece: still as the nightly wrote it (true), or changed by the owner (false); later runs leave a changed one alone. */
+  owned: boolean | null;
+  source: string | null;
+  /** The nightly's reason for a piece; the note on an exclusion. */
+  reason: string | null;
+  /** The evidence that bears on this span. */
+  evidence: EvidenceView[];
+}
+
+export interface EvidenceView {
+  kind: Evidence["kind"];
+  /** Readable: "Reader on the phone", "T3 message in t3-lor", the event's title. */
+  label: string;
+  t_start: string;
+  t_end: string | null;
+  /** The observation's id, to open it in the day's record. */
+  observation_id: string | null;
 }
 
 export interface Gap {
@@ -159,6 +206,8 @@ export interface TodayView {
   /** The active habits with what the phone sensed toward each this week. Empty on any day but today. */
   habits: HabitRow[];
   reconstruction: ReconstructionView;
+  /** The day's reconstructed sessions, in time order. */
+  sessions: SessionView[];
 }
 
 interface BlockRow {
@@ -301,6 +350,7 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
     ? phoneStats(sessions.map((s) => ({ id: s.id, t: s.t_start.getTime(), tEnd: s.t_end.getTime(), app: s.app ?? "", name: s.title ?? s.app ?? "app", device: s.device })), start.getTime(), end.getTime())
     : null;
 
+  const reconstruction = await reconstructionOf(db, date, start, end);
   const wakeSeconds = (wake.end.getTime() - wake.start.getTime()) / 1000;
   const remaining = isToday ? Math.max(0, (wake.end.getTime() - Math.max(now.getTime(), wake.start.getTime())) / 1000) : 0;
   return {
@@ -327,8 +377,67 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
     phone,
     breakdown,
     habits: isToday ? await habitRows(db, now) : [],
-    reconstruction: await reconstructionOf(db, date, start, end),
+    reconstruction,
+    sessions: await sessionsOf(db, blocks, reconstruction.exclusions),
   };
+}
+
+const OBS_SOURCE: Record<string, string> = { android: "on the phone", gmail: "in mail", whatsapp: "on WhatsApp", calendar: "on the calendar" };
+
+/** Group the day's inferred blocks into sessions, with each piece's evidence made readable. */
+async function sessionsOf(db: Tx, blocks: BlockView[], exclusions: ReconstructionView["exclusions"]): Promise<SessionView[]> {
+  const ms = (iso: string) => Date.parse(iso);
+  const groups = groupSessions(
+    blocks.map((b) => ({ id: b.id, t: ms(b.t_start), tEnd: b.t_end ? ms(b.t_end) : null, origin: b.origin, intent_id: b.intent_id, committed: b.committed })),
+    exclusions.map((x) => ({ id: x.id, t: ms(x.t_start), tEnd: ms(x.t_end) })),
+  );
+  if (groups.length === 0) return [];
+  const byId = new Map(blocks.map((b) => [b.id, b]));
+  const cited = groups.flatMap((g) => g.blocks.flatMap((id) => byId.get(id)?.inference?.evidence ?? []));
+  const obsIds = [...new Set(cited.flatMap((e) => (e.kind === "observation" ? [e.id] : [])))];
+  const obs = new Map(
+    (await db<{ id: string; t_start: Date; t_end: Date | null; source: string; kind: string | null; app: string | null; title: string | null }[]>`
+      SELECT id, t_start, t_end, source, kind, app, title FROM observation WHERE id = ANY(${obsIds}::uuid[])`).map((o) => [o.id, o]),
+  );
+  const calIds = [...new Set(cited.flatMap((e) => (e.kind === "calendar_event" ? [e.event_id] : [])))];
+  const events = new Map(
+    (await db<{ calendar_id: string; event_id: string; title: string | null; t_start: Date; t_end: Date }[]>`
+      SELECT calendar_id, event_id, title, t_start, t_end FROM google_event WHERE event_id = ANY(${calIds}::text[])`).map((e) => [`${e.calendar_id}\n${e.event_id}`, e]),
+  );
+  const view = (e: Evidence): EvidenceView => {
+    if (e.kind === "t3_message") return { kind: e.kind, label: `T3 message in ${e.thread}`, t_start: e.at, t_end: null, observation_id: null };
+    if (e.kind === "calendar_event") {
+      const ev = events.get(`${e.calendar_id}\n${e.event_id}`);
+      return { kind: e.kind, label: ev?.title ?? "A calendar event", t_start: ev?.t_start.toISOString() ?? "", t_end: ev?.t_end.toISOString() ?? null, observation_id: null };
+    }
+    const o = obs.get(e.id);
+    if (!o) return { kind: e.kind, label: "A record that is gone", t_start: "", t_end: null, observation_id: null };
+    const what = o.title ?? o.app ?? o.kind ?? "A record";
+    return { kind: e.kind, label: `${what} ${OBS_SOURCE[o.source] ?? `from ${o.source}`}`, t_start: o.t_start.toISOString(), t_end: o.t_end?.toISOString() ?? null, observation_id: o.id };
+  };
+  return groups.map((g) => {
+    const pieces: SessionSpan[] = g.blocks.map((id) => {
+      const b = byId.get(id)!;
+      const t = ms(b.t_start);
+      const tEnd = ms(b.t_end!);
+      const all = (b.inference?.evidence ?? []).map(view);
+      const near = all.filter((e) => e.t_start !== "" && evidenceTouches({ t: ms(e.t_start), tEnd: e.t_end ? ms(e.t_end) : null }, t, tEnd));
+      return {
+        kind: "inferred", block_id: b.id, exclusion_id: null, t_start: b.t_start, t_end: b.t_end!, counts: b.committed,
+        owned: b.inference?.owned ?? false, source: b.inference?.source ?? b.title, reason: b.inference?.reason ?? null,
+        evidence: (near.length > 0 ? near : all).sort((x, y) => ms(x.t_start) - ms(y.t_start)),
+      };
+    });
+    const excluded: SessionSpan[] = exclusions.filter((x) => g.excluded.includes(x.id)).map((x) => ({
+      kind: "excluded", block_id: null, exclusion_id: x.id, t_start: x.t_start, t_end: x.t_end, counts: false,
+      owned: null, source: null, reason: x.note, evidence: [],
+    }));
+    return {
+      id: g.blocks[0]!, blocks: g.blocks, intent_id: g.intent_id, intent: byId.get(g.blocks[0]!)?.intent ?? null,
+      t_start: new Date(g.t).toISOString(), t_end: new Date(g.tEnd).toISOString(), counted_s: g.counted_s, between_s: g.between_s,
+      spans: [...pieces, ...excluded].sort((x, y) => ms(x.t_start) - ms(y.t_start)),
+    };
+  });
 }
 
 async function reconstructionOf(db: Tx, date: Ymd, start: Date, end: Date): Promise<ReconstructionView> {
@@ -434,6 +543,10 @@ export function renderToday(t: TodayView): string {
   if (t.phone) out.push("", `Phone: ${phoneLine(t.phone)}.`);
   const r = t.reconstruction;
   out.push("", "## Reconstruction", "", `Revision: ${r.revision}${r.queued_at ? ` (evidence changed ${r.queued_at}, not yet reconstructed)` : ""}`);
+  for (const s of t.sessions) {
+    const pieces = s.spans.filter((x) => x.kind === "inferred").length;
+    out.push(`- Session ${hm(s.t_start, t.timezone)}–${hm(s.t_end, t.timezone)} ${s.intent ?? "unlabelled"}: ${spent(s.counted_s)} counted in ${pieces} piece${pieces === 1 ? "" : "s"}${s.between_s > 0 ? `, ${spent(s.between_s)} between them not counted` : ""} (blocks ${s.blocks.join(", ")})`);
+  }
   for (const x of r.exclusions) out.push(`- Left unknown: ${hms(x.t_start, t.timezone)}–${hms(x.t_end, t.timezone)}${x.note ? ` (${x.note})` : ""} (exclusion ${x.id})`);
   return out.join("\n") + "\n";
 }

@@ -12,26 +12,29 @@ import { Markdown } from "../components/Markdown.js";
 import { Empty, Meter, Notice, PAGE_ACTION, PageHead, Panel, Star, announcePageAction } from "../components/ui.js";
 import { habitFn, resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
 import {
-  askAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, splitBlockFn, uncommitFn, undoBlockFn,
+  askAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, releaseExclusionFn, splitBlockFn, uncommitFn, undoBlockFn,
 } from "../server/functions/today.js";
 import { GlobalActions } from "./__root.js";
 
 export const Route = createFileRoute("/")({
-  // `block=` selects a block by link: its id, or a local time like 14:30 that it covers. `brief=1` opens the brief.
+  // `block=` selects a block by link: its id, or a local time like 14:30 that it covers. An id with no `date` opens
+  // the block's own day, so a link to a reconstructed session from any day lands on it. `brief=1` opens the brief.
   validateSearch: (search) =>
     z
       .object({ view: z.literal("time").optional(), date: z.string().optional(), obs: z.string().uuid().optional(), block: z.coerce.string().optional(), brief: z.coerce.boolean().optional() })
       .parse(search),
-  loaderDeps: ({ search }) => ({ date: search.date, obs: search.obs }),
-  loader: ({ deps }) => getTodayFn({ data: { date: deps.date, obs: deps.obs } }),
+  loaderDeps: ({ search }) => ({ date: search.date, obs: search.obs, block: search.date || !search.block || /^\d{2}:\d{2}$/.test(search.block) ? undefined : search.block }),
+  loader: ({ deps }) => getTodayFn({ data: { date: deps.date, obs: deps.obs, block: deps.block } }),
   component: Today,
 });
 
 type Data = Awaited<ReturnType<typeof getTodayFn>>;
 type Block = Data["today"]["actual"][number];
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
-/** What a delete hands back so the page can offer Undo. */
+/** What a change hands back so the page can offer Undo: one block's snapshot, or one per piece of a session. */
 type BlockSnapshot = NonNullable<Awaited<ReturnType<typeof deleteBlockFn>>["undo"]>;
+type UndoOffer = BlockSnapshot | BlockSnapshot[];
+type Session = Data["today"]["sessions"][number];
 
 /** Phone or place time nobody has labelled: shown, never asked about. */
 const isBare = (b: Block) => (b.origin === "auto_activity" || b.origin === "place") && !b.intent && !b.committed;
@@ -46,13 +49,21 @@ function Today() {
   const time = search.view === "time";
   const router = useRouter();
   const now = useNow(20_000, t.now);
+  // A link by block id with no date opened the block's own day: keep that day in the address, so the page stays
+  // on it after the block itself goes (not counted, deleted) and the next load cannot find it.
+  const navigate = Route.useNavigate();
+  useEffect(() => {
+    if (search.block && !search.date && !/^\d{2}:\d{2}$/.test(search.block) && !t.is_today) {
+      void navigate({ search: (s) => ({ ...s, date: t.date }), replace: true });
+    }
+  }, [search.block, search.date, t.date, t.is_today, navigate]);
   const linked = useMemo(() => linkedBlock(t, search.block), [t, search.block]);
   const [selected, setSelected] = useState<string | null>(linked);
   useEffect(() => setSelected(linked), [linked]);
   // A delete offers Undo on its notice (a stop offers its own, on the timer in the page head). The offer holds the snapshot the server returned
   // and lasts until the next action on the page or a navigation. Each of those bumps `epoch` and
   // drops the offer; an action installs its own offer only if nothing bumped `epoch` while it ran.
-  const [notice, setNoticeState] = useState<{ text: string; undo: BlockSnapshot | null } | null>(null);
+  const [notice, setNoticeState] = useState<{ text: string; undo: UndoOffer | null } | null>(null);
   const setNotice = (text: string | null) => setNoticeState(text ? { text, undo: null } : null);
   const [busy, setBusy] = useState(false);
   const epoch = useRef(0);
@@ -78,7 +89,7 @@ function Today() {
     const mine = epoch.current;
     try {
       const r = await fn();
-      const offered = r && typeof r === "object" && "undo" in r ? ((r as { undo: BlockSnapshot | null }).undo ?? null) : null;
+      const offered = r && typeof r === "object" && "undo" in r ? ((r as { undo: UndoOffer | null }).undo ?? null) : null;
       const undo = epoch.current === mine ? offered : null;
       setNoticeState(done ? { text: done, undo } : null);
     } catch (err) {
@@ -112,6 +123,7 @@ function Today() {
   });
 
   const selectedBlock = t.actual.find((b) => b.id === selected) ?? (t.running?.id === selected ? t.running : null);
+  const selectedSession = selected ? t.sessions.find((s) => s.blocks.includes(selected)) : undefined;
   const dateLabel = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${t.date}T12:00:00Z`));
   const wakeStart = new Date(t.wake_start).getTime();
   const wakeEnd = new Date(t.wake_end).getTime();
@@ -221,7 +233,10 @@ function Today() {
 
       <Lanes t={t} now={now} selected={selected} onSelect={setSelected} hm={hm} clock={clock} />
 
-      {selectedBlock ? (
+      {selectedSession ? (
+        <div id="block-editor"><SessionPanel key={selectedSession.id} session={selectedSession} focus={selected} data={data} busy={busy} act={act} clock={clock}
+          onClose={() => setSelected(null)} /></div>
+      ) : selectedBlock ? (
         <div id="block-editor"><BlockPanel key={selectedBlock.id} block={selectedBlock} data={data} busy={busy} act={act} clock={clock} onClose={() => setSelected(null)} /></div>
       ) : null}
 
@@ -231,7 +246,10 @@ function Today() {
             setSelected(id);
             requestAnimationFrame(() => document.getElementById("block-editor")?.scrollIntoView({ block: "nearest" }));
           }} />
-          <TimeWent breakdown={t.breakdown} isToday={t.is_today} />
+          <div className="space-y-5">
+            <TimeWent breakdown={t.breakdown} isToday={t.is_today} />
+            <LeftUnknown t={t} busy={busy} act={act} clock={clock} />
+          </div>
         </div>
       ) : (
         <>
@@ -287,12 +305,17 @@ function DayDial({ fraction, label }: { fraction: number; label: string }) {
 }
 
 function Sessions({ t, clock, select }: { t: Data["today"]; clock: (iso: string) => string; select: (id: string) => void }) {
-  const blocks = [...t.actual].reverse();
+  // A reconstructed session is one row, where its first piece is; its other pieces are not listed apart.
+  const sessionOf = new Map(t.sessions.flatMap((s) => s.blocks.map((id) => [id, s] as const)));
+  const blocks = [...t.actual].filter((b) => !sessionOf.has(b.id) || sessionOf.get(b.id)!.id === b.id).reverse();
   return (
     <Panel title="Sessions" aside="Select a session to edit it">
       {!blocks.length ? <Empty>No sessions on this day.</Empty> : null}
       <ul className="divide-y divide-line">
-        {blocks.map((b) => (
+        {blocks.map((b) => {
+          const s = sessionOf.get(b.id);
+          if (s) return <SessionRow key={s.id} s={s} clock={clock} select={select} />;
+          return (
           <li key={b.id} className="flex items-center gap-3 py-2">
             <button className="min-w-0 flex-1 text-left hover:text-or" onClick={() => select(b.id)}>
               <span className="block text-small text-mute">{clock(b.t_start)} – {b.t_end ? clock(b.t_end) : b.paused_at ? "paused" : "now"}
@@ -301,6 +324,161 @@ function Sessions({ t, clock, select }: { t: Data["today"]; clock: (iso: string)
             </button>
             {b.t_end ? <span className="cond text-mute">{duration((Math.min(Date.parse(t.day_end), Date.parse(b.t_end)) - Math.max(Date.parse(t.day_start), Date.parse(b.t_start))) / 1000)}</span> : null}
             {b.committed && b.t_end ? <TimeThis id={b.intent_id} label={blockName(b)} note={b.title} again /> : null}
+          </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
+/** A reconstructed session's row: its span, what it counts, and how many pieces; the time between the pieces is not counted. */
+function SessionRow({ s, clock, select }: { s: Session; clock: (iso: string) => string; select: (id: string) => void }) {
+  const pieces = s.spans.filter((x) => x.kind === "inferred").length;
+  return (
+    <li className="flex items-center gap-3 py-2" data-session={s.id}>
+      <button className="min-w-0 flex-1 text-left hover:text-or" onClick={() => select(s.id)}>
+        <span className="block text-small text-mute">
+          {clock(s.t_start)} – {clock(s.t_end)} · {s.counted_s > 0 ? "Counted" : "Not counted"} · inferred overnight
+          {pieces > 1 ? `, ${pieces} pieces` : ""}
+        </span>
+        <span className="wrap-anywhere">{s.intent ?? "Unlabelled"}</span>
+      </button>
+      <span className="cond text-mute" title={s.between_s > 0 ? `${duration(s.between_s)} between the pieces is not counted` : undefined}>{duration(s.counted_s)}</span>
+      {s.counted_s > 0 ? <TimeThis id={s.intent_id} label={s.intent ?? "Unlabelled"} again /> : null}
+    </li>
+  );
+}
+
+const KIND: Record<string, string> = { t3_message: "T3", observation: "LoR", calendar_event: "calendar" };
+
+/**
+ * A reconstructed session, explained: each piece the nightly wrote, with its evidence and reason and whether it
+ * counts, and any time beside it the owner left unknown. Relabelling or not counting it changes every piece at once
+ * and offers Undo; later nightly runs leave a piece the owner changed, and time left unknown, alone. A piece's own
+ * times, split and delete are in the block editor under "Edit this piece".
+ */
+function SessionPanel({ session: s, focus, data, busy, act, clock, onClose }: {
+  session: Session; focus: string | null; data: Data; busy: boolean; act: Act; clock: (iso: string) => string; onClose: () => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const editBlock = editing ? data.today.actual.find((b) => b.id === editing) : undefined;
+  const pieces = s.spans.filter((x) => x.kind === "inferred");
+  const owned = pieces.filter((x) => x.owned).length;
+  const name = s.intent ?? "Unlabelled";
+  const sec = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: data.today.timezone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  const dur = (a: string, b: string) => duration((Date.parse(b) - Date.parse(a)) / 1000);
+  return (
+    <Panel framed title={<>{name}<span className="ml-2 font-sans text-body font-normal tracking-normal text-mute normal-case">inferred overnight</span></>}
+      aside={<button className="btn btn-quiet btn-sm" onClick={onClose}>Close</button>}>
+      <p className="text-body text-mute" data-session-summary>
+        {clock(s.t_start)}–{clock(s.t_end)} · <b className="font-medium text-txt">{duration(s.counted_s)}</b> counted
+        {pieces.length > 1 ? ` in ${pieces.length} pieces` : ""}
+        {s.between_s > 0 ? ` · ${duration(s.between_s)} between them is not counted` : ""}
+      </p>
+      <p className="mt-1 text-small text-dim">
+        {owned === pieces.length
+          ? "As the nightly wrote it: later runs may revise it as evidence changes."
+          : owned === 0
+            ? "You have changed it: later runs leave it as it is."
+            : "Later runs may revise the pieces still as the nightly wrote them, and leave the ones you changed."}
+      </p>
+
+      <div className="mt-3 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-body font-medium">Change it to</span>
+          <button className="btn btn-secondary btn-sm" disabled={busy}
+            onClick={() => act(() => uncommitFn({ data: { blockIds: s.blocks } }), `Not counted. Later runs will leave ${clock(s.t_start)}–${clock(s.t_end)} unknown.`).then(onClose)}>
+            Don't count it
+          </button>
+        </div>
+        <IntentPicker
+          inputId="relabel-search"
+          intents={data.intents}
+          recent={data.recent}
+          onPick={(i: PickIntent) => act(() => recategorizeFn({ data: { blockIds: s.blocks, intentId: i.id } }), `Labelled ${name === i.title ? "again as" : "as"} “${i.title}”. Later runs keep it.`)}
+        />
+      </div>
+
+      <ol className="mt-4 divide-y divide-line border-t border-line" aria-label="What this session is made of">
+        {s.spans.map((x) => (
+          <li key={x.block_id ?? x.exclusion_id} className={`py-2.5 ${x.block_id && x.block_id === focus ? "row-sel -mx-2 px-2" : ""}`} data-span={x.kind}>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="cond whitespace-nowrap">{sec(x.t_start)}–{sec(x.t_end)}</span>
+              <span className="text-small text-mute">{dur(x.t_start, x.t_end)}</span>
+              <span className={`chip ${x.counts ? "border-or/60 text-or" : "text-mute"}`}>
+                {x.kind === "excluded" ? "left unknown" : !x.counts ? "not counted" : x.owned ? "counts" : "counts, as you changed it"}
+              </span>
+              {x.block_id ? (
+                <button className="ml-auto btn btn-quiet btn-sm" aria-expanded={editing === x.block_id}
+                  onClick={() => setEditing(editing === x.block_id ? null : x.block_id)}>
+                  {editing === x.block_id ? "Done editing" : "Edit this piece"}
+                </button>
+              ) : null}
+            </div>
+            <p className="mt-1 text-body">
+              {x.kind === "excluded"
+                ? `You said to leave this unknown${x.reason ? ` (${x.reason})` : ""}. Later runs do not count it.`
+                : <>From {x.source ?? "the nightly"}: <span className="text-mute">{x.reason}</span></>}
+            </p>
+            {x.evidence.length > 0 ? <Evidence items={x.evidence} sec={sec} /> : null}
+          </li>
+        ))}
+      </ol>
+
+      {editBlock ? (
+        <div className="mt-4">
+          <BlockPanel key={editBlock.id} block={editBlock} data={data} busy={busy} act={act} clock={clock} onClose={() => setEditing(null)} inputId="relabel-piece" />
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
+
+/** A piece's evidence: the first five, then the rest on request. A record LoR holds opens in the day's record. */
+function Evidence({ items, sec }: { items: Session["spans"][number]["evidence"]; sec: (iso: string) => string }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, 5);
+  return (
+    <div className="mt-1.5">
+      <p className="text-small text-dim">Evidence</p>
+      <ul className="text-small">
+        {shown.map((e, i) => (
+          <li key={i} className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-2 py-0.5" data-evidence={e.kind}>
+            <span className="text-mute">{e.t_start ? `${sec(e.t_start)}${e.t_end ? `–${sec(e.t_end)}` : ""}` : ""}</span>
+            <span className="text-dim">{KIND[e.kind] ?? e.kind}</span>
+            {e.observation_id ? (
+              <Link to="/" search={{ obs: e.observation_id }} className="wrap-anywhere hover:text-or">{e.label}</Link>
+            ) : <span className="wrap-anywhere">{e.label}</span>}
+          </li>
+        ))}
+      </ul>
+      {items.length > 5 ? (
+        <button className="text-small text-or hover:underline" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `All ${items.length} pieces of evidence`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Time on this day the owner said to leave unknown. Count it again lets the next nightly run reconsider it. */
+function LeftUnknown({ t, busy, act, clock }: { t: Data["today"]; busy: boolean; act: Act; clock: (iso: string) => string }) {
+  const xs = t.reconstruction.exclusions;
+  if (xs.length === 0) return null;
+  return (
+    <Panel title="Left unknown" aside="later runs do not count it">
+      <ul className="divide-y divide-line">
+        {xs.map((x) => (
+          <li key={x.id} className="flex items-center gap-3 py-2" data-exclusion={x.id}>
+            <span className="min-w-0 flex-1">
+              <span className="block">{clock(x.t_start)}–{clock(x.t_end)}</span>
+              {x.note ? <span className="block text-small text-mute">{x.note}</span> : null}
+            </span>
+            <button className="btn btn-secondary btn-sm" disabled={busy}
+              onClick={() => act(() => releaseExclusionFn({ data: { id: x.id } }), "The next nightly run will reconsider that time.")}>
+              Reconsider
+            </button>
           </li>
         ))}
       </ul>
@@ -783,8 +961,8 @@ function DayRecord({ record, timezone, highlight }: { record: NonNullable<Data["
   );
 }
 
-function BlockPanel({ block: b, data, busy, act, clock, onClose }: {
-  block: Block; data: Data; busy: boolean; act: Act; clock: (iso: string) => string; onClose: () => void;
+function BlockPanel({ block: b, data, busy, act, clock, onClose, inputId = "relabel-search" }: {
+  block: Block; data: Data; busy: boolean; act: Act; clock: (iso: string) => string; onClose: () => void; inputId?: string;
 }) {
   const date = data.today.date;
   const [remember, setRemember] = useState(false);
@@ -827,7 +1005,7 @@ function BlockPanel({ block: b, data, busy, act, clock, onClose }: {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-body font-medium">{b.committed ? "Change it to" : "It was"}</span>
             {!b.committed && closed && b.intent_id ? (
-              <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(() => recategorizeFn({ data: { blockId: b.id, intentId: b.intent_id! } }))}>
+              <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(() => recategorizeFn({ data: { blockId: b.id, intentId: b.intent_id! } }), `Counted as “${b.intent}”.`)}>
                 {b.intent}
               </button>
             ) : null}
@@ -838,10 +1016,10 @@ function BlockPanel({ block: b, data, busy, act, clock, onClose }: {
             ) : null}
           </div>
           <IntentPicker
-            inputId="relabel-search"
+            inputId={inputId}
             intents={data.intents}
             recent={data.recent}
-            onPick={(i: PickIntent) => act(() => recategorizeFn({ data: { blockId: b.id, intentId: i.id, rememberTitle: calendar && remember, remember: !calendar && remember } })).then(onClose)}
+            onPick={(i: PickIntent) => act(() => recategorizeFn({ data: { blockId: b.id, intentId: i.id, rememberTitle: calendar && remember, remember: !calendar && remember } }), `Labelled “${i.title}”.`).then(onClose)}
           />
           {(calendar && b.title) || b.origin === "auto_activity" || b.origin === "place" ? (
             <label className="flex items-center gap-2 text-body text-mute">
