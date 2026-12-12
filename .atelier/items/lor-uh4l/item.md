@@ -75,3 +75,28 @@ Changing a dozen tasks no longer means opening each one. Press `m` on Goals, or 
 - In the launcher, a Start button doesn't turn into "Running" after a tap; the bar confirms it.
 - The lab's `search-lor` reply is fixed whatever is typed.
 - Ask differs by surface. On the web it queues the words for the agent's next run. In the launcher it opens T3 Quick Capture, the existing route, where Send is explicit.
+
+**Round 1** (d3bbf60e) fixes all eight findings, including the two marked defer:
+- 7: For follows `measures` links only, through `countsToward` in `src/shared/manageTasks.ts`.
+- 8: Last 7 days compares `changed_local`, the local day of `updated_at` computed on the server.
+
+The date input is now a draft. Nothing is written until Set or Enter, and only a full four-digit year enables Set. "start …" and "log …" filter in SQL (`search()`'s `actionable`) before the limit. Search's Add keeps `@agent` and `@Person` on the web and through `POST /device/capture` (`assignee`, `waiting_on_id`). The launcher's Log reports how its write ended, and a second tap while one is under way says so.
+
+Checks after it:
+- `pnpm typecheck` is clean. `pnpm test` passed 310 tests and `pnpm test:db` 225, with new tests for the crowd-out and the modifiers.
+- The boat build of d3bbf60e passed. LorWritesTest passed 10 of 10, including a habit log that fails, and SearchLorTest 11 of 11 on Android and wasm.
+- `/tmp/lor-verify/life-on-rails-lor-uh4l/uh4l/review-fix-check.mjs` passed, with screenshots in `review-1-fixes/`:
+  - Typing 12/18/2026 wrote nothing and kept the selection, and Set wrote 2026-12-18 to both tasks.
+  - Later's bar has Bring back and no Give to the agent.
+  - A waiting row with a 46-character name and a date stays readable: at 412 px it is 98 px tall with a 329 px title, also with the panel open, and at 1100 px with the panel it is 60 px.
+- The original web check passed again.
+- On the emulator, Log with LoR unreachable said "Can't log it: LoR didn't answer…" and nothing else. With LoR back it said "Logged “Stretch”." and the commitments went from 5 to 6.
+
+### Responses
+
+- 1-mw1c.1: fixed in d3bbf60e7e9ebee23ea396142b08f2b71f7c2132
+- 1-mw1c.2: fixed in d3bbf60e7e9ebee23ea396142b08f2b71f7c2132
+- 1-mw1c.3: fixed in d3bbf60e7e9ebee23ea396142b08f2b71f7c2132
+- 1-mw1c.4: fixed in d3bbf60e7e9ebee23ea396142b08f2b71f7c2132
+- 1-mw1c.5: fixed in d3bbf60e7e9ebee23ea396142b08f2b71f7c2132
+- 1-mw1c.6: fixed in d3bbf60e7e9ebee23ea396142b08f2b71f7c2132
