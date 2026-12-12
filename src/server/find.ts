@@ -99,7 +99,8 @@ export async function find(db: Tx, query: string, opts: { limit?: number; record
     entityNames(db),
   ]);
   const parsed = parseQuickAdd(term, { today, parents, people });
-  const capture = parsed.title
+  // Words that start with "ask" are a question for the agent, not a task to add.
+  const capture = parsed.title && verb !== "ask"
     ? { title: parsed.title, due: parsed.due, parentId: parsed.parentId, parentName: parents.find((p) => p.id === parsed.parentId)?.name ?? null }
     : null;
   return { query, verb, term, hits, fits, choices, capture, ask: term };

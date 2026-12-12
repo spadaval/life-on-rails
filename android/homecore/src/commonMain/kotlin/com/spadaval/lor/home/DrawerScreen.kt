@@ -461,7 +461,7 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
         Column(
             Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth().padding(bottom = 16.dp).onSizeChanged { controlsPx = it.height },
         ) {
-            if (nothing) NoResults(ui.query, ways, line = results.answer == null) { home.actions.elsewhere(it, ui.query) }
+            if (nothing) NoResults(ui.query, ways, line = results.answer == null && !lorFoundAny(lorFound, results.query)) { home.actions.elsewhere(it, ui.query) }
             // A quick answer (launcher polish 5.4) is the result nearest the field; it opens nothing, so Go passes it by.
             if (searching) results.answer?.let { AnswerCard(it) }
             // Recent searches, while the field is open and empty (launcher polish 5.5).

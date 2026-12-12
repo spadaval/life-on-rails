@@ -62,6 +62,10 @@ dbDescribe("find or act (lor-uh4l)", () => {
     await expect(deviceCapture({ kind: "task", text: "Bad date", due: "tomorrow" })).rejects.toThrow();
   });
 
+  it("offers a question for the agent, not a task, when the words start with ask", async () => {
+    expect(await deviceSearch("ask what is due friday")).toMatchObject({ verb: "ask", capture: null, ask: "what is due friday" });
+  });
+
   it("finds nothing for an empty query or a verb alone", async () => {
     expect(await deviceSearch("")).toMatchObject({ hits: [], capture: null, ask: null });
     expect((await deviceSearch(null)).hits).toEqual([]);

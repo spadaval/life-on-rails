@@ -28,7 +28,8 @@ fun captureWords(c: LorFind.Capture): String = buildString {
 
 /**
  * The block's entries, for a grid laid out bottom up (the first nearest the field): its rows, then
- * its header. [askedElsewhere] is true when the empty search's own rows already offer the agent.
+ * its header. [askedElsewhere] is true when the empty search's own rows already offer the agent;
+ * words that start with "ask" still get LoR's row, which asks without the verb.
  * Nothing while LoR's answer is on its way, or when it is for older text than [typed].
  */
 internal fun lorEntries(found: LorFound?, typed: String, askedElsewhere: Boolean): List<Entry> {
@@ -44,7 +45,7 @@ internal fun lorEntries(found: LorFound?, typed: String, askedElsewhere: Boolean
             val hits = f.hits.map { Entry.LorHit(it, "lor:${it.kind}:${it.id}") }
             val make = listOfNotNull(
                 f.capture?.let { Entry.LorMake(LorMakeKind.ADD, captureWords(it), it, null, "lor:add") },
-                f.ask?.takeUnless { askedElsewhere }?.let { Entry.LorMake(LorMakeKind.ASK, "Ask the agent “$it”", null, it, "lor:ask") },
+                f.ask?.takeUnless { askedElsewhere && f.verb != "ask" }?.let { Entry.LorMake(LorMakeKind.ASK, "Ask the agent “$it”", null, it, "lor:ask") },
             )
             val rows = if (f.verb == "add" || f.verb == "ask") make + hits else hits + make
             if (rows.isEmpty()) emptyList()
@@ -60,6 +61,10 @@ internal fun lorEntries(found: LorFound?, typed: String, askedElsewhere: Boolean
         }
     }
 }
+
+/** Whether LoR found something for [typed], so the phone's "Nothing matches" line would mislead. */
+internal fun lorFoundAny(found: LorFound?, typed: String): Boolean =
+    found is LorFound.Read && found.query == typed && asksLor(typed) && found.find.hits.isNotEmpty()
 
 /** The two rows that make something new from the words. */
 enum class LorMakeKind { ADD, ASK }

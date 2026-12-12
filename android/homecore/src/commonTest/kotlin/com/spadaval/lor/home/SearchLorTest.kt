@@ -50,6 +50,22 @@ class SearchLorTest {
     }
 
     @Test
+    fun askingStillOffersLorsAskWithoutTheVerb() {
+        val ask = reply.copy(verb = "ask", term = "what is due", choices = false, capture = null, ask = "what is due")
+        val e = lorEntries(LorFound.Read("ask what is due", ask), "ask what is due", askedElsewhere = true)
+        assertEquals("lor:ask", e.first().key)
+        assertEquals("Ask the agent “what is due”", (e.first() as Entry.LorMake).text)
+    }
+
+    @Test
+    fun nothingMatchesIsLeftOutOnlyWhenLorFoundSomething() {
+        assertTrue(lorFoundAny(LorFound.Read("start pi", reply), "start pi"))
+        assertTrue(!lorFoundAny(LorFound.Read("start pi", reply.copy(hits = emptyList())), "start pi"))
+        assertTrue(!lorFoundAny(LorFound.Read("start p", reply), "start pi"))
+        assertTrue(!lorFoundAny(LorFound.Failed("start pi", "LoR didn't answer."), "start pi"))
+    }
+
+    @Test
     fun anAnswerForOlderTextOrAWaitShowsNothing() {
         assertEquals(emptyList<String>(), keys(lorEntries(LorFound.Read("start p", reply), "start pi", askedElsewhere = false)))
         assertEquals(emptyList<String>(), keys(lorEntries(LorFound.Waiting("start pi"), "start pi", askedElsewhere = false)))
