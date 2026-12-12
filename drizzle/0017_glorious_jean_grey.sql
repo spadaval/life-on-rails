@@ -1,7 +1,7 @@
-ALTER TYPE "public"."block_origin" ADD VALUE 'inferred';--> statement-breakpoint
+ALTER TYPE "public"."block_origin" ADD VALUE IF NOT EXISTS 'inferred';--> statement-breakpoint
 CREATE TABLE "reconstruct_queue" (
 	"day" text PRIMARY KEY NOT NULL,
-	"generation" integer DEFAULT 1 NOT NULL,
+	"token" uuid NOT NULL,
 	"queued_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

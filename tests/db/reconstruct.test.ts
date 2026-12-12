@@ -9,12 +9,16 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { handleApi } from "../../src/server/api/v1.js";
-import { deleteBlock, editBlock, recategorizeBlock, uncommitBlock, undoBlockChange } from "../../src/server/attribution/blocks.js";
+import { type BlockSnapshot, deleteBlock, editBlock, recategorizeBlock, splitBlock, uncommitBlock, undoBlockChange } from "../../src/server/attribution/blocks.js";
 import { type Evidence, type EvidenceInput, type SliceInput, excludeTime, pendingDays, reconstructDay, releaseExclusion } from "../../src/server/attribution/reconstruct.js";
 import { ingest } from "../../src/server/device.js";
 import { env } from "../../src/server/env.js";
 import { BadInput, Refused } from "../../src/server/errors.js";
-import { createIntent } from "../../src/server/intents.js";
+import { blockSnapshotSchema } from "../../src/server/functions/today.js";
+import { syncCalendars } from "../../src/server/google/calendarSync.js";
+import { GCalendar, GEvent } from "../../src/server/google/client.js";
+import { createIntent, deleteIntent } from "../../src/server/intents.js";
+import { recordObservation } from "../../src/server/observations.js";
 import { addPlace } from "../../src/server/places.js";
 import { getToday } from "../../src/server/today.js";
 import { uuidv7 } from "../../src/shared/ids.js";
@@ -357,5 +361,115 @@ dbDescribe("reconstructing a day", () => {
     // excludeTime refuses a backwards span.
     await expect(excludeTime(sql, { tStart: on(D, "10:00"), tEnd: on(D, "09:00") }, ui)).rejects.toThrow(BadInput);
     await expect(releaseExclusion(sql, uuidv7())).rejects.toThrow();
+  });
+
+  it("a day queued again after a run gets a new revision, so a run that read the old one cannot clear it", async () => {
+    const day8 = addDays(today, -8);
+    await ingest({ device: "pixel", observations: [app(on(day8, "10:00"), on(day8, "10:30"))] });
+    const old = await rev(day8);
+    await reconstructDay(sql, { date: day8, base: old, slices: [], thread: "first" });
+    expect((await pendingDays(sql)).older).toEqual([]);
+    await ingest({ device: "pixel", observations: [app(on(day8, "14:00"), on(day8, "14:30"))] });
+    expect(await rev(day8)).not.toBe(old);
+    await expect(reconstructDay(sql, { date: day8, base: old, slices: [], thread: "stale" })).rejects.toThrow(Refused);
+    expect((await pendingDays(sql)).older.map((o) => o.date)).toEqual([day8]);
+  });
+
+  it("every writer of admitted evidence queues its days: messages the owner sent, and calendar events that change or go", async () => {
+    const day9 = addDays(today, -9);
+    const day10 = addDays(today, -10);
+    const older = async () => (await pendingDays(sql)).older.map((o) => o.date);
+    // A WhatsApp message he sent nine days ago, as the importer records it; one he received, and the agent's own log, queue nothing.
+    const sent = { tStart: on(day9, "20:00"), tEnd: on(day9, "20:00"), device: "pixel", source: "android" as const, payload: { kind: "whatsapp", direction: "out", phone: "+14155550100", text: "on my way" } };
+    await recordObservation(sql, { ...sent, payload: { ...sent.payload, direction: "in" }, tStart: on(day10, "08:00"), tEnd: on(day10, "08:00") });
+    await recordObservation(sql, { tStart: on(day10, "09:00"), tEnd: on(day10, "09:00"), device: "buildbot", source: "agent", title: "did a thing" });
+    expect(await older()).toEqual([]);
+    await recordObservation(sql, sent);
+    expect(await older()).toEqual([day9]);
+    await sql`DELETE FROM reconstruct_queue`;
+
+    // An event from ten days ago moves to yesterday: both days' evidence changed.
+    const yesterday = addDays(today, -1);
+    await sql`INSERT INTO google_sync_state (calendar_id, summary) VALUES ('owner@example.com', 'me') ON CONFLICT DO NOTHING`;
+    await sql`INSERT INTO google_event ${sql({ calendar_id: "owner@example.com", event_id: "e1", title: "Review", t_start: on(day10, "10:00"), t_end: on(day10, "11:00") })}`;
+    const port = (events: Record<string, unknown>[]) => ({
+      listCalendars: async () => [GCalendar.parse({ id: "owner@example.com", summary: "me", primary: true, selected: true, accessRole: "owner" })],
+      listEvents: async () => events.map((e) => GEvent.parse(e)),
+    });
+    const moved = { id: "e1", summary: "Review", start: { dateTime: on(yesterday, "10:00").toISOString() }, end: { dateTime: on(yesterday, "11:00").toISOString() } };
+    await syncCalendars(sql, port([moved]), new Date());
+    expect(await older()).toEqual([day10]);
+    expect((await pendingDays(sql)).routine.find((r) => r.date === yesterday)!.queued_at).not.toBeNull();
+    await sql`DELETE FROM reconstruct_queue`;
+    // The same poll again changes nothing; the event gone from the calendar queues its day.
+    await syncCalendars(sql, port([moved]), new Date());
+    expect(await sql`SELECT day FROM reconstruct_queue`).toEqual([]);
+    await syncCalendars(sql, port([]), new Date());
+    expect((await sql<{ day: string }[]>`SELECT day FROM reconstruct_queue`).map((r) => r.day)).toEqual([yesterday]);
+  });
+
+  it("an archived project keeps its inferred time on replay but gets no new time, while the rest of the day is revised", async () => {
+    const done = await project("Finished");
+    const live = await project("Live");
+    const slices = [slice(D, "09:00", "09:10", done.id, msgs(D, "09:00", "09:10")), slice(D, "10:00", "10:10", live.id, msgs(D, "10:00", "10:10"))];
+    await run(D, slices);
+    // It has history, so deleting it archives it.
+    expect(await deleteIntent(sql, done.id)).toEqual({ removed: "archived" });
+    const r = await run(D, [slices[0]!, slice(D, "10:00", "10:20", live.id, msgs(D, "10:00", "10:10", "10:20")), slice(D, "11:00", "11:10", done.id, msgs(D, "11:00", "11:10"))]);
+    expect(r).toMatchObject({ kept: 1, added: 1, withdrawn: 1, archived: [{ slice: 2, t_start: on(D, "11:00").toISOString(), t_end: on(D, "11:10").toISOString() }] });
+    expect(await lines(D)).toEqual(["inferred 09:00-09:10 Finished agent", "inferred 10:00-10:20 Live agent"]);
+  });
+
+  it("an unchanged replay rewrites nothing, not even the inference rows", async () => {
+    const a = await project("A");
+    const session = app(on(D, "14:00"), on(D, "14:40"));
+    await ingest({ device: "pixel", observations: [session] });
+    const s = [slice(D, "09:00", "09:10", a.id, msgs(D, "09:00", "09:10")), slice(D, "14:00", "14:40", a.id, [{ kind: "observation", id: session.id }])];
+    await run(D, s);
+    const snapshot = async () => ({
+      inference: await sql`SELECT * FROM time_inference ORDER BY block_id`,
+      blocks: await sql`SELECT * FROM time_block ORDER BY id`,
+      links: await sql`SELECT * FROM time_block_observation ORDER BY block_id, observation_id`,
+    });
+    const before = await snapshot();
+    await reconstructDay(sql, { date: D, base: await rev(D), slices: s, thread: "another-night" });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("splitting an inferred block keeps the explanation on both halves, and both are the owner's", async () => {
+    const a = await project("A");
+    const s = [slice(D, "09:00", "09:10", a.id, msgs(D, "09:00", "09:05", "09:10"))];
+    await run(D, s);
+    const [whole] = await counted(D);
+    const { rightId } = await splitBlock(sql, whole!.id, on(D, "09:05"));
+    let day = await getToday(sql, D);
+    for (const id of [whole!.id, rightId]) {
+      expect(day.actual.find((b) => b.id === id)!.inference).toMatchObject({ source: "T3 messages", owned: false, t_start: on(D, "09:00").toISOString(), t_end: on(D, "09:10").toISOString() });
+    }
+    expect(await run(D, [])).toMatchObject({ withdrawn: 0 });
+    expect(await run(D, s)).toMatchObject({ added: 0, withdrawn: 0, kept: 0 });
+    expect(await lines(D)).toEqual(["inferred 09:00-09:05 A agent", "inferred 09:05-09:10 A agent"]);
+
+    // Deleted and put back through the dashboard's own Undo boundary: the explanation and the time come back, the exclusion goes.
+    const undo = await deleteBlock(sql, rightId);
+    expect((await getToday(sql, D)).reconstruction.exclusions).toHaveLength(1);
+    const sent = blockSnapshotSchema.parse(JSON.parse(JSON.stringify(undo))) as BlockSnapshot;
+    expect(sent.exclusions).toEqual(undo.exclusions);
+    await undoBlockChange(sql, sent);
+    day = await getToday(sql, D);
+    expect(day.reconstruction.exclusions).toEqual([]);
+    expect(day.actual.find((b) => b.id === rightId)!.inference).toMatchObject({ source: "T3 messages", owned: false });
+  });
+
+  it("an untouched inference deleted and restored through the dashboard's Undo is reconstruction's again", async () => {
+    const a = await project("A");
+    await run(D, [slice(D, "09:00", "09:10", a.id, msgs(D, "09:00", "09:10"))]);
+    const [b] = await counted(D);
+    const undo = await deleteBlock(sql, b!.id);
+    await undoBlockChange(sql, blockSnapshotSchema.parse(JSON.parse(JSON.stringify(undo))) as BlockSnapshot);
+    const day = await getToday(sql, D);
+    expect(day.reconstruction.exclusions).toEqual([]);
+    expect(day.actual.find((x) => x.id === b!.id)!.inference).toMatchObject({ owned: true });
+    expect(await run(D, [])).toMatchObject({ withdrawn: 1 });
   });
 });

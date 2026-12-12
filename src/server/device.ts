@@ -16,8 +16,6 @@ import { localYmd } from "../shared/localTime.js";
 import { normalizePhone } from "../shared/phone.js";
 import { fillWindow, pauseRunningBlock, resumeRunningBlock, startManualBlock, stopRunningBlock } from "./attribution/blocks.js";
 import { LOOKBACK_MS, lockBlocks, syncFill } from "./attribution/fill.js";
-import type { Span } from "./attribution/intervals.js";
-import { queueDays } from "./attribution/reconstruct.js";
 import { env } from "./env.js";
 import { type TaskRow, activeGoals, doneTodayTasks, getGraph, openTasks } from "./graph.js";
 import { updatePage } from "./memory/pages.js";
@@ -55,7 +53,6 @@ export async function ingest(body: unknown): Promise<IngestResult> {
   // App sessions and location fixes are evidence for the actual lane: re-sync fill over the time they cover.
   let evidenceFrom = Infinity;
   let evidenceTo = -Infinity;
-  const changedSpans: Span[] = [];
   await sql.begin(async (tx) => {
     for (const raw of observations) {
       const o = ObservationEnvelope.safeParse(raw);
@@ -76,7 +73,7 @@ export async function ingest(body: unknown): Promise<IngestResult> {
       const payload = { ...e.payload };
       // Numbers are stored in one form, the same as contacts', so calls and texts match people.
       if (typeof payload.phone === "string") payload.phone = normalizePhone(payload.phone, env.LOR_PHONE_COUNTRY_CODE) ?? payload.phone;
-      const { inserted, changed } = await recordObservation(tx, {
+      const { inserted } = await recordObservation(tx, {
         id: e.id,
         tStart: new Date(e.t_start),
         tEnd: e.t_end ? new Date(e.t_end) : null,
@@ -90,14 +87,11 @@ export async function ingest(body: unknown): Promise<IngestResult> {
         intentHint: e.intent_hint,
       });
       if (inserted) result.stored++;
-      // New or extended evidence about a day that has ended: that day's reconstruction is redone, at any age.
-      if (changed) changedSpans.push({ t: Date.parse(e.t_start), tEnd: Date.parse(e.t_end ?? e.t_start) });
       if (payload.kind === "app" || payload.kind === "location") {
         evidenceFrom = Math.min(evidenceFrom, Date.parse(e.t_start));
         evidenceTo = Math.max(evidenceTo, Date.parse(e.t_end ?? e.t_start));
       }
     }
-    await queueDays(tx, changedSpans);
   });
   if (evidenceFrom <= evidenceTo) {
     // New evidence can change a block that starts a little outside it (a stay is padded before its first fix; a

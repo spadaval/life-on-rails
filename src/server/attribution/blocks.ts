@@ -480,6 +480,11 @@ export async function splitBlock(db: Sql, blockId: string, at: Date, now = clock
         VALUES (${cid}, 'time_spent', ${c.intent_id}, ${at}, ${b.t_end}, ${hoursBetween(at, b.t_end)}, ${rightId}, ${c.via}, ${c.source_ref})`;
       await tx`UPDATE time_block SET committed = true, commitment_id = ${cid} WHERE id = ${rightId}`;
     }
+    // Both halves of an inferred block keep what reconstruction wrote and why. The row still names the
+    // original bounds and commitment, so neither half is reconstruction's to change any more.
+    await tx`INSERT INTO time_inference (block_id, commitment_id, intent_id, t_start, t_end, source, reason, evidence, source_ref, created_at, updated_at)
+      SELECT ${rightId}, commitment_id, intent_id, t_start, t_end, source, reason, evidence, source_ref, created_at, updated_at
+      FROM time_inference WHERE block_id = ${blockId}`;
     // A split fill block is two fragments the evidence did not ask for; fill sync would merge them back.
     if (!isFill(b.origin)) await resync(tx, now, b.t_start, b.t_end);
   });

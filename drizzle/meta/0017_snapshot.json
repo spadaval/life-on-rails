@@ -1,5 +1,5 @@
 {
-  "id": "aa89ce48-bb51-4e0b-9e76-2e66cd9b9590",
+  "id": "4624ba0c-b1e2-4975-a9b2-25222f253351",
   "prevId": "f435b434-71d6-4abe-9424-5d3da3220103",
   "version": "7",
   "dialect": "postgresql",
@@ -2449,12 +2449,11 @@
           "primaryKey": true,
           "notNull": true
         },
-        "generation": {
-          "name": "generation",
-          "type": "integer",
+        "token": {
+          "name": "token",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": true,
-          "default": 1
+          "notNull": true
         },
         "queued_at": {
           "name": "queued_at",

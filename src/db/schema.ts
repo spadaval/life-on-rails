@@ -331,10 +331,11 @@ export const timeExclusion = pgTable(
 );
 
 // Local days whose evidence changed after they ended, waiting for the nightly reconstruction.
-// `generation` goes up with each change, so a run that read an older one does not clear a newer one.
+// `token` is new on every change and never reused, so a run that read an older change does not
+// clear a newer one, even after the entry was cleared and queued again.
 export const reconstructQueue = pgTable("reconstruct_queue", {
   day: text("day").primaryKey(), // YYYY-MM-DD, local
-  generation: integer("generation").notNull().default(1),
+  token: uuid("token").notNull(),
   queuedAt: ts("queued_at").notNull().defaultNow(),
 });
 

@@ -23,7 +23,7 @@ import { type Ymd, addDays, localDayBounds, localYmd } from "../../shared/localT
 import { clockNow } from "../clock.js";
 import { env } from "../env.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
-import { recordObservation } from "../observations.js";
+import { MAX_QUEUE_SPAN_DAYS, recordObservation } from "../observations.js";
 import { fillWindow, hoursBetween } from "./blocks.js";
 import { LOOKBACK_MS, lockBlocks, syncFill } from "./fill.js";
 import { type Span, normalize, subtractSpans } from "./intervals.js";
@@ -36,8 +36,6 @@ const MIN_PIECE_MS = 60_000;
 export const ROUTINE_DAYS = 7;
 /** At most this many older queued days per run, oldest first; the rest wait for the next run. */
 export const OLDER_PER_RUN = 7;
-/** Evidence spanning more days than this queues only its last ones: a sanity bound, not a policy. */
-const MAX_QUEUE_SPAN_DAYS = 62;
 const FAR_FUTURE = Date.UTC(9999, 0, 1);
 
 /** What the agent cites. A `block` (phone, place or calendar fill) is stored as the observations or event behind it. */
@@ -136,6 +134,15 @@ export function planReconstruction(slices: PlanSlice[], protectedSpans: Span[]):
   return plan;
 }
 
+/** JSON with object keys sorted: jsonb hands keys back in its own order, so plain JSON.stringify would see a change where there is none. */
+export function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
 // ---- the day's revision ----
 
 /**
@@ -143,7 +150,7 @@ export function planReconstruction(slices: PlanSlice[], protectedSpans: Span[]):
  * every commitment and inferred block, the exclusions, and the day's queued evidence. Fill nobody
  * committed is not in it: it yields anyway.
  */
-export async function dayRevision(tx: Tx, date: Ymd): Promise<{ revision: string; generation: number | null }> {
+export async function dayRevision(tx: Tx, date: Ymd): Promise<{ revision: string; token: string | null }> {
   const { start, end } = localDayBounds(env.LOR_TZ, date);
   const blocks = await tx<Record<string, unknown>[]>`
     SELECT id, t_start, t_end, paused_at, origin, intent_id, commitment_id FROM time_block
@@ -151,10 +158,10 @@ export async function dayRevision(tx: Tx, date: Ymd): Promise<{ revision: string
     ORDER BY id`;
   const exclusions = await tx<Record<string, unknown>[]>`
     SELECT id, t_start, t_end FROM time_exclusion WHERE t_start < ${end} AND t_end > ${start} ORDER BY id`;
-  const queued = await tx<{ generation: number }[]>`SELECT generation FROM reconstruct_queue WHERE day = ${date}`;
-  const generation = queued[0]?.generation ?? null;
-  const h = createHash("sha256").update(JSON.stringify({ blocks, exclusions, generation })).digest("hex");
-  return { revision: h.slice(0, 16), generation };
+  const queued = await tx<{ token: string }[]>`SELECT token FROM reconstruct_queue WHERE day = ${date}`;
+  const token = queued[0]?.token ?? null;
+  const h = createHash("sha256").update(JSON.stringify({ blocks, exclusions, token })).digest("hex");
+  return { revision: h.slice(0, 16), token };
 }
 
 // ---- reading what is there ----
@@ -244,6 +251,8 @@ export interface ReconstructResult {
   unsupported: { slice: number; t_start: string; t_end: string }[];
   conflicts: { t_start: string; t_end: string }[];
   protected: { slice: number; t_start: string; t_end: string }[];
+  /** New time for an archived intent: not written. Time it already had is kept. */
+  archived: { slice: number; t_start: string; t_end: string }[];
 }
 
 /**
@@ -274,9 +283,11 @@ export async function reconstructDay(
     }
 
     const intents = [...new Set(input.slices.map((s) => s.intent_id))];
-    const live = await tx<{ id: string }[]>`SELECT id FROM intent WHERE id = ANY(${intents}::uuid[]) AND status <> 'archived'`;
-    const missing = intents.filter((id) => !live.some((l) => l.id === id));
-    if (missing.length > 0) throw new NotFound(`no live intent ${missing.join(", ")}`);
+    // An archived intent keeps the inferred time it already has; it gets no new time.
+    const known = await tx<{ id: string; archived: boolean }[]>`SELECT id, status = 'archived' AS archived FROM intent WHERE id = ANY(${intents}::uuid[])`;
+    const missing = intents.filter((id) => !known.some((l) => l.id === id));
+    if (missing.length > 0) throw new NotFound(`no intent ${missing.join(", ")}`);
+    const archived = new Set(known.filter((k) => k.archived).map((k) => k.id));
 
     const slices = await expandBlocks(tx, input.slices);
     // Evidence from LoR must exist, and must be the owner's own doing: not the agent's log, not a timer
@@ -332,7 +343,7 @@ export async function reconstructDay(
       want.delete(k);
       kept++;
       const s = slices[p.slice]!;
-      if (s.source !== b.source || s.reason !== b.reason || JSON.stringify(s.evidence) !== JSON.stringify(b.evidence)) {
+      if (s.source !== b.source || s.reason !== b.reason || canonical(s.evidence) !== canonical(b.evidence)) {
         await tx`UPDATE time_inference SET source = ${s.source}, reason = ${s.reason}, evidence = ${tx.json(s.evidence as never)},
           source_ref = ${input.thread}, updated_at = ${clockNow()} WHERE block_id = ${b.id}`;
         await tx`UPDATE time_block SET title = ${s.source}, updated_at = ${clockNow()} WHERE id = ${b.id}`;
@@ -342,11 +353,17 @@ export async function reconstructDay(
         }
       }
     }
+    let added = 0;
+    const refusedArchived: Piece[] = [];
     for (const p of want.values()) {
+      if (archived.has(p.intentId)) {
+        refusedArchived.push(p);
+        continue;
+      }
       const s = slices[p.slice]!;
       await insertInferred(tx, { ...p, source: s.source, reason: s.reason, evidence: s.evidence }, input.thread);
+      added++;
     }
-    const added = want.size;
 
     if (added > 0 || withdrawn > 0) {
       const { from, to } = fillWindow(now, new Date(start.getTime() - LOOKBACK_MS), new Date(end.getTime() + LOOKBACK_MS));
@@ -358,7 +375,7 @@ export async function reconstructDay(
       });
     }
     // Clear the day's queued evidence, unless more arrived since it was read.
-    if (seen.generation !== null) await tx`DELETE FROM reconstruct_queue WHERE day = ${input.date} AND generation = ${seen.generation}`;
+    if (seen.token !== null) await tx`DELETE FROM reconstruct_queue WHERE day = ${input.date} AND token = ${seen.token}`;
 
     const after = await ownBlocks(tx, start, end);
     return {
@@ -371,6 +388,7 @@ export async function reconstructDay(
       unsupported: plan.unsupported.map((u) => ({ slice: u.slice, t_start: iso(u.t), t_end: iso(u.tEnd) })),
       conflicts: plan.conflicts.map((c) => ({ t_start: iso(c.t), t_end: iso(c.tEnd) })),
       protected: plan.protected.map((u) => ({ slice: u.slice, t_start: iso(u.t), t_end: iso(u.tEnd) })),
+      archived: refusedArchived.map((p) => ({ slice: p.slice, t_start: iso(p.t), t_end: iso(p.tEnd) })),
     };
   });
 }
@@ -400,7 +418,7 @@ async function expandBlocks(tx: Tx, slices: SliceInput[]): Promise<Slice[]> {
       }
     }
     // The same evidence cited twice is cited once, in a stable order, so a repeat run compares equal.
-    const seen = new Map(evidence.map((e) => [JSON.stringify(e), e]));
+    const seen = new Map(evidence.map((e) => [canonical(e), e]));
     out.push({ ...s, evidence: [...seen.values()] });
   }
   return out;
@@ -492,8 +510,8 @@ export async function queueDays(tx: Tx, spans: Span[], now = clockNow()): Promis
     for (; d <= last && d < today; d = addDays(d, 1)) days.add(d);
   }
   for (const day of days) {
-    await tx`INSERT INTO reconstruct_queue (day) VALUES (${day})
-      ON CONFLICT (day) DO UPDATE SET generation = reconstruct_queue.generation + 1, queued_at = now()`;
+    await tx`INSERT INTO reconstruct_queue (day, token) VALUES (${day}, ${uuidv7()})
+      ON CONFLICT (day) DO UPDATE SET token = EXCLUDED.token, queued_at = now()`;
   }
   return days.size;
 }
