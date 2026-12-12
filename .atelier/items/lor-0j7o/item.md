@@ -1,0 +1,30 @@
+---
+schema: atelier.item
+schema_version: 3
+id: lor-0j7o
+title: Give the owner an automatic weekly review and optional energy and mood history
+status: open
+mission: lor-c0o2
+labels: []
+priority: medium
+blocked_by:
+- lor-4gam
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-12T18:47:38.866381656Z
+---
+
+## Goal
+
+Open a weekly review without filling in a form. See where counted time went, how habits changed, what advanced, and what to try next.
+
+## Done when
+
+- [ ] Compare consecutive local weeks, explain missing data, and distinguish agent outcomes from owner activity. Show project movement, habits, neglected intentions and up to three grounded next steps.
+- [ ] Voluntary mood and energy entries can be viewed and corrected alongside activity. Show descriptive patterns only with enough observations, never a score or prompt. Verify sparse and empty weeks, local boundaries and mobile layout.
+
+## Scope
+
+Automatic read-time dashboard review with a phone entry point, weekly notes, optional mood and energy logging, navigation and tests. No new scheduled messages.
