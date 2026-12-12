@@ -165,6 +165,8 @@ data class ThreadRead(val threadId: String, val messages: List<ThreadMessage>?, 
  */
 class PanelActions(
     val habit: (String) -> Unit = {},
+    /** A habit's log on a local day ("2026-12-11"): one more, or with `remove` the latest taken back. Sensed days are never logged this way. */
+    val habitDay: (id: String, date: String, remove: Boolean) -> Unit = { _, _, _ -> },
     /** Reads LoR now instead of at the next minute, and has T3 connect again now instead of at its next try. */
     val retry: () -> Unit = {},
     /**

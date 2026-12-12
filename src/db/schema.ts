@@ -69,6 +69,9 @@ export const intent = pgTable(
     weeklyHourTarget: real("weekly_hour_target"),
     frequency: integer("frequency"),
     frequencyHorizon: horizon("frequency_horizon").default("day"),
+    // Habits: which sensor's evidence is shown beside it (src/server/habitEvidence.ts). Null reads it from the
+    // title; `none` shows none. Evidence is only shown: it never logs, counts toward or advances the habit.
+    evidenceSource: text("evidence_source"),
     // Habit mix α only.
     // Historical: the decay scorer's mixes. Nothing reads them.
     completionWeight: real("completion_weight").default(0.7),
@@ -113,6 +116,7 @@ export const intent = pgTable(
     uniqueIndex("intent_google_task_idx").on(t.googleTaskId).where(sql`google_task_id is not null`),
     check("intent_weight_nonneg", sql`${t.weight} >= 0`),
     check("intent_assignee_known", sql`${t.assignee} IN ('owner', 'agent')`),
+    check("intent_evidence_source_known", sql`${t.evidenceSource} IN ('movement', 'calls', 'messages', 'none')`),
   ],
 );
 

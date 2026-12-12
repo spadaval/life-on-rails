@@ -10,7 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import com.spadaval.lor.lor.DayPage
+import com.spadaval.lor.lor.LorPanel
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +93,7 @@ fun AppScreen(scene: LabScene): Boolean {
     when (scene.fixture.where.open) {
         Opened.SETTINGS -> LabSettings(scene)
         Opened.TIMER_SHEET -> LabTimerSheet(scene.fixture)
+        Opened.DAY_PAGE -> LabDayPage(scene.fixture)
         else -> return false
     }
     return true
@@ -120,6 +124,18 @@ private fun LabTimerSheet(f: Fixture) {
         )
     }
     LorTheme { TimerSheet(ui, on, close = {}, picking = f.where.target?.startsWith("pick") == true, typed = f.where.typed) }
+}
+
+/**
+ * One of the LoR app's pages (`where.target`: today, time or goals; goals when unset), drawn by the
+ * function the app's DayApp calls. A tap on another page's link moves to it, as the app's tabs would.
+ */
+@Composable
+private fun LabDayPage(f: Fixture) {
+    var ui by remember(f) { mutableStateOf(LabPanels.ui(f)) }
+    val on = remember(f) { LabPanels.actions(f, { ui }, { ui = it }) }
+    var page by remember(f) { mutableStateOf(DayPage.entries.firstOrNull { it.name.equals(f.where.target, ignoreCase = true) } ?: DayPage.GOALS) }
+    LorTheme { key(page) { LorPanel(ui, on, page = page, navigate = { page = it }) } }
 }
 
 /** A sensor row's grant and words as the app's screen would read them from Android. */

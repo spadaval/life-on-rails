@@ -210,6 +210,11 @@ object Fixtures {
         where = Where(open = Opened.TIMER_SHEET, target = "pick", typed = "sp"),
     )
 
+    val appGoals = demo.copy(
+        name = "app-goals", about = "The LoR app's Goals page on the demo day: a goal opens to its four weeks, projects, sessions and next action; a habit to its 28 days, sensed days apart, and today's and yesterday's corrections",
+        where = Where(open = Opened.DAY_PAGE, target = "goals"),
+    )
+
     // ---- The overview, the widget picker and the default drawer tabs (lor-znz1) ----
 
     val homeOverview = demo.copy(
@@ -357,7 +362,7 @@ object Fixtures {
     )
 
     /** The State dropdown, in order; the first is what a link without a state opens. */
-    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed)
+    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals)
 
     fun named(name: String): Fixture? = all.firstOrNull { it.name == name }
 

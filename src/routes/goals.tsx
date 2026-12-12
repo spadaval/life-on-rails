@@ -13,10 +13,11 @@ import { typing } from "../components/QuickAdd.js";
 import { TaskPanel } from "../components/TaskPanel.js";
 import { Empty, Meter, Notice, PageHead, Panel, Star } from "../components/ui.js";
 import {
-  assignFn, bulkTasksFn, getGraphFn, habitFn, projectStepsFn, resetVisibilityFn, saveIntentFn, stepDoneFn, taskDoneFn, unflagFn,
+  assignFn, bulkTasksFn, getGraphFn, habitFn, intentHistoryFn, projectStepsFn, resetVisibilityFn, saveIntentFn, stepDoneFn, taskDoneFn, unflagFn,
 } from "../server/functions/graph.js";
 import { TimeThis } from "../components/TimerControl.js";
 import { GlobalActions } from "./__root.js";
+import { GoalHistoryView, HabitHistoryView } from "../components/History.js";
 
 const Search = z.object({
   /** A goal, project, habit or task by id or title. It opens beside the list. */
@@ -29,11 +30,18 @@ const Search = z.object({
 
 export const Route = createFileRoute("/goals")({
   validateSearch: (search) => Search.parse(search),
-  loader: () => getGraphFn(),
+  loaderDeps: ({ search }) => ({ id: search.id }),
+  // The open goal, project or habit brings its four weeks with it.
+  loader: async ({ deps }) => {
+    const graph = await getGraphFn();
+    const open = byRef(graph.nodes.filter((n) => n.status !== "archived"), deps.id, (n) => n.title);
+    const history = open && (open.type === "goal" || open.type === "project" || open.type === "habit") ? await intentHistoryFn({ data: { id: open.id } }) : null;
+    return { ...graph, history };
+  },
   component: Goals,
 });
 
-type Data = Awaited<ReturnType<typeof getGraphFn>>;
+type Data = Awaited<ReturnType<typeof getGraphFn>> & { history: Awaited<ReturnType<typeof intentHistoryFn>> | null };
 type Card = Data["cards"][string];
 /** Run a write, say what it did (`done`, or the sentence the write itself returns), and reload. Returns true iff the write succeeded. */
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
@@ -69,7 +77,7 @@ interface Ctx {
 }
 
 function Goals() {
-  const { nodes, cards, entities, today } = Route.useLoaderData();
+  const { nodes, cards, entities, today, history } = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/goals" });
   const router = useRouter();
@@ -257,7 +265,7 @@ function Goals() {
             {selected.type === "task" ? (
               <TaskPanel key={selected.id + selected.updated_at} node={selected} parents={parentChoices(live)} entities={entities} today={today} act={act} onClose={close} />
             ) : (
-              <Details key={selected.id + selected.updated_at} node={selected} edit={!!search.edit} nodes={live} entities={entities} ctx={ctx} onClose={close} />
+              <Details key={selected.id + selected.updated_at} node={selected} history={history?.id === selected.id ? history : null} edit={!!search.edit} nodes={live} entities={entities} ctx={ctx} onClose={close} />
             )}
           </aside>
         ) : null}
@@ -624,8 +632,8 @@ function Row({ n, ctx }: { n: GraphNode; ctx: Ctx }) {
 }
 
 /** A goal, project or habit, open beside the list: its facts, its tasks, and its editor. */
-function Details({ node: n, edit, nodes, entities, ctx, onClose }: {
-  node: GraphNode; edit: boolean; nodes: GraphNode[]; entities: { id: string; name: string }[]; ctx: Ctx; onClose: () => void;
+function Details({ node: n, history, edit, nodes, entities, ctx, onClose }: {
+  node: GraphNode; history: Data["history"]; edit: boolean; nodes: GraphNode[]; entities: { id: string; name: string }[]; ctx: Ctx; onClose: () => void;
 }) {
   const [editing, setEditing] = useState(edit);
   const { act, onSelect } = ctx;
@@ -687,6 +695,9 @@ function Details({ node: n, edit, nodes, entities, ctx, onClose }: {
         </div>
       ) : null}
 
+      {history?.kind === "goal" ? <GoalHistoryView h={history} onSelect={onSelect} /> : null}
+      {history?.kind === "habit" ? <HabitHistoryView h={history} today={ctx.today} act={act} /> : null}
+
       {n.type !== "metric" ? (
         <section className="mt-5" aria-label="Open tasks">
           <h4 className="cond flex justify-between border-b border-line pb-1 text-small font-semibold text-mute">
@@ -705,7 +716,7 @@ function Details({ node: n, edit, nodes, entities, ctx, onClose }: {
       ) : null}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {n.type === "habit" ? (
+        {n.type === "habit" && !history ? (
           <button className={`btn ${editing ? "btn-secondary" : "btn-primary"}`} onClick={() => act(() => habitFn({ data: { id: n.id } }), `Logged “${n.title}”.`)}>
             Did it
           </button>

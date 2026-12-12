@@ -12,14 +12,14 @@ import { z } from "zod";
 import { sql } from "../db/client.js";
 import { systemIntentId } from "../db/seed.js";
 import { ObservationEnvelope } from "../shared/observation.js";
-import { localYmd } from "../shared/localTime.js";
+import { isYmd, localYmd } from "../shared/localTime.js";
 import { normalizePhone } from "../shared/phone.js";
 import { fillWindow, pauseRunningBlock, resumeRunningBlock, startManualBlock, stopRunningBlock } from "./attribution/blocks.js";
 import { LOOKBACK_MS, lockBlocks, syncFill } from "./attribution/fill.js";
 import { env } from "./env.js";
 import { type TaskRow, activeGoals, doneTodayTasks, getGraph, openTasks } from "./graph.js";
 import { updatePage } from "./memory/pages.js";
-import { commitHabit, createIntent, assignTask, completeTask, needsOwner, queueTask, reopenTask, unflagTask } from "./intents.js";
+import { commitHabit, removeHabitLog, createIntent, assignTask, completeTask, needsOwner, queueTask, reopenTask, unflagTask } from "./intents.js";
 import { type Channel, listPeople } from "./people.js";
 import { getToday } from "./today.js";
 import { briefLine, oneFrom, runningName } from "./trmnl/device.js";
@@ -29,6 +29,7 @@ import { recordObservation } from "./observations.js";
 import { BACKUP_FILE, noteUploader } from "./whatsapp/import.js";
 import { type Place, type Weather, type WeatherCache, weatherCache } from "./weather.js";
 import { clockNow } from "./clock.js";
+import { type GoalHistory, type HabitHistory, goalHistories, habitHistories } from "./history.js";
 
 /** Sources a device may send. Calendar, mail, and the agent's log have their own writers. */
 const DEVICE_SOURCES = new Set(["android", "linux_activity", "windows_activity"]);
@@ -147,16 +148,24 @@ export async function deviceState(login: string, device: string | null): Promise
 /** How many of today's timed events the agent page gets. */
 const HOME_EVENTS = 5;
 
-export async function deviceHabit(body: unknown) {
-  const { id } = z.object({ id: z.string().uuid() }).parse(body);
-  return commitHabit(sql, id, { via: "ui" });
+const Day = z.string().refine(isYmd, "a date must be YYYY-MM-DD");
+
+/** Log a habit for today or a missed earlier day; with `remove`, take back the latest log on that day (today by default). */
+export async function deviceHabit(body: unknown): Promise<{ id: string; removed?: true }> {
+  const { id, date, remove } = z.object({ id: z.string().uuid(), date: Day.optional(), remove: z.boolean().optional() }).parse(body);
+  if (remove) return { id: (await removeHabitLog(sql, id, { date: date ?? localYmd(env.LOR_TZ, clockNow()) })).id, removed: true };
+  return commitHabit(sql, id, { via: "ui", date });
 }
 
 export interface DeviceHome {
   focus: {
     counted: number;
-    goals: { id: string; title: string; hours: number; target: number | null }[];
-    habits: { id: string; title: string; logged: number; today: number; evidence: string | null; cadence: string | null }[];
+    /** `history` is null only for a goal the history read could not see. */
+    goals: { id: string; title: string; hours: number; target: number | null; history: DeviceGoalHistory | null }[];
+    habits: {
+      id: string; title: string; logged: number; today: number; evidence: string | null; cadence: string | null;
+      history: DeviceHabitHistory | null;
+    }[];
     recent: { id: string; title: string; intent: string | null; note: string | null; start: string; end: string }[];
   };
   now: string;
@@ -184,6 +193,17 @@ export interface DeviceHome {
   /** Current conditions where the phone last was (Celsius); null without a key, a location, or after a failed fetch. */
   weather: Weather | null;
 }
+
+/** A goal's four weeks as the phone draws them: `GoalHistory` with fewer sessions and completed tasks. */
+export type DeviceGoalHistory = Pick<GoalHistory, "weeks" | "total_hours" | "last_progress" | "contributors" | "other_hours" | "next_action"> & {
+  completed: GoalHistory["completed"];
+  sessions: GoalHistory["sessions"];
+};
+/** A habit's four weeks as the phone draws them. Sensed words ride beside each day; they never count. */
+export type DeviceHabitHistory = Pick<HabitHistory, "frequency" | "horizon" | "evidence" | "progress" | "days" | "weeks">;
+
+const PHONE_SESSIONS = 6;
+const PHONE_COMPLETED = 5;
 
 /** How many of the agent's tasks /device/home carries. */
 const AGENT_QUEUE = 10;
@@ -214,16 +234,33 @@ export async function deviceHome(now = clockNow(), weatherNow: WeatherCache = we
     getToday(sql, date, now), needsOwner(sql), getPin(sql), briefLine(sql, date), agentQueue(), weatherNow.read(lastPlace), getGraph(sql, now),
   ]);
   const r = today.running;
+  const goals = activeGoals(graph.nodes);
+  const habitNodes = graph.nodes.filter((n) => today.habits.some((h) => h.id === n.id));
+  const [goalHistory, habitHistory] = await Promise.all([goalHistories(sql, goals.map((g) => g.id), now, graph), habitHistories(sql, habitNodes, now)]);
   return {
     now: now.toISOString(),
     timezone: env.LOR_TZ,
     focus: {
       counted: Math.floor(today.breakdown.counted_s),
-      goals: activeGoals(graph.nodes)
-        .map((g) => ({ id: g.id, title: g.title, hours: g.week_hours, target: g.weekly_hour_target })),
+      goals: goals.map((g) => {
+        const h = goalHistory.get(g.id);
+        return {
+          id: g.id, title: g.title, hours: g.week_hours, target: g.weekly_hour_target,
+          history: h
+            ? {
+                weeks: h.weeks, total_hours: h.total_hours, last_progress: h.last_progress, contributors: h.contributors, other_hours: h.other_hours,
+                next_action: h.next_action, completed: h.completed.slice(0, PHONE_COMPLETED), sessions: h.sessions.slice(0, PHONE_SESSIONS),
+              }
+            : null,
+        };
+      }),
       habits: today.habits.map((h) => ({
         id: h.id, title: h.title, logged: h.logged, today: h.logged_today, evidence: h.evidence?.line ?? null,
         cadence: h.frequency ? `${h.frequency} per ${h.frequency_horizon ?? "day"}` : null,
+        history: (() => {
+          const x = habitHistory.get(h.id);
+          return x ? { frequency: x.frequency, horizon: x.horizon, evidence: x.evidence, progress: x.progress, days: x.days, weeks: x.weeks } : null;
+        })(),
       })),
       recent: today.actual.filter((b) => b.committed && b.t_end).sort((a, b) => Date.parse(b.t_end!) - Date.parse(a.t_end!))
         .slice(0, 12).map((b) => ({ id: b.id, title: b.intent ?? b.title ?? "Uncategorized", intent: b.intent_id, note: b.title, start: b.t_start, end: b.t_end! })),

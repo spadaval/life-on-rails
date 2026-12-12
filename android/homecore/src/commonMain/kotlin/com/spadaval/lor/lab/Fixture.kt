@@ -291,7 +291,8 @@ data class SearchSources(
  * opens; with [target] `pick` its picker is open, with [Where.typed] in its search.
  */
 @Serializable
-enum class Opened { NOTHING, FOLDER, APP_MENU, HOME_MENU, DRAWER, SEARCH, THREAD, QUICK_SEND, SETTINGS, TIMER_SHEET }
+/** DAY_PAGE: the LoR app's page `where.target` names (today, time, goals), as the app draws it under its tabs. */
+enum class Opened { NOTHING, FOLDER, APP_MENU, HOME_MENU, DRAWER, SEARCH, THREAD, QUICK_SEND, SETTINGS, TIMER_SHEET, DAY_PAGE }
 
 @Serializable
 data class Where(

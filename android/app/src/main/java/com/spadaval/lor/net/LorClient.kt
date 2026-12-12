@@ -36,8 +36,12 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
     /** Who to be in touch with, for the `lor` panel's People ([DevicePeople]). */
     fun people(): DevicePeople = DevicePeople.parse(request("GET", "/device/people"))
 
-    fun habit(id: String) {
-        request("POST", "/device/habit", JSONObject().put("id", id))
+    /** Log a habit today, or on [date]; with [remove], take back that day's latest log. */
+    fun habit(id: String, date: String? = null, remove: Boolean = false) {
+        val body = JSONObject().put("id", id)
+        if (date != null) body.put("date", date)
+        if (remove) body.put("remove", true)
+        request("POST", "/device/habit", body)
     }
 
     fun timer(action: String, device: String, intentId: String? = null, title: String? = null): JSONObject {

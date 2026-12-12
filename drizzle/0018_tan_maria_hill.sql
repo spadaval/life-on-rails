@@ -1,0 +1,2 @@
+ALTER TABLE "intent" ADD COLUMN "evidence_source" text;--> statement-breakpoint
+ALTER TABLE "intent" ADD CONSTRAINT "intent_evidence_source_known" CHECK ("intent"."evidence_source" IN ('movement', 'calls', 'messages', 'none'));

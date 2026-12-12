@@ -2,10 +2,11 @@
 // for a movement habit, calls for a calling habit, sent messages for a messaging habit. It is shown as
 // a measure beside the habit. Nothing here writes a `habit_completion`: logging a habit stays the owner's.
 import type { Tx } from "../db/client.js";
-import { type Ymd, localDayBounds, localYmd } from "../shared/localTime.js";
+import { type Ymd, addDays, localDayBounds, localDayStart, localYmd } from "../shared/localTime.js";
 import { clockNow } from "./clock.js";
 import { env } from "./env.js";
 import { weekWindow } from "./hours.js";
+import type { EvidenceSource } from "./intents.js";
 
 export type EvidenceKind = "movement" | "calls" | "messages";
 
@@ -20,11 +21,18 @@ export function evidenceKindFor(title: string): EvidenceKind | null {
   return null;
 }
 
+/** The sensor a habit shows: the one the owner chose, none when they chose none, else the one its title names. */
+export function evidenceKind(source: EvidenceSource | null, title: string): EvidenceKind | null {
+  if (source === "none") return null;
+  return source ?? evidenceKindFor(title);
+}
+
 export interface HabitRow {
   id: string;
   title: string;
   frequency: number | null;
   frequency_horizon: string | null;
+  evidence_source: EvidenceSource | null;
   /** Times the owner or the agent logged it in the last seven local days. */
   logged: number;
   logged_today: number;
@@ -158,12 +166,12 @@ async function messages(db: Tx, from: Date, now: Date): Promise<MessageFacts> {
 export async function habitRows(db: Tx, now = clockNow()): Promise<HabitRow[]> {
   const { from } = weekWindow(now);
   const { start } = localDayBounds(env.LOR_TZ, localYmd(env.LOR_TZ, now));
-  const habits = await db<{ id: string; title: string; frequency: number | null; frequency_horizon: string | null; logged: number; logged_today: number }[]>`
-    SELECT i.id, i.title, i.frequency, i.frequency_horizon,
+  const habits = await db<{ id: string; title: string; frequency: number | null; frequency_horizon: string | null; evidence_source: EvidenceSource | null; logged: number; logged_today: number }[]>`
+    SELECT i.id, i.title, i.frequency, i.frequency_horizon, i.evidence_source,
            (SELECT count(*)::int FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'habit_completion' AND c.t >= ${start} AND c.t <= ${now}) AS logged_today,
            (SELECT count(*)::int FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'habit_completion' AND c.t >= ${from} AND c.t <= ${now}) AS logged
     FROM intent i WHERE i.type = 'habit' AND i.status = 'active' AND NOT i.system ORDER BY lower(i.title)`;
-  const kinds = new Set(habits.map((h) => evidenceKindFor(h.title)));
+  const kinds = new Set(habits.map((h) => evidenceKind(h.evidence_source, h.title)));
   const tz = env.LOR_TZ;
   // One read per sensor, however many habits share it.
   const lines: Partial<Record<EvidenceKind, { line: string; seen: boolean }>> = {};
@@ -174,7 +182,39 @@ export async function habitRows(db: Tx, now = clockNow()): Promise<HabitRow[]> {
   }
   if (kinds.has("messages")) lines.messages = messagesLine(await messages(db, from, now), tz);
   return habits.map((h) => {
-    const kind = evidenceKindFor(h.title);
+    const kind = evidenceKind(h.evidence_source, h.title);
     return { ...h, evidence: kind ? { kind, ...lines[kind]! } : null };
   });
+}
+
+/**
+ * What a sensor saw on each local day from `from` to `to`, as a few words ("8,412 steps · 1 workout", "2 calls",
+ * "5 sent"). A day it saw nothing of is absent. This is evidence to show beside the owner's logs, never a log.
+ */
+export async function sensedByDay(db: Tx, kind: EvidenceKind, from: Ymd, to: Ymd, now = clockNow()): Promise<Map<Ymd, string>> {
+  const tz = env.LOR_TZ;
+  const start = localDayStart(tz, from);
+  const end = new Date(Math.min(localDayStart(tz, addDays(to, 1)).getTime(), now.getTime()));
+  const out = new Map<Ymd, string>();
+  const add = (day: Ymd, words: string) => out.set(day, out.has(day) ? `${out.get(day)} · ${words}` : words);
+  // A local day of an instant, by the owner's zone: the boundaries are the zone's midnights.
+  const day = (at: Date) => localYmd(tz, at);
+  if (kind === "movement") {
+    const steps = await db<{ date: string; count: number }[]>`
+      SELECT payload->>'date' AS date, max((payload->>'count')::int) AS count FROM observation
+      WHERE kind = 'steps' AND payload->>'date' >= ${from} AND payload->>'date' <= ${to} GROUP BY 1`;
+    for (const s of steps.sort((a, b) => a.date.localeCompare(b.date))) if (s.count > 0) add(s.date, `${n(s.count)} steps`);
+    const workouts = await db<{ t_start: Date }[]>`SELECT t_start FROM observation WHERE kind = 'exercise' AND t_start >= ${start} AND t_start < ${end}`;
+    const per = new Map<Ymd, number>();
+    for (const w of workouts) per.set(day(w.t_start), (per.get(day(w.t_start)) ?? 0) + 1);
+    for (const [d, k] of [...per].sort()) add(d, plural(k, "workout"));
+  } else {
+    const rows = kind === "calls"
+      ? await db<{ t_start: Date }[]>`SELECT o.t_start FROM observation o WHERE ${CONNECTED(db)} AND o.t_start >= ${start} AND o.t_start < ${end}`
+      : await db<{ t_start: Date }[]>`SELECT o.t_start FROM observation o WHERE ${SENT(db)} AND o.t_start >= ${start} AND o.t_start < ${end}`;
+    const per = new Map<Ymd, number>();
+    for (const r of rows) per.set(day(r.t_start), (per.get(day(r.t_start)) ?? 0) + 1);
+    for (const [d, k] of [...per].sort()) add(d, kind === "calls" ? plural(k, "call") : `${n(k)} sent`);
+  }
+  return out;
 }
