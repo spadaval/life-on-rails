@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-qo0o
 title: Reconstruct supported intervals across gaps and mixed activity without touching protected time
-status: in_review
+status: changes_requested
 mission: lor-c0o2
 labels: []
 priority: medium
