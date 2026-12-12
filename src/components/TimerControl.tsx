@@ -2,7 +2,7 @@
 // picker over the page; a start while a timer runs closes the running block and opens the next in one transaction
 // (startManualBlock), and a block that ran a minute counts the moment it closes. There is no pause here: stopping and
 // starting again says the same thing, and a block never holds a pause anyway.
-import { useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { timerFn, timerOptionsFn, undoBlockFn } from "../server/functions/today.js";
 import { useNow } from "./clock.js";
@@ -12,6 +12,7 @@ import { PAGE_ACTION, announcePageAction } from "./ui.js";
 
 export interface RunningTimer {
   id: string;
+  intent_id: string | null;
   t_start: string;
   paused_at: string | null;
   title: string | null;
@@ -30,7 +31,31 @@ function stopMessage({ undo, changed }: MoveResult) {
   return undo.after === null ? "Under a minute. No time saved." : "Stopped. Time saved.";
 }
 
-export function TimerControl({ running: run }: { running: RunningTimer | null }) {
+const TimerContext = createContext<{ control: ReactNode; busy: boolean; running: RunningTimer | null; start: (id: string | null, title: string) => void } | null>(null);
+
+export function TimerControl() {
+  return useContext(TimerContext)?.control;
+}
+
+/** Use the same write, pending state, error and refresh as the header picker. */
+export function TimeThis({ id, label, note, again }: { id: string | null; label: string; note?: string | null; again?: boolean }) {
+  const timer = useContext(TimerContext);
+  if (!timer) return null;
+  const run = timer.running;
+  if (run && (id ? run.intent_id === id && (!note || note === run.title) : !!note && run.title === note)) {
+    return <span className="text-small text-or">{run.paused_at ? "Paused" : "Running"}</span>;
+  }
+  const action = timer.running ? "Switch to" : again ? "Restart" : "Start";
+  return (
+    <button type="button" className="time-this" aria-label={`${action} ${label}`} disabled={timer.busy}
+      onClick={() => timer.start(id, note?.slice(0, 200) ?? "")}>
+      <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M1 1l8 5-8 5z" fill="currentColor" /></svg>
+      {timer.running ? "Switch" : action}
+    </button>
+  );
+}
+
+export function TimerProvider({ running: run, children }: { running: RunningTimer | null; children: ReactNode }) {
   const router = useRouter();
   const now = useNow(run ? 20_000 : null);
   const [picking, setPicking] = useState(false);
@@ -62,19 +87,24 @@ export function TimerControl({ running: run }: { running: RunningTimer | null })
     } catch (err) {
       setSaid({ text: err instanceof Error ? err.message : String(err), undo: null });
     }
-    await router.invalidate();
-    setBusy(false);
+    try {
+      await router.invalidate();
+    } finally {
+      setBusy(false);
+    }
   };
   const start = (intentId: string | null, title: string) => {
     setPicking(false);
+    document.querySelector("[data-timer-head]")?.scrollIntoView({ block: "nearest" });
     return move(() => timerFn({ data: { action: "start", intentId, title: title.trim() || null } }));
   };
 
   const paused = run ? run.paused_at !== null : false;
   const elapsed = run ? Math.max(0, ((run.paused_at ? new Date(run.paused_at).getTime() : now) - new Date(run.t_start).getTime()) / 1000) : 0;
 
-  return (
+  const control = (
     <>
+      <span data-timer-head className="flex max-w-full flex-wrap items-center gap-2">
       {said ? (
         <span role="status" data-timer-said className="flex items-center gap-2 text-small text-mute">
           {said.text}
@@ -119,9 +149,11 @@ export function TimerControl({ running: run }: { running: RunningTimer | null })
           Start timer
         </button>
       )}
+      </span>
       {picking ? <TimerPicker switching={run !== null} onStart={start} onClose={() => setPicking(false)} /> : null}
     </>
   );
+  return <TimerContext.Provider value={{ control, busy, running: run, start }}>{children}</TimerContext.Provider>;
 }
 
 /** What to time: a goal, project, habit or task, a category that is no goal, or nothing yet. Picking one starts it. */

@@ -132,10 +132,16 @@ fun AgentPage(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
                     Notice(ui.notice)
                     Waiting(cards, ui, on, choose, shown?.id)
                     val running = AgentQueue.running(t3.threads)
-                    if (running.isNotEmpty()) SectionCard("Running", running.size.toString()) { RunningRows(running, ui, on, choose = choose, chosen = shown?.id) }
+                    var showRunning by remember { mutableStateOf(false) }
+                    if (running.isNotEmpty()) SectionCard("Running", running.size.toString()) {
+                        RunningRows(running, ui, on, max = if (showRunning) null else 2, more = { showRunning = true }, choose = choose, chosen = shown?.id)
+                    }
                     // LoR's queue for the agent, while LoR has been read: with none of it, the page is no less true.
                     val queue = agentQueueForAgentPage(ui.lor.home)
-                    if (queue.isNotEmpty()) SectionCard("With the agent", queue.size.toString()) { AgentQueueRows(ui, on, queue) }
+                    var showQueue by remember { mutableStateOf(false) }
+                    if (queue.isNotEmpty()) SectionCard("With the agent", queue.size.toString()) {
+                        AgentQueueRows(ui, on, queue, max = if (showQueue) null else 2, more = { showQueue = true })
+                    }
                     // Every other thread: beside the list it shows on the right, on the cover screen it opens in T3.
                     Threads(ThreadChoice.others(t3.threads, cards), shown?.id, ui.lor, choose ?: { on.openThread(it.id, Tap.CARD) })
                 }

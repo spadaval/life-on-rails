@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link, Outlet, createRootRoute, HeadContent, Scripts, retainSearchParams, useNavigate } from "@tanstack/react-router";
 import { FixedClockProvider, useNow } from "../components/clock.js";
 import { Key, QuickAddDialog, openQuickAdd } from "../components/QuickAdd.js";
-import { TimerControl } from "../components/TimerControl.js";
+import { TimerControl, TimerProvider } from "../components/TimerControl.js";
 import { healthLine } from "../shared/phoneSilence.js";
 import { getShellFn } from "../server/functions/shell.js";
 import appCss from "../styles.css?url";
@@ -38,6 +38,7 @@ export type Shell = Awaited<ReturnType<typeof getShellFn>>;
 
 const NAV = [
   { to: "/", label: "Today" },
+  { to: "/", label: "Time" },
   { to: "/goals", label: "Goals" },
   { to: "/people", label: "People" },
   { to: "/notes", label: "Notes" },
@@ -63,11 +64,11 @@ function RootComponent() {
           <nav className="flex flex-col gap-[3px]" aria-label="Main">
             {NAV.map((n) => (
               <Link
-                key={n.to}
+                key={n.label} search={n.to === "/" ? { view: n.label === "Time" ? "time" : undefined } : {}}
                 to={n.to}
                 className="cond flex h-[34px] items-center px-[22px] text-body font-semibold text-mute hover:text-txt"
                 activeProps={{ className: "!bg-or !text-[#1a0d02]" }}
-                activeOptions={{ exact: n.to === "/", includeSearch: false }}
+                activeOptions={{ exact: n.to === "/", includeSearch: n.to === "/" }}
               >
                 {n.label}
               </Link>
@@ -82,11 +83,11 @@ function RootComponent() {
           </Link>
           {NAV.map((n) => (
             <Link
-              key={n.to}
+              key={n.label} search={n.to === "/" ? { view: n.label === "Time" ? "time" : undefined } : {}}
               to={n.to}
               className="cond px-2.5 py-3 text-body font-semibold whitespace-nowrap text-mute"
               activeProps={{ className: "!text-or" }}
-              activeOptions={{ exact: n.to === "/", includeSearch: false }}
+              activeOptions={{ exact: n.to === "/", includeSearch: n.to === "/" }}
             >
               {n.label}
             </Link>
@@ -95,7 +96,7 @@ function RootComponent() {
         </header>
 
         <main className="min-w-0 px-4 pb-10 md:px-[30px]">
-          <Outlet />
+          <TimerProvider running={shell.running}><Outlet /></TimerProvider>
         </main>
         <QuickAddDialog linked={add} />
       </div>
@@ -120,7 +121,6 @@ function Health({ shell, className }: { shell: Shell; className: string }) {
 
 /** Add task, search and the timer, on the right of every page head. The timer is the same control on every page, Today included. */
 export function GlobalActions() {
-  const shell = Route.useLoaderData();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
 
@@ -138,7 +138,7 @@ export function GlobalActions() {
       >
         <input className="input w-[300px]" placeholder="Search notes, people, tasks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search everything" />
       </form>
-      <TimerControl running={shell.running} />
+      <TimerControl />
     </>
   );
 }

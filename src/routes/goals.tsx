@@ -15,6 +15,7 @@ import { Empty, Meter, Notice, PageHead, Panel, Star } from "../components/ui.js
 import {
   assignFn, bulkTasksFn, getGraphFn, habitFn, projectStepsFn, resetVisibilityFn, saveIntentFn, stepDoneFn, taskDoneFn, unflagFn,
 } from "../server/functions/graph.js";
+import { TimeThis } from "../components/TimerControl.js";
 import { GlobalActions } from "./__root.js";
 
 const Search = z.object({
@@ -309,6 +310,7 @@ function GoalSection({ goal: g, kids, wide, ctx }: { goal: GraphNode; kids: Grap
               {isOpen(g) ? null : <span className="font-sans text-small font-normal tracking-normal text-dim normal-case">{g.status}</span>}
             </button>
           </h2>
+          {isOpen(g) ? <TimeThis id={g.id} label={g.title} /> : null}
           <span className={`text-small whitespace-nowrap ${g.week_hours ? "text-mute" : "text-dim"}`}>{weekHours(g.week_hours, g.weekly_hour_target)}</span>
         </div>
         {g.weekly_hour_target && g.week_hours ? (
@@ -363,13 +365,14 @@ function ProjectCard({ project: p, card, ctx }: { project: GraphNode; card: Card
   return (
     <section aria-label={p.title} data-project className={`panel ${ctx.selected === p.id ? "ring-1 ring-or/55 ring-inset" : ""}`}>
       <div className="face flex flex-col gap-2 px-5 py-4">
-        <header className="flex items-baseline justify-between gap-3">
+        <header className="flex flex-wrap items-baseline justify-between gap-3">
           <h3 className="min-w-0">
             <button className={`text-left font-medium [overflow-wrap:anywhere] hover:text-or ${quiet ? "text-dim" : ""}`} onClick={() => ctx.onSelect(p.id)}>
               {p.title}
               {quiet ? <span className="ml-2 text-small font-normal">{p.status}</span> : null}
             </button>
           </h3>
+          {!quiet ? <TimeThis id={p.id} label={p.title} /> : null}
           <span className={`shrink-0 text-small whitespace-nowrap ${p.week_hours ? "text-mute" : "text-dim"}`}>{weekHours(p.week_hours, p.weekly_hour_target)}</span>
         </header>
         {card?.outcome ? <p className="line-clamp-2 text-small text-mute">{card.outcome}</p> : null}
@@ -442,6 +445,7 @@ function NextTask({ task: t, ctx }: { task: GraphNode; ctx: Ctx }) {
         {t.flagged_at ? <Star size={9} className="mr-1.5 text-or" /> : null}
         {t.title}
       </button>
+      {isOpen(t) && t.assignee !== "agent" ? <TimeThis id={t.id} label={t.title} /> : null}
       <TaskFacts task={t} today={ctx.today} />
     </span>
   );
@@ -470,6 +474,7 @@ function TaskLine({ task: t, ctx, showParent = false }: { task: GraphNode; ctx: 
         {t.title}
       </button>
       {showParent && t.parents[0] ? <span className="hidden max-w-[35%] truncate text-small text-dim sm:block" title={t.parents[0].title}>{t.parents[0].title}</span> : null}
+      {isOpen(t) && t.assignee !== "agent" ? <TimeThis id={t.id} label={t.title} /> : null}
       <TaskFacts task={t} today={ctx.today} />
     </li>
   );

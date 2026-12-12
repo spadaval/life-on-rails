@@ -41,7 +41,26 @@ class LorWrites(
     private val sendTimer: suspend (action: String, intentId: String?, title: String?) -> TimerReply,
     private val describe: (Exception) -> String,
     private val log: (String) -> Unit,
+    private val sendHabit: suspend (String) -> Unit = { error("Habit logging unavailable") },
 ) {
+    fun habit(id: String) {
+        if (id in busy) return
+        busy = busy + id
+        failures = failures - id
+        scope.launch {
+            try {
+                sendHabit(id)
+                reads.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures = failures + (id to describe(e))
+            } finally {
+                busy = busy - id
+            }
+        }
+    }
+
     /** The tasks written from this process, by id, as each write left (or will leave) them. */
     var held by mutableStateOf(emptyMap<String, Held>())
         private set
@@ -209,7 +228,7 @@ class LorWrites(
 
     /** What the timer's last write left running (null for nothing), and how many reads had begun when it ended. */
     data class HeldTimer(val reply: TimerReply, val endedAt: Long) {
-        val running get() = reply.running?.let { DeviceHome.Running(it.name, kotlin.time.Instant.fromEpochMilliseconds(it.startMs), it.pausedAtMs != null, it.pausedAtMs?.let(kotlin.time.Instant::fromEpochMilliseconds)) }
+        val running get() = reply.running?.let { DeviceHome.Running(it.name, kotlin.time.Instant.fromEpochMilliseconds(it.startMs), it.pausedAtMs != null, it.pausedAtMs?.let(kotlin.time.Instant::fromEpochMilliseconds), it.intentId) }
         fun over(goodRead: Long?): Boolean = goodRead == null || goodRead <= endedAt
     }
 

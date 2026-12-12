@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
-import { deviceCapture, deviceHome, devicePeople, deviceState, deviceTask, deviceTasks, deviceTimer, ingest } from "../../src/server/device.js";
+import { deviceCapture, deviceHabit, deviceHome, devicePeople, deviceState, deviceTask, deviceTasks, deviceTimer, ingest } from "../../src/server/device.js";
 import { assignTask, claimTask, completeTask, createIntent, flagTask, queueTask } from "../../src/server/intents.js";
 import { createPage, readPage } from "../../src/server/memory/pages.js";
 import { findEntity, updateEntity, upsertEntity } from "../../src/server/memory/entities.js";
@@ -164,6 +164,24 @@ dbDescribe("device timer and state", () => {
 });
 
 dbDescribe("device home", () => {
+  it("keeps habit logs separate from hours and exposes the last timed goal", async () => {
+    const ui = { via: "ui" as const };
+    const goal = await createIntent(sql, { type: "goal", title: "Studio" }, ui);
+    const habit = await createIntent(sql, { type: "habit", title: "Practice" }, ui);
+    await deviceHabit({ id: habit.id });
+    await expect(deviceHabit({ id: goal.id })).rejects.toThrow(/not a habit/);
+    const { startManualBlock, stopRunningBlock } = await import("../../src/server/attribution/blocks.js");
+    const end = new Date("2026-10-14T19:00:00Z");
+    await sql`UPDATE commitment SET t = ${end} WHERE intent_id = ${habit.id}`;
+    const block = await startManualBlock(sql, { intentId: goal.id }, ui, new Date(end.getTime() - 90_000));
+    await stopRunningBlock(sql, ui, end);
+    const focus = (await deviceHome(end)).focus;
+    expect(focus.goals).toContainEqual(expect.objectContaining({ id: goal.id, hours: expect.any(Number) }));
+    expect(focus.recent[0]).toMatchObject({ id: block.id, intent: goal.id, title: "Studio" });
+    expect(focus.counted).toBe(90);
+    expect(focus.habits).toContainEqual(expect.objectContaining({ id: habit.id, logged: 1, today: 1 }));
+  });
+
   // Noon in Los Angeles (the test timezone) on 2026-10-14.
   const now = new Date("2026-10-14T19:00:00.000Z");
   const event = async (id: string, t_start: string, t_end: string, extra: Record<string, unknown> = {}) => {
@@ -204,7 +222,7 @@ dbDescribe("device home", () => {
   it("shows the running timer, paused or not", async () => {
     await deviceTimer({ action: "start", title: "from the tile" }, "me");
     const home = await deviceHome();
-    expect(home.day.running).toMatchObject({ title: "Uncategorized", paused: false, paused_at: null });
+    expect(home.day.running).toMatchObject({ title: "from the tile", paused: false, paused_at: null });
     expect(home.one?.kicker).toMatch(/^Running since/);
     expect(home.brief).toBeNull();
     expect(home.needs_you).toEqual([]);

@@ -7,15 +7,15 @@ import { jobStatuses, phoneLastReport } from "../status.js";
 
 /** What every screen's frame shows: the running timer, whether the jobs are healthy and the phone is reporting, and the clock. */
 export const getShellFn = createServerFn({ method: "GET" }).handler(async () => {
-  const [running] = await sql<{ id: string; t_start: Date; paused_at: Date | null; title: string | null; intent: string | null }[]>`
-    SELECT b.id, b.t_start, b.paused_at, b.title, i.title AS intent
+  const [running] = await sql<{ id: string; intent_id: string | null; t_start: Date; paused_at: Date | null; title: string | null; intent: string | null }[]>`
+    SELECT b.id, b.intent_id, b.t_start, b.paused_at, b.title, i.title AS intent
     FROM time_block b LEFT JOIN intent i ON i.id = b.intent_id WHERE b.t_end IS NULL`;
   const jobs = await jobStatuses().catch(() => null);
   const unwell = jobs ? jobs.filter((j) => j.state === "stale" || j.state === "error").map((j) => j.name) : null;
   const phoneLast = await phoneLastReport().catch(() => null);
   return {
     running: running
-      ? { id: running.id, t_start: running.t_start.toISOString(), paused_at: running.paused_at?.toISOString() ?? null, title: running.title, intent: running.intent }
+      ? { id: running.id, intent_id: running.intent_id, t_start: running.t_start.toISOString(), paused_at: running.paused_at?.toISOString() ?? null, title: running.title, intent: running.intent }
       : null,
     unwell,
     /** How long the phone has been silent past the threshold, or null (reporting, or never has). */

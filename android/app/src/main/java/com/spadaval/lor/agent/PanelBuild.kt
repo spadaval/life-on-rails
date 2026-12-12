@@ -91,6 +91,7 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
         PanelActions(
             retry = { model.retry() },
             timer = { action, intentId, title, done -> model.writes.timer(action, intentId, title, done) },
+            habit = { model.writes.habit(it) },
             timerChoices = { timerChoices(model) },
             task = { id, title, action, say, undo, thread -> model.writes.task(id, title, action.wire(), say, undo?.wire(), thread) },
             openLor = { path, from -> model.openLor(path, from.launch()) },
@@ -198,9 +199,10 @@ internal fun DeviceHome.common(): LorHome = LorHome(
         wakeStart = day.wakeStart,
         wakeEnd = day.wakeEnd,
         remainingFraction = day.remainingFraction,
-        running = day.running?.let { LorHome.Running(it.title, it.start, it.paused, it.pausedAt) },
+        running = day.running?.let { LorHome.Running(it.title, it.start, it.paused, it.pausedAt, it.intentId) },
         events = day.events.map { LorHome.Event(it.title, it.start, it.end) },
     ),
+    focus = focus,
     agentQueue = agentQueue.map { LorHome.AgentTask(it.id, it.title, it.queuedAt, it.thread) },
 )
 

@@ -288,3 +288,33 @@ a {
 .prose-lor hr {
   @apply border-line;
 }
+
+/* Today leads with the present activity and the next calendar commitment. */
+.day-focus {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.25rem;
+  border-block: 1px solid var(--color-frame);
+  background: linear-gradient(110deg, #f08a2c0d, transparent 48%), var(--color-panel);
+}
+@media (min-width: 68rem) {
+  .day-focus { grid-template-columns: 1fr 1fr; }
+  .day-focus > div + div { border-left: 1px solid var(--color-edge); padding-left: 1.5rem; }
+}
+.time-this {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: .45rem;
+  min-height: 36px;
+  padding: 0 .8rem;
+  color: var(--color-or);
+  font-size: var(--text-small);
+  font-weight: 500;
+  background: #f08a2c0b;
+  border: 1px solid var(--color-frame);
+  border-radius: 4px;
+}
+.time-this:hover { background: #f08a2c1f; border-color: var(--color-or); }
+@media (pointer: coarse) { .time-this { min-height: 44px; } }

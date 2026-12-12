@@ -68,6 +68,7 @@ class LorApp : Application() {
             scope,
             reads,
             send = { id, action -> withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).task(id, action, prefs.deviceName) } },
+            sendHabit = { id -> withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).habit(id) } },
             sendTimer = { action, intentId, title -> withContext(Dispatchers.IO) { timerReply(LorClient(prefs.serverSettings).timer(action, prefs.deviceName, intentId, title)) } },
             describe = { LorClient.describe(it) },
             log = { Log.i("LorWrites", it) },

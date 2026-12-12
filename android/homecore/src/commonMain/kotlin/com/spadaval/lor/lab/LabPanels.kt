@@ -255,11 +255,19 @@ object LabPanels {
         fun lor(change: (LorUi) -> LorUi) = set(get().let { it.copy(lor = change(it.lor)) })
         fun home(change: (LorHome) -> LorHome) = lor { l -> l.copy(home = l.home?.let(change)) }
         return PanelActions(
+            habit = { id ->
+                home { h ->
+                    val focus = h.focus
+                    h.copy(focus = focus?.copy(habits = focus.habits.map {
+                        if (it.id == id) it.copy(today = it.today + 1, logged = it.logged + 1) else it
+                    }))
+                }
+            },
             timer = { action, intentId, title, done ->
                 home { h ->
                     val running = h.day.running
                     val next = when (action) {
-                        "start" -> LorHome.Running(f.timer.intents.firstOrNull { it.id == intentId }?.title ?: title ?: Timers.UNLABELLED, h.now, paused = false)
+                        "start" -> LorHome.Running(f.timer.intents.firstOrNull { it.id == intentId }?.title ?: h.focus?.goals?.find { it.id == intentId }?.title ?: get().lor.tasks.value?.tasks?.find { it.id == intentId }?.title ?: title ?: Timers.UNLABELLED, h.now, paused = false, intentId = intentId)
                         "pause" -> running?.copy(paused = true, pausedAt = h.now)
                         "resume" -> running?.copy(paused = false, pausedAt = null)
                         else -> null

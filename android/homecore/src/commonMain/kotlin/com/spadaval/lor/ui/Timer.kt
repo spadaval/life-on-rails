@@ -10,8 +10,8 @@ package com.spadaval.lor.ui
 data class TimerIntent(val id: String, val title: String, val type: String = "")
 
 /** A timer that is going: its intent's title (null for none), its own title, when it started and when it was paused, in epoch ms. */
-data class RunningTimer(val intent: String?, val title: String?, val startMs: Long, val pausedAtMs: Long? = null) {
-    val name: String get() = intent ?: title ?: Timers.UNLABELLED
+data class RunningTimer(val intent: String?, val title: String?, val startMs: Long, val pausedAtMs: Long? = null, val intentId: String? = null) {
+    val name: String get() = if (intent == "Uncategorized" && title != null) title else intent ?: title ?: Timers.UNLABELLED
 }
 
 /** LoR's `/device/state` reply. */

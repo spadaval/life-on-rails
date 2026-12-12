@@ -17,6 +17,7 @@ internal fun timerReply(s: JSONObject): TimerReply {
     val running = s.optJSONObject("running")?.let { r ->
         RunningTimer(
             intent = r.text("intent"),
+            intentId = r.text("intent_id"),
             title = r.text("title"),
             startMs = Instant.parse(r.getString("t_start")).toEpochMilli(),
             pausedAtMs = r.text("paused_at")?.let { Instant.parse(it).toEpochMilli() },

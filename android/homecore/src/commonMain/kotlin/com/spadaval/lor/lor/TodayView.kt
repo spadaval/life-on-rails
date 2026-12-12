@@ -1,5 +1,10 @@
 package com.spadaval.lor.lor
 
+import com.spadaval.lor.lab.labAnchor
+import com.spadaval.lor.quicksend.CaptureMode
+import com.spadaval.lor.ui.StateFill
+import com.spadaval.lor.ui.panel
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -64,24 +69,47 @@ import kotlin.time.Duration
  */
 @Composable
 internal fun TodayCard(lor: LorUi, on: PanelActions, home: LorHome, wide: Boolean) {
-    SectionCard("Today", LocalClock.day(home.now, home.zone)) {
+    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().panel(StateFill).padding(bottom = 10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(LocalClock.day(home.now, home.zone).uppercase(), style = Type.title, color = Txt)
+                home.focus?.let { Text("${minutesLabel(it.counted / 60)} counted", style = SmallText) }
+            }
+            Box(Modifier.labAnchor("capture")) { Pill("+ Capture") { on.capture(CaptureMode.TASK) } }
+        }
         if (wide) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    DayArc(home)
-                    Timer(lor, on)
-                }
-                Column(Modifier.weight(1f)) {
-                    Next(home, top = 0.dp)
-                    Events(home)
-                }
+                Column(Modifier.weight(1f)) { Timer(lor, on) }
+                Column(Modifier.weight(1f)) { Agenda(lor, on, home) }
             }
         } else {
-            DayArc(home)
-            Next(home)
-            Events(home)
             Timer(lor, on)
+            Agenda(lor, on, home)
         }
+    }
+}
+
+@Composable
+private fun Agenda(lor: LorUi, on: PanelActions, home: LorHome) {
+    val event = home.day.events.firstOrNull()
+    if (event == null) {
+        if (home.one == null || home.one.isTimer) {
+            Text("No more events today", Modifier.padding(start = 18.dp, top = 10.dp), style = SmallText)
+        } else Next(home)
+        return
+    }
+    val minutes = (event.start - home.now).inWholeMinutes
+    val whenText = if (event.start <= home.now) "ON NOW" else "NEXT · IN " + minutesLabel(minutes.toInt()).uppercase()
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text("$whenText  ·  ${LocalClock.time(event.start, home.zone)}", style = Type.label, color = Or)
+            Text(event.title, style = BodyText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        StartHere(lor, on, null, event.title.take(200))
+    }
+    if (home.day.events.size > 1) {
+        val next = home.day.events[1]
+        Text("Then  ${LocalClock.time(next.start, home.zone)}   ${next.title}", Modifier.padding(horizontal = 18.dp), style = SmallText, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -98,10 +126,10 @@ fun Today(lor: LorUi, on: PanelActions) {
         if (down == null) Unseen("Reading LoR…") else Unreachable(Gates.lorLine(down), lor.retrying, on.retry)
         return
     }
+    Timer(lor, on)
     DayArc(home)
     Next(home)
     Events(home)
-    Timer(lor, on)
     if (down != null) Unreachable("${Gates.banner(home.now, lor.now)}. ${Gates.lorLine(down)}", lor.retrying, on.retry)
 }
 
@@ -137,7 +165,7 @@ private fun Events(home: LorHome) {
  * card shows what the reply says is running; no Undo, as on the web.
  */
 @Composable
-private fun Timer(lor: LorUi, on: PanelActions) {
+internal fun Timer(lor: LorUi, on: PanelActions) {
     TimerInPage(
         lor.timer(), remember(on) { on.timerActions() },
         Modifier

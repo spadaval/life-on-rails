@@ -48,6 +48,7 @@ class TimerTest {
     fun aTimerWithNoNameIsUnlabelled() {
         assertEquals("Unlabelled", RunningTimer(null, null, 0).name)
         assertEquals("Reading", RunningTimer(null, "Reading", 0).name)
+        assertEquals("Dentist", RunningTimer("Uncategorized", "Dentist", 0).name)
         assertEquals("Spanish", RunningTimer("Spanish", "Lesson 4", 0).name)
         assertEquals("Unlabelled", Timers.UNLABELLED)
     }
