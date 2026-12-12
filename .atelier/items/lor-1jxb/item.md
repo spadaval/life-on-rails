@@ -47,3 +47,9 @@ The owner can now read a reconstructed stretch in Time as one session, see why e
 - Found and fixed while verifying: "Don't count it" on a page opened by block link jumped to today, because the block the link named was gone on reload. The date is now kept in the URL.
 
 **Limits**: Undo lasts until the next action or navigation, as for stop and delete; after that, Reconsider releases an exclusion (the next run redoes the day) and a relabel is reversed by relabelling. The phone has no session view of its own; it opens the web Time page. Session grouping is for reading only; nothing is stored.
+
+**Round 2 (answers review 1-6hn4)**: every snapshot now carries `exclusions_seen`, the exclusions over the time Undo would restore, taken in the change's own transaction. Undo refuses the whole action, changing nothing, unless that set is still the same. A later exclusion over the time and a released (reconsidered) one both refuse; exclusions that were there before the action are in the set and stay. A snapshot without the field, from a page loaded before this change, is refused with "reload it". Two new DB tests cover the reviewer's two sequences, the first on a two-piece session where only one piece is stale, so neither comes back. The other piece alone can still be undone. The reviewer's `review-stale/reproduce.mts` now reports both undos refused with 0 counted seconds (`results.json`; the earlier output is kept as `results-before-fix.json`). `pnpm test` 286, `pnpm test:db` 206 and typecheck pass. The Time drive (13 checks) and the Today flow pass on a rebuilt test server.
+
+### Responses
+
+- 1-6hn4.1: fixed in fd5e8b625174b95e3bdcf85872ac0406e5b09c7e
