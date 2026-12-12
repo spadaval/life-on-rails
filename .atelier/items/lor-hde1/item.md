@@ -40,3 +40,9 @@ The dashboard puts a smaller clock beside the current and next activity. Today s
 All 279 unit and 182 database tests passed. TypeScript passed in the verification copy with its generated route tree. The Today, Goals and clock flows passed against the test server. I checked Today, Time and Goals at 360, 780 and 1440 pixels. The demo fixture matches the server.
 
 The Mac debug build, both app unit suites and homecore tests passed. On the Mac API 35 emulator I checked app navigation, timing a goal, stopping, logging a habit, the My Day swipe and the Agent fixture's queue expansion. I checked the corrected Running label and capture placement after rebuilding. I did not test a physical Fold or deploy to the phone or live server.
+
+After review, all 183 database tests passed, including the goal and note check. The Mac build and both app and shared module suites passed again. The new row matching test passed on Android host and Node. The navigation highlight follow-up is lor-f3d1.
+
+### Responses
+
+- 1-2ims.1: fixed in 7f2dc699377f8dc141ab37dff2c2da3a16749da0
