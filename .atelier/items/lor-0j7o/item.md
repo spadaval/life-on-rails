@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-0j7o
 title: Give the owner an automatic weekly review and optional energy and mood history
-status: open
+status: building
 mission: lor-c0o2
 labels: []
 priority: medium
 blocked_by:
 - lor-4gam
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A65ec73bf-0696-4577-ade9-24c68a74a3cf%3Adelegate-task%3A318f3d50-49d9-4d11-b396-0ef5089f7dc7
 ready: null
 trivial: null
 caused_by: null
