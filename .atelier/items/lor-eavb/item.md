@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-eavb
 title: Show the right tasks on My Day and Today and explain what the timer saved
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
