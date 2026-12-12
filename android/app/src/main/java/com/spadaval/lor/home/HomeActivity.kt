@@ -304,13 +304,13 @@ class HomeActivity : ComponentActivity() {
         override fun AgentPanel() = AgentPage()
 
         @Composable
-        override fun LorPanel() = com.spadaval.lor.lor.LorPanel()
+        override fun LorPanel() = com.spadaval.lor.lor.LorPanel { done, change -> edit(done, {}, change) }
 
         @Composable
         override fun SetupCard(modifier: Modifier) = com.spadaval.lor.home.SetupCard(modifier)
 
         @Composable
-        override fun LorBlock(block: StackBlock, grid: LauncherPages) = com.spadaval.lor.lor.LorBlock(block, grid)
+        override fun LorBlock(block: StackBlock, grid: LauncherPages, remove: (() -> Unit)?) = com.spadaval.lor.lor.LorBlock(block, grid, remove)
 
         override fun widget(id: Int, provider: String): WidgetFacts? =
             store.widgets.info(id, provider)?.let { LauncherWidgetFacts(it, it.loadLabel(packageManager) ?: provider) }

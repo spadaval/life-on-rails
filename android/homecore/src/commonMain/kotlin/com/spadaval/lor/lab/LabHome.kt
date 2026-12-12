@@ -223,10 +223,22 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
     override fun AgentPanel() = AgentPage(panelUi, panelOn, inGrid)
 
     @Composable
-    override fun LorPanel() = com.spadaval.lor.lor.LorPanel(panelUi, panelOn, inGrid)
+    override fun LorPanel() {
+        // My Day's arrangement is the layout file's (lor-iwab), changed through the lab's edit with Undo.
+        val file = (layout as? LayoutState.Ready)?.file
+        val day = com.spadaval.lor.lor.DayArrangement(
+            file?.myDay ?: com.spadaval.lor.home.MyDay(),
+            if (file == null) null else { say, change -> edit(say, {}) { f -> f.copy(myDay = change(f.myDay)) } },
+        )
+        com.spadaval.lor.lor.LorPanel(panelUi, panelOn, inGrid, day = day, arrange = { say("My Day settings") })
+    }
 
     @Composable
-    override fun LorBlock(block: StackBlock, grid: LauncherPages) {
+    override fun LorBlock(block: StackBlock, grid: LauncherPages, remove: (() -> Unit)?) {
+        if (block is StackBlock.Pinned) {
+            val kind = if (block is StackBlock.Goal) LorBlockKind.GOAL else LorBlockKind.HABIT
+            return com.spadaval.lor.lor.LorBlock(kind, panelUi, panelOn, null, block.id, remove)
+        }
         fun goTo(t3: Boolean): () -> Unit = { if (t3) grid.openAgent() else grid.openLor() }
         val (kind, more) = when (block) {
             StackBlock.Today -> LorBlockKind.TODAY to null

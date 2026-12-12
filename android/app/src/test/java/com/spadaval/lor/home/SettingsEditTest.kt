@@ -39,4 +39,23 @@ class SettingsEditTest {
         assertTrue(SettingsEdit.Keyboard(true).toFileChange(apps)(bare).drawer.sortsItself)
         assertTrue(SettingsEdit.Lock(true).toFileChange(apps)(bare).drawer.sortsItself)
     }
+
+    /** lor-iwab: My Day's arrangement is written to `layout.json`, read back by a new store as a reload would, and the lock leaves it alone. */
+    @get:org.junit.Rule
+    val tmp = org.junit.rules.TemporaryFolder()
+
+    @Test
+    fun myDaysArrangementSurvivesAReloadAndALockedHome() {
+        val file = tmp.root.resolve("layout.json")
+        LayoutStore(file).write(bare.setLocked(true))
+        val edit = SettingsEdit.Day { it.move(DaySection.PEOPLE, -6).hide(DaySection.RECENT, true).pinGoal("g-27", true) }
+        val wrote = LayoutStore(file).edit(edit.toFileChange(apps)).getOrThrow()
+        assertTrue("an edit with Undo", wrote.undo != null)
+        val read = LayoutStore(file).read(null).layout.myDay
+        assertEquals(DaySection.PEOPLE, read.sections.first())
+        assertEquals(setOf(DaySection.RECENT), read.hidden)
+        assertEquals(listOf("g-27"), read.goals)
+        // A goal LoR no longer lists stays pinned through the reload: only the owner unpins it.
+        assertEquals(listOf("g-27"), LayoutStore(file).read(null).layout.myDay.goals)
+    }
 }

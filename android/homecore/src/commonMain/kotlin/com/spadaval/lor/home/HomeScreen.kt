@@ -818,6 +818,7 @@ private fun StackPanel(panel: Panel.Stack, start: Boolean, placed: PlacedHome?, 
                                     is StackBlock.Widget -> key(block.id) { WidgetBlock(block, panelHeight, ui, home) }
                                     StackBlock.Today, StackBlock.NeedsYou, StackBlock.Running, StackBlock.T3Queue -> key(block.type) { home.actions.LorBlock(block, ui.grid) }
                                     StackBlock.Timer -> key(block.type) { TimerWidget(cell, ui, home) }
+                                    is StackBlock.Pinned -> key(block.type + ":" + block.id) { PinnedWidget(block, cell, ui, home) }
                                     is StackBlock.Apps -> Unit
                                 }
                                 // With no `apps` block, the notes go under the block [notesBlock] names (lor-bdus's review, R4).

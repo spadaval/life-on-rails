@@ -31,6 +31,7 @@ import com.spadaval.lor.home.HomeSettings
 import com.spadaval.lor.home.HomeSettingsActions
 import com.spadaval.lor.home.HomeSettingsUi
 import com.spadaval.lor.home.IconPackUi
+import com.spadaval.lor.home.SettingsEdit
 import com.spadaval.lor.home.SettingsFileUi
 import com.spadaval.lor.home.TabKind
 import com.spadaval.lor.home.TabUi
@@ -135,7 +136,11 @@ private fun LabDayPage(f: Fixture) {
     var ui by remember(f) { mutableStateOf(LabPanels.ui(f)) }
     val on = remember(f) { LabPanels.actions(f, { ui }, { ui = it }) }
     var page by remember(f) { mutableStateOf(DayPage.entries.firstOrNull { it.name.equals(f.where.target, ignoreCase = true) } ?: DayPage.GOALS) }
-    LorTheme { key(page) { LorPanel(ui, on, page = page, navigate = { page = it }) } }
+    // The fixture's `my_day`, which Pin and Unpin change in place (lor-iwab).
+    var myDay by remember(f) { mutableStateOf(labMyDay(f.layout)) }
+    val day = com.spadaval.lor.lor.DayArrangement(myDay) { _, change -> myDay = runCatching { change(myDay) }.getOrDefault(myDay) }
+    // `where.typed` names the goal or habit open on Goals, as "goal:<id>" or "habit:<id>".
+    LorTheme { key(page) { LorPanel(ui, on, page = page, navigate = { page = it }, day = day, chosen = f.where.typed.ifEmpty { null }) } }
 }
 
 /** A sensor row's grant and words as the app's screen would read them from Android. */
@@ -158,6 +163,8 @@ private fun LabSettings(scene: LabScene) {
     var route by remember(f) { mutableStateOf(SettingsRoute.of(f.where.target)) }
     val read = remember(f) { readSettings(f) }
     var locked by remember(f) { mutableStateOf(read.file?.locked) }
+    // My Day's page moves and hides sections in place (lor-iwab); the lab's other pages show the fixture as it is.
+    var myDay by remember(f) { mutableStateOf(read.file?.myDay) }
     val wide = scene.widthDp >= HomeLook.WIDE_DP
 
     val rows = p.sensors.mapNotNull { row -> Sensor.entries.firstOrNull { it.key == row.key }?.let { it to row } }.toMap()
@@ -188,14 +195,17 @@ private fun LabSettings(scene: LabScene) {
     val connection = ConnectionUi(draft, s.problem, s.result)
     val change = ConnectionActions(change = { draft = it })
     val home = HomeSettingsUi(
-        file = read.file,
+        file = read.file?.let { r -> myDay?.let { r.copy(myDay = it) } ?: r },
         broken = read.broken,
         wide = wide,
         packs = s.iconPacks.map { IconPackUi(packOf(it), it) },
         dots = p.permissions["notifications"] ?: true,
         contacts = ContactsUi(on = p.permissions["contacts"] ?: true),
     )
-    val homeOn = HomeSettingsActions(icon = { Placeholder(it.label) })
+    val homeOn = HomeSettingsActions(
+        edit = { _, e -> if (e is SettingsEdit.Day) myDay = myDay?.let { d -> runCatching { e.change(d) }.getOrDefault(d) } },
+        icon = { Placeholder(it.label) },
+    )
     LorTheme {
         SettingsShell(route, back = if (route == SettingsRoute.INDEX) null else { { route = SettingsRoute.INDEX } }) {
             when (route) {
@@ -206,6 +216,7 @@ private fun LabSettings(scene: LabScene) {
                         backup = SettingsStatus.backup(s.backupUrl, s.backupToken),
                         sensors = SettingsStatus.sensors(sensors.states),
                         homeLayout = SettingsStatus.homeLayout(read.file?.look, wide),
+                        myDay = SettingsStatus.myDay(myDay),
                         drawer = SettingsStatus.drawer(read.file?.tabs?.size ?: 0, read.file?.autoTabs == true),
                         icons = SettingsStatus.icons(s.iconPack, read.file?.look?.themedIcons == true),
                         locked = locked,
@@ -230,6 +241,7 @@ private fun LabSettings(scene: LabScene) {
                 SettingsRoute.HOME_LAYOUT -> HomeSettings(home, homeOn, HomePage.LAYOUT)
                 SettingsRoute.DRAWER -> HomeSettings(home, homeOn, HomePage.DRAWER)
                 SettingsRoute.ICONS -> HomeSettings(home, homeOn, HomePage.ICONS)
+                SettingsRoute.MY_DAY -> HomeSettings(home, homeOn, HomePage.MY_DAY)
                 SettingsRoute.CAPTURE -> CapturePage(canAddTile = true, CaptureActions())
                 SettingsRoute.ABOUT -> AboutPage("(lab)")
             }
@@ -284,10 +296,14 @@ internal fun readSettings(f: Fixture): SettingsRead {
     val tabs = own ?: sorted!!
     val iconPack = f.settings.iconPack?.let(::packOf)
     return SettingsRead(
-        SettingsFileUi(hidden, tabs, tabs.size < MAX_TABS, readLook(layout["look"] as? JsonObject).let { if (iconPack != null) it.copy(iconPack = iconPack) else it }, drawer?.bool("keyboard") ?: false, locked = layout.bool("locked") ?: false, autoTabs = sorted != null && sorted.size > DEFAULT_TABS.size),
+        SettingsFileUi(hidden, tabs, tabs.size < MAX_TABS, readLook(layout["look"] as? JsonObject).let { if (iconPack != null) it.copy(iconPack = iconPack) else it }, drawer?.bool("keyboard") ?: false, locked = layout.bool("locked") ?: false, autoTabs = sorted != null && sorted.size > DEFAULT_TABS.size, myDay = labMyDay(layout)),
         null,
     )
 }
+
+/** `my_day` (lor-iwab), parsed as the phone parses it; the default when there is none. */
+internal fun labMyDay(layout: JsonObject?): com.spadaval.lor.home.MyDay =
+    (layout?.get("my_day") as? JsonObject)?.let { com.spadaval.lor.home.MyDay.parse(com.spadaval.lor.json.JSONObject(it.toString())) } ?: com.spadaval.lor.home.MyDay()
 
 /** `look`, leniently: what is there and reads, else the default. */
 private fun readLook(look: JsonObject?): HomeLook {

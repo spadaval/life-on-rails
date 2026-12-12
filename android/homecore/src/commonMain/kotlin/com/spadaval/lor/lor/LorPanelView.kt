@@ -27,6 +27,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.spadaval.lor.home.DaySection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -93,9 +95,22 @@ private const val PEOPLE_NARROW = 3
 
 /** My Day. */
 @Composable
-fun LorPanel(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid(), page: DayPage = DayPage.TODAY, navigate: ((DayPage) -> Unit)? = null) {
-    // One scroll for both forms, so a fold keeps its place.
+fun LorPanel(
+    ui: PanelUi,
+    on: PanelActions,
+    grid: InGrid = InGrid(),
+    page: DayPage = DayPage.TODAY,
+    navigate: ((DayPage) -> Unit)? = null,
+    day: DayArrangement = DayArrangement(),
+    arrange: (() -> Unit)? = null,
+    /** What Goals opens on first, "goal:<id>" or "habit:<id>": the lab's fixtures. */
+    chosen: String? = null,
+) {
+    // One scroll for both forms, so a fold keeps its place; the goal or habit open on Goals likewise.
     val scroll = rememberScrollState()
+    val detailScroll = rememberScrollState()
+    var chosenKey by rememberSaveable { mutableStateOf(chosen) }
+    val choice = Chosen(chosenKey) { chosenKey = it }
     // The Agent page's veil, so the text reads on any wallpaper.
     BoxWithConstraints(Modifier.fillMaxSize().background(Veil).then(grid.insets)) {
         val lor = ui.lor
@@ -110,55 +125,107 @@ fun LorPanel(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid(), page: DayPa
             return@BoxWithConstraints
         }
         val wide = maxWidth >= 600.dp
-        ScrollColumn(scroll, Modifier.fillMaxWidth(), bottom = 120.dp, grid) {
+        val head: @Composable () -> Unit = {
             if (gate is PageGate.Stale) StaleBanner(Gates.banner(gate.since, lor.now), lor.retrying, on.retry)
             Notice(ui.notice)
+        }
+        if (page == DayPage.GOALS) {
+            val focus = home.focus
+            if (wide && focus != null) {
+                // The inner screen: the list, and beside it what is chosen in it, each scrolling on its own (lor-iwab).
+                Row(Modifier.fillMaxSize()) {
+                    ScrollColumn(scroll, Modifier.weight(1f), bottom = 120.dp, grid) {
+                        head()
+                        GoalsList(lor, on, home, focus, day, choice, beside = true, navigate)
+                    }
+                    ScrollColumn(detailScroll, Modifier.weight(1f), bottom = 120.dp, grid) {
+                        Box(Modifier.labAnchor("goal-detail")) { Column { ChosenDetail(lor, on, focus, choice, day) } }
+                    }
+                }
+                return@BoxWithConstraints
+            }
+            ScrollColumn(scroll, Modifier.fillMaxWidth(), bottom = 120.dp, grid) {
+                head()
+                if (focus == null) Link("Goals and habits") { on.openLor("/goals", Tap.CARD) }
+                else GoalsList(lor, on, home, focus, day, choice, beside = false, navigate)
+            }
+            return@BoxWithConstraints
+        }
+        ScrollColumn(scroll, Modifier.fillMaxWidth(), bottom = 120.dp, grid) {
+            head()
             if (page == DayPage.TIME) {
                 SectionCard("Timer") { Timer(lor, on) }
                 RecentCard(lor, on, home, full = true)
                 if (home.focus == null) Link("Review time") { on.openLor("/?view=time", Tap.CARD) }
                 return@ScrollColumn
             }
-            if (page == DayPage.TODAY) {
-                TodayCard(lor, on, home, wide)
-                // The next free stretch's one thing, or the running project kept close (lor-4s3y).
-                NextCard(lor, on, home)
-                ContextCard(lor, on, home, wide)
-            }
-            else if (home.day.running != null) SectionCard("Now") { Timer(lor, on) }
-            val full = page == DayPage.GOALS
-            home.focus?.let { focus ->
-                if (wide) {
+            TodayCard(lor, on, home, wide)
+            // The sections in the owner's order, those hidden left out (lor-iwab). On the inner
+            // screen Next runs the width; the sections between pair off into two columns in turn,
+            // and one alone runs the width too.
+            val shown = day.myDay.shown.filter { present(it, lor, home) }
+            val section: @Composable (DaySection) -> Unit = { s -> Section(s, lor, on, home, wide, navigate, day) }
+            if (!wide) shown.forEach { key(it.id) { section(it) } }
+            else {
+                var run = mutableListOf<DaySection>()
+                val rows = mutableListOf<List<DaySection>>()
+                for (s in shown) {
+                    if (s == DaySection.NEXT) {
+                        if (run.isNotEmpty()) rows += run
+                        rows += listOf(s)
+                        run = mutableListOf()
+                    } else run += s
+                }
+                if (run.isNotEmpty()) rows += run
+                for (r in rows) {
+                    // Next, and a section alone between two Nexts or at an end, run the width.
+                    r.singleOrNull()?.let { section(it); continue }
                     Row(Modifier.fillMaxWidth()) {
-                        Column(Modifier.weight(1f)) { GoalCard(lor, on, focus, full, navigate) }
-                        Column(Modifier.weight(1f)) { HabitCard(lor, on, focus, full) }
+                        Column(Modifier.weight(1f)) { r.filterIndexed { i, _ -> i % 2 == 0 }.forEach { key(it.id) { section(it) } } }
+                        Column(Modifier.weight(1f)) { r.filterIndexed { i, _ -> i % 2 == 1 }.forEach { key(it.id) { section(it) } } }
                     }
-                } else {
-                    GoalCard(lor, on, focus, full, navigate)
-                    HabitCard(lor, on, focus, full)
                 }
-            } ?: Link("Goals and habits") { on.openLor("/goals", Tap.CARD) }
-            if (full) {
-                lor.tasks.value?.let { TasksCard(lor, on, it) }
-                return@ScrollColumn
             }
-            if (wide) {
-                Row(Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        RecentCard(lor, on, home, full = false, navigate = navigate)
-                        Flags(lor, on, home)
-                        lor.people.value?.let { PeopleCard(lor, on, it, max = PEOPLE_NARROW) }
-                    }
-                    Column(Modifier.weight(1f)) { lor.tasks.value?.let { DueSoonCard(lor, on, it) } }
-                }
-            } else {
-                RecentCard(lor, on, home, full = false, navigate = navigate)
-                Flags(lor, on, home)
-                lor.tasks.value?.let { DueSoonCard(lor, on, it) }
-                lor.people.value?.let { PeopleCard(lor, on, it, max = PEOPLE_NARROW) }
-            }
+            if (arrange != null) Link("Arrange My Day") { arrange() }
         }
     }
+}
+
+/** Whether [s] has anything to draw now: Needs you with no flag, People with nobody due, and Tasks before their read draw nothing, so they take no column. */
+private fun present(s: DaySection, lor: LorUi, home: LorHome): Boolean = when (s) {
+    DaySection.NEEDS_YOU -> home.needsYou.isNotEmpty()
+    DaySection.TASKS -> lor.tasks.value != null
+    DaySection.PEOPLE -> lor.people.value?.let { it.overdue.isNotEmpty() || it.birthdays.isNotEmpty() } == true
+    DaySection.RECENT -> home.focus != null
+    DaySection.HABITS -> home.focus != null
+    DaySection.GOALS, DaySection.NEXT -> true
+}
+
+/** One of My Day's sections on Today. */
+@Composable
+private fun Section(s: DaySection, lor: LorUi, on: PanelActions, home: LorHome, wide: Boolean, navigate: ((DayPage) -> Unit)?, day: DayArrangement) {
+    when (s) {
+        DaySection.NEXT -> {
+            // The next free stretch's one thing, or the running project kept close (lor-4s3y).
+            NextCard(lor, on, home)
+            ContextCard(lor, on, home, wide)
+        }
+        DaySection.GOALS -> home.focus?.let { GoalCard(lor, on, it, full = false, navigate, day) } ?: Link("Goals and habits") { on.openLor("/goals", Tap.CARD) }
+        DaySection.HABITS -> home.focus?.let { HabitCard(lor, on, it, full = false, day) }
+        DaySection.RECENT -> RecentCard(lor, on, home, full = false, navigate = navigate)
+        DaySection.NEEDS_YOU -> Flags(lor, on, home)
+        DaySection.TASKS -> lor.tasks.value?.let { DueSoonCard(lor, on, it) }
+        DaySection.PEOPLE -> lor.people.value?.let { PeopleCard(lor, on, it, max = PEOPLE_NARROW) }
+    }
+}
+
+/** The app's Goals page: the timer while one runs, every goal and habit, then the open tasks. */
+@Composable
+private fun GoalsList(lor: LorUi, on: PanelActions, home: LorHome, focus: DayFocus, day: DayArrangement, chosen: Chosen, beside: Boolean, navigate: ((DayPage) -> Unit)?) {
+    if (home.day.running != null) SectionCard("Now") { Timer(lor, on) }
+    GoalCard(lor, on, focus, full = true, navigate, day, chosen, beside)
+    HabitCard(lor, on, focus, full = true, day, chosen, beside)
+    lor.tasks.value?.let { TasksCard(lor, on, it) }
 }
 
 /** LoR's flags: the flagged tasks, oldest flag first, as the web's Today lists them. Nothing when nothing is flagged. */
