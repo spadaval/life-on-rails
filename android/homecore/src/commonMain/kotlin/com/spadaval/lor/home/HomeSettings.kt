@@ -468,7 +468,7 @@ private fun MyDayRows(day: MyDay, edit: (String?, (MyDay) -> MyDay) -> Unit) {
                     }
                     QuietButton(onClick = { edit("${s.title} moved up.") { it.move(s, -1) } }, enabled = i > 0, modifier = Modifier.labAnchor("day-up:${s.id}").semantics { contentDescription = "Move ${s.title} up" }) { Text("Up") }
                     QuietButton(onClick = { edit("${s.title} moved down.") { it.move(s, 1) } }, enabled = i < all.lastIndex, modifier = Modifier.labAnchor("day-down:${s.id}").semantics { contentDescription = "Move ${s.title} down" }) { Text("Down") }
-                    if (s.hideable) QuietButton(onClick = { edit(if (hidden) "${s.title} is back on My Day." else "${s.title} is hidden from My Day.") { it.hide(s, !hidden) } }, modifier = Modifier.labAnchor("day-hide:${s.id}")) {
+                    if (s.hideable) QuietButton(onClick = { edit(if (hidden) "${s.title} is back on My Day." else "${s.title} is hidden from My Day.") { it.hide(s, !hidden) } }, modifier = Modifier.labAnchor("day-hide:${s.id}").semantics { contentDescription = "${if (hidden) "Show" else "Hide"} ${s.title}" }) {
                         Text(if (hidden) "Show" else "Hide")
                     } else Spacer(Modifier.width(64.dp))
                 }
@@ -482,7 +482,10 @@ private fun MyDayRows(day: MyDay, edit: (String?, (MyDay) -> MyDay) -> Unit) {
         val n = day.goals.size + day.habits.size
         Note(
             if (n == 0) "None. Open a goal or habit on the app's Goals and tap Pin to My Day: it shows on My Day ahead of the first three."
-            else "${day.goals.size} ${if (day.goals.size == 1) "goal" else "goals"} and ${day.habits.size} ${if (day.habits.size == 1) "habit" else "habits"}, shown on My Day ahead of the first three. Unpin one from the app's Goals.",
+            else listOfNotNull(
+                day.goals.size.takeIf { it > 0 }?.let { "$it ${if (it == 1) "goal" else "goals"}" },
+                day.habits.size.takeIf { it > 0 }?.let { "$it ${if (it == 1) "habit" else "habits"}" },
+            ).joinToString(" and ") + ", shown on My Day ahead of the first three. Unpin one from the app's Goals.",
         )
         if (n > 0) QuietButton(onClick = { edit("Pins cleared from My Day.") { it.copy(goals = emptyList(), habits = emptyList()) } }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Unpin all") }
     }
