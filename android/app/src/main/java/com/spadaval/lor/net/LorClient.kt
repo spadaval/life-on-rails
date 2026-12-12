@@ -55,9 +55,16 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
     fun task(id: String, action: TaskAction, device: String): DeviceTask =
         DeviceTask.parse(request("POST", "/device/task", JSONObject().put("id", id).put("action", action.wire).put("device", device)))
 
-    fun capture(kind: String, text: String, device: String) {
-        request("POST", "/device/capture", JSONObject().put("kind", kind).put("text", text).put("device", device))
+    /** A task, note or question for the agent; a task can carry its due date ("2026-12-18") and what it counts toward. */
+    fun capture(kind: String, text: String, device: String, due: String? = null, parentId: String? = null) {
+        val body = JSONObject().put("kind", kind).put("text", text).put("device", device)
+        if (due != null) body.put("due", due)
+        if (parentId != null) body.put("parent_id", parentId)
+        request("POST", "/device/capture", body)
     }
+
+    /** `GET /device/search`: what LoR finds for the launcher's search, with what each can do (lor-uh4l). */
+    fun search(query: String): JSONObject = request("GET", "/device/search?q=${URLEncoder.encode(query, "UTF-8")}", readTimeoutMs = 8_000)
 
     fun ingest(device: String, observations: List<String>): JSONObject {
         val array = JSONArray()

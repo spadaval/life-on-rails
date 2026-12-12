@@ -84,6 +84,20 @@ object Fixtures {
         where = Where(open = Opened.SEARCH, typed = Parts.MIXED_QUERY),
     )
 
+    /** LoR's block in search with "start pi" typed: two things can be started, so they are choices, then Add and Ask Agent (lor-uh4l). */
+    val searchLor = demo.copy(
+        name = "search-lor", about = "Search with \"start pi\" typed: LoR's two choices to start, then Add and Ask Agent",
+        lor = Parts.demoLor.copy(search = Read(Load.OK, Parts.obj(Parts.LOR_FIND_REPLY))),
+        where = Where(open = Opened.SEARCH, typed = "start pi"),
+    )
+
+    /** The same search with LoR not answering: the phone's own results, and one line saying LoR can't be reached. */
+    val searchLorOffline = searchLor.copy(
+        name = "search-lor-offline", about = "Search with LoR not answering: the phone's results and one line about LoR",
+        lor = Parts.demoLor.copy(search = Read(Load.FAILED, error = "LoR didn't answer. Check your connection and try again.")),
+        where = Where(open = Opened.SEARCH, typed = "ph"),
+    )
+
     val appMenu = demo.copy(
         name = "app-menu", about = "WhatsApp's long-press menu on home",
         where = Where(open = Opened.APP_MENU, target = Parts.demoApps.first { it.label == "WhatsApp" }.ref),
@@ -412,7 +426,7 @@ object Fixtures {
     )
 
     /** The State dropdown, in order; the first is what a link without a state opens. */
-    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, myDayProject, myDayNothingFree, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals, myDayArranged, homePins, homePinsOffline, appGoalsChosen, appGoalsEmpty, settingsMyDay)
+    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, searchLor, searchLorOffline, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, myDayProject, myDayNothingFree, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals, myDayArranged, homePins, homePinsOffline, appGoalsChosen, appGoalsEmpty, settingsMyDay)
 
     fun named(name: String): Fixture? = all.firstOrNull { it.name == name }
 

@@ -151,6 +151,13 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
     wallpaperInk = ink,
     opens = MutableStateFlow(fixture.appOpens(apps, TimeZone.of(fixture.clock.zone))),
 ) {
+    private val lorSearch = fixture.lor.search
+
+    /** The fixture's search reply answers whatever is typed (lor-uh4l); without one, LoR doesn't answer, saying its error. */
+    override suspend fun findLor(query: String): com.spadaval.lor.lor.LorFind =
+        lorSearch.reply?.takeIf { lorSearch.load == Load.OK }?.let(com.spadaval.lor.lor.LorFind::read)
+            ?: throw IllegalStateException(lorSearch.error ?: "no answer")
+
     /** The layout home draws: the fixture's, then as edits leave it. */
     var layout by mutableStateOf(start)
         private set

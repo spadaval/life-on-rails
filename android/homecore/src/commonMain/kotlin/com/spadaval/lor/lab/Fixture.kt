@@ -99,6 +99,8 @@ data class Lor(
     val tasks: Read = Read(Load.FAILED, error = "No server set", down = ServiceState.Unconfigured),
     /** `GET /device/people`: the LoR panel's People. */
     val people: Read = Read(Load.FAILED, error = "No server set", down = ServiceState.Unconfigured),
+    /** `GET /device/search`: what LoR answers the drawer's search, whatever was typed (lor-uh4l). */
+    val search: Read = Read(Load.FAILED, error = "No server set", down = ServiceState.Unconfigured),
 )
 
 // ---- T3 ----

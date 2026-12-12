@@ -225,3 +225,61 @@ private fun Bubble() {
         drawLine(Txt, Offset(0.22f * w, 0.9f * w), Offset(0.46f * w, 0.7f * w), line.width, StrokeCap.Round)
     }
 }
+
+/*
+ * LoR's rows in search (lor-uh4l). A row's text opens nothing by itself: Start, Log and Open are
+ * its buttons, each a tap of its own, and Add and Ask Agent are rows that say what they will do.
+ */
+
+/** Something LoR found: its title and kind, then its buttons. Open is always there; a tap on the row opens it too. */
+@Composable
+internal fun LorHitRow(hit: com.spadaval.lor.lor.LorFind.Hit, query: String, home: HomeContext, live: () -> Boolean) {
+    val act = { a: com.spadaval.lor.lor.LorAct -> if (live()) home.actions.lorAct(a, query) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clickable(interactionSource = null, indication = com.spadaval.lor.ui.PressScale.Row, role = Role.Button, onClickLabel = "Open") { act(com.spadaval.lor.lor.LorAct.Open(hit)) }
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(hit.title, style = Type.body.copy(color = Txt, fontSize = 15.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(hit.sub, style = Type.body.copy(color = Mute, fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if ("start" in hit.actions) Pill("Start") { act(com.spadaval.lor.lor.LorAct.Start(hit)) }
+        if ("log" in hit.actions) Pill("Log", primary = true) { act(com.spadaval.lor.lor.LorAct.Log(hit)) }
+        Pill("Open") { act(com.spadaval.lor.lor.LorAct.Open(hit)) }
+    }
+}
+
+/** Add (the words as a task) or Ask Agent (Quick Capture on Ask Agent, the words typed in; its Send sends). */
+@Composable
+internal fun LorMakeRow(e: Entry.LorMake, query: String, home: HomeContext, live: () -> Boolean) {
+    val act = when (e.kind) {
+        LorMakeKind.ADD -> e.capture?.let { com.spadaval.lor.lor.LorAct.Add(it) }
+        LorMakeKind.ASK -> e.ask?.let { com.spadaval.lor.lor.LorAct.Ask(it) }
+    } ?: return
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clickable(role = Role.Button) { if (live()) home.actions.lorAct(act, query) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { if (e.kind == LorMakeKind.ADD) PlusGlyph() else Bubble() }
+        Text(e.text, style = Type.body.copy(color = Txt, fontSize = 15.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp))
+    }
+}
+
+/** A plus, for Add. */
+@Composable
+private fun PlusGlyph() {
+    Canvas(Modifier.size(20.dp)) {
+        val w = size.width
+        val stroke = 1.6.dp.toPx()
+        drawLine(Txt, Offset(0.5f * w, 0.12f * w), Offset(0.5f * w, 0.88f * w), stroke, StrokeCap.Round)
+        drawLine(Txt, Offset(0.12f * w, 0.5f * w), Offset(0.88f * w, 0.5f * w), stroke, StrokeCap.Round)
+    }
+}
