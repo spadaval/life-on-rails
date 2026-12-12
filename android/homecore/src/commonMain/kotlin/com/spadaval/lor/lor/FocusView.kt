@@ -16,6 +16,8 @@ import com.spadaval.lor.lab.labAnchor
 import com.spadaval.lor.ui.*
 import kotlin.math.roundToInt
 import kotlin.time.Instant
+import com.spadaval.lor.home.MyDay
+import com.spadaval.lor.home.pinnedFirst
 
 enum class DayPage { TODAY, TIME, GOALS }
 
@@ -44,8 +46,12 @@ internal fun StartHere(lor: LorUi, on: PanelActions, id: String?, note: String? 
 }
 
 @Composable
-private fun FocusRow(title: String, detail: String, open: () -> Unit, progress: Float? = null, anchor: String? = null, action: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun FocusRow(title: String, detail: String, open: () -> Unit, progress: Float? = null, anchor: String? = null, selected: Boolean = false, action: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().then(if (selected) Modifier.padding(horizontal = 6.dp).selection() else Modifier)
+            .padding(start = if (selected) 12.dp else 18.dp, end = if (selected) 6.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f).then(if (anchor != null) Modifier.labAnchor(anchor) else Modifier).clickable(onClick = open).padding(vertical = 9.dp, horizontal = 2.dp)) {
             Text(title, style = Type.button, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(detail, style = Type.bodySmall)
@@ -63,32 +69,117 @@ private fun FocusRow(title: String, detail: String, open: () -> Unit, progress: 
 
 internal fun hoursLabel(h: Double): String = if (h <= 0.0) "0h" else minutesLabel((h * 60).roundToInt().coerceAtLeast(1))
 
+/**
+ * How My Day is arranged ([MyDay], from `layout.json`) and how to change it: [edit] writes a change
+ * with what the Undo bar says, or is null where nothing can write the file (the lab's app pages).
+ */
+class DayArrangement(val myDay: MyDay = MyDay(), val edit: ((say: String, change: (MyDay) -> MyDay) -> Unit)? = null)
+
+/**
+ * The goal or habit open on Goals, as "goal:<id>" or "habit:<id>", and how to choose another (null
+ * closes it). The app keeps it through a fold: on the cover it opens in place, on the inner screen
+ * beside the list (lor-iwab).
+ */
+class Chosen(val key: String? = null, val choose: (String?) -> Unit = {}) {
+    fun toggle(k: String) = choose(if (key == k) null else k)
+}
+
+/** A goal's line: its last 7 days, against its target when it has one. */
+internal fun goalDetail(g: DayFocus.Goal): String {
+    val target = g.target?.takeIf { it > 0 }
+    val spent = if (g.hours > 0) minutesLabel((g.hours * 60).roundToInt()) else "No time logged"
+    return spent + (target?.let { " / " + minutesLabel((it * 60).roundToInt()) } ?: "")
+}
+
+/** A goal's row: [goalDetail], its bar when it has a target and time, and Start, Switch or Running. */
 @Composable
-internal fun GoalCard(lor: LorUi, on: PanelActions, focus: DayFocus, full: Boolean, navigate: ((DayPage) -> Unit)?) {
-    // On Goals a goal opens in place, to its four weeks; elsewhere a tap goes to Goals.
-    var open by remember { mutableStateOf(emptySet<String>()) }
+internal fun GoalRow(lor: LorUi, on: PanelActions, g: DayFocus.Goal, pinned: Boolean = false, selected: Boolean = false, extra: String = "", open: () -> Unit = { on.openLor("/goals?id=${g.id}", Tap.CARD) }) {
+    val target = g.target?.takeIf { it > 0 }
+    FocusRow(g.title, (if (pinned) "Pinned · " else "") + goalDetail(g) + extra, open, target?.takeIf { g.hours > 0 }?.let { (g.hours / it).toFloat() }, anchor = "goal:${g.id}", selected = selected) {
+        StartHere(lor, on, g.id)
+    }
+}
+
+/** A habit's line: its progress, or today's and the week's logs and its cadence, then what a sensor saw. */
+internal fun habitDetail(h: DayFocus.Habit): String {
+    val x = h.history
+    val detail = (x?.progress?.label?.let { listOf(it) } ?: listOfNotNull(if (h.today > 0) "${h.today} today" else null,
+        if (h.logged > 0) "${h.logged} logged in 7 days" else null, h.cadence)).joinToString(" · ").ifBlank { "No logs in 7 days" }
+    return listOfNotNull(detail, h.evidence).joinToString("\n")
+}
+
+/** A habit's row: [habitDetail] and Did it or Log again; with [strip], its 28 days under it. */
+@Composable
+internal fun HabitRow(lor: LorUi, on: PanelActions, h: DayFocus.Habit, pinned: Boolean = false, selected: Boolean = false, strip: Boolean = false, open: () -> Unit = { on.openLor("/goals?id=${h.id}", Tap.CARD) }) {
+    FocusRow(h.title, (if (pinned) "Pinned · " else "") + habitDetail(h), open, anchor = "habit:${h.id}", selected = selected) {
+        Pill(if (h.today > 0) "Log again" else "Did it", enabled = h.id !in lor.busy) { on.habit(h.id) }
+    }
+    if (strip) h.history?.let { DayStrip(it.days) }
+    lor.failures[h.id]?.let { Text(it, Modifier.padding(horizontal = 18.dp), style = Type.bodySmall, color = Bad) }
+}
+
+/**
+ * Goals. On My Day ([full] false) the goals pinned to it first, then the first of the rest to three
+ * (lor-iwab); a tap goes to Goals. On Goals every goal, each opening to its four weeks: in place, or
+ * beside the list when [beside] (the inner screen), as [chosen] says.
+ */
+@Composable
+internal fun GoalCard(lor: LorUi, on: PanelActions, focus: DayFocus, full: Boolean, navigate: ((DayPage) -> Unit)?, day: DayArrangement = DayArrangement(), chosen: Chosen = Chosen(), beside: Boolean = false) {
+    val pins = day.myDay.goals
     SectionCard("Goals", "Last 7 days") {
         if (focus.goals.isEmpty()) Unseen("No active goals.")
-        for (g in focus.goals.take(if (full) Int.MAX_VALUE else 3)) {
-            val target = g.target?.takeIf { it > 0 }
-            val spent = if (g.hours > 0) minutesLabel((g.hours * 60).roundToInt()) else "No time logged"
-            val weeks = g.history?.weeks?.takeIf { full }?.joinToString(" · ", prefix = "\n4 weeks: ") { hoursLabel(it.hours) } ?: ""
-            val detail = spent + (target?.let { " / " + minutesLabel((it * 60).roundToInt()) } ?: "") + weeks
-            val expanded = g.id in open
+        val rows = if (full) focus.goals else pinnedFirst(focus.goals, pins, 3) { it.id }
+        for (g in rows) {
+            val key = "goal:${g.id}"
+            val open = chosen.key == key
+            val weeks = g.history?.weeks?.takeIf { full && !beside }?.joinToString(" · ", prefix = "\n4 weeks: ") { hoursLabel(it.hours) } ?: ""
             key(g.id) {
-                FocusRow(g.title, detail, {
-                    if (full && g.history != null) open = if (expanded) open - g.id else open + g.id
-                    else on.openLor("/goals?id=${g.id}", Tap.CARD)
-                }, target?.takeIf { g.hours > 0 }?.let { (g.hours / it).toFloat() }, anchor = "goal:${g.id}") {
-                    StartHere(lor, on, g.id)
-                }
-                if (expanded) g.history?.let { GoalHistoryRows(on, g, it, target) }
+                GoalRow(lor, on, g, pinned = g.id in pins, selected = beside && open, extra = weeks, open = {
+                    if (full && g.history != null) chosen.toggle(key) else on.openLor("/goals?id=${g.id}", Tap.CARD)
+                })
+                if (open && full && !beside) GoalDetail(on, g, day)
             }
         }
+        if (full) StalePins("goal", pins, focus.goals.map { it.id }, day) { m, id -> m.pinGoal(id, false) }
         Link(if (full) "Manage goals" else "All goals") {
             if (!full && navigate != null) navigate(DayPage.GOALS) else on.openLor("/goals", Tap.CARD)
         }
     }
+}
+
+/** A goal opened on Goals: its four weeks, where the hours came from, sessions and next, and Pin or Unpin from My Day. */
+@Composable
+internal fun GoalDetail(on: PanelActions, g: DayFocus.Goal, day: DayArrangement) {
+    g.history?.let { GoalHistoryRows(on, g, it, g.target?.takeIf { t -> t > 0 }) }
+    PinChip(g.id in day.myDay.goals, g.title, day) { m, pin -> m.pinGoal(g.id, pin) }
+}
+
+/** A habit opened on Goals: its 28 days, its weeks, today's and yesterday's logs, and Pin or Unpin. */
+@Composable
+internal fun HabitDetail(lor: LorUi, on: PanelActions, h: DayFocus.Habit, day: DayArrangement) {
+    h.history?.let { HabitFixes(lor, on, h, it) }
+    PinChip(h.id in day.myDay.habits, h.title, day) { m, pin -> m.pinHabit(h.id, pin) }
+}
+
+/** Pin to My Day, or Unpin, as one chip; nothing where the file can't be written. */
+@Composable
+private fun PinChip(pinned: Boolean, title: String, day: DayArrangement, change: (MyDay, Boolean) -> MyDay) {
+    val edit = day.edit ?: return
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)) {
+        Box(Modifier.labAnchor(if (pinned) "unpin" else "pin")) { Pill(if (pinned) "Unpin from My Day" else "Pin to My Day", chip = true) {
+            edit(if (pinned) "$title is off My Day." else "$title is pinned to My Day.") { change(it, !pinned) }
+        } }
+    }
+}
+
+/** Pins naming nothing LoR lists any more ([ids] are those it does): how many, and Unpin them. Nothing with none. */
+@Composable
+private fun StalePins(kind: String, pins: List<String>, ids: List<String>, day: DayArrangement, unpin: (MyDay, String) -> MyDay) {
+    val gone = pins.filter { it !in ids }
+    if (gone.isEmpty()) return
+    val n = if (gone.size == 1) "1 pinned $kind is" else "${gone.size} pinned ${kind}s are"
+    Fact("$n no longer active.", color = Mute)
+    day.edit?.let { edit -> Link("Unpin ${if (gone.size == 1) "it" else "them"}") { edit("Unpinned from My Day.") { m -> gone.fold(m, unpin) } } }
 }
 
 @Composable
@@ -144,7 +235,7 @@ private fun GoalHistoryRows(on: PanelActions, g: DayFocus.Goal, h: DayFocus.Goal
 
 /** 28 days in one line: filled when logged, a cyan tick under a day a sensor saw (shown only, never counted). */
 @Composable
-private fun DayStrip(days: List<DayFocus.Habit.Day>) {
+internal fun DayStrip(days: List<DayFocus.Habit.Day>) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 2.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         for (d in days) {
             Column(Modifier.weight(1f)) {
@@ -156,30 +247,55 @@ private fun DayStrip(days: List<DayFocus.Habit.Day>) {
     }
 }
 
+/**
+ * Habits. On My Day the pinned ones first, then the first of the rest to three, which "All N
+ * habits" opens to the full list. On Goals every habit with its 28 days, each opening as a goal does.
+ */
 @Composable
-internal fun HabitCard(lor: LorUi, on: PanelActions, focus: DayFocus, full: Boolean) {
+internal fun HabitCard(lor: LorUi, on: PanelActions, focus: DayFocus, full: Boolean, day: DayArrangement = DayArrangement(), chosen: Chosen = Chosen(), beside: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
-    var open by remember { mutableStateOf(emptySet<String>()) }
+    val pins = day.myDay.habits
     SectionCard("Habits", "Today") {
         if (focus.habits.isEmpty()) Unseen("No active habits.")
-        val rows = focus.habits
-        for (h in rows.take(if (full || expanded) Int.MAX_VALUE else 3)) {
-            val x = h.history
-            val detail = (x?.progress?.label?.let { listOf(it) } ?: listOfNotNull(if (h.today > 0) "${h.today} today" else null,
-                if (h.logged > 0) "${h.logged} logged in 7 days" else null, h.cadence)).joinToString(" · ").ifBlank { "No logs in 7 days" }
-            val shown = h.id in open
+        val rows = when {
+            full -> focus.habits
+            expanded -> pinnedFirst(focus.habits, pins, Int.MAX_VALUE) { it.id }
+            else -> pinnedFirst(focus.habits, pins, 3) { it.id }
+        }
+        for (h in rows) {
+            val key = "habit:${h.id}"
+            val open = chosen.key == key
             key(h.id) {
-                FocusRow(h.title, listOfNotNull(detail, h.evidence).joinToString("\n"), {
-                    if (full && x != null) open = if (shown) open - h.id else open + h.id else on.openLor("/goals?id=${h.id}", Tap.CARD)
-                }, anchor = "habit:${h.id}") {
-                    Pill(if (h.today > 0) "Log again" else "Did it", enabled = h.id !in lor.busy) { on.habit(h.id) }
-                }
-                if (x != null && full) DayStrip(x.days)
-                if (shown && x != null) HabitFixes(lor, on, h, x)
-                lor.failures[h.id]?.let { Text(it, Modifier.padding(horizontal = 18.dp), style = Type.bodySmall, color = Bad) }
+                HabitRow(lor, on, h, pinned = h.id in pins, selected = beside && open, strip = full, open = {
+                    if (full && h.history != null) chosen.toggle(key) else on.openLor("/goals?id=${h.id}", Tap.CARD)
+                })
+                if (open && full && !beside) HabitDetail(lor, on, h, day)
             }
         }
-        if (!full && rows.size > 3) Link(if (expanded) "Show fewer" else "All ${rows.size} habits") { expanded = !expanded }
+        if (full) StalePins("habit", pins, focus.habits.map { it.id }, day) { m, id -> m.pinHabit(id, false) }
+        val shownAtRest = pinnedFirst(focus.habits, pins, 3) { it.id }.size
+        if (!full && focus.habits.size > shownAtRest) Link(if (expanded) "Show fewer" else "All ${focus.habits.size} habits") { expanded = !expanded }
+    }
+}
+
+/**
+ * The inner screen's detail beside Goals' list (lor-iwab): the goal or habit [chosen] names, or a
+ * line saying to choose one. A chosen id LoR no longer lists says so.
+ */
+@Composable
+internal fun ChosenDetail(lor: LorUi, on: PanelActions, focus: DayFocus, chosen: Chosen, day: DayArrangement) {
+    val key = chosen.key
+    val g = focus.goals.firstOrNull { "goal:${it.id}" == key }
+    val h = focus.habits.firstOrNull { "habit:${it.id}" == key }
+    when {
+        g != null -> SectionCard(g.title, goalDetail(g)) { GoalDetail(on, g, day) }
+        h != null -> SectionCard(h.title, h.history?.progress?.label) {
+            h.history?.let { DayStrip(it.days) }
+            HabitDetail(lor, on, h, day)
+        }
+        else -> SectionCard("Details") {
+            Unseen(if (key == null) "Choose a goal or habit to see its four weeks." else "That one isn't among LoR's active goals and habits any more.")
+        }
     }
 }
 

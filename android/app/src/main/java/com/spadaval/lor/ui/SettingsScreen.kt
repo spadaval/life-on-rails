@@ -195,6 +195,7 @@ fun SettingsApp(start: SettingsRoute) {
                         backup = SettingsStatus.backup(kept.whatsappBackupUrl, kept.whatsappBackupToken.isNotEmpty()),
                         sensors = SettingsStatus.sensors(sensors.ui.states),
                         homeLayout = SettingsStatus.homeLayout(file?.look, launcher.wide),
+                        myDay = SettingsStatus.myDay(file?.myDay),
                         drawer = SettingsStatus.drawer(file?.tabs?.size ?: 0, file?.autoTabs == true),
                         icons = SettingsStatus.icons(file?.look?.iconPack?.let { pkg -> launcher.packs?.firstOrNull { it.pkg == pkg }?.label ?: pkg }, file?.look?.themedIcons == true),
                         locked = file?.locked,
@@ -225,6 +226,7 @@ fun SettingsApp(start: SettingsRoute) {
                 SettingsRoute.HOME_LAYOUT -> HomeSettings(launcher, launcherOn, HomePage.LAYOUT)
                 SettingsRoute.DRAWER -> HomeSettings(launcher, launcherOn, HomePage.DRAWER)
                 SettingsRoute.ICONS -> HomeSettings(launcher, launcherOn, HomePage.ICONS)
+                SettingsRoute.MY_DAY -> HomeSettings(launcher, launcherOn, HomePage.MY_DAY)
                 SettingsRoute.CAPTURE -> CapturePage(
                     canAddTile,
                     CaptureActions(

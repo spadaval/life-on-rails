@@ -16,6 +16,7 @@ Home's layout file. Version 2 makes each layout a sparse grid of panels, so home
     { "name": "Work", "icon": "brief", "apps": ["com.slack", "work:com.microsoft.office.outlook"] },
     { "name": "All", "icon": "all", "kind": "all" }] },
   "look": { "header": "clock" },
+  "my_day": { "order": ["goals", "next"], "hidden": ["people"], "goals": ["0190a1b2-0000-7000-8000-000000000027"] },
   "layouts": [
     { "name": "default",
       "expires": "2026-11-18T00:00:00Z",
@@ -107,7 +108,17 @@ A block is `{ "type": … }`.
   - `running`: T3's turns running now, as the agent page's Running section; at most 3.
   - `t3-queue`: LoR's work queue for the agent: open tasks given to it, those queued for the next run first, then those being worked in a T3 thread; at most 5.
   - `timer` (lor-q5rj): the timer's card: the running time and its label, with Start, Pause, Resume, Switch and Stop. Start and Switch open the picker over home. At most one a Home page; the widget picker adds it and its long press removes it.
+- `goal` and `habit` (lor-iwab): one of LoR's goals or habits, `{ "type": "goal", "id": "<intent id>" }`. `id` is required and no other field is allowed. A goal shows its last 7 days against its target with Start (Switch, or Running, as a goal's row on My Day); a habit its progress and 28 days with Did it. Its title opens it on the dashboard's Goals. A stack may hold several, each id once (`layouts[0].panels[1].blocks[3]: a stack holds the goal "…" once`); the same goal may be on two pages. The widget picker lists LoR's active goals and habits after the Timer, from LoR's last reply, and adds one before the stack's `apps` block; a long press on the block offers Remove. An id LoR's reply no longer lists (the goal finished or archived) draws a note with Remove; the file is not changed until Sumeet removes it. Before LoR is read, or with LoR down, the block says so with Retry.
 - New block types are added by the issues that use them.
+
+### My Day (`my_day`, lor-iwab)
+
+Optional, top level, beside `look`; written only when it differs from the default. Every field is optional.
+
+- `order`: My Day's sections under Today, by id: `next` (Next, or On this project while a timer runs), `goals`, `habits`, `recent`, `needs-you`, `tasks`, `people`. Each at most once; an unknown id is an error naming its place. A section it leaves out goes in its default place among those it names, after the last that comes before it by default, so a section a later build adds shows up. Today (the timer, counted time, Quick Capture and the calendar) always leads and is not a section here.
+- `hidden`: sections not drawn. `needs-you` can't be hidden: a flag is how LoR asks for Sumeet.
+- `goals`, `habits`: pinned intent ids, in the order pinned, at most 12 of each. My Day's Goals and Habits show the pinned ones first, then the first of the rest up to three; a pin always shows. An id LoR no longer lists is kept and draws nothing, and the app's Goals offers to unpin it.
+- The layout lock does not cover `my_day`: it guards Home's icons and widgets, not My Day.
 
 ### What the phone's edits mean
 

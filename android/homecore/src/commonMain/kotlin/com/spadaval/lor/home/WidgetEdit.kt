@@ -76,6 +76,27 @@ fun LayoutFile.removeTimer(at: Cell): LayoutFile {
     return withCurrent(layout.withPanel(stack.copy(blocks = stack.blocks - StackBlock.Timer)))
 }
 
+/**
+ * Adds a LoR goal or habit block (lor-iwab) to the stack at [at], where a picked widget goes:
+ * before its `apps` block, else last. Refuses one the stack already holds.
+ */
+fun LayoutFile.addPinned(at: Cell, block: StackBlock.Pinned): LayoutFile {
+    val layout = current
+    val stack = layout.panelAt(at) as? Panel.Stack ?: throw LayoutError(HOME_CHANGED)
+    if (block in stack.blocks) throw LayoutError("this page already has that ${block.type}")
+    val index = stack.blocks.indexOfFirst { it is StackBlock.Apps }.takeIf { it >= 0 } ?: stack.blocks.size
+    return withCurrent(layout.withPanel(stack.copy(blocks = stack.blocks.toMutableList().apply { add(index, block) })))
+}
+
+/** Takes a goal or habit block off the stack at [at]. A stack's only block stays, as [removeWidget]'s. */
+fun LayoutFile.removePinned(at: Cell, block: StackBlock.Pinned): LayoutFile {
+    val layout = current
+    val stack = layout.panelAt(at) as? Panel.Stack ?: throw LayoutError(HOME_CHANGED)
+    if (block !in stack.blocks) throw LayoutError("that ${block.type} isn't on this page")
+    if (stack.blocks.size == 1) throw LayoutError(LAST_BLOCK)
+    return withCurrent(layout.withPanel(stack.copy(blocks = stack.blocks - block)))
+}
+
 /** The active layout, the stack holding the widget [id], and its index there. */
 private fun LayoutFile.widget(id: Int): Triple<Layout, Panel.Stack, Int> {
     val layout = current

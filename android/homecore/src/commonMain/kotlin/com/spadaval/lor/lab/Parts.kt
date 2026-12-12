@@ -99,6 +99,44 @@ object Parts {
         return demoLayout.with("layouts", JsonArray(layouts))
     }
 
+    // ---- My Day's arrangement and pins (lor-iwab) ----
+
+    /** The demo's fourth goal and fifth habit: outside My Day's first three, so a pin shows them. */
+    const val PINNED_GOAL = "00000000-0000-7000-8000-000000000027"
+    const val PINNED_HABIT = "00000000-0000-7000-8000-000000000045"
+    /** A goal id LoR doesn't list: one finished or archived since it was pinned. */
+    const val GONE_GOAL = "00000000-0000-7000-8000-00000000dead"
+
+    /** The demo's layout with My Day arranged: Goals before Next, People hidden, the bookshelf and Stretch pinned. */
+    val arrangedLayout: JsonObject get() = demoLayout.with(
+        "my_day",
+        obj("""{ "order": ["goals", "next", "habits", "recent", "needs-you", "tasks", "people"], "hidden": ["people"], "goals": ["$PINNED_GOAL"], "habits": ["$PINNED_HABIT"] }"""),
+    )
+
+    /** The arranged layout with a pin LoR no longer lists, beside the two it does. */
+    val stalePinLayout: JsonObject get() = arrangedLayout.with(
+        "my_day",
+        obj("""{ "goals": ["$GONE_GOAL", "$PINNED_GOAL"], "habits": ["$PINNED_HABIT"] }"""),
+    )
+
+    /** The demo's layout with a goal, a habit and a goal LoR no longer lists on Home, after its `today` block. */
+    val pinsLayout: JsonObject get() {
+        val layouts = demoLayout.getValue("layouts").jsonArray.map { l ->
+            val layout = l.jsonObject
+            layout.with("panels", JsonArray(layout.getValue("panels").jsonArray.map { p ->
+                val panel = p.jsonObject
+                val blocks = (panel["blocks"] as? JsonArray) ?: return@map panel
+                val at = blocks.indexOfFirst { it.jsonObject["type"] == JsonPrimitive("today") }
+                if (at < 0) panel else panel.with("blocks", JsonArray(blocks.take(at + 1) + listOf(
+                    obj("""{ "type": "goal", "id": "$PINNED_GOAL" }"""),
+                    obj("""{ "type": "habit", "id": "$PINNED_HABIT" }"""),
+                    obj("""{ "type": "goal", "id": "$GONE_GOAL" }"""),
+                ) + blocks.drop(at + 1)))
+            }))
+        }
+        return demoLayout.with("layouts", JsonArray(layouts))
+    }
+
     /** The demo's layout with no drawer tabs of its own, so the drawer sorts itself. */
     val bareDrawerLayout: JsonObject get() = JsonObject(demoLayout - "drawer")
 
@@ -259,6 +297,12 @@ object Parts {
         val home = obj(DemoDay.home)
         val none = buildJsonObject { put("stretch", JsonNull); put("pick", JsonNull); put("alternative", JsonNull); put("rest", JsonNull); put("note", "No free stretch of 15 minutes is left today.") }
         return home.with("focus", home.getValue("focus").jsonObject.with("suggestion", none))
+    }
+
+    /** The demo's `/device/home` with no active goal or habit (lor-iwab's empty Goals). */
+    fun homeNoGoals(): JsonObject {
+        val home = obj(DemoDay.home)
+        return home.with("focus", home.getValue("focus").jsonObject.with("goals", JsonArray(emptyList())).with("habits", JsonArray(emptyList())))
     }
 
     /** The demo's `/device/home` with [n] flagged tasks in Needs you, long notes included. */

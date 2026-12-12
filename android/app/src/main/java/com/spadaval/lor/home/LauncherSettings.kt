@@ -114,6 +114,7 @@ private fun HomeSettingsScreen(
                     look = f.look,
                     keyboard = f.drawer.keyboard,
                     locked = f.locked,
+                    myDay = f.myDay,
                     autoTabs = f.drawer.sortsItself && tabs.size > Drawer.DEFAULT_TABS.size,
                 )
             },
@@ -148,6 +149,7 @@ internal fun SettingsEdit.toFileChange(apps: List<HomeApp>): (LayoutFile) -> Lay
     is SettingsEdit.Keyboard -> { f -> f.copy(drawer = f.drawer.copy(keyboard = on)) }
     is SettingsEdit.Lock -> { f -> f.setLocked(on) }
     is SettingsEdit.Look -> { f -> f.copy(look = change(f.look)) }
+    is SettingsEdit.Day -> { f -> f.copy(myDay = change(f.myDay)) }
 }
 
 private class DotsAccess(val on: Boolean, val open: () -> Unit)

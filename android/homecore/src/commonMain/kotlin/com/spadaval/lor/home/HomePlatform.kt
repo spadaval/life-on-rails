@@ -69,9 +69,13 @@ interface HomePlatform : HomeActions {
     @Composable
     fun SetupCard(modifier: Modifier)
 
-    /** One of LoR's blocks in a stack: `today`, `needs_you`, `running` or `t3_queue`. */
+    /**
+     * One of LoR's blocks in a stack: `today`, `needs_you`, `running`, `t3_queue`, `timer`, or a
+     * `goal` or `habit` (lor-iwab), whose note for a goal or habit LoR no longer lists offers
+     * [remove] (null while Home is locked).
+     */
     @Composable
-    fun LorBlock(block: StackBlock, grid: LauncherPages)
+    fun LorBlock(block: StackBlock, grid: LauncherPages, remove: (() -> Unit)? = null)
 
     // ---- Widgets ----
 
@@ -234,7 +238,7 @@ open class PlaceholderPlatform(
     override fun SetupCard(modifier: Modifier) {}
 
     @Composable
-    override fun LorBlock(block: StackBlock, grid: LauncherPages) = Box(Modifier.padding(12.dp)) { Note("LoR's ${block.type} block (lor-rgx4)") }
+    override fun LorBlock(block: StackBlock, grid: LauncherPages, remove: (() -> Unit)?) = Box(Modifier.padding(12.dp)) { Note("LoR's ${block.type} block (lor-rgx4)") }
 
     override fun widget(id: Int, provider: String): WidgetFacts? =
         WidgetFacts(provider.substringAfterLast('.').ifEmpty { provider }, 40, 40, 1_000, 10_000, reconfigurable = false)

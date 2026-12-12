@@ -53,7 +53,7 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `sensors-failed`: Sensors & Permissions after a failed sync with two permissions missing.
 - `home-settings-tabs`: Settings' Drawer categories page with four drawer tabs.
 - `home-overview`: The Home overview a long press on empty Home opens: the page zoomed out over Widgets, Wallpaper and Settings.
-- `widget-picker`: The widget picker over the overview: LoR's Timer first, then two made-up apps' widgets.
+- `widget-picker`: The widget picker over the overview: LoR's Timer, goals and habits first, then two made-up apps' widgets.
 - `drawer-categories`: The drawer of a file with no tabs of its own: Social, Work, Media and Travel sorted from the apps, open on Work.
 - `first-run`: A first-run home with the set-up card: not yet the home app, T3 unpaired, LoR not reached at the address.
 - `agent-waiting`: The Agent page with one approval, one question, a failed turn, a running turn and the agent's queue.
@@ -95,6 +95,12 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `timer-picker-search`: The timer's picker with "sp" typed: the intents that start with it first.
 - `timer-picker-failed`: The timer's picker with "sp" typed and LoR refusing every start: a tapped row leaves the picker open, what was typed kept, and says why.
 - `app-goals`: The LoR app's Goals page on the demo day: a goal opens to its four weeks, projects, sessions and next action; a habit to its 28 days, sensed days apart, and today's and yesterday's corrections.
+- `my-day-arranged`: My Day arranged: Goals before Next, People hidden, a fourth goal and a fifth habit pinned ahead of the first three.
+- `home-pins`: Home with a goal (Start), a habit (Did it) and a goal LoR no longer lists (Remove) under Today.
+- `home-pins-offline`: Home's goal and habit blocks with LoR never reached: each says so, with Retry.
+- `app-goals-chosen`: The LoR app's Goals with a goal chosen: beside the list on the inner screen, open in place on the cover, with Unpin from My Day.
+- `app-goals-empty`: The LoR app's Goals with no active goal or habit, and pins LoR no longer lists: what to do about them.
+- `settings-my-day`: Settings' My Day page: the sections in order with Up, Down and Hide, People hidden, and two pins.
 
 ## Surfaces in the module
 
@@ -109,7 +115,8 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 | LoR's blocks (`current`, `where.cell` at a stack holding `today`, `needs-you`, `running`, `t3-queue` or `timer`) | Those blocks one under another, as the stack draws them (home's other blocks are lor-xdoi's). |
 | The set-up card (`current`, a state with no layout file and `settings.setupDone` false) | The home role (`phone.permissions.home`), T3's pairing, LoR's `/device/home` read (OK reached, loading checking, else failed). `first-run`, `empty`. |
 | The Quick Capture sheet (`current`, `where.open` QUICK_SEND; or the capture button on Agent or My Day) | The kind `where.target` names (`task`, `note`, else Ask Agent), `where.typed` as the field's start, and for Ask Agent T3's connection and projects; `where.target` "assist" opens it as the assistant does, with a stand-in screenshot. `quick-capture`, `quick-capture-task`, `quick-capture-unpaired`. |
-| The LoR app's pages (`current`, `where.open` `DAY_PAGE`, `where.target` `today`, `time` or `goals`) | `/device/home`'s focus, `/device/tasks`; drawn as the app's DayApp draws a page under its tabs. On Goals a goal's row opens its four weeks (`focus.goals[].history`) and a habit's its 28 days and corrections (`focus.habits[].history`); a sensed day is a cyan tick and never a log. `app-goals`. |
+| The LoR app's pages (`current`, `where.open` `DAY_PAGE`, `where.target` `today`, `time` or `goals`) | `/device/home`'s focus, `/device/tasks`; drawn as the app's DayApp draws a page under its tabs. On Goals a goal's row opens its four weeks (`focus.goals[].history`) and a habit's its 28 days and corrections (`focus.habits[].history`); a sensed day is a cyan tick and never a log. `app-goals`. A chosen goal or habit (`where.typed` `goal:<id>` or `habit:<id>`) opens in place on the cover and beside the list on the inner screen, which keep the choice through a fold, with Pin to My Day or Unpin: `app-goals-chosen`; no goals, and pins LoR no longer lists: `app-goals-empty`. |
+| My Day's arrangement and Home's goals and habits (`current`, lor-iwab) | `layout.json`'s `my_day` (sections' order, hidden ones, pinned goals and habits) and `goal` and `habit` blocks, over `/device/home`'s focus. `my-day-arranged`; `settings-my-day` (Up, Down and Hide change the page in the lab); `home-pins` and `home-pins-offline` (a long press on a block offers Remove); the widget picker lists LoR's goals and habits after the Timer (`widget-picker`). Large text: any of them with `"phone":{"fontScale":1.3}`. |
 | The gesture test surface (`gestures`) | One look for every state: a pager, a list, a tile with a long-press menu, two panes on the inner screen. Not a launcher; `scripts/lab/run.mjs` is proven on it. |
 
 A screen in each of its states, by link (`android/web-dev.sh`, then `http://127.0.0.1:3860/` and the hash;

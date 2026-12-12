@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.spadaval.lor.ui.DismissColors
+import com.spadaval.lor.lab.labAnchor
 import com.spadaval.lor.ui.selection
 import com.spadaval.lor.ui.QuietButton
 import com.spadaval.lor.ui.Round
@@ -70,6 +71,8 @@ data class SettingsFileUi(
     val keyboard: Boolean = false,
     /** `locked`: the layout lock (decision lor-73li), switched here since lor-znz1. */
     val locked: Boolean = false,
+    /** `my_day`: My Day's sections and pins (lor-iwab). */
+    val myDay: MyDay = MyDay(),
     /** [tabs] are the default categories, drawn from the installed apps and not yet in the file (lor-znz1). */
     val autoTabs: Boolean = false,
 )
@@ -107,6 +110,8 @@ sealed interface SettingsEdit {
     data class Lock(val on: Boolean) : SettingsEdit
     /** A change of the look the file holds when written, so two quick taps both land (6 review, R3). */
     class Look(val change: (HomeLook) -> HomeLook) : SettingsEdit
+    /** A change of My Day's arrangement (lor-iwab), applied to the file as written. */
+    class Day(val change: (MyDay) -> MyDay) : SettingsEdit
 }
 
 /**
@@ -123,7 +128,7 @@ class HomeSettingsActions(
 )
 
 /** The launcher's pages of Settings (lor-q5rj): Home's layout, the drawer's categories, and the icons. */
-enum class HomePage { LAYOUT, DRAWER, ICONS }
+enum class HomePage { LAYOUT, DRAWER, ICONS, MY_DAY }
 
 /**
  * One of the launcher's pages. A broken `layout.json` shows its banner and the restore in place of
@@ -191,6 +196,7 @@ fun HomeSettings(ui: HomeSettingsUi, on: HomeSettingsActions, page: HomePage) {
                 }
             }
             HomePage.ICONS -> if (file != null) Group("Icons") { IconRows(file.look, ui.packs, look) }
+            HomePage.MY_DAY -> if (file != null) MyDayRows(file.myDay) { done, change -> edit(done, SettingsEdit.Day(change)) }
         }
     }
 }
@@ -437,4 +443,47 @@ private fun NameDialog(title: String, initial: String, done: (String?) -> Unit) 
         title = { Text(title) },
         text = { OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Name") }) },
     )
+}
+
+/**
+ * My Day's page (lor-iwab): its sections in order under Today, which always leads, each with Up,
+ * Down and Hide or Show (Needs you never hides), and the pins, which are set on the app's Goals.
+ * Each tap is one write with Undo.
+ */
+@Composable
+private fun MyDayRows(day: MyDay, edit: (String?, (MyDay) -> MyDay) -> Unit) {
+    Group("Sections") {
+        Note("Today, with the timer and the calendar, always comes first. Then:")
+        val all = day.sections
+        all.forEachIndexed { i, s ->
+            key(s.id) {
+                val hidden = s in day.hidden
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 18.dp, end = 4.dp).labAnchor("day-section:${s.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, style = MaterialTheme.typography.bodyLarge, color = if (hidden) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                        Text(if (hidden) "Hidden" else if (!s.hideable) "Shown when something is flagged" else "Shown", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    QuietButton(onClick = { edit("${s.title} moved up.") { it.move(s, -1) } }, enabled = i > 0, modifier = Modifier.labAnchor("day-up:${s.id}").semantics { contentDescription = "Move ${s.title} up" }) { Text("Up") }
+                    QuietButton(onClick = { edit("${s.title} moved down.") { it.move(s, 1) } }, enabled = i < all.lastIndex, modifier = Modifier.labAnchor("day-down:${s.id}").semantics { contentDescription = "Move ${s.title} down" }) { Text("Down") }
+                    if (s.hideable) QuietButton(onClick = { edit(if (hidden) "${s.title} is back on My Day." else "${s.title} is hidden from My Day.") { it.hide(s, !hidden) } }, modifier = Modifier.labAnchor("day-hide:${s.id}")) {
+                        Text(if (hidden) "Show" else "Hide")
+                    } else Spacer(Modifier.width(64.dp))
+                }
+            }
+        }
+        if (day.order.isNotEmpty() || day.hidden.isNotEmpty()) {
+            QuietButton(onClick = { edit("My Day is back in its default order.") { it.copy(order = emptyList(), hidden = emptySet()) } }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Default order") }
+        }
+    }
+    Group("Pinned") {
+        val n = day.goals.size + day.habits.size
+        Note(
+            if (n == 0) "None. Open a goal or habit on the app's Goals and tap Pin to My Day: it shows on My Day ahead of the first three."
+            else "${day.goals.size} ${if (day.goals.size == 1) "goal" else "goals"} and ${day.habits.size} ${if (day.habits.size == 1) "habit" else "habits"}, shown on My Day ahead of the first three. Unpin one from the app's Goals.",
+        )
+        if (n > 0) QuietButton(onClick = { edit("Pins cleared from My Day.") { it.copy(goals = emptyList(), habits = emptyList()) } }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Unpin all") }
+    }
 }

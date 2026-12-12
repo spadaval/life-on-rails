@@ -228,6 +228,43 @@ object Fixtures {
         where = Where(open = Opened.DAY_PAGE, target = "goals"),
     )
 
+    // ---- My Day arranged, goals and habits pinned, Goals' list beside its detail (lor-iwab) ----
+
+    val myDayArranged = demo.copy(
+        name = "my-day-arranged", about = "My Day arranged: Goals before Next, People hidden, a fourth goal and a fifth habit pinned ahead of the first three",
+        layout = Parts.arrangedLayout,
+        where = Where(cell = listOf(3, 0)),
+    )
+
+    val homePins = demo.copy(
+        name = "home-pins", about = "Home with a goal (Start), a habit (Did it) and a goal LoR no longer lists (Remove) under Today",
+        layout = Parts.pinsLayout,
+    )
+
+    val homePinsOffline = demo.copy(
+        name = "home-pins-offline", about = "Home's goal and habit blocks with LoR never reached: each says so, with Retry",
+        layout = Parts.pinsLayout, lor = Parts.failedLor,
+    )
+
+    val appGoalsChosen = demo.copy(
+        name = "app-goals-chosen", about = "The LoR app's Goals with a goal chosen: beside the list on the inner screen, open in place on the cover, with Unpin from My Day",
+        layout = Parts.arrangedLayout,
+        where = Where(open = Opened.DAY_PAGE, target = "goals", typed = "goal:${Parts.PINNED_GOAL}"),
+    )
+
+    val appGoalsEmpty = demo.copy(
+        name = "app-goals-empty", about = "The LoR app's Goals with no active goal or habit, and pins LoR no longer lists: what to do about them",
+        layout = Parts.stalePinLayout,
+        lor = Parts.demoLor.copy(home = Parts.ok(Parts.homeNoGoals())),
+        where = Where(open = Opened.DAY_PAGE, target = "goals"),
+    )
+
+    val settingsMyDay = demo.copy(
+        name = "settings-my-day", about = "Settings' My Day page: the sections in order with Up, Down and Hide, People hidden, and two pins",
+        layout = Parts.arrangedLayout,
+        where = Where(open = Opened.SETTINGS, target = "my-day"),
+    )
+
     // ---- The overview, the widget picker and the default drawer tabs (lor-znz1) ----
 
     val homeOverview = demo.copy(
@@ -236,7 +273,7 @@ object Fixtures {
     )
 
     val widgetPicker = demo.copy(
-        name = "widget-picker", about = "The widget picker over the overview: LoR's Timer first, then two made-up apps' widgets",
+        name = "widget-picker", about = "The widget picker over the overview: LoR's Timer, goals and habits first, then two made-up apps' widgets",
         where = Where(open = Opened.HOME_MENU, target = "widgets"),
     )
 
@@ -375,7 +412,7 @@ object Fixtures {
     )
 
     /** The State dropdown, in order; the first is what a link without a state opens. */
-    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, myDayProject, myDayNothingFree, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals)
+    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, myDayProject, myDayNothingFree, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals, myDayArranged, homePins, homePinsOffline, appGoalsChosen, appGoalsEmpty, settingsMyDay)
 
     fun named(name: String): Fixture? = all.firstOrNull { it.name == name }
 

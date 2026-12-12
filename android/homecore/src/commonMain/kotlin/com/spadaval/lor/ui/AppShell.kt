@@ -70,6 +70,7 @@ enum class SettingsRoute(val id: String, val title: String) {
     BACKUP("backup", "WhatsApp backup"),
     SENSORS("sensors", "Sensors & Permissions"),
     HOME_LAYOUT("home-layout", "Home layout"),
+    MY_DAY("my-day", "My Day"),
     DRAWER("drawer", "Drawer categories"),
     ICONS("icons", "Icon pack"),
     CAPTURE("capture", "Quick Capture & tiles"),
@@ -143,6 +144,7 @@ data class SettingsIndexUi(
     val backup: String = "",
     val sensors: String = "",
     val homeLayout: String = "",
+    val myDay: String = "",
     val drawer: String = "",
     val icons: String = "",
     val locked: Boolean? = null,
@@ -174,6 +176,7 @@ fun SettingsIndex(ui: SettingsIndexUi, on: SettingsIndexActions) {
         }
         SectionCard("Launcher") {
             Page(SettingsRoute.HOME_LAYOUT, ui.homeLayout)
+            Page(SettingsRoute.MY_DAY, ui.myDay)
             Page(SettingsRoute.DRAWER, ui.drawer)
             Page(SettingsRoute.ICONS, ui.icons)
             ui.locked?.let { locked ->
@@ -326,6 +329,18 @@ object SettingsStatus {
         look ?: return "layout.json can't be read"
         val columns = if (wide) look.grid.wide.home else look.grid.narrow.home
         return "$columns columns$DOT${if (look.labels) "labels" else "no labels"}$DOT${look.iconSize} dp icons"
+    }
+
+    /** My Day's arrangement (lor-iwab): "Default order", or what differs: moved, hidden, pinned. Null while the file is unread. */
+    fun myDay(day: com.spadaval.lor.home.MyDay?): String {
+        day ?: return "layout.json can't be read"
+        val moved = day.sections != com.spadaval.lor.home.MyDay().sections
+        val pins = day.goals.size + day.habits.size
+        return listOfNotNull(
+            if (moved) "Your order" else "Default order",
+            day.hidden.size.takeIf { it > 0 }?.let { "$it hidden" },
+            pins.takeIf { it > 0 }?.let { "$it pinned" },
+        ).joinToString(DOT)
     }
 
     fun drawer(tabs: Int, sortsItself: Boolean): String = when {

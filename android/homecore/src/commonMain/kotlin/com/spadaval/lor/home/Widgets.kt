@@ -216,6 +216,42 @@ internal fun TimerWidget(at: Cell, ui: HomeUi, home: HomeContext) {
     }
 }
 
+/**
+ * A LoR goal or habit on Home (lor-iwab), drawn by the platform as LoR's other blocks are. A long
+ * press off its buttons opens a menu with Remove, as the Timer widget's does; not while Home is
+ * locked. One whose goal or habit LoR no longer lists offers Remove in place.
+ */
+@Composable
+internal fun PinnedWidget(block: StackBlock.Pinned, at: Cell, ui: HomeUi, home: HomeContext) {
+    val menu = rememberFloatingMenu(ui)
+    val spot = remember { IconSpot() }
+    val haptics = LocalHapticFeedback.current
+    val locked = home.locked
+    val what = if (block is StackBlock.Goal) "The goal" else "The habit"
+    val remove = if (locked) null else ({ home.actions.edit("$what is off home.") { it.removePinned(at, block) } })
+    Box(
+        Modifier.iconSpot(spot).labAnchor("widget:${block.type}:${block.id}").then(
+            if (locked) Modifier else Modifier.pointerInput(block) {
+                detectTapGestures(onLongPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menu.open = true
+                })
+            },
+        ),
+    ) {
+        home.actions.LorBlock(block, ui.grid, remove)
+        if (menu.open && remove != null) {
+            val box = { spot.bounds()?.toBounds() }
+            Popover(ui.popovers, box, { menu.open = false }, PopoverRing.BOX) {
+                PopoverItem("Remove") {
+                    menu.open = false
+                    remove()
+                }
+            }
+        }
+    }
+}
+
 /** Whether a widget's menu offers vertical Resize: only while Home is unlocked and its provider allows vertical resizing. */
 internal fun widgetCanResize(locked: Boolean, facts: WidgetFacts): Boolean = !locked && facts.resizableVertically
 
@@ -317,6 +353,46 @@ internal fun WidgetPicker(at: Cell, home: HomeContext, close: () -> Unit) {
                             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                                 Text("Timer", style = Type.body, maxLines = 1)
                                 Text(if (hasTimer) "On this page. Tap to take it off." else "Start, pause, switch and stop LoR's timer", style = Type.bodySmall)
+                            }
+                        }
+                    }
+                    // A goal or habit of LoR's, with its timing or logging action (lor-iwab), from LoR's last reply.
+                    val focus = home.actions.lor.value.home?.focus
+                    val pinned = (home.file?.current?.panelAt(at) as? Panel.Stack)?.blocks.orEmpty().filterIsInstance<StackBlock.Pinned>().toSet()
+                    if (focus == null) item(key = "lor:none") {
+                        Text("LoR's goals and habits show here once LoR has been read.", style = Type.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                    } else {
+                        val rows = focus.goals.map { StackBlock.Goal(it.id) to it.title } + focus.habits.map { StackBlock.Habit(it.id) to it.title }
+                        items(rows, key = { (b, _) -> "lor:${b.type}:${b.id}" }) { (b, title) ->
+                            val here = b in pinned
+                            val kind = if (b is StackBlock.Goal) "Goal" else "Habit"
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = TouchTarget)
+                                    .clip(Round.small)
+                                    .clickable(role = Role.Button) {
+                                        close()
+                                        home.ui.overview = false
+                                        if (here) home.actions.edit("$title is off home.") { it.removePinned(at, b) }
+                                        else home.actions.edit("$title is on home.") { it.addPinned(at, b) }
+                                    }
+                                    .labAnchor("widget-pick:${b.type}:${b.id}")
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(PREVIEW_W.dp, PREVIEW_H.dp).background(Well, Round.small), contentAlignment = Alignment.Center) {
+                                    Text(kind.uppercase(), style = Type.label.copy(color = Or))
+                                }
+                                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                    Text(title, style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        when {
+                                            here -> "On this page. Tap to take it off."
+                                            b is StackBlock.Goal -> "Its week against its target, with Start"
+                                            else -> "Its progress and 28 days, with Did it"
+                                        },
+                                        style = Type.bodySmall,
+                                    )
+                                }
                             }
                         }
                     }

@@ -23,6 +23,7 @@ import kotlin.time.Instant
  *   "active": "default",
  *   "hidden": [...], "drawer": {...}, "look": {...},       // optional, as in version 1
  *   "locked": true,                                        // optional; the layout lock (decision lor-73li)
+ *   "my_day": { "order": [...], "hidden": [...], "goals": [...], "habits": [...] },  // optional; MyDay.kt
  *   "layouts": [
  *     { "name": "default",
  *       "expires": "2026-11-18T00:00:00Z",                 // optional; read, not acted on yet
@@ -33,6 +34,7 @@ import kotlin.time.Instant
  *             { "type": "clock" },
  *             { "type": "today" },                         // also "needs-you", "running", "t3-queue", "timer"
  *             { "type": "widget", "id": 42, "provider": "com.example/.Clock", "height": 160 },
+ *             { "type": "goal", "id": "<intent id>" },     // also "habit": one LoR goal or habit, pinned (lor-iwab)
  *             { "type": "apps", "items": ["com.whatsapp", { "folder": "Dev", "apps": ["com.github.android"] }] }] },
  *         { "at": [2, 0], "type": "lor" },
  *         { "at": [1, 1], "type": "drawer" }] }
@@ -54,6 +56,8 @@ data class LayoutFile(
      * changes [active] or [layouts]. Written only when true.
      */
     val locked: Boolean = false,
+    /** How My Day is arranged (lor-iwab): its sections' order, the hidden ones, and pinned goals and habits. Written only when set. */
+    val myDay: MyDay = MyDay(),
 ) {
     val current: Layout get() = layouts.first { it.name == active }
 
@@ -65,6 +69,7 @@ data class LayoutFile(
             .apply { if (drawer != Drawer()) put("drawer", drawer.toJson()) }
             .apply { look.toJson().takeIf { it.length() > 0 }?.let { put("look", it) } }
             .apply { if (locked) put("locked", true) }
+            .apply { myDay.toJson().takeIf { it.length() > 0 }?.let { put("my_day", it) } }
             .put("layouts", JSONArray(layouts.map { it.toJson() }))
             .toString(2),
     )
@@ -139,7 +144,7 @@ data class LayoutFile(
                 true
             }
             if (trailing) throw LayoutError("not JSON: more after the closing }")
-            root.onlyKeys("", "version", "active", "hidden", "drawer", "look", "locked", "layouts")
+            root.onlyKeys("", "version", "active", "hidden", "drawer", "look", "locked", "my_day", "layouts")
             val version = root.opt("version")
             val parseLayout: (String, Any) -> Layout = when (version) {
                 VERSION -> { at, v -> parseLayout(at, v, left) }
@@ -159,7 +164,8 @@ data class LayoutFile(
             }
             val drawer = if (root.has("drawer")) parseDrawer(root.opt("drawer")!!) else Drawer()
             val look = if (root.has("look")) HomeLook.parse(root.opt("look")!!) else HomeLook()
-            return LayoutFile(active, layouts, hidden, drawer, look, locked = root.bool("", "locked"))
+            val myDay = if (root.has("my_day")) MyDay.parse(root.opt("my_day")) else MyDay()
+            return LayoutFile(active, layouts, hidden, drawer, look, locked = root.bool("", "locked"), myDay = myDay)
         }
 
         private fun parseDrawer(v: Any): Drawer {
@@ -318,7 +324,9 @@ data class LayoutFile(
                     if (written.isEmpty()) throw LayoutError("$at.blocks: a stack needs at least one block")
                     val blocks = written.withIndex().filter { it.value != null }
                     blocks.forEachIndexed { k, (i, b) ->
-                        if (!Panel.Stack(cell, blocks.take(k).map { it.value!! }).takes(b!!.type)) throw LayoutError("$at.blocks[$i]: a stack holds one \"${b.type}\" block")
+                        val before = Panel.Stack(cell, blocks.take(k).map { it.value!! })
+                        if (b is StackBlock.Pinned && b in before.blocks) throw LayoutError("$at.blocks[$i]: a stack holds the ${b.type} \"${b.id}\" once")
+                        if (!before.takes(b!!.type)) throw LayoutError("$at.blocks[$i]: a stack holds one \"${b.type}\" block")
                     }
                     Panel.Stack(cell, blocks.map { it.value!! }).let { it.copy(wide = wide ?: it.wide) }
                 }
@@ -342,6 +350,11 @@ data class LayoutFile(
                 "apps" -> { v.onlyKeys(at, "type", "items"); StackBlock.Apps(parseItems(at, v, "items")) }
                 "dock" -> { v.onlyKeys(at, "type"); null }
                 in StackBlock.LOR -> { v.onlyKeys(at, "type"); StackBlock.bare(type)!! }
+                StackBlock.Goal.TYPE, StackBlock.Habit.TYPE -> {
+                    v.onlyKeys(at, "type", "id")
+                    val id = v.string(at, "id")
+                    if (type == StackBlock.Goal.TYPE) StackBlock.Goal(id) else StackBlock.Habit(id)
+                }
                 "widget" -> {
                     v.onlyKeys(at, "type", "id", "provider", "height")
                     val id = v.opt("id") as? Int
@@ -566,9 +579,10 @@ sealed interface Panel {
 
         /**
          * Whether this stack can take another block of [type]: a stack holds each type once, except
-         * `widget`, which may repeat (decision lor-9wlx). The parser and the grid edits both ask this.
+         * `widget` (decision lor-9wlx), `goal` and `habit` (lor-iwab), which may repeat; a goal or a
+         * habit once each. The parser and the grid edits both ask this.
          */
-        fun takes(type: String): Boolean = type == StackBlock.Widget.TYPE || blocks.none { it.type == type }
+        fun takes(type: String): Boolean = type in StackBlock.REPEATS || blocks.none { it.type == type }
     }
 
     /** The agent page. */
@@ -692,10 +706,30 @@ sealed interface StackBlock {
         override val type = "timer"
     }
 
+    /** A LoR goal or habit on Home (lor-iwab), by its intent [id]: one with no such goal or habit in LoR's reply draws a note with Remove. */
+    sealed interface Pinned : StackBlock {
+        val id: String
+        override fun toJson(): JSONObject = super.toJson().put("id", id)
+    }
+
+    /** A goal's week against its target, with Start (or Switch) to time it. */
+    data class Goal(override val id: String) : Pinned {
+        override val type = TYPE
+        companion object { const val TYPE = "goal" }
+    }
+
+    /** A habit's progress and its last 28 days, with Did it to log it. */
+    data class Habit(override val id: String) : Pinned {
+        override val type = TYPE
+        companion object { const val TYPE = "habit" }
+    }
+
     companion object {
         /** LoR's blocks (lor-lz97, and `timer` since lor-q5rj), none with a field of its own. */
         val LOR = listOf("today", "needs-you", "running", "t3-queue", "timer")
-        val TYPES = listOf("clock", "apps", Widget.TYPE) + LOR
+        val TYPES = listOf("clock", "apps", Widget.TYPE) + LOR + listOf(Goal.TYPE, Habit.TYPE)
+        /** Types a stack may hold more than once. */
+        val REPEATS = setOf(Widget.TYPE, Goal.TYPE, Habit.TYPE)
 
         /** A new block of [type], for a type that takes no field (an `apps` block empty); null for any other, as `widget`. */
         fun bare(type: String): StackBlock? = when (type) {
