@@ -162,6 +162,29 @@ dbDescribe("habit history", () => {
     await expect(removeHabitLog(sql, read.id, { commitmentId: c.id })).rejects.toThrow(/no log/);
   });
 
+  it("concurrent removals each take back a different log, and only a row actually removed is reported", async () => {
+    const read = await createIntent(sql, { type: "habit", title: "Read" }, ui);
+    const logged = () => sql<{ id: string }[]>`SELECT id FROM commitment WHERE intent_id = ${read.id} AND kind = 'habit_completion'`;
+    for (let round = 0; round < 5; round++) {
+      await sql`DELETE FROM commitment WHERE intent_id = ${read.id}`;
+      await withClock(NOW, async () => {
+        await commitHabit(sql, read.id, { ...ui, date: "2026-10-13" });
+        await commitHabit(sql, read.id, { ...ui, date: "2026-10-13" });
+      });
+      // Two removals of yesterday at once: both succeed, on two different logs, and none is left.
+      const both = await Promise.all([removeHabitLog(sql, read.id, { date: "2026-10-13" }), removeHabitLog(sql, read.id, { date: "2026-10-13" })]);
+      expect(new Set(both.map((r) => r.id)).size).toBe(2);
+      expect(await logged()).toHaveLength(0);
+
+      // Two removals of the same log at once: one succeeds, the other is told it is gone.
+      const c = await withClock(NOW, () => commitHabit(sql, read.id, ui));
+      const results = await Promise.allSettled([removeHabitLog(sql, read.id, { commitmentId: c.id }), removeHabitLog(sql, read.id, { commitmentId: c.id })]);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: expect.objectContaining({ message: expect.stringMatching(/no log/) }) });
+      expect(await logged()).toHaveLength(0);
+    }
+  });
+
   it("files a log on the owner's local day at the edges of midnight", async () => {
     const walk = await createIntent(sql, { type: "habit", title: "Walk" }, ui);
     // 23:30 PDT on the 12th is 06:30 UTC on the 13th; 00:15 PDT on the 13th is 07:15 UTC on the 13th.

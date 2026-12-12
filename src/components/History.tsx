@@ -151,8 +151,19 @@ const SOURCES: { value: string; label: string }[] = [
 ];
 const KIND_WORDS: Record<string, string> = { movement: "steps and workouts", calls: "calls", messages: "sent messages" };
 
-export function HabitHistoryView({ h, today, act }: { h: HabitHistory; today: string; act: Act }) {
+export function HabitHistoryView({ h, today, act: run }: { h: HabitHistory; today: string; act: Act }) {
   const [picked, setPicked] = useState(today);
+  // One write at a time: a second click while one runs does nothing, so a double click logs or removes once.
+  const [busy, setBusy] = useState(false);
+  const act: Act = async (fn, done) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      return await run(fn, done);
+    } finally {
+      setBusy(false);
+    }
+  };
   const day = h.days.find((d) => d.date === picked) ?? h.days[h.days.length - 1]!;
   const yesterday = h.days[h.days.length - 2];
   const weeks = h.weeks.map((w) => ({ ...w, cells: h.days.filter((d) => d.date >= w.from && d.date <= w.to) }));
@@ -206,10 +217,10 @@ export function HabitHistoryView({ h, today, act }: { h: HabitHistory; today: st
           </p>
           {day.sensed ? <p className="text-small text-mute">Sensed: {day.sensed} <span className="text-dim">(not counted)</span></p> : null}
           <div className="mt-2 flex flex-wrap gap-2">
-            <button className="btn btn-primary btn-sm" onClick={() => log(day.date)}>{day.logged ? "Log again" : day.date === today ? "Did it" : "Log this day"}</button>
-            {day.logged ? <button className="btn btn-secondary btn-sm" onClick={() => unlog(day.date)}>Remove a log</button> : null}
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => log(day.date)}>{day.logged ? "Log again" : day.date === today ? "Did it" : "Log this day"}</button>
+            {day.logged ? <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => unlog(day.date)}>Remove a log</button> : null}
             {day.date === today && yesterday && !yesterday.logged ? (
-              <button className="btn btn-quiet btn-sm" onClick={() => log(yesterday.date)}>Log yesterday</button>
+              <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => log(yesterday.date)}>Log yesterday</button>
             ) : null}
           </div>
         </div>
@@ -219,6 +230,7 @@ export function HabitHistoryView({ h, today, act }: { h: HabitHistory; today: st
         <label className="mt-2 flex items-center gap-2 text-small text-mute">
           <select
             className="input max-w-[16rem]"
+            disabled={busy}
             aria-label="Evidence shown beside this habit"
             value={h.evidence_source ?? ""}
             onChange={(e) =>
@@ -248,7 +260,7 @@ export function HabitHistoryView({ h, today, act }: { h: HabitHistory; today: st
                 {l.via === "agent" ? <span className="tag-agent mr-1.5">agent</span> : null}
                 {l.memo}
               </span>
-              <button className="btn btn-quiet btn-sm" onClick={() => act(() => habitRemoveFn({ data: { id: h.id, commitmentId: l.id } }), `Removed the log of ${weekday(l.date)}.`)}>
+              <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act(() => habitRemoveFn({ data: { id: h.id, commitmentId: l.id } }), `Removed the log of ${weekday(l.date)}.`)}>
                 Remove
               </button>
             </li>

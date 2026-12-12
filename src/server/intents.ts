@@ -436,20 +436,27 @@ export async function commitHabit(db: Sql, id: string, opts: { date?: Ymd; memo?
 export async function removeHabitLog(db: Sql, id: string, which: { commitmentId: string } | { date: Ymd }): Promise<{ id: string; date: Ymd }> {
   const intent = await getIntent(db, id);
   if (intent.type !== "habit") throw new BadInput(`${intent.title} is a ${intent.type}, not a habit`);
-  let rows: { id: string; t: Date }[];
-  if ("commitmentId" in which) {
-    rows = await db<{ id: string; t: Date }[]>`
-      SELECT id, t FROM commitment WHERE id = ${which.commitmentId} AND intent_id = ${id} AND kind = 'habit_completion'`;
-  } else {
-    const { start, end } = localDayBounds(env.LOR_TZ, which.date);
-    rows = await db<{ id: string; t: Date }[]>`
-      SELECT id, t FROM commitment WHERE intent_id = ${id} AND kind = 'habit_completion' AND t >= ${start} AND t < ${end}
-      ORDER BY t DESC, id DESC LIMIT 1`;
-  }
-  const row = rows[0];
-  if (!row) throw new NotFound("commitmentId" in which ? `no log ${which.commitmentId} on ${intent.title}` : `${intent.title} has no log on ${which.date}`);
-  await db`DELETE FROM commitment WHERE id = ${row.id}`;
-  return { id: row.id, date: localYmd(env.LOR_TZ, row.t) };
+  const missing = () => new NotFound("commitmentId" in which ? `no log ${which.commitmentId} on ${intent.title}` : `${intent.title} has no log on ${which.date}`);
+  return db.begin(async (tx) => {
+    // One removal per habit at a time: a second one waits, then sees the first one's delete. Success is
+    // only ever reported for a row this call deleted.
+    await tx`SELECT 1 FROM intent WHERE id = ${id} FOR UPDATE`;
+    let rows: { id: string; t: Date }[];
+    if ("commitmentId" in which) {
+      rows = await tx<{ id: string; t: Date }[]>`
+        DELETE FROM commitment WHERE id = ${which.commitmentId} AND intent_id = ${id} AND kind = 'habit_completion' RETURNING id, t`;
+    } else {
+      const { start, end } = localDayBounds(env.LOR_TZ, which.date);
+      rows = await tx<{ id: string; t: Date }[]>`
+        DELETE FROM commitment WHERE id = (
+          SELECT id FROM commitment WHERE intent_id = ${id} AND kind = 'habit_completion' AND t >= ${start} AND t < ${end}
+          ORDER BY t DESC, id DESC LIMIT 1
+        ) RETURNING id, t`;
+    }
+    const row = rows[0];
+    if (!row) throw missing();
+    return { id: row.id, date: localYmd(env.LOR_TZ, row.t) };
+  });
 }
 
 export async function commitMetric(db: Sql, id: string, value: number, opts: { date?: Ymd; memo?: string | null } & Provenance): Promise<{ id: string }> {
