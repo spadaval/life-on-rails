@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-iwab
 title: Let the owner arrange My Day and pin goals and habits on Home and across the Fold
-status: building
+status: in_review
 mission: lor-c0o2
 labels: []
 priority: medium
