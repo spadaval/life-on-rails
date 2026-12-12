@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-uh4l
 title: Manage multiple tasks from Goals and find or act from dashboard and launcher search
-status: open
+status: building
 mission: lor-c0o2
 labels: []
 priority: medium
 blocked_by:
 - lor-iwab
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab5542b83-dd22-468d-a1cb-8d706ed3de60%3Adelegate-task%3Aa112aae0-22db-4e20-8657-9476914beb26
 ready: null
 trivial: null
 caused_by: null
