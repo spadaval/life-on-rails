@@ -59,6 +59,15 @@ async function stoppedBlock(startHour: number, endHour: number, intentId?: strin
 }
 
 dbDescribe("undo a stop", () => {
+  it("a stale stop cannot close a replacement timer or offer Undo", async () => {
+    const first = await stoppedBlock(8, 9);
+    const next = await startManualBlock(sql, {}, ui, at(10));
+    const before = await everything();
+    expect(await stopRunningBlock(sql, ui, at(11), first)).toEqual({ id: null, undo: null, changed: true });
+    expect(await everything()).toEqual(before);
+    expect((await stopRunningBlock(sql, ui, at(11), next.id)).id).toBe(next.id);
+  });
+
   it("a running timer runs again with its id, start and label, the stop's commitment is gone, and the fill it let in goes again", async () => {
     await event("review", 8, 11);
     const deep = await createIntent(sql, { type: "project", title: "Deep work" }, ui);
