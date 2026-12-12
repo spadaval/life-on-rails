@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4gam
 title: Show four weeks of goal progress and habit history with editable evidence and logs
-status: building
+status: in_review
 mission: lor-c0o2
 labels: []
 priority: medium
@@ -67,4 +67,3 @@ Goals now answers "what moved this goal over the last four weeks, and what next"
 - Live service: migration 0018 has to be applied when this deploys (`pnpm db:migrate`). Nothing was deployed or applied to the real database.
 - The web's "With the agent" and one-off columns squeeze to a letter per line when a side panel is open at 1500 px (visible in `goal/goals.png`). That layout existed before this change, and I did not change it.
 - A weekly habit's "week" is the rolling seven local days, the same window as the headline hours, not a calendar week.
-
