@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4s3y
 title: Offer one useful next action and open the running project on Today and My Day
-status: building
+status: in_review
 mission: lor-c0o2
 labels: []
 priority: medium
@@ -66,4 +66,3 @@ A free stretch now gets one plausible use on Today and My Day, and a running pro
 - On the web a thread is a `t3-thread://` link, as the notes use; it opens only where T3's handler is installed. On the phone it opens the T3 app.
 - Home's `today` block on the launcher is unchanged. The cards are on My Day and the app's Today.
 - No emulator check: the change is drawing in the shared module, checked in the lab and by the Mac tests. A real-Fold check stays with the mission's field checks.
-
