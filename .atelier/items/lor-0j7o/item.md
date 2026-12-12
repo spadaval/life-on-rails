@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-0j7o
 title: Give the owner an automatic weekly review and optional energy and mood history
-status: building
+status: in_review
 mission: lor-c0o2
 labels: []
 priority: medium
@@ -73,4 +73,3 @@ The owner can now open `/review` (rail and top strip: Review, and "Weekly review
 - There is no agent read (`lor review`) and no device API for entries. Scope asked for a dashboard review with a phone entry point and no new scheduled messages.
 - Live: migration 0019 must be applied when this deploys (`pnpm db:migrate`). Nothing was deployed or applied to the real database.
 - Weeks are calendar weeks, unlike Goals' rolling seven days, so this week's hours here differ from Goals' headline mid-week. That is on purpose: "consecutive local weeks".
-
