@@ -4,6 +4,7 @@ import type { Tx } from "../db/client.js";
 import { type Ymd, addDays, localDayBounds, localTimeOnDay, localYmd } from "../shared/localTime.js";
 import { type PhoneStats, phoneStats } from "./attribution/activity.js";
 import { FILLS_ACTUAL_SQL } from "./attribution/fill.js";
+import { type Evidence, UNTOUCHED_SQL, dayRevision } from "./attribution/reconstruct.js";
 import { type Span, attributionCoverage, subtractSpans } from "./attribution/intervals.js";
 import { NON_GOAL_CATEGORIES } from "../db/seed.js";
 import { env } from "./env.js";
@@ -39,6 +40,28 @@ export interface BlockView {
   commitment_id: string | null;
   /** A committed calendar block whose event has since moved or been cancelled. */
   mismatch: string | null;
+  /** For an inferred block: what reconstruction wrote and why. `owned` is false once the owner changed it. */
+  inference: BlockInference | null;
+}
+
+export interface BlockInference {
+  source: string;
+  reason: string;
+  evidence: Evidence[];
+  /** The bounds reconstruction wrote, to the second. */
+  t_start: string;
+  t_end: string;
+  owned: boolean;
+}
+
+/** What the nightly reconstruction needs to write a day: see src/server/attribution/reconstruct.ts. */
+export interface ReconstructionView {
+  /** Pass to `lor reconstruct <date> --base`: a write refuses if the day changed since. */
+  revision: string;
+  /** When evidence about this day last changed after it ended, if that is not yet reconstructed. */
+  queued_at: string | null;
+  /** Time the owner said to leave unknown. */
+  exclusions: { id: string; t_start: string; t_end: string; note: string | null }[];
 }
 
 export interface Gap {
@@ -135,6 +158,7 @@ export interface TodayView {
   breakdown: DayBreakdown;
   /** The active habits with what the phone sensed toward each this week. Empty on any day but today. */
   habits: HabitRow[];
+  reconstruction: ReconstructionView;
 }
 
 interface BlockRow {
@@ -154,17 +178,26 @@ interface BlockRow {
   event_start: Date | null;
   event_end: Date | null;
   event_status: string | null;
+  inf_source: string | null;
+  inf_reason: string | null;
+  inf_evidence: Evidence[] | null;
+  inf_start: Date | null;
+  inf_end: Date | null;
+  inf_owned: boolean | null;
 }
 
 async function loadBlocks(db: Tx, start: Date, end: Date): Promise<BlockRow[]> {
   return db<BlockRow[]>`
     SELECT b.id, b.t_start, b.t_end, b.paused_at, b.origin, b.title, b.intent_id, i.title AS intent, i.system AS intent_system, b.committed,
            b.commitment_id, c.via AS committed_via, b.calendar_event_id,
-           e.t_start AS event_start, e.t_end AS event_end, e.status AS event_status
+           e.t_start AS event_start, e.t_end AS event_end, e.status AS event_status,
+           ti.source AS inf_source, ti.reason AS inf_reason, ti.evidence AS inf_evidence, ti.t_start AS inf_start, ti.t_end AS inf_end,
+           CASE WHEN ti.block_id IS NULL THEN NULL ELSE (${db.unsafe(UNTOUCHED_SQL)}) END AS inf_owned
     FROM time_block b
     LEFT JOIN intent i ON i.id = b.intent_id
     LEFT JOIN commitment c ON c.id = b.commitment_id
     LEFT JOIN google_event e ON e.calendar_id = b.calendar_id AND e.event_id = b.calendar_event_id
+    LEFT JOIN time_inference ti ON ti.block_id = b.id
     WHERE b.t_start < ${end} AND coalesce(b.t_end, 'infinity') > ${start}
     ORDER BY b.t_start`;
 }
@@ -188,6 +221,10 @@ function toBlockView(b: BlockRow): BlockView {
     committed_via: b.committed_via,
     commitment_id: b.commitment_id,
     mismatch,
+    inference:
+      b.inf_source !== null && b.inf_start && b.inf_end
+        ? { source: b.inf_source, reason: b.inf_reason ?? "", evidence: b.inf_evidence ?? [], t_start: b.inf_start.toISOString(), t_end: b.inf_end.toISOString(), owned: b.inf_owned === true }
+        : null,
   };
 }
 
@@ -290,6 +327,19 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
     phone,
     breakdown,
     habits: isToday ? await habitRows(db, now) : [],
+    reconstruction: await reconstructionOf(db, date, start, end),
+  };
+}
+
+async function reconstructionOf(db: Tx, date: Ymd, start: Date, end: Date): Promise<ReconstructionView> {
+  const { revision } = await dayRevision(db, date);
+  const queued = await db<{ queued_at: Date }[]>`SELECT queued_at FROM reconstruct_queue WHERE day = ${date}`;
+  const exclusions = await db<{ id: string; t_start: Date; t_end: Date; note: string | null }[]>`
+    SELECT id, t_start, t_end, note FROM time_exclusion WHERE t_start < ${end} AND t_end > ${start} ORDER BY t_start`;
+  return {
+    revision,
+    queued_at: queued[0]?.queued_at.toISOString() ?? null,
+    exclusions: exclusions.map((x) => ({ id: x.id, t_start: x.t_start.toISOString(), t_end: x.t_end.toISOString(), note: x.note })),
   };
 }
 
@@ -320,6 +370,9 @@ async function gapTasks(db: Tx): Promise<GapTask[]> {
 
 const hm = (iso: string, tz: string) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+
+const hms = (iso: string, tz: string) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 
 export function phoneLine(p: PhoneStats): string {
   const h = Math.floor(p.screen_s / 3600);
@@ -358,6 +411,10 @@ export function renderToday(t: TodayView): string {
         ? "not counted"
         : "running";
     out.push(`- ${when} [${b.origin}] ${what} (${state}; block ${b.id})${b.mismatch ? ` — ${b.mismatch}` : ""}`);
+    if (b.inference) {
+      const i = b.inference;
+      out.push(`  ${hms(b.t_start, t.timezone)}–${b.t_end ? hms(b.t_end, t.timezone) : "now"}, inferred from ${i.source}: ${i.reason}${i.owned ? "" : ` (since changed by you; written as ${hms(i.t_start, t.timezone)}–${hms(i.t_end, t.timezone)})`}`);
+    }
   }
   if (t.gaps.length > 0) {
     out.push("", "## Free stretches left", "");
@@ -375,5 +432,8 @@ export function renderToday(t: TodayView): string {
     for (const h of t.habits) out.push(`- ${h.title}: ${[h.evidence?.line, h.logged > 0 ? `logged ${h.logged} time${h.logged === 1 ? "" : "s"}` : null].filter(Boolean).join("; ") || "no sensor for this, and nothing logged"} (id ${h.id})`);
   }
   if (t.phone) out.push("", `Phone: ${phoneLine(t.phone)}.`);
+  const r = t.reconstruction;
+  out.push("", "## Reconstruction", "", `Revision: ${r.revision}${r.queued_at ? ` (evidence changed ${r.queued_at}, not yet reconstructed)` : ""}`);
+  for (const x of r.exclusions) out.push(`- Left unknown: ${hms(x.t_start, t.timezone)}–${hms(x.t_end, t.timezone)}${x.note ? ` (${x.note})` : ""} (exclusion ${x.id})`);
   return out.join("\n") + "\n";
 }

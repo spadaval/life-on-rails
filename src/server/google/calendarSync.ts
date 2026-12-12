@@ -7,6 +7,7 @@ import { addDays, localDayStart, localYmd } from "../../shared/localTime.js";
 import { env } from "../env.js";
 import { errorMessage } from "../log.js";
 import { stableId } from "../observations.js";
+import { queueDays } from "../attribution/reconstruct.js";
 import { AuthRequiredError } from "./auth.js";
 import type { CalendarPort, GEvent } from "./client.js";
 
@@ -124,6 +125,8 @@ export async function syncCalendars(db: Sql, port: CalendarPort, now = new Date(
         VALUES (${cal.id}, ${cal.summary}, ${now}, NULL)
         ON CONFLICT (calendar_id) DO UPDATE SET summary = EXCLUDED.summary, last_polled_at = EXCLUDED.last_polled_at, last_error = NULL`;
       for (const e of events) {
+        const before = await tx<{ t_start: Date; t_end: Date }[]>`
+          SELECT t_start, t_end FROM google_event WHERE calendar_id = ${e.calendarId} AND event_id = ${e.eventId}`;
         // updated_at moves only when something the owner would notice changed.
         const changed = await tx`
           INSERT INTO google_event (calendar_id, event_id, title, t_start, t_end, all_day, status, transparency, event_type, self_response, attendees, html_link, payload, updated_at)
@@ -141,6 +144,8 @@ export async function syncCalendars(db: Sql, port: CalendarPort, now = new Date(
           RETURNING event_id`;
         if (changed.length > 0) {
           stats.changed++;
+          // A changed event is changed evidence for the days it was on and the days it is on now.
+          await queueDays(tx, [{ t: e.tStart.getTime(), tEnd: e.tEnd.getTime() }, ...before.map((b) => ({ t: b.t_start.getTime(), tEnd: b.t_end.getTime() }))], now);
           const id = stableId("calendar", `${e.calendarId}\n${e.eventId}`);
           await tx`
             INSERT INTO observation (id, t_start, t_end, device, source, calendar_id, title, payload)
@@ -156,17 +161,22 @@ export async function syncCalendars(db: Sql, port: CalendarPort, now = new Date(
         UPDATE google_event SET status = 'cancelled', updated_at = ${now}
         WHERE calendar_id = ${cal.id} AND status <> 'cancelled' AND t_start < ${to} AND t_end > ${from}
           AND NOT (event_id = ANY(${seen}::text[]))
-        RETURNING event_id`;
+        RETURNING event_id, t_start, t_end`;
       stats.cancelled += gone.length;
+      await queueDays(tx, gone.map((g) => ({ t: g.t_start.getTime(), tEnd: g.t_end.getTime() })), now);
     });
   }
 
   // A calendar the owner unticked: its events stop counting.
   const active = calendars.map((c) => c.id);
-  const dropped = await db`
-    UPDATE google_event SET status = 'cancelled', updated_at = ${now}
-    WHERE status <> 'cancelled' AND t_end > ${from} AND NOT (calendar_id = ANY(${active}::text[]))
-    RETURNING event_id`;
+  const dropped = await db.begin(async (tx) => {
+    const rows = await tx<{ t_start: Date; t_end: Date }[]>`
+      UPDATE google_event SET status = 'cancelled', updated_at = ${now}
+      WHERE status <> 'cancelled' AND t_end > ${from} AND NOT (calendar_id = ANY(${active}::text[]))
+      RETURNING t_start, t_end`;
+    await queueDays(tx, rows.map((g) => ({ t: g.t_start.getTime(), tEnd: g.t_end.getTime() })), now);
+    return rows;
+  });
   stats.cancelled += dropped.length;
 
   if (stats.errors.length > 0 && stats.errors.length === calendars.length) {

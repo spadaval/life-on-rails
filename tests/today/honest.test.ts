@@ -111,7 +111,7 @@ describe("the day as text", () => {
   const view = (now: string): TodayView => ({
     date: "2026-10-14", is_today: true, prev: "2026-10-13", next: "2026-10-15", now, timezone: "America/New_York",
     wake_start: at(8), wake_end: at(22), remaining_s: 14 * 3600, remaining_fraction: 1, running: null, planned: [], actual: [], gaps: [],
-    day_start: at(0), day_end: at(24), coverage: null, phone: null, breakdown: dayBreakdown([], 0, 1), habits: [],
+    day_start: at(0), day_end: at(24), coverage: null, phone: null, breakdown: dayBreakdown([], 0, 1), habits: [], reconstruction: { revision: "r", queued_at: null, exclusions: [] },
   });
 
   it("at midnight says when the waking day starts, not that 14 hours are left", () => {

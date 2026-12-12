@@ -47,11 +47,21 @@ read
   lor rule add (--app <package> | --title <regex> | --place <name>) --intent <id>
   lor rule delete <rule_id>
 
+reconstruction (the nightly run)
+  lor reconstruct pending                 the days to reconstruct tonight: the last seven, and older days whose evidence changed
+  lor reconstruct <date> --base <revision>   make the day's inferred time match the slices on stdin (or --file)
+                                          a JSON array of {t_start, t_end, intent_id, source, reason, evidence: [
+                                            {kind: "t3_message", thread, message, at} | {kind: "observation", id}
+                                            | {kind: "block", id} (a phone, place or calendar block in lor day)]};
+                                          <revision> is the one \`lor day <date>\` printed; [] withdraws the day's inferences
+
 the owner's evidence (only when the owner asks in the current thread)
   lor timer start|stop|pause|resume [--intent <id>] [--title "..."]
   lor recategorize <block_id> <intent_id>   label a block; it counts toward that intent at once
   lor habit <intent_id> [--date <date>]
   lor metric <intent_id> <value> [--date <date>]
+  lor time exclude <from> <to> [--note "..."]   leave that time unknown: reconstruction never counts it
+  lor time release <exclusion_id>         let reconstruction use it again (its days are redone next run)
 
 A body comes from stdin, or from --file <path>.
 --thread defaults to LOR_THREAD, then to T3CODE_THREAD_ID (set in every T3 thread).
@@ -411,6 +421,23 @@ function plan(positionals, flags) {
       if (["start", "stop", "pause", "resume"].includes(b)) {
         return { method: "POST", path: `/timer/${b}`, body: write({ intent_id: flags.intent, title: flags.title }) };
       }
+      break;
+    case "reconstruct": {
+      if (b === "pending") return { method: "GET", path: "/reconstruct/pending" };
+      let slices;
+      try {
+        slices = JSON.parse(readBody(flags));
+      } catch (err) {
+        if (err instanceof Usage) throw err;
+        throw new Usage(`the slices are not JSON: ${err.message}`);
+      }
+      if (!Array.isArray(slices)) slices = slices?.slices;
+      if (!Array.isArray(slices)) throw new Usage("the body must be a JSON array of slices");
+      return { method: "POST", path: "/reconstruct", body: write({ date: need(b, "<date>"), base: need(flags.base, "--base <revision>"), slices }) };
+    }
+    case "time":
+      if (b === "exclude") return { method: "POST", path: "/exclusions", body: write({ t_start: need(c, "<from>"), t_end: need(d, "<to>"), note: flags.note }) };
+      if (b === "release") return { method: "DELETE", path: `/exclusions/${need(c, "<exclusion_id>")}`, body: write({}) };
       break;
     case "recategorize":
       return { method: "POST", path: `/blocks/${need(b, "<block_id>")}/recategorize`, body: write({ intent_id: need(c, "<intent_id>") }) };

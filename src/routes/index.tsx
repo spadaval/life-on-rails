@@ -37,7 +37,7 @@ type BlockSnapshot = NonNullable<Awaited<ReturnType<typeof deleteBlockFn>>["undo
 const isBare = (b: Block) => (b.origin === "auto_activity" || b.origin === "place") && !b.intent && !b.committed;
 const blockName = (b: Block) => b.intent ?? (b.origin === "auto_activity" ? "Phone" : b.origin === "place" ? (b.title ?? "Somewhere") : "Unlabelled");
 const fromWhere = (origin: string) =>
-  origin === "calendar" ? "from the calendar" : origin === "auto_activity" ? "from your phone" : origin === "place" ? "from where you were" : "timer";
+  origin === "calendar" ? "from the calendar" : origin === "auto_activity" ? "from your phone" : origin === "place" ? "from where you were" : origin === "inferred" ? "inferred overnight" : "timer";
 
 function Today() {
   const data = Route.useLoaderData();
@@ -811,7 +811,7 @@ function BlockPanel({ block: b, data, busy, act, clock, onClose }: {
       }
     >
       <p className="text-body text-mute">
-        {clock(b.t_start)}–{b.t_end ? clock(b.t_end) : "now"} · {fromWhere(b.origin)} ·{" "}
+        {clock(b.t_start)}–{b.t_end ? clock(b.t_end) : "now"} · {b.inference ? `inferred from ${b.inference.source}: ${b.inference.reason}` : fromWhere(b.origin)} ·{" "}
         {b.committed
           ? `counted${b.committed_via && b.committed_via !== "ui" ? `, labelled by ${b.committed_via === "rule" ? "a rule" : `the ${b.committed_via}`}` : ""}`
           : !closed

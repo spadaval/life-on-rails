@@ -159,7 +159,8 @@ Single user, so no owner column anywhere. Ids are UUIDv7. Timestamps are `timest
 | --- | --- |
 | `intent`, `intent_link`, `tag`, `intent_tag` | The world model. `intent` also carries `status` (including `waiting`), `waiting_on_entity_id`, `assignee`, `thread_ref`. |
 | `observation` | Sensor facts, one envelope for every source. Never counted as hours. Generated columns: `search`; `kind` (`app`, `launch`, `location`, `steps`, `call`, `sms`, `whatsapp`, `mail`; null for calendar, agent and manual rows); `parties`, who a call, text, WhatsApp message or mail was with, as identifiers (`phone:+1415…`, `email:a@b.com`, `domain:b.com`, `whatsapp_group:…@g.us`; a group message is with the group); and `author`, who wrote an incoming message or mail. `parties` and `author` come from the SQL functions `observation_parties` and `observation_author`. |
-| `time_block`, `time_block_observation` | The actual lane. On an uncommitted fill block `intent_id` is a guessed label and `rule_id` the rule that guessed it. |
+| `time_block`, `time_block_observation` | The actual lane. On an uncommitted fill block `intent_id` is a guessed label and `rule_id` the rule that guessed it. `origin=inferred` is a block the nightly reconstruction wrote. |
+| `time_inference`, `time_exclusion`, `reconstruct_queue` | Reconstruction: what it wrote for each inferred block and why (bounds, label, commitment, source, reason, evidence); time the owner said to leave unknown; and completed days whose evidence changed, waiting for the next run. |
 | `commitment` | What counts: `time_spent`, `habit_completion`, `metric_value`, `task_done`, `note`. The only input to hours. |
 | `attribution_rule` | App, title, or URL patterns that label blocks. |
 | `google_sync_state`, `google_event` | The calendar window, with what decides fill (`transparency`, `event_type`, `self_response`) and who else attended (`attendees`). |
@@ -186,7 +187,7 @@ Single user, so no owner column anywhere. Ids are UUIDv7. Timestamps are `timest
 ### Evidence
 
 - **Observation:** a sensor fact. Never counted.
-- **Commitment:** written directly, by one of three things: stopping a timer that ran a minute or more, labelling a block (`recategorizeBlock`, by the owner or the agent), or an `attribution_rule` with `auto_apply=true` once its block has ended. Only commitments count as hours.
+- **Commitment:** written directly, by one of three things: stopping a timer that ran a minute or more, labelling a block (`recategorizeBlock`, by the owner or the agent; the nightly reconstruction labels the `inferred` blocks it writes the same way, see "Reconstruction"), or an `attribution_rule` with `auto_apply=true` once its block has ended. Only commitments count as hours.
 
 A user-visible interval is always a `time_block`. Committing it inserts a `commitment kind=time_spent` and sets the denormalized `time_block.committed` and `commitment_id`. `commitment` is the truth; writers update both in one transaction. A fill block (calendar, phone, place) that nobody has committed stays an uncommitted row: it may carry a guessed label, shown dashed on Today, and it counts for nothing until someone labels it.
 
@@ -230,13 +231,14 @@ Invariants:
 | `stopRunningBlock` | Set `t_end=now` (or the pause time, if paused). If the block ran a minute or more, insert `commitment time_spent` for its intent and mark it committed; a shorter one is dropped. Then sync fill. |
 | `pauseRunningBlock` | Set `paused_at`. `t_end` stays null. |
 | `resumeRunningBlock` | End the paused block at `paused_at` and commit it the same way; insert a new open block with the same intent and title. |
-| `uncommitBlock` | Delete the block's commitment. The label stays as a guess, and `rule_id` is cleared so an auto-apply rule does not commit it again. This is the undo for any commitment, including one the agent or a rule made. |
-| `editBlock({blockId, tStart?, tEnd?})` | Move a closed non-calendar block's start or end. A `time_spent` commitment on it moves with it. Then sync fill. |
-| `deleteBlock` | Delete a non-calendar block, and its commitment first if it has one. Then sync fill. |
+| `uncommitBlock` | Delete the block's commitment. The label stays as a guess, and `rule_id` is cleared so an auto-apply rule does not commit it again. This is the undo for any commitment, including one the agent or a rule made. An inferred block is deleted instead, and its span becomes an exclusion. |
+| `editBlock({blockId, tStart?, tEnd?})` | Move a closed non-calendar block's start or end. A `time_spent` commitment on it moves with it. Refused if the new span overlaps a timer, manual, inferred or committed block. Trimming an inferred block makes the cut-off time an exclusion. Then sync fill. |
+| `deleteBlock` | Delete a non-calendar block, and its commitment first if it has one. Deleting an inferred block makes its span an exclusion, which Undo takes away again. Then sync fill. |
 | Calendar poll | Upsert events and observations, then sync fill. Calendar blocks always have `t_end` set. |
 | `recategorizeBlock` | Close if open. Insert `commitment time_spent` (`intent_id` required and not archived; `value` is a display copy of the hours). Set `time_block.intent_id`, `committed`, `commitment_id`. An earlier `time_spent` for the block is replaced. Then sync fill if the block is a calendar block. |
 | `splitBlock({blockId, at})` | Left keeps the id and ends at `at`; right is a new block with the same origin, intent, and committed state. Observations are re-pointed by midpoint. A commitment is split the same way. Two halves of an uncommitted calendar block are joined again by the next fill sync unless one of them is relabelled. |
 | `applyAutoRules` | Inside every fill sync: each ended, uncommitted block whose `rule_id` names an `auto_apply` rule with a live intent gets its commitment (`via=rule`). |
+| `reconstructDay` | See "Reconstruction". One transaction: lock, check the revision, withdraw and insert inferred blocks with their commitments (`via=agent`), sync fill, clear the day's queue entry. |
 
 Phone and place blocks are fill like calendar blocks: they cannot be moved or deleted, only labelled; see "The phone".
 
@@ -251,6 +253,20 @@ Phone and place blocks are fill like calendar blocks: they cannot be moved or de
 - **Committed calendar blocks are never rewritten.** If their event moved or was cancelled, Today shows a mismatch chip.
 
 Google gives every instance of a recurring event its own id, so `google_event` is keyed on `(calendar_id, event_id)` and a moved event is an update, not a new row. Fragments of one event share `(calendar_id, calendar_event_id)` on `time_block`, so there is no unique index on that pair.
+
+### Reconstruction
+
+The nightly agent accounts for a completed local day's supported time, including time no fill block covers, through one call: `lor reconstruct <date> --base <revision>` (`reconstructDay`, `src/server/attribution/reconstruct.ts`). It sends every slice it has evidence for: start and end inside the day, a project or category, a source, a reason, and the evidence. The server makes the day's inferred blocks match and changes only what differs, so a repeat run with the same evidence writes nothing and keeps every id.
+
+- **Only supported time counts.** A slice counts where its own evidence covers it. A LoR observation with an interval covers that interval. Points (the owner's T3 messages, a text or call he made, a location fix) cover the stretch between two of them at most 15 minutes apart; a lone point covers nothing. Observations the agent wrote (`source=agent`), timer markers and anything someone else sent are refused as evidence. Commits are not a kind of evidence at all. What a slice's evidence does not cover is reported back and left unknown, and so is time two slices give different labels.
+- **Protected time is never written:** timer and manual blocks (an open or paused one from its start on), every commitment reconstruction did not make, every inferred block the owner has changed, and the owner's exclusions. Fill is not protected: an inferred block takes time from calendar, phone and place fill as any commitment does, and the fill comes back when the block is withdrawn.
+- **Who can revise an inferred block.** Reconstruction revises or withdraws only its own untouched blocks: an `inferred` block whose bounds, label and commitment are still the ones in its `time_inference` row. A relabel, a trim, a split or "Don't count it" makes the block the owner's (or removes it), and no later run touches it. Removing time from an inferred block (uncommit, trim, delete) records an exclusion over that time. An exclusion is an interval, not a block id, so it outlasts every fill re-sync; `lor time exclude` adds one when the owner asks and `lor time release` takes one away and queues its days.
+- **Stale reads refuse.** `lor day` prints the day's revision, a hash of its timer, manual, inferred and committed blocks, its exclusions and its queue entry. A write with another revision is refused (`stale`) and the agent reads the day again.
+- **Which days.** Every nightly run takes the seven completed local days before today (`lor reconstruct pending`). New or changed evidence queues each completed day it touches, at any age, in the statement or transaction that writes it: `recordObservation` does it for every observation that is new or extended and could be evidence (phone uploads, WhatsApp imports, sent mail, the channel; not the agent's log, timer markers or anything someone else sent), and the calendar poll for an event that changes, moves or is cancelled, on its old days and its new ones. Older queued days are taken seven a night, oldest first. Each queue entry carries a fresh token on every change, part of the day's revision, so a day leaves the queue only when a reconstruction succeeds that read its latest evidence, and a failed, interrupted or stale run loses nothing.
+- **Archived intents** keep the inferred seconds they already have, however a replay groups them: a slice is cut to those seconds. Any second they did not have is not written and is reported as `archived`; evidence that no longer supports a second withdraws it as for any intent.
+- **Splitting** an inferred block copies its `time_inference` row to the new half. Both halves show the explanation and, since their bounds differ from what was written, both are the owner's.
+- **Where it ranks.** An inferred block is a commitment: with the owner's own blocks it outranks calendar, phone and place fill. It never outranks the owner's time.
+- **Activating it.** The nightly follows the live `agent` page, which `src/db/pages/agent.md` seeds once and never overwrites. A release that changes step 7 is live only after deploy (migration 0017 runs with `pnpm db:migrate`) and the version-checked merge in AGENTS.md ("Talking to the running service"): diff the live page against the file, fold any live edit into the file, then `lor page update agent --base <version> --file src/db/pages/agent.md` from a thread the owner is in.
 
 **Whose label wins,** highest first: (1) a commitment, the owner's or the agent's; (2) an `auto_apply` rule, which also commits; (3) a rule match (app, exact title, URL glob, or place), a guess only; (4) the calendar event the block was filled from, a guess only; (5) unattributed, shown grey or as a gap. Fill never overwrites (1) or (2), and a re-sync changes a guessed label only when it came from a rule.
 
@@ -360,6 +376,12 @@ lor timer start|stop|pause|resume [--intent <id>] [--title "..."]
 lor recategorize <block_id> <intent_id>
 lor habit <intent_id> [--date <date>]
 lor metric <intent_id> <value> [--date <date>]
+lor time exclude <from> <to> [--note "..."]    # leave that time unknown; reconstruction never counts it
+lor time release <exclusion_id>
+
+# reconstruction: the nightly run
+lor reconstruct pending                 # the last seven completed days, and older days whose evidence changed
+lor reconstruct <date> --base <revision> < slices.json
 ```
 
 - **`lor context`** returns the `in_digest` pages, today's plan and running block, the agent's open tasks, waiting tasks, and the titles of recently changed pages. Keep it short; add a size budget when a digest is actually too long. `--task <id>` returns the `agent` page, the task, its parent and linked intents, and the pages for the entities and projects it touches.
@@ -375,7 +397,7 @@ lor metric <intent_id> <value> [--date <date>]
 ### Who may write what
 
 - **Free for the agent:** pages, entities, `source=agent` observations, intents, and links.
-- **Time:** the nightly run labels blocks it is confident about, with `lor recategorize`, as commitments credited to it; `uncommitBlock` undoes one and the owner's label overrides it. **The owner's:** habit completions and metric values, only when he asks. Unattended runs do not write these.
+- **Time:** the nightly run reconstructs supported time with `lor reconstruct`, as inferred blocks committed in its name; it never labels or changes another block. The owner's label, trim or "Don't count it" overrides an inferred block, and no later run takes it back. **The owner's:** habit completions and metric values, only when he asks. Unattended runs do not write these.
 - **Tasks assigned to the agent** are the agent's to close with `lor done`.
 
 The API cannot tell an instructed call from an uninstructed one, so this is auditable rather than enforced: every agent write records `via` and the thread, the UI says who made each row, and anything can be deleted (or archived, when time or check-ins were recorded against it).
@@ -438,7 +460,7 @@ The owner's assistant lives in the T3 project `assistant`, rooted at `~/google/a
 | --- | --- | --- |
 | Conversation | A message on the channel, or the dashboard's Ask box | One long-running T3 thread (`LOR_CHANNEL_THREAD`). Compaction is Claude Code's. |
 | Morning brief | `assistant-brief.timer`, 08:00, `t3 thread start`, a new thread each day | Writes `briefs/<date>`, whose first sentence is the one next action in 60 characters or fewer (Today and the wall display show it), and sends it with `lor message`. A decision it asks for is flagged with `--quiet`: under Needs you, with no `lor:flag` message beside the brief. In systemd like the nightly, and because a T3 schedule prepares a worktree, which the assistant directory (not a git repo) cannot have. |
-| Nightly | `assistant-nightly.timer`, 02:00, `t3 thread start` | The day page, `inbox`, task links, app rules, time labels at the level of the project (or Work, Sleep, Leisure, Admin), each active project's last change and next step (`lor intent set`), a read-only look for stale facts on `me` and project pages (logged as `Stale? ...` for the brief), and following up open flags. The timer stays in systemd because T3 skips a fixed-time run it missed. |
+| Nightly | `assistant-nightly.timer`, 02:00, `t3 thread start` | The day page, `inbox`, task links, app rules, reconstruction of the last seven completed days and of older days with changed evidence, at the level of the project (or Work, Sleep, Leisure, Admin), each active project's last change and next step (`lor intent set`), a read-only look for stale facts on `me` and project pages (logged as `Stale? ...` for the brief), and following up open flags. The timer stays in systemd because T3 skips a fixed-time run it missed. |
 | Queued work | `assistant-work.timer`, every 15 min, `t3 thread start` | The oldest task queued for the agent (`lor task queue`, or giving it to the agent from the task's panel on Goals). Starts with `lor context --task <id>`, ends with `lor done <id> --memo "…"`. One per tick. |
 | Mail (headless) | `assistant-mail.timer`, every 2 min, only when `lor mail pending` is due | Reads the new mail in Gmail; does nothing, logs it for the brief, acts, messages him, or flags a task. |
 

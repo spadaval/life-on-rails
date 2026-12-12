@@ -9,6 +9,7 @@ import type { Json } from "../../shared/json.js";
 import {
   pauseRunningBlock, recategorizeBlock, resumeRunningBlock, startManualBlock, stopRunningBlock,
 } from "../attribution/blocks.js";
+import { excludeTime, pendingDays, reconstructDay, releaseExclusion } from "../attribution/reconstruct.js";
 import { env } from "../env.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { errorMessage, log } from "../log.js";
@@ -527,6 +528,41 @@ route("POST", /^\/blocks\/([0-9a-f-]{36})\/recategorize$/, async ({ params, body
   const d = z.object({ intent_id: Uuid, thread: Thread }).parse(body);
   await recategorizeBlock(sql, params[0]!, d.intent_id, agentWho(d.thread));
   return { ok: true };
+});
+
+// ---- reconstruction ----
+
+const Instant = z.string().datetime({ offset: true }).transform((v) => new Date(v));
+const EvidenceItem = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("t3_message"), thread: z.string().min(1).max(200), message: z.string().min(1).max(200), at: z.string().datetime({ offset: true }) }),
+  z.object({ kind: z.literal("observation"), id: Uuid }),
+  z.object({ kind: z.literal("calendar_event"), calendar_id: z.string().min(1).max(300), event_id: z.string().min(1).max(300) }),
+  z.object({ kind: z.literal("block"), id: Uuid }),
+]);
+const Slice = z.object({
+  t_start: Instant,
+  t_end: Instant,
+  intent_id: Uuid,
+  source: z.string().trim().min(1).max(120),
+  reason: z.string().trim().min(1).max(500),
+  evidence: z.array(EvidenceItem).min(1).max(500),
+});
+
+route("GET", /^\/reconstruct\/pending$/, async () => pendingDays(sql));
+
+route("POST", /^\/reconstruct$/, async ({ body }) => {
+  const d = z.object({ date: z.string(), base: z.string().min(1), slices: z.array(Slice).max(200), thread: Thread }).parse(body);
+  return reconstructDay(sql, { date: resolveDate(d.date), base: d.base, slices: d.slices, thread: d.thread });
+});
+
+route("POST", /^\/exclusions$/, async ({ body }) => {
+  const d = z.object({ t_start: Instant, t_end: Instant, note: z.string().max(200).nullish(), thread: Thread }).parse(body);
+  return excludeTime(sql, { tStart: d.t_start, tEnd: d.t_end, note: d.note }, agentWho(d.thread));
+});
+
+route("DELETE", /^\/exclusions\/([0-9a-f-]{36})$/, async ({ params, body }) => {
+  Thread.parse((body as { thread?: unknown }).thread);
+  return releaseExclusion(sql, params[0]!);
 });
 
 // ---- dispatch ----

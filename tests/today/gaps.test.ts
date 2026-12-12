@@ -38,7 +38,7 @@ describe("free stretches and the tasks they could go to", () => {
       timezone: "America/New_York", wake_start: new Date(at(8)).toISOString(), wake_end: new Date(at(22)).toISOString(),
       remaining_s: 10 * 3600, remaining_fraction: 10 / 14, running: null, planned: [], actual: [],
       gaps: assignGapTasks(free, tasks), day_start: new Date(at(0)).toISOString(), day_end: new Date(at(24)).toISOString(),
-      coverage: null, phone: null, breakdown: { counted_s: 0, uncounted_s: 0, categories: [], intents: [] }, habits: [],
+      coverage: null, phone: null, breakdown: { counted_s: 0, uncounted_s: 0, categories: [], intents: [] }, habits: [], reconstruction: { revision: "r", queued_at: null, exclusions: [] },
     };
     const lines = renderToday(view).split("\n");
     const from = lines.indexOf("## Free stretches left");

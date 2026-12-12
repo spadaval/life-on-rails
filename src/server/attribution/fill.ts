@@ -137,7 +137,7 @@ async function takenSpans(tx: Tx, kind: "calendar" | "auto_activity" | "place", 
   const outranks = { calendar: [], auto_activity: ["calendar"], place: ["calendar", "auto_activity"] }[kind];
   const rows = await tx<{ t_start: Date; t_end: Date | null }[]>`
     SELECT t_start, t_end FROM time_block
-    WHERE (origin IN ('manual', 'merged') OR committed OR origin::text = ANY(${outranks}::text[]))
+    WHERE (origin IN ('manual', 'merged', 'inferred') OR committed OR origin::text = ANY(${outranks}::text[]))
       AND t_start < ${hi} AND coalesce(t_end, 'infinity') > ${lo}`;
   return rows.map((b) => ({ t: b.t_start.getTime(), tEnd: b.t_end?.getTime() ?? FAR_FUTURE }));
 }

@@ -138,6 +138,8 @@ export const blockSnapshotSchema = z.object({
   commitments: z.array(snapshotRowSchema),
   links: z.array(snapshotRowSchema),
   after: snapshotRowSchema.nullable(),
+  exclusions: z.array(z.string().uuid()).optional(),
+  inference: z.array(snapshotRowSchema).optional(),
 });
 
 /** Put back what a stop or a delete changed, from the snapshot that call returned. */

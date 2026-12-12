@@ -52,7 +52,8 @@ export const commitmentKind = pgEnum("commitment_kind", [
   "note",
 ]);
 // auto_activity: phone app use; place: time at a known place. Both are fill, like calendar.
-export const blockOrigin = pgEnum("block_origin", ["auto_activity", "calendar", "manual", "merged", "place"]);
+// `inferred`: a block the nightly reconstruction wrote from evidence (src/server/attribution/reconstruct.ts).
+export const blockOrigin = pgEnum("block_origin", ["auto_activity", "calendar", "manual", "merged", "place", "inferred"]);
 
 export const intent = pgTable(
   "intent",
@@ -293,6 +294,50 @@ export const timeBlockObservation = pgTable(
   },
   (t) => [primaryKey({ columns: [t.blockId, t.observationId] })],
 );
+
+// What reconstruction wrote, one row per `inferred` block: the bounds, label and commitment it
+// committed, and why. The block is the process's own ("untouched") only while it still has exactly
+// these bounds, this label and this commitment; any owner edit makes it the owner's.
+export const timeInference = pgTable("time_inference", {
+  blockId: uuid("block_id")
+    .primaryKey()
+    .references(() => timeBlock.id, { onDelete: "cascade" }),
+  commitmentId: uuid("commitment_id").notNull(),
+  intentId: uuid("intent_id").notNull(),
+  tStart: ts("t_start").notNull(),
+  tEnd: ts("t_end").notNull(),
+  source: text("source").notNull(),
+  reason: text("reason").notNull(),
+  // [{kind: "t3_message", thread, message, at} | {kind: "observation", id}]
+  evidence: jsonb("evidence").notNull().default([]),
+  sourceRef: text("source_ref"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+// Time the owner said to leave unknown: reconstruction never writes into it, whatever blocks fill it later.
+export const timeExclusion = pgTable(
+  "time_exclusion",
+  {
+    id: uuid("id").primaryKey(),
+    tStart: ts("t_start").notNull(),
+    tEnd: ts("t_end").notNull(),
+    note: text("note"),
+    via: text("via").notNull().default("ui"),
+    sourceRef: text("source_ref"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("time_exclusion_span_idx").on(t.tStart, t.tEnd), check("time_exclusion_order", sql`${t.tEnd} > ${t.tStart}`)],
+);
+
+// Local days whose evidence changed after they ended, waiting for the nightly reconstruction.
+// `token` is new on every change and never reused, so a run that read an older change does not
+// clear a newer one, even after the entry was cleared and queued again.
+export const reconstructQueue = pgTable("reconstruct_queue", {
+  day: text("day").primaryKey(), // YYYY-MM-DD, local
+  token: uuid("token").notNull(),
+  queuedAt: ts("queued_at").notNull().defaultNow(),
+});
 
 export const attributionRule = pgTable("attribution_rule", {
   id: uuid("id").primaryKey(),

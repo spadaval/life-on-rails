@@ -120,6 +120,13 @@
       "when": 1796364740360,
       "tag": "0016_free_psylocke",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797103678601,
+      "tag": "0017_glorious_jean_grey",
+      "breakpoints": true
     }
   ]
 }
