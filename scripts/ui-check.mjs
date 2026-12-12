@@ -892,8 +892,10 @@ const flows = {
 
     // A task opens in the same place, and Escape closes it.
     await aside.locator("li[data-task]", { hasText: "Call the florist" }).getByRole("button", { name: "Call the florist", exact: true }).click();
-    await page.getByRole("textbox", { name: "Title" }).waitFor();
-    expect((await page.getByRole("textbox", { name: "Title" }).inputValue()) === "Call the florist" && (await aside.count()) === 1, "a task opens beside the list, in place of the project");
+    // The task panel's title is a textarea; the project's editor, still drawn until the new selection loads, has an input.
+    const taskTitle = aside.locator('textarea[aria-label="Title"]');
+    await taskTitle.waitFor();
+    expect((await taskTitle.inputValue()) === "Call the florist" && (await aside.count()) === 1, "a task opens beside the list, in place of the project");
     await shot("goals-5-task");
     await page.locator("main h1").click();
     await page.keyboard.press("Escape");
