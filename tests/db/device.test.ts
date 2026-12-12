@@ -326,7 +326,7 @@ dbDescribe("device tasks", () => {
     expect(r).toMatchObject({ now: now.toISOString(), timezone: "America/Los_Angeles", today: "2026-10-14", open: 5 });
     expect(r.tasks.map((t) => t.title)).toEqual(["Pay rent", "Hear back on the lease", "Order boxes", "Pack books", "Undated"]);
     expect(r.tasks[0]).toEqual({
-      id: late.id, title: "Pay rent", due: "2026-10-12", overdue: true, waiting_on: null, parent: null, flagged: true, agent: true, google: false,
+      id: late.id, title: "Pay rent", due: "2026-10-12", overdue: true, waiting_on: null, parent: null, flagged: true, agent: false, google: false,
     });
     expect(r.tasks[1]).toMatchObject({ due: "2026-10-16", overdue: false, waiting_on: "Priya", flagged: false, agent: false });
     expect(r.tasks[3]).toMatchObject({ parent: "House move", waiting_on: null });
@@ -349,6 +349,15 @@ dbDescribe("device tasks", () => {
     expect(r.done_today).toEqual([
       { id: today.id, title: "Post the notice", due: null, overdue: false, waiting_on: null, parent: null, flagged: false, agent: false, google: false },
     ]);
+  });
+
+  it("reports the current assignee even when the agent created an owner task or the owner delegated it", async () => {
+    const mine = await createIntent(sql, { type: "task", title: "A" }, { via: "agent" });
+    const theirs = await createIntent(sql, { type: "task", title: "B", assignee: "agent" }, ui);
+    const assignments = async () => (await deviceTasks(now)).tasks.map(t => [t.id, t.agent]);
+    expect(await assignments()).toEqual([[mine.id, false], [theirs.id, true]]);
+    await assignTask(sql, theirs.id, "owner");
+    expect(await assignments()).toEqual([[mine.id, false], [theirs.id, false]]);
   });
 
   it("caps the list at 100 while open counts every open task", async () => {

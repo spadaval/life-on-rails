@@ -478,7 +478,16 @@ function AskAgent({ about, busy, act, setNotice }: { about: string; busy: boolea
   );
 }
 
+function TaskDetails({ task }: { task?: Data["tasks"][number] }) {
+  if (!task) return null;
+  const details = [task.done ? "done today" : task.due ? `due ${shortDate(task.due)}` : null, task.waiting_on ? `waiting on ${task.waiting_on}` : null, task.parent]
+    .filter(Boolean).join(" · ");
+  return details ? <small className="block text-small text-mute">{details}</small> : null;
+}
+
 function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
+  const agents = data.tasks.filter((t) => !t.done && t.agent && !t.flagged);
+  const byId = new Map(data.tasks.map((t) => [t.id, t]));
   return (
     <Panel title="Needs you" aside={data.needsYou.length > 0 ? `${data.needsYou.length} flagged by the agent` : undefined}>
       {data.needsYou.length === 0 ? <Empty>Nothing flagged. The agent will put things here when it needs you.</Empty> : null}
@@ -487,8 +496,9 @@ function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) 
           <li key={n.id} className="py-2.5">
             <p className="flex items-baseline gap-2.5 font-medium">
               <Star size={9} className="translate-y-[-1px] text-or" />
-              {n.title}
+              <Link to="/goals" search={{ id: n.id }} className="hover:text-or">{n.title}</Link>
             </p>
+            <TaskDetails task={byId.get(n.id)} />
             {n.note ? <p className="mt-0.5 mb-2 ml-[19px] text-body text-mute">{n.note}</p> : null}
             <div className="ml-[19px] flex items-center gap-2">
               <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(() => taskDoneFn({ data: { id: n.id, done: true } }))}>
@@ -501,15 +511,16 @@ function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) 
           </li>
         ))}
       </ul>
-      {data.agentTasks.length > 0 ? (
+      {agents.length > 0 ? (
         <div className="mt-auto border-t border-line pt-2">
           <span className="tag-agent">with the agent</span>
           <ul className="mt-1 text-small">
-            {data.agentTasks.map((a) => (
+            {agents.map((a) => (
               <li key={a.id} className="py-0.5">
                 <Link to="/goals" search={{ id: a.id }} className="text-mute hover:text-or">
                   {a.title}
                 </Link>
+                <TaskDetails task={a} />
               </li>
             ))}
           </ul>
@@ -521,7 +532,7 @@ function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) 
 
 function DueSoon({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
   const open = data.tasks.filter((x) => !x.done);
-  const shown = [...open.slice(0, 6), ...data.tasks.filter((x) => x.done)];
+  const shown = [...open.filter((t) => !t.agent && !t.flagged).slice(0, 6), ...data.tasks.filter((x) => x.done)];
   return (
     <Panel
       title="Due soon"
@@ -531,18 +542,14 @@ function DueSoon({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
         </Link>
       }
     >
-      {shown.length === 0 ? <Empty>No open tasks.</Empty> : null}
+      {shown.length === 0 ? <Empty>{open.length ? "All open tasks are listed in Needs you." : "No open tasks."}</Empty> : null}
       <ul>
         {shown.map((task) => (
           <li key={task.id} className="flex items-start gap-3 py-2">
             <TaskCheck id={task.id} title={task.title} done={task.done} act={act} />
             <span className="min-w-0">
               <span className={task.done ? "text-dim line-through" : ""}>{task.title}</span>
-              <small className="block text-small text-mute">
-                {[task.done ? "done today" : task.due ? `due ${shortDate(task.due)}` : null, task.waiting_on ? `waiting on ${task.waiting_on}` : null, task.parent]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </small>
+              <TaskDetails task={task} />
             </span>
           </li>
         ))}

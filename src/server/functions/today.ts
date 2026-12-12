@@ -55,9 +55,6 @@ export const getTodayFn = createServerFn({ method: "GET" })
       ],
       brief: (await sql<{ body: string }[]>`SELECT body FROM page WHERE slug = ${`briefs/${date}`}`)[0]?.body ?? null,
       needsYou: (await needsOwner(sql)).map((n) => ({ id: n.id, title: n.title, note: n.flag_note ?? "" })),
-      agentTasks: graph.nodes
-        .filter((n) => n.type === "task" && n.assignee === "agent" && (n.status === "active" || n.status === "waiting"))
-        .map((n) => ({ id: n.id, title: n.title, status: n.status as string })),
       yesterday: addDays(localYmd(env.LOR_TZ, now), -1),
       // A day gone by: what the nightly run wrote about it, and everything recorded on it.
       record: today.is_today ? null : await dayRecord(date),

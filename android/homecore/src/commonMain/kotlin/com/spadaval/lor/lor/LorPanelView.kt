@@ -288,7 +288,7 @@ private fun TaskRow(lor: LorUi, on: PanelActions, t: LorTasks.Task, line: (Boole
     val busy = t.id in lor.busy
     val home = lor.home
     val withAgent = home?.agentQueue?.any { it.id == t.id } == true
-    // `/device/tasks` carries no assignee: a task is the owner's when the agent's queue, read whole, hasn't it.
+    // Older servers send the creator in agent. Keep the full-queue guard until lor-4h34.
     val owners = home != null && !withAgent && home.agentQueue.size < AGENT_QUEUE_CAP
     var menu by remember { mutableStateOf(false) }
     Box {
