@@ -9,7 +9,7 @@ import { NotFound } from "../errors.js";
 import { showEntity, updateEntity } from "../memory/entities.js";
 import { PEOPLE_FILTERS, type PeopleFilter, listPeople } from "../people.js";
 import { createPage, listPages, pageAuthors, pageHistory, readPage, revertPage, setInDigest, takeBackVersion, updatePage } from "../memory/pages.js";
-import { search } from "../memory/search.js";
+import { find } from "../find.js";
 import { clockNow } from "../clock.js";
 
 const ui = { via: "ui" as const };
@@ -54,9 +54,10 @@ export const getNotesFn = createServerFn({ method: "GET" })
     return { pages, page, layout };
   });
 
-export const searchFn = createServerFn({ method: "GET" })
+/** Search's find or act (lor-uh4l): what exists, with what each can do, and what Add and Ask Agent would send. */
+export const findFn = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ q: z.string() }).parse(d))
-  .handler(async ({ data }) => ({ results: data.q.trim() ? await search(sql, { q: data.q, limit: 40 }) : [] }));
+  .handler(async ({ data }) => find(sql, data.q, { limit: 40, records: true }));
 
 export const getPeopleFn = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ filter: z.enum(PEOPLE_FILTERS).optional(), q: z.string().optional() }).parse(d ?? {}))

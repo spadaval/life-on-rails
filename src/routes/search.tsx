@@ -1,36 +1,75 @@
-// Search everything: notes, people, goals and tasks, and the record of what happened.
-import { useState } from "react";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+// Search everything, and act on what it finds (lor-uh4l): notes, people, goals and tasks, and the
+// record. A result offers what it can do (Start, Log, Open); under the results, Add makes the words
+// a task (a date in words becomes its due date) and Ask Agent puts them in the agent's queue.
+// Typing and Enter only search: nothing is written, sent or started until a button is pressed.
+import { type ReactNode, useState } from "react";
+import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
-import { Empty, PageHead, Panel } from "../components/ui.js";
-import { searchFn } from "../server/functions/memory.js";
+import { longDate } from "../components/format.js";
+import { TimeThis } from "../components/TimerControl.js";
+import { Empty, Notice, PageHead, Panel } from "../components/ui.js";
+import { askAgentFn, habitFn, saveIntentFn } from "../server/functions/graph.js";
+import { findFn } from "../server/functions/memory.js";
+import type { FindHit, Found } from "../server/find.js";
 import { GlobalActions } from "./__root.js";
 
 export const Route = createFileRoute("/search")({
   validateSearch: (search) => z.object({ q: z.string().optional() }).parse(search),
   loaderDeps: ({ search }) => ({ q: search.q ?? "" }),
-  loader: ({ deps }) => searchFn({ data: { q: deps.q } }),
+  loader: ({ deps }) => findFn({ data: { q: deps.q } }),
   component: SearchPage,
 });
 
-// An intent's snippet starts with its type, which also picks where it opens.
-const KIND: Record<string, string> = { page: "note", entity: "person", obs: "record" };
+const KIND: Record<FindHit["kind"], string> = {
+  goal: "goal", project: "project", habit: "habit", task: "task", metric: "metric", person: "person", note: "note", record: "record",
+};
 
 function SearchPage() {
-  const { results } = Route.useLoaderData();
+  const found = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/search" });
+  const router = useRouter();
   const [q, setQ] = useState(search.q ?? "");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const act = async (fn: () => Promise<unknown>, done: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+      setNotice(done);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+    await router.invalidate();
+  };
+
+  const hits = (
+    <Panel title={found.choices ? `Which one? ${found.hits.length} can ${found.verb}` : found.hits.length === 0 ? "Nothing found" : `${found.hits.length} found`}>
+      {found.hits.length === 0 ? <Empty>{found.verb === "start" || found.verb === "log" ? `Nothing to ${found.verb} matches “${found.term}”.` : "Try fewer words, or another spelling."}</Empty> : null}
+      <ul className="grid gap-x-8 lg:grid-cols-2" aria-label="Found">
+        {found.hits.map((h) => (
+          <HitRow key={`${h.kind}:${h.id}`} hit={h} busy={busy} act={act} />
+        ))}
+      </ul>
+    </Panel>
+  );
+  const make = found.capture || found.ask ? <MakeNew found={found} busy={busy} act={act} /> : null;
 
   return (
     <div className="space-y-5 pb-4">
       <PageHead title="Search" sub={search.q ? `“${search.q}”` : undefined}>
         <GlobalActions />
       </PageHead>
+      <Notice text={notice} onClose={() => setNotice(null)} />
       <form
         className="flex max-w-[640px] gap-2"
         onSubmit={(e) => {
           e.preventDefault();
+          setNotice(null);
           void navigate({ search: { q: q.trim() || undefined } });
         }}
       >
@@ -40,35 +79,91 @@ function SearchPage() {
         </button>
       </form>
       {search.q ? (
-        <Panel title={results.length === 0 ? "Nothing found" : `${results.length} found`}>
-          {results.length === 0 ? <Empty>Try fewer words, or another spelling.</Empty> : null}
-          <ul className="grid gap-x-8 lg:grid-cols-2">
-            {results.map((r) => (
-              <li key={`${r.kind}:${r.id}`} className="border-t border-line py-2">
-                <span className="chip mr-2">{r.kind === "intent" ? r.snippet.split(" ")[0] : KIND[r.kind]}</span>
-                {r.kind === "page" ? (
-                  <Link to="/notes" search={{ slug: r.id }} className="link font-medium">
-                    {r.title}
-                  </Link>
-                ) : r.kind === "entity" ? (
-                  <Link to="/people" search={{ id: r.id }} className="link font-medium">
-                    {r.title}
-                  </Link>
-                ) : r.kind === "obs" ? (
-                  <Link to="/" search={{ obs: r.id }} className="link font-medium">
-                    {r.title || "(untitled)"}
-                  </Link>
-                ) : (
-                  <Link to="/goals" search={{ id: r.id }} className="link font-medium">
-                    {r.title}
-                  </Link>
-                )}
-                <p className="mt-0.5 line-clamp-2 text-small text-mute">{r.snippet}</p>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      ) : null}
+        // Asked to add or ask, what that would make comes first.
+        found.verb === "add" || found.verb === "ask" ? <>{make}{hits}</> : <>{hits}{make}</>
+      ) : (
+        <p className="max-w-[640px] text-small text-mute">
+          Start with a word to act: <i>start</i> a project or task, <i>log</i> a habit, <i>open</i> anything, <i>add</i> a task (“add call the dentist friday”) or <i>ask</i> the agent. Nothing happens until you press its button.
+        </p>
+      )}
     </div>
+  );
+}
+
+function HitRow({ hit: h, busy, act }: { hit: FindHit; busy: boolean; act: (fn: () => Promise<unknown>, done: string) => Promise<void> }) {
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-line py-2">
+      <span className="min-w-[14rem] flex-1">
+        <span className="chip mr-2">{KIND[h.kind]}</span>
+        <HitLink hit={h} className="link font-medium [overflow-wrap:anywhere]">
+          {h.title}
+        </HitLink>
+        {h.sub && h.sub !== h.kind ? <span className="mt-0.5 line-clamp-2 block text-small text-mute">{h.sub}</span> : null}
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-2">
+        {h.actions.includes("start") ? <TimeThis id={h.id} label={h.title} /> : null}
+        {h.actions.includes("log") ? (
+          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(() => habitFn({ data: { id: h.id } }), `Logged “${h.title}”.`)}>
+            Log
+          </button>
+        ) : null}
+        <HitLink hit={h} className="btn btn-quiet btn-sm" label={`Open ${h.title}`}>
+          Open
+        </HitLink>
+      </span>
+    </li>
+  );
+}
+
+/** Where a hit opens: a goal, project, habit or task on Goals, a person on People, a note on Notes, a record on its day. */
+function HitLink({ hit: h, className, label, children }: { hit: FindHit; className: string; label?: string; children: ReactNode }) {
+  if (h.kind === "person") return <Link to="/people" search={{ id: h.id }} className={className} aria-label={label}>{children}</Link>;
+  if (h.kind === "note") return <Link to="/notes" search={{ slug: h.id }} className={className} aria-label={label}>{children}</Link>;
+  if (h.kind === "record") return <Link to="/" search={{ obs: h.id }} className={className} aria-label={label}>{children}</Link>;
+  return <Link to="/goals" search={{ id: h.id }} className={className} aria-label={label}>{children}</Link>;
+}
+
+/** Add: the words as a task, read as quick add reads them. Ask Agent: the words into the agent's queue. */
+function MakeNew({ found, busy, act }: { found: Found; busy: boolean; act: (fn: () => Promise<unknown>, done: string) => Promise<void> }) {
+  const c = found.capture;
+  return (
+    <Panel title="Or make it new">
+      <ul>
+        {c ? (
+          <li className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-line py-2 first:border-t-0">
+            <span className="min-w-[14rem] flex-1">
+              Task “<span className="font-medium">{c.title}</span>”
+              <span className="text-small text-mute">
+                {c.due ? ` · due ${longDate(c.due)}` : " · no date"}
+                {c.parentName ? ` · for ${c.parentName}` : ""}
+              </span>
+            </span>
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={busy}
+              onClick={() =>
+                act(
+                  () => saveIntentFn({ data: { type: "task", title: c.title, dueAt: c.due, parentId: c.parentId, weight: 1 } }),
+                  `Added “${c.title}”${c.due ? `, due ${longDate(c.due)}` : ""}.`,
+                )
+              }
+            >
+              Add task
+            </button>
+          </li>
+        ) : null}
+        {found.ask ? (
+          <li className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-line py-2 first:border-t-0">
+            <span className="min-w-[14rem] flex-1">
+              Ask the agent “<span className="font-medium">{found.ask}</span>”
+              <span className="text-small text-mute"> · at its next run</span>
+            </span>
+            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => askAgentFn({ data: { text: found.ask! } }), `Asked the agent: “${found.ask}”.`)}>
+              Ask Agent
+            </button>
+          </li>
+        ) : null}
+      </ul>
+    </Panel>
   );
 }

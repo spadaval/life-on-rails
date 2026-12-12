@@ -136,8 +136,12 @@ export function GlobalActions() {
           if (q.trim()) void navigate({ to: "/search", search: { q: q.trim() } });
         }}
       >
-        <input className="input w-[300px]" placeholder="Search notes, people, tasks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search everything" />
+        <input className="input w-[300px]" placeholder="Search, or start, log, add, ask…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search everything" />
       </form>
+      {/* Narrower, the box is a button to the same search, which opens with its field focused. */}
+      <Link to="/search" className="btn btn-secondary lg:hidden" aria-label="Search everything">
+        Search
+      </Link>
       <TimerControl />
     </>
   );

@@ -136,8 +136,13 @@ export const bulkTasksFn = createServerFn({ method: "POST" })
       if (a.op === "done") {
         if (t.status !== "done") await completeTask(sql, id, ui);
       } else if (a.op === "due") await updateIntent(sql, id, { dueAt: parseDue(a.due) ?? null });
-      else if (a.op === "later") await updateIntent(sql, id, { status: "later", snoozedUntil: a.until ? localTimeOnDay(env.LOR_TZ, checkYmd(a.until), "00:00") : null });
-      else if (a.op === "active") await updateIntent(sql, id, { status: t.waiting_on_entity_id ? "waiting" : "active" });
+      else if (a.op === "later" || a.op === "active") {
+        // A done task is opened the way its checkbox opens it, so its done commitment goes too.
+        if (t.status === "done") await reopenTask(sql, id);
+        if (a.op === "later") await updateIntent(sql, id, { status: "later", snoozedUntil: a.until ? localTimeOnDay(env.LOR_TZ, checkYmd(a.until), "00:00") : null });
+        else if (t.waiting_on_entity_id) await updateIntent(sql, id, { status: "waiting" });
+        else if (t.status !== "done") await updateIntent(sql, id, { status: "active" });
+      }
       else if (a.op === "assign") await (a.assignee === "agent" ? queueTask(sql, id) : assignTask(sql, id, a.assignee));
       else if (a.op === "parent") {
         const links = await sql<{ id: string }[]>`
@@ -148,6 +153,14 @@ export const bulkTasksFn = createServerFn({ method: "POST" })
       changed++;
     }
     return { changed, skipped };
+  });
+
+/** Ask Agent from search (lor-uh4l): a task in the agent's queue for its next run, as the phone's capture `ask` makes. */
+export const askAgentFn = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ text: z.string().trim().min(1).max(8000) }).parse(d))
+  .handler(async ({ data }) => {
+    const task = await createIntent(sql, { type: "task", title: data.text, assignee: "agent", queueForAgent: true }, ui);
+    return { id: task.id };
   });
 
 export const linkFn = createServerFn({ method: "POST" })

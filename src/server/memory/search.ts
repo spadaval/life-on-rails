@@ -72,9 +72,9 @@ export async function search(db: Tx, input: SearchInput): Promise<SearchHit[]> {
         SELECT p.slug AS id, p.title,
                ts_headline('english', p.body, q.tsq, 'MaxWords=30, MinWords=10, MaxFragments=2, StartSel="", StopSel=""') AS snippet,
                p.updated_at AS t,
-               (ts_rank_cd(p.search, q.tsq) + similarity(p.title, ${q}))::float8 AS score
+               (ts_rank_cd(p.search, q.tsq) + greatest(similarity(p.title, ${q}), CASE WHEN p.title ILIKE ${like} THEN 0.5 ELSE 0 END))::float8 AS score
         FROM page p, q
-        WHERE (p.search @@ q.tsq OR similarity(p.title, ${q}) > 0.25)
+        WHERE (p.search @@ q.tsq OR similarity(p.title, ${q}) > 0.25 OR p.title ILIKE ${like})
           AND (${from}::timestamptz IS NULL OR p.updated_at >= ${from})
           AND (${to}::timestamptz IS NULL OR p.updated_at < ${to})
         ORDER BY score DESC LIMIT ${limit}`,
@@ -88,12 +88,12 @@ export async function search(db: Tx, input: SearchInput): Promise<SearchHit[]> {
                concat_ws(' · ', e.kind, nullif(array_to_string(e.aliases, ', '), ''),
                  (SELECT string_agg(i.value, ', ') FROM entity_identifier i WHERE i.entity_id = e.id)) AS snippet,
                e.updated_at AS t,
-               greatest(similarity(e.name, ${q}),
+               greatest(similarity(e.name, ${q}), CASE WHEN e.name ILIKE ${like} THEN 0.5 ELSE 0 END,
                  CASE WHEN EXISTS (SELECT 1 FROM unnest(e.aliases) a WHERE a ILIKE ${like}) THEN 0.6 ELSE 0 END,
                  CASE WHEN EXISTS (SELECT 1 FROM entity_identifier i WHERE i.entity_id = e.id AND i.value ILIKE ${like}) THEN 0.6 ELSE 0 END
                )::float8 AS score
         FROM entity e
-        WHERE similarity(e.name, ${q}) > 0.3
+        WHERE similarity(e.name, ${q}) > 0.3 OR e.name ILIKE ${like}
            OR EXISTS (SELECT 1 FROM unnest(e.aliases) a WHERE a ILIKE ${like})
            OR EXISTS (SELECT 1 FROM entity_identifier i WHERE i.entity_id = e.id AND i.value ILIKE ${like})
         ORDER BY score DESC LIMIT ${limit}`,
