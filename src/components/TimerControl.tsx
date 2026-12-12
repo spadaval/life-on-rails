@@ -22,7 +22,10 @@ type Options = Awaited<ReturnType<typeof timerOptionsFn>>;
 type Undo = NonNullable<Awaited<ReturnType<typeof timerFn>>["undo"]>;
 
 // The stop snapshot records what actually happened, even if another device stopped first.
-function stopMessage(undo: Undo | null) {
+type MoveResult = { undo: Undo | null; changed?: boolean };
+
+function stopMessage({ undo, changed }: MoveResult) {
+  if (changed) return "Timer changed elsewhere. The new timer is still running.";
   if (!undo) return "Timer was already stopped.";
   return undo.after === null ? "Under a minute. No time saved." : "Stopped. Time saved.";
 }
@@ -48,14 +51,14 @@ export function TimerControl({ running: run }: { running: RunningTimer | null })
     return () => window.removeEventListener(PAGE_ACTION, endOffer);
   }, []);
 
-  const move = async (fn: () => Promise<{ undo: Undo | null }>, done?: (undo: Undo | null) => string) => {
+  const move = async (fn: () => Promise<MoveResult>, done?: (result: MoveResult) => string) => {
     if (busy) return;
     setBusy(true);
     announcePageAction();
     const mine = epoch.current;
     try {
       const r = await fn();
-      if (done && epoch.current === mine) setSaid({ text: done(r.undo), undo: r.undo });
+      if (done && epoch.current === mine) setSaid({ text: done(r), undo: r.undo });
     } catch (err) {
       setSaid({ text: err instanceof Error ? err.message : String(err), undo: null });
     }
@@ -107,7 +110,7 @@ export function TimerControl({ running: run }: { running: RunningTimer | null })
           <button className="btn btn-quiet btn-sm" disabled={busy} aria-haspopup="dialog" onClick={() => setPicking(true)}>
             Switch
           </button>
-          <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void move(() => timerFn({ data: { action: "stop" } }), stopMessage)}>
+          <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void move(() => timerFn({ data: { action: "stop", blockId: run.id } }), stopMessage)}>
             Stop
           </button>
         </div>

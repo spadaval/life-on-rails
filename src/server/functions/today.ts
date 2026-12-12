@@ -79,10 +79,17 @@ export const timerOptionsFn = createServerFn({ method: "GET" }).handler(async ()
  */
 export const timerFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
-    z.object({ action: z.enum(["start", "stop", "resume"]), intentId: z.string().uuid().nullable().optional(), title: z.string().max(200).nullable().optional() }).parse(d),
+    z.discriminatedUnion("action", [
+      z.object({ action: z.literal("stop"), blockId: z.string().uuid() }),
+      z.object({ action: z.literal("start"), intentId: z.string().uuid().nullable().optional(), title: z.string().max(200).nullable().optional() }),
+      z.object({ action: z.literal("resume") }),
+    ]).parse(d),
   )
   .handler(async ({ data }) => {
-    if (data.action === "stop") return { ok: true, undo: (await stopRunningBlock(sql, ui)).undo };
+    if (data.action === "stop") {
+      const { undo, changed } = await stopRunningBlock(sql, ui, clockNow(), data.blockId);
+      return { ok: !changed, undo, changed: !!changed };
+    }
     if (data.action === "start") await startManualBlock(sql, { intentId: data.intentId, title: data.title }, ui);
     else await resumeRunningBlock(sql, ui);
     return { ok: true, undo: null };

@@ -118,17 +118,24 @@ export async function startManualBlock(db: Sql, input: StartInput, who: Who, now
   return { id };
 }
 
-export async function stopRunningBlock(db: Sql, who: Who, now = clockNow()): Promise<{ id: string | null; undo: BlockSnapshot | null }> {
+export async function stopRunningBlock(db: Sql, who: Who, now = clockNow(), expectedId?: string): Promise<{ id: string | null; undo: BlockSnapshot | null; changed?: boolean }> {
+  let changed = false;
   let closed: BlockRow | null = null;
   let undo: BlockSnapshot | null = null;
   await db.begin(async (tx) => {
     await lockBlocks(tx);
     const open = await openBlock(tx);
+    // Compare under the same lock as the close so a switch cannot replace the displayed timer between them.
+    if (expectedId !== undefined && open && open.id !== expectedId) {
+      changed = true;
+      return;
+    }
     const before = open ? await snapshotOf(tx, open.id) : null;
     closed = await closeOpen(tx, now, who);
     await resync(tx, now, open?.t_start);
     if (before) undo = { ...before, after: await rowJson(tx, before.block.id) };
   });
+  if (changed) return { id: null, undo: null, changed: true };
   return { id: (closed as BlockRow | null)?.id ?? null, undo };
 }
 
