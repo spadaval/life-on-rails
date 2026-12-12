@@ -115,14 +115,14 @@ export interface Gap {
   t_start: string;
   t_end: string;
   minutes: number;
-  /** An open task that fits this stretch. No other gap is given the same one. */
+  /** An open task whose estimate fits this stretch. No other gap is given the same one; a task with no estimate is never said to fit. */
   fits: string | null;
 }
 
 /** An open task a free stretch could go to, in the order they are offered (due soonest first). */
 export interface GapTask {
   title: string;
-  /** Null when the task has no estimate: it is taken to fit any stretch. */
+  /** Null when the task has no estimate: it is never said to fit a stretch. */
   estimate_min: number | null;
 }
 
@@ -454,7 +454,7 @@ async function reconstructionOf(db: Tx, date: Ymd, start: Date, end: Date): Prom
 
 /**
  * The free stretches long enough to use, in time order. Each gets the first task (in the order given) whose estimate
- * fits its length and that no earlier stretch took.
+ * fits its length and that no earlier stretch took. A task with no estimate is not offered: nothing says it fits.
  */
 export function assignGapTasks(free: Span[], tasks: GapTask[]): Gap[] {
   const taken = new Set<number>();
@@ -462,7 +462,7 @@ export function assignGapTasks(free: Span[], tasks: GapTask[]): Gap[] {
   for (const g of [...free].sort((a, b) => a.t - b.t)) {
     const minutes = Math.round((g.tEnd - g.t) / 60_000);
     if (minutes < MIN_GAP_MIN) continue;
-    const i = tasks.findIndex((task, j) => !taken.has(j) && (task.estimate_min === null || task.estimate_min <= minutes));
+    const i = tasks.findIndex((task, j) => !taken.has(j) && task.estimate_min !== null && task.estimate_min <= minutes);
     if (i >= 0) taken.add(i);
     gaps.push({ t_start: new Date(g.t).toISOString(), t_end: new Date(g.tEnd).toISOString(), minutes, fits: i >= 0 ? tasks[i]!.title : null });
   }

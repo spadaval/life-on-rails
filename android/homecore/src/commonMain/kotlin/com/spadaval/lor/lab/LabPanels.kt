@@ -253,6 +253,9 @@ object LabPanels {
      * The taps' answers: each changes the drawn state as the app's call would on success.
      * [capture] and [settings] leave the page, so whoever draws it says where they go.
      */
+    /** The demo day's suggestion, which a stop in the lab brings back. */
+    private val demoSuggestion by lazy { com.spadaval.lor.lor.LorReplies.home(Parts.obj(DemoDay.home)).focus?.suggestion }
+
     fun actions(f: Fixture, get: () -> PanelUi, set: (PanelUi) -> Unit, capture: (CaptureMode) -> Unit = {}, settings: () -> Unit = {}): PanelActions {
         fun lor(change: (LorUi) -> LorUi) = set(get().let { it.copy(lor = change(it.lor)) })
         fun home(change: (LorHome) -> LorHome) = lor { l -> l.copy(home = l.home?.let(change)) }
@@ -280,7 +283,10 @@ object LabPanels {
                         "resume" -> running?.copy(paused = false, pausedAt = null)
                         else -> null
                     }
-                    h.copy(day = h.day.copy(running = next))
+                    // As the server answers: a running project or task brings its context and drops the suggestion; a stop brings the suggestion back.
+                    val suggestion = demoSuggestion
+                    val context = Parts.runningContext.takeIf { next != null && it.intentId == next.intentId }
+                    h.copy(day = h.day.copy(running = next), focus = h.focus?.copy(suggestion = if (next == null) suggestion else null, context = context))
                 }
                 done(null)
             },

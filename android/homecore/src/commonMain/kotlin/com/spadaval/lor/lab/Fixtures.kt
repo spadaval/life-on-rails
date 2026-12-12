@@ -181,6 +181,19 @@ object Fixtures {
         where = Where(cell = listOf(3, 0)),
     )
 
+    /** lor-4s3y: the running task's project kept close on My Day; on the inner screen its open work sits beside it. */
+    val myDayProject = demo.copy(
+        name = "my-day-project", about = "My Day with a timer on a task: its project's last change, next action, open work, notes, time and T3 thread",
+        lor = Parts.demoLor.copy(home = Parts.ok(Parts.homeOnProject())),
+        where = Where(cell = listOf(3, 0)),
+    )
+
+    val myDayNothingFree = demo.copy(
+        name = "my-day-nothing-free", about = "My Day with no free stretch left today: no suggestion, and why",
+        lor = Parts.demoLor.copy(home = Parts.ok(Parts.homeNothingFree())),
+        where = Where(cell = listOf(3, 0)),
+    )
+
     private val runningTimer = Parts.demoTimer.copy(state = TimerState.RUNNING, intent = "Offline maps spec", start = "2026-11-17T19:12:00.000Z")
 
     val timerSheet = demo.copy(
@@ -362,7 +375,7 @@ object Fixtures {
     )
 
     /** The State dropdown, in order; the first is what a link without a state opens. */
-    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals)
+    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, myDayProject, myDayNothingFree, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals)
 
     fun named(name: String): Fixture? = all.firstOrNull { it.name == name }
 

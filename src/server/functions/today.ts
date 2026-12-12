@@ -16,6 +16,7 @@ import { needsOwner, pickableIntents, recentIntents } from "../intents.js";
 import { resolveDate } from "../memory/day.js";
 import { dayTimeline } from "../memory/timeline.js";
 import { getToday } from "../today.js";
+import { dayNext } from "../nextAction.js";
 import { clockNow } from "../clock.js";
 
 const ui = { via: "ui" as const };
@@ -47,8 +48,12 @@ export const getTodayFn = createServerFn({ method: "GET" })
     const doneToday = await doneTodayTasks(sql, graph.nodes, date);
     const goals = activeGoals(graph.nodes);
     const touched = await lastTouched(sql, graph, goals.map((g) => g.id), now);
+    const next = await dayNext(sql, today, graph, now);
     return {
       today,
+      // One thing for the next free stretch, or what to keep beside the running project (lor-4s3y).
+      suggestion: next.suggestion,
+      context: next.running,
       intents: await pickableIntents(sql),
       recent: await recentIntents(sql),
       // Every active goal as facts: committed hours in the last seven days, the target when it has one, and when it was last touched.
