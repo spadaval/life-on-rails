@@ -29,6 +29,7 @@ data class LorHome(
     val needsYou: List<Need>,
     val day: Day,
     val agentQueue: List<AgentTask> = emptyList(),
+    val focus: DayFocus? = null,
 ) {
     data class One(val kicker: String, val text: String, val why: String?) {
         /** `pickOne` names the running timer this way; the page draws the timer from [Day.running] instead. */
@@ -51,7 +52,11 @@ data class LorHome(
     )
 
     /** The timer going now: [pausedAt] is when it was paused, null while it runs or when the reply doesn't say. */
-    data class Running(val title: String, val start: Instant, val paused: Boolean, val pausedAt: Instant? = null)
+    data class Running(val title: String, val start: Instant, val paused: Boolean, val pausedAt: Instant? = null, val intentId: String? = null, val note: String? = null) {
+        fun matches(id: String?, sessionNote: String?): Boolean =
+            if (id != null) intentId == id && (sessionNote == null || note == sessionNote)
+            else sessionNote != null && note == sessionNote
+    }
     data class Event(val title: String, val start: Instant, val end: Instant)
 }
 
@@ -100,6 +105,7 @@ object LorReplies {
     fun home(o: JsonObject): LorHome {
         val day = o.obj("day")
         return LorHome(
+            focus = o.objOrNull("focus")?.let { DayFocus.read(it.toString()) },
             now = o.time("now"),
             zone = o.string("timezone"),
             one = o.objOrNull("one")?.let { LorHome.One(it.string("kicker"), it.string("text"), it.str("why")) },
@@ -108,7 +114,7 @@ object LorReplies {
                 wakeStart = day.time("wake_start"),
                 wakeEnd = day.time("wake_end"),
                 remainingFraction = day.getValue("remaining_fraction").jsonPrimitive.double,
-                running = day.objOrNull("running")?.let { LorHome.Running(it.string("title"), it.time("start"), it.getValue("paused").jsonPrimitive.boolean, it.str("paused_at")?.let(Instant::parse)) },
+                running = day.objOrNull("running")?.let { LorHome.Running(it.string("title"), it.time("start"), it.getValue("paused").jsonPrimitive.boolean, it.str("paused_at")?.let(Instant::parse), it.str("intent_id"), it.str("note")) },
                 events = day.array("events").map { it.jsonObject.let { e -> LorHome.Event(e.string("title"), e.time("start"), e.time("end")) } },
             ),
             agentQueue = (o["agent_queue"] as? JsonArray).orEmpty().map {

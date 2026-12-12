@@ -1,6 +1,7 @@
 package com.spadaval.lor.net
 
 import com.spadaval.lor.json.JSONObject
+import com.spadaval.lor.lor.DayFocus
 import kotlinx.datetime.TimeZone
 import kotlin.time.Instant
 
@@ -16,6 +17,7 @@ data class DeviceHome(
     val weather: Weather?,
     /** LoR's work queue for the agent (`agent_queue`): queued tasks first, oldest first, then those being worked; at most 10. Empty from an older server. */
     val agentQueue: List<AgentTask> = emptyList(),
+    val focus: DayFocus? = null,
 ) {
     data class One(val kicker: String, val text: String, val why: String?) {
         /** `pickOne` names the running timer this way; the page draws the timer from [Day.running] instead. */
@@ -38,7 +40,7 @@ data class DeviceHome(
     )
 
     /** The timer going now: [pausedAt] is when it was paused, null while it runs. */
-    data class Running(val title: String, val start: Instant, val paused: Boolean, val pausedAt: Instant? = null)
+    data class Running(val title: String, val start: Instant, val paused: Boolean, val pausedAt: Instant? = null, val intentId: String? = null, val note: String? = null)
     data class Event(val title: String, val start: Instant, val end: Instant)
     /** [tempC] in Celsius; [condition] is Google's words ("Partly cloudy"); [observedAt] is when Google measured it. */
     data class Weather(val tempC: Double, val condition: String, val isDay: Boolean, val observedAt: Instant)
@@ -52,6 +54,7 @@ data class DeviceHome(
             val needs = o.getJSONArray("needs_you")
             val events = day.getJSONArray("events")
             return DeviceHome(
+                focus = o.optJSONObject("focus")?.let { DayFocus.read(it.toString()) },
                 now = time(o.getString("now")),
                 zone = TimeZone.of(o.getString("timezone")),
                 one = o.optJSONObject("one")?.let { One(it.getString("kicker"), it.getString("text"), str(it, "why")) },
@@ -60,7 +63,7 @@ data class DeviceHome(
                     wakeStart = time(day.getString("wake_start")),
                     wakeEnd = time(day.getString("wake_end")),
                     remainingFraction = day.getDouble("remaining_fraction"),
-                    running = day.optJSONObject("running")?.let { Running(it.getString("title"), time(it.getString("start")), it.getBoolean("paused"), str(it, "paused_at")?.let(::time)) },
+                    running = day.optJSONObject("running")?.let { Running(it.getString("title"), time(it.getString("start")), it.getBoolean("paused"), str(it, "paused_at")?.let(::time), str(it, "intent_id"), str(it, "note")) },
                     events = List(events.length()) { i ->
                         events.getJSONObject(i).let { Event(it.getString("title"), time(it.getString("start")), time(it.getString("end"))) }
                     },

@@ -2,7 +2,7 @@
 // for a movement habit, calls for a calling habit, sent messages for a messaging habit. It is shown as
 // a measure beside the habit. Nothing here writes a `habit_completion`: logging a habit stays the owner's.
 import type { Tx } from "../db/client.js";
-import { type Ymd, localYmd } from "../shared/localTime.js";
+import { type Ymd, localDayBounds, localYmd } from "../shared/localTime.js";
 import { clockNow } from "./clock.js";
 import { env } from "./env.js";
 import { weekWindow } from "./hours.js";
@@ -27,6 +27,7 @@ export interface HabitRow {
   frequency_horizon: string | null;
   /** Times the owner or the agent logged it in the last seven local days. */
   logged: number;
+  logged_today: number;
   /** Null when no sensor speaks to this habit. `seen` is false when the sensor reported nothing this week. */
   evidence: { kind: EvidenceKind; line: string; seen: boolean } | null;
 }
@@ -156,8 +157,10 @@ async function messages(db: Tx, from: Date, now: Date): Promise<MessageFacts> {
 /** The active habits, each with what was sensed toward it in the last seven local days. */
 export async function habitRows(db: Tx, now = clockNow()): Promise<HabitRow[]> {
   const { from } = weekWindow(now);
-  const habits = await db<{ id: string; title: string; frequency: number | null; frequency_horizon: string | null; logged: number }[]>`
+  const { start } = localDayBounds(env.LOR_TZ, localYmd(env.LOR_TZ, now));
+  const habits = await db<{ id: string; title: string; frequency: number | null; frequency_horizon: string | null; logged: number; logged_today: number }[]>`
     SELECT i.id, i.title, i.frequency, i.frequency_horizon,
+           (SELECT count(*)::int FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'habit_completion' AND c.t >= ${start} AND c.t <= ${now}) AS logged_today,
            (SELECT count(*)::int FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'habit_completion' AND c.t >= ${from} AND c.t <= ${now}) AS logged
     FROM intent i WHERE i.type = 'habit' AND i.status = 'active' AND NOT i.system ORDER BY lower(i.title)`;
   const kinds = new Set(habits.map((h) => evidenceKindFor(h.title)));

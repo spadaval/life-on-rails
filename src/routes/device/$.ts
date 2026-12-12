@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ZodError } from "zod";
-import { deviceCapture, deviceHome, devicePeople, deviceState, deviceTask, deviceTasks, deviceTimer, ingest, receiveWhatsappBackup } from "../../server/device.js";
+import { deviceCapture, deviceHabit, deviceHome, devicePeople, deviceState, deviceTask, deviceTasks, deviceTimer, ingest, receiveWhatsappBackup } from "../../server/device.js";
 import { BadInput, NotFound, Refused } from "../../server/errors.js";
 import { errorMessage, log } from "../../server/log.js";
 
@@ -20,6 +20,7 @@ async function handle(request: Request): Promise<Response> {
     if (request.method === "GET" && path === "/people") return json(200, await devicePeople());
     if (request.method === "POST" && path === "/ingest") return json(200, await ingest(await request.json()));
     if (request.method === "POST" && path === "/whatsapp-backup") return json(200, await receiveWhatsappBackup(request.body, url.searchParams.get("device")));
+    if (request.method === "POST" && path === "/habit") return json(201, await deviceHabit(await request.json()));
     if (request.method === "POST" && path === "/timer") return json(200, await deviceTimer(await request.json(), loginOf(request)));
     if (request.method === "POST" && path === "/capture") return json(201, await deviceCapture(await request.json()));
     if (request.method === "POST" && path === "/task") return json(200, await deviceTask(await request.json()));

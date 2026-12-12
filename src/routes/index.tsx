@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, createFileRoute, useRouter, useRouterState } from "@tanstack/react-router";
 import { z } from "zod";
+import { TimeThis } from "../components/TimerControl.js";
 import { DayArc } from "../components/DayArc.js";
 import { useNow } from "../components/clock.js";
 import { ago, duration, shortDate, splitBrief, weekHoursLabel } from "../components/format.js";
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/")({
   // `block=` selects a block by link: its id, or a local time like 14:30 that it covers. `brief=1` opens the brief.
   validateSearch: (search) =>
     z
-      .object({ date: z.string().optional(), obs: z.string().uuid().optional(), block: z.coerce.string().optional(), brief: z.coerce.boolean().optional() })
+      .object({ view: z.literal("time").optional(), date: z.string().optional(), obs: z.string().uuid().optional(), block: z.coerce.string().optional(), brief: z.coerce.boolean().optional() })
       .parse(search),
   loaderDeps: ({ search }) => ({ date: search.date, obs: search.obs }),
   loader: ({ deps }) => getTodayFn({ data: { date: deps.date, obs: deps.obs } }),
@@ -42,6 +43,7 @@ function Today() {
   const data = Route.useLoaderData();
   const { today: t } = data;
   const search = Route.useSearch();
+  const time = search.view === "time";
   const router = useRouter();
   const now = useNow(20_000, t.now);
   const linked = useMemo(() => linkedBlock(t, search.block), [t, search.block]);
@@ -122,20 +124,24 @@ function Today() {
   const notCounted = uncounted > 0 ? `${duration(uncounted)} not counted` : null;
   const timed = t.planned.filter((e) => !e.all_day);
   const next = t.is_today ? timed.find((e) => new Date(e.t_start).getTime() > now) : undefined;
+  const event = t.is_today ? timed.find((e) => Date.parse(e.t_end) > now) : undefined;
+  const last = t.actual.filter((b) => b.committed && b.t_end && Date.parse(b.t_end) <= now).at(-1);
+  const session = t.running ?? last;
+  const elapsed = t.running ? duration(Math.max(0, ((t.running.paused_at ? Date.parse(t.running.paused_at) : now) - Date.parse(t.running.t_start)) / 1000)) : null;
   const nextLine = next ? ` · next ${clock(next.t_start)} ${next.title ?? ""}, in ${duration((new Date(next.t_start).getTime() - now) / 1000)}` : "";
 
   return (
     <div className="space-y-5 pb-4">
-      <PageHead title={t.is_today ? "Today" : "Day"} sub={dateLabel}>
-        <Link to="/" search={{ date: t.prev }} className="btn btn-secondary btn-sm" aria-label="Previous day">
+      <PageHead title={time ? "Time" : t.is_today ? "Today" : "Day"} sub={dateLabel}>
+        <Link to="/" search={{ date: t.prev, view: search.view }} className="btn btn-secondary btn-sm" aria-label="Previous day">
           Earlier
         </Link>
         {!t.is_today ? (
-          <Link to="/" search={{}} className="btn btn-secondary btn-sm">
+          <Link to="/" search={{ view: search.view }} className="btn btn-secondary btn-sm">
             Today
           </Link>
         ) : null}
-        <Link to="/" search={{ date: t.next }} className="btn btn-secondary btn-sm" aria-label="Next day">
+        <Link to="/" search={{ date: t.next, view: search.view }} className="btn btn-secondary btn-sm" aria-label="Next day">
           Later
         </Link>
         <GlobalActions />
@@ -147,7 +153,38 @@ function Today() {
         action={notice?.undo ? { label: "Undo", disabled: busy, onClick: () => void act(() => undoBlockFn({ data: notice.undo! }), "Put back.") } : null}
       />
 
-      <DayArc
+      {t.is_today && !time ? (
+        <section className="day-focus" aria-label="The waking day">
+          <div className="flex min-w-0 items-center gap-4">
+            <DayDial fraction={(now - wakeStart) / (wakeEnd - wakeStart)} label={elapsed ?? hm(now)} />
+            <div className="min-w-0">
+              <p className="cond text-small tracking-widest text-or">{t.running ? t.running.paused_at ? "PAUSED" : "NOW" : last ? "LAST SESSION" : "NOW"}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                <strong className="cond text-title leading-tight font-semibold wrap-anywhere">
+                  {session ? session.intent === "Uncategorized" && session.title ? session.title : blockName(session) : "Ready to start"}
+                </strong>
+                {!t.running && last ? <TimeThis id={last.intent_id} label={blockName(last)} note={last.title} again /> : null}
+              </div>
+              <p className="mt-2 text-small text-mute">
+                {t.running ? `Since ${clock(t.running.t_start)} · ` : ""}
+                {counted ? `${duration(counted)} counted` : "No time counted yet"}
+                {" · "}<Link className="text-cy hover:underline" to="/" search={{ view: "time" }}>Review time</Link>
+              </p>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <p className="cond text-small tracking-widest text-cy">{event && Date.parse(event.t_start) <= now ? "ON THE CALENDAR" : "UP NEXT"}</p>
+            <div className="mt-1 flex items-center gap-3">
+              <span className="min-w-0 text-lead font-medium wrap-anywhere">{event ? `${clock(event.t_start)}  ${event.title ?? "Calendar event"}` : "No more events today"}</span>
+              {event ? <TimeThis id={null} note={event.title ?? "Calendar event"} label={event.title ?? "Calendar event"} /> : null}
+            </div>
+            <p className="mt-2 text-small text-mute">
+              {beforeWake ? `Not yet · The waking day starts at ${clock(t.wake_start)}` : remaining ? `${duration(remaining)} remaining` : "The waking day is over"}
+              {event === next && next ? ` · next in ${duration((Date.parse(next.t_start) - now) / 1000)}` : nextLine}
+            </p>
+          </div>
+        </section>
+      ) : <DayArc
         wakeStart={t.wake_start}
         wakeEnd={t.wake_end}
         now={now}
@@ -180,26 +217,37 @@ function Today() {
             </p>
           </>
         )}
-      </DayArc>
+      </DayArc>}
 
       <Lanes t={t} now={now} selected={selected} onSelect={setSelected} hm={hm} clock={clock} />
 
       {selectedBlock ? (
-        <BlockPanel key={selectedBlock.id} block={selectedBlock} data={data} busy={busy} act={act} clock={clock} onClose={() => setSelected(null)} />
+        <div id="block-editor"><BlockPanel key={selectedBlock.id} block={selectedBlock} data={data} busy={busy} act={act} clock={clock} onClose={() => setSelected(null)} /></div>
       ) : null}
 
-      <div className="grid gap-[22px] lg:grid-cols-[1.22fr_1fr_1.08fr]">
-        <NeedsYou data={data} busy={busy} act={act} />
-        <DueSoon data={data} busy={busy} act={act} />
-        <Goals goals={data.goals} now={now} />
-      </div>
+      {time || !t.is_today ? (
+        <div className="grid items-start gap-5 xl:grid-cols-[1.6fr_1fr]">
+          <Sessions t={t} clock={clock} select={(id) => {
+            setSelected(id);
+            requestAnimationFrame(() => document.getElementById("block-editor")?.scrollIntoView({ block: "nearest" }));
+          }} />
+          <TimeWent breakdown={t.breakdown} isToday={t.is_today} />
+        </div>
+      ) : (
+        <>
+          <div className="grid items-start gap-5 xl:grid-cols-2">
+            <Goals goals={data.goals} now={now} />
+            <Habits habits={t.habits} busy={busy} act={act} />
+          </div>
+          <div className="grid items-start gap-5 xl:grid-cols-3">
+            <DueSoon data={data} busy={busy} act={act} />
+            <NeedsYou data={data} busy={busy} act={act} />
+            <TimeWent breakdown={t.breakdown} isToday={t.is_today} />
+          </div>
+        </>
+      )}
 
-      <div className="grid gap-[22px] lg:grid-cols-2">
-        <TimeWent breakdown={t.breakdown} isToday={t.is_today} />
-        {t.is_today ? <Habits habits={t.habits} busy={busy} act={act} /> : null}
-      </div>
-
-      {data.brief ? <Brief body={data.brief} opened={!!search.brief} /> : null}
+      {!time && data.brief ? <Brief body={data.brief} opened={!!search.brief} /> : null}
 
       {data.record && t.date <= data.yesterday ? <DayRecord record={data.record} timezone={t.timezone} highlight={search.obs} /> : null}
 
@@ -220,6 +268,43 @@ function Today() {
         </button>
       </footer>
     </div>
+  );
+}
+
+/** The ring marks the fraction of the waking day gone by. Its centre becomes the running readout. */
+function DayDial({ fraction, label }: { fraction: number; label: string }) {
+  const f = Math.max(0, Math.min(1, fraction));
+  return (
+    <svg viewBox="0 0 100 100" className="size-[78px] shrink-0 sm:size-[94px]" role="img" aria-label={label}>
+      <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" className="text-edge" strokeWidth="5" strokeDasharray="1 5.02" />
+      <circle cx="50" cy="50" r="39" fill="none" stroke="currentColor" className="text-frame" strokeWidth="2" />
+      <circle cx="50" cy="50" r="39" fill="none" stroke="currentColor" className="text-or" strokeWidth="3" pathLength="1"
+        strokeDasharray={`${f} 1`} transform="rotate(-90 50 50)" />
+      <circle cx="50" cy="11" r="3" className="fill-or" transform={`rotate(${360 * f} 50 50)`} />
+      <text x="50" y="56" textAnchor="middle" className="cond fill-txt text-lead font-semibold">{label}</text>
+    </svg>
+  );
+}
+
+function Sessions({ t, clock, select }: { t: Data["today"]; clock: (iso: string) => string; select: (id: string) => void }) {
+  const blocks = [...t.actual].reverse();
+  return (
+    <Panel title="Sessions" aside="Select a session to edit it">
+      {!blocks.length ? <Empty>No sessions on this day.</Empty> : null}
+      <ul className="divide-y divide-line">
+        {blocks.map((b) => (
+          <li key={b.id} className="flex items-center gap-3 py-2">
+            <button className="min-w-0 flex-1 text-left hover:text-or" onClick={() => select(b.id)}>
+              <span className="block text-small text-mute">{clock(b.t_start)} – {b.t_end ? clock(b.t_end) : b.paused_at ? "paused" : "now"}
+                {" · "}{b.committed ? "Counted" : b.t_end ? "Not counted" : "Open"}</span>
+              <span className="wrap-anywhere">{blockName(b)}{b.title && b.title !== blockName(b) ? ` · ${b.title}` : ""}</span>
+            </button>
+            {b.t_end ? <span className="cond text-mute">{duration((Math.min(Date.parse(t.day_end), Date.parse(b.t_end)) - Math.max(Date.parse(t.day_start), Date.parse(b.t_start))) / 1000)}</span> : null}
+            {b.committed && b.t_end ? <TimeThis id={b.intent_id} label={blockName(b)} note={b.title} again /> : null}
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 
@@ -263,7 +348,7 @@ function Lanes({ t, now, selected, onSelect, hm, clock }: {
           ))}
         </p>
       ) : null}
-      <div className="grid grid-cols-[66px_1fr] items-center gap-y-1.5">
+      <div className="grid grid-cols-[66px_minmax(0,1fr)] items-center gap-y-1.5">
         <span />
         <div className="relative h-4 text-small text-dim">
           {ticks.map((h, i) => (
@@ -551,6 +636,7 @@ function DueSoon({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
               <span className={task.done ? "text-dim line-through" : ""}>{task.title}</span>
               <TaskDetails task={task} />
             </span>
+            {!task.done ? <span className="ml-auto"><TimeThis id={task.id} label={task.title} /></span> : null}
           </li>
         ))}
       </ul>
@@ -564,19 +650,21 @@ function DueSoon({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
  * a silent phone as time not spent.
  */
 function Goals({ goals, now }: { goals: Data["goals"]; now: number }) {
+  const [all, setAll] = useState(false);
   return (
     <Panel title="Goals this week" aside="committed hours, last 7 days">
       {goals.length === 0 ? <Empty>No goals yet. Add one in Goals.</Empty> : null}
       <ul>
-        {goals.map((g) => (
+        {(all ? goals : goals.slice(0, 3)).map((g) => (
           <li key={g.id} className="py-[7px]" data-goal>
-            <div className="grid grid-cols-[1fr_auto] items-baseline gap-3">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
               <Link to="/goals" search={{ id: g.id }} className="hover:text-or">
                 {g.title}
               </Link>
-              <span className={`text-right text-small whitespace-nowrap ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
+              <span className={`col-start-1 text-small whitespace-nowrap sm:col-auto ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
                 {weekHoursLabel(g.hours, g.target)}
               </span>
+              <div className="col-start-2 row-span-2 row-start-1 sm:col-auto sm:row-auto"><TimeThis id={g.id} label={g.title} /></div>
             </div>
             <div className="mt-1 grid grid-cols-[1fr_auto] items-center gap-3">
               {g.hours > 0 && g.target ? <Meter value={g.hours} target={g.target} /> : <span />}
@@ -585,6 +673,8 @@ function Goals({ goals, now }: { goals: Data["goals"]; now: number }) {
           </li>
         ))}
       </ul>
+      {goals.length > 3 ? <button className="mt-2 self-start text-small text-or hover:underline" aria-expanded={all}
+        onClick={() => setAll(!all)}>{all ? "Show fewer" : `All ${goals.length} goals`}</button> : null}
     </Panel>
   );
 }
@@ -622,11 +712,12 @@ function TimeWent({ breakdown: b, isToday }: { breakdown: Data["today"]["breakdo
  * Nothing asks for a check-in; Did it is there for a habit no sensor sees.
  */
 function Habits({ habits, busy, act }: { habits: Data["today"]["habits"]; busy: boolean; act: Act }) {
+  const [all, setAll] = useState(false);
   return (
-    <Panel title="Habits" aside="as the phone saw them, last 7 days">
+    <Panel title="Habits" aside="Today · last 7 days">
       {habits.length === 0 ? <Empty>No habits yet. Add one in Goals.</Empty> : null}
       <ul>
-        {habits.map((h) => (
+        {(all ? habits : habits.slice(0, 4)).map((h) => (
           <li key={h.id} className="grid grid-cols-[1fr_auto] items-start gap-3 py-[7px]" data-habit={h.title}>
             <span className="min-w-0">
               <Link to="/goals" search={{ id: h.id }} className="hover:text-or">
@@ -634,15 +725,17 @@ function Habits({ habits, busy, act }: { habits: Data["today"]["habits"]; busy: 
               </Link>
               {h.frequency ? <span className="ml-2 text-small text-dim">{h.frequency} a {h.frequency_horizon ?? "day"}</span> : null}
               <small className={`block text-small ${h.evidence?.seen ? "text-txt" : "text-mute"}`}>
-                {[h.evidence ? h.evidence.line : "No sensor for this one", h.logged > 0 ? `logged ${h.logged}×` : null].filter(Boolean).join(" · ")}
+                {[h.evidence?.line ?? (h.logged ? null : "No sensor for this one"), h.logged_today ? `${h.logged_today} today` : null, h.logged ? `${h.logged} logged in 7 days` : null].filter(Boolean).join(" · ")}
               </small>
             </span>
-            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act(() => habitFn({ data: { id: h.id } }), `Logged “${h.title}”.`)}>
-              Did it
+            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => habitFn({ data: { id: h.id } }), `Logged “${h.title}”.`)}>
+              {h.logged_today ? "Log again" : "Did it"}
             </button>
           </li>
         ))}
       </ul>
+      {habits.length > 4 ? <button className="mt-2 self-start text-small text-or hover:underline" aria-expanded={all}
+        onClick={() => setAll(!all)}>{all ? "Show fewer" : `All ${habits.length} habits`}</button> : null}
     </Panel>
   );
 }

@@ -10,7 +10,7 @@ import { askFromDashboard, channelConfigured, t3Handoff } from "../channel/chann
 import { env } from "../env.js";
 import { BadInput } from "../errors.js";
 import { NON_GOAL_CATEGORIES } from "../../db/seed.js";
-import { doneTodayTasks, getGraph, lastTouched, openTasks } from "../graph.js";
+import { activeGoals, doneTodayTasks, getGraph, lastTouched, openTasks } from "../graph.js";
 import { needsOwner, pickableIntents, recentIntents } from "../intents.js";
 import { resolveDate } from "../memory/day.js";
 import { dayTimeline } from "../memory/timeline.js";
@@ -40,7 +40,7 @@ export const getTodayFn = createServerFn({ method: "GET" })
     const date = at ? localYmd(env.LOR_TZ, at) : resolveDate(data.date, now);
     const [today, graph] = await Promise.all([getToday(sql, date, now), getGraph(sql, now)]);
     const doneToday = await doneTodayTasks(sql, graph.nodes, date);
-    const goals = graph.nodes.filter((n) => n.type === "goal" && n.status === "active");
+    const goals = activeGoals(graph.nodes);
     const touched = await lastTouched(sql, graph, goals.map((g) => g.id), now);
     return {
       today,

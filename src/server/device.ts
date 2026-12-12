@@ -17,9 +17,9 @@ import { normalizePhone } from "../shared/phone.js";
 import { fillWindow, pauseRunningBlock, resumeRunningBlock, startManualBlock, stopRunningBlock } from "./attribution/blocks.js";
 import { LOOKBACK_MS, lockBlocks, syncFill } from "./attribution/fill.js";
 import { env } from "./env.js";
-import { type TaskRow, doneTodayTasks, getGraph, openTasks } from "./graph.js";
+import { type TaskRow, activeGoals, doneTodayTasks, getGraph, openTasks } from "./graph.js";
 import { updatePage } from "./memory/pages.js";
-import { createIntent, assignTask, completeTask, needsOwner, queueTask, reopenTask, unflagTask } from "./intents.js";
+import { commitHabit, createIntent, assignTask, completeTask, needsOwner, queueTask, reopenTask, unflagTask } from "./intents.js";
 import { type Channel, listPeople } from "./people.js";
 import { getToday } from "./today.js";
 import { briefLine, oneFrom, runningName } from "./trmnl/device.js";
@@ -110,15 +110,15 @@ export interface DeviceState {
   login: string;
   now: string;
   timezone: string;
-  running: { id: string; intent: string | null; title: string | null; t_start: string; paused: boolean; paused_at: string | null } | null;
+  running: { id: string; intent_id: string | null; intent: string | null; title: string | null; t_start: string; paused: boolean; paused_at: string | null } | null;
   recent: { id: string; title: string }[];
   intents: { id: string; title: string; type: string }[];
   last_upload: string | null;
 }
 
 export async function deviceState(login: string, device: string | null): Promise<DeviceState> {
-  const running = await sql<{ id: string; intent: string | null; title: string | null; t_start: Date; paused_at: Date | null }[]>`
-    SELECT b.id, i.title AS intent, b.title, b.t_start, b.paused_at
+  const running = await sql<{ id: string; intent_id: string | null; intent: string | null; title: string | null; t_start: Date; paused_at: Date | null }[]>`
+    SELECT b.id, b.intent_id, i.title AS intent, b.title, b.t_start, b.paused_at
     FROM time_block b LEFT JOIN intent i ON i.id = b.intent_id WHERE b.t_end IS NULL LIMIT 1`;
   const recent = await sql<{ id: string; title: string }[]>`
     SELECT i.id, i.title FROM intent i
@@ -136,7 +136,7 @@ export async function deviceState(login: string, device: string | null): Promise
     now: clockNow().toISOString(),
     timezone: env.LOR_TZ,
     running: r
-      ? { id: r.id, intent: r.intent, title: r.title, t_start: r.t_start.toISOString(), paused: r.paused_at !== null, paused_at: r.paused_at?.toISOString() ?? null }
+      ? { id: r.id, intent_id: r.intent_id, intent: r.intent, title: r.title, t_start: r.t_start.toISOString(), paused: r.paused_at !== null, paused_at: r.paused_at?.toISOString() ?? null }
       : null,
     recent: recent.map((x) => ({ id: x.id, title: x.title })),
     intents: intents.map((x) => ({ id: x.id, title: x.title, type: x.type })),
@@ -147,7 +147,18 @@ export async function deviceState(login: string, device: string | null): Promise
 /** How many of today's timed events the agent page gets. */
 const HOME_EVENTS = 5;
 
+export async function deviceHabit(body: unknown) {
+  const { id } = z.object({ id: z.string().uuid() }).parse(body);
+  return commitHabit(sql, id, { via: "ui" });
+}
+
 export interface DeviceHome {
+  focus: {
+    counted: number;
+    goals: { id: string; title: string; hours: number; target: number | null }[];
+    habits: { id: string; title: string; logged: number; today: number; evidence: string | null; cadence: string | null }[];
+    recent: { id: string; title: string; intent: string | null; note: string | null; start: string; end: string }[];
+  };
   now: string;
   timezone: string;
   /** The one thing, as the wall picks it (pin, timer, event on or soon, brief, oldest flag); null for none. */
@@ -164,7 +175,7 @@ export interface DeviceHome {
     wake_end: string;
     remaining_s: number;
     remaining_fraction: number;
-    running: { title: string; start: string; paused: boolean; paused_at: string | null } | null;
+    running: { title: string; note: string | null; intent_id: string | null; start: string; paused: boolean; paused_at: string | null } | null;
     /** Timed events today not yet over (the one under way included), in order, at most HOME_EVENTS. */
     events: { title: string; start: string; end: string }[];
   };
@@ -199,13 +210,24 @@ const weather = weatherCache({ key: () => env.GOOGLE_MAPS_KEY, fetch: (...a) => 
 /** What the launcher's agent page shows from LoR, in one read. */
 export async function deviceHome(now = clockNow(), weatherNow: WeatherCache = weather): Promise<DeviceHome> {
   const date = localYmd(env.LOR_TZ, now);
-  const [today, needs, pin, brief, queue, conditions] = await Promise.all([
-    getToday(sql, date, now), needsOwner(sql), getPin(sql), briefLine(sql, date), agentQueue(), weatherNow.read(lastPlace),
+  const [today, needs, pin, brief, queue, conditions, graph] = await Promise.all([
+    getToday(sql, date, now), needsOwner(sql), getPin(sql), briefLine(sql, date), agentQueue(), weatherNow.read(lastPlace), getGraph(sql, now),
   ]);
   const r = today.running;
   return {
     now: now.toISOString(),
     timezone: env.LOR_TZ,
+    focus: {
+      counted: Math.floor(today.breakdown.counted_s),
+      goals: activeGoals(graph.nodes)
+        .map((g) => ({ id: g.id, title: g.title, hours: g.week_hours, target: g.weekly_hour_target })),
+      habits: today.habits.map((h) => ({
+        id: h.id, title: h.title, logged: h.logged, today: h.logged_today, evidence: h.evidence?.line ?? null,
+        cadence: h.frequency ? `${h.frequency} per ${h.frequency_horizon ?? "day"}` : null,
+      })),
+      recent: today.actual.filter((b) => b.committed && b.t_end).sort((a, b) => Date.parse(b.t_end!) - Date.parse(a.t_end!))
+        .slice(0, 12).map((b) => ({ id: b.id, title: b.intent ?? b.title ?? "Uncategorized", intent: b.intent_id, note: b.title, start: b.t_start, end: b.t_end! })),
+    },
     one: oneFrom(now, { today, needs, pin, brief }),
     brief,
     needs_you: needs.map((n) => ({ id: n.id, title: n.title, note: n.flag_note, flagged_at: n.flagged_at!, google: false })),
@@ -214,7 +236,7 @@ export async function deviceHome(now = clockNow(), weatherNow: WeatherCache = we
       wake_end: today.wake_end,
       remaining_s: today.remaining_s,
       remaining_fraction: today.remaining_fraction,
-      running: r ? { title: runningName(r), start: r.t_start, paused: r.paused_at !== null, paused_at: r.paused_at } : null,
+      running: r ? { title: r.intent === "Uncategorized" && r.title ? r.title : runningName(r), note: r.title, intent_id: r.intent_id, start: r.t_start, paused: r.paused_at !== null, paused_at: r.paused_at } : null,
       events: today.planned
         .filter((e) => !e.all_day && Date.parse(e.t_end) > now.getTime())
         .slice(0, HOME_EVENTS)

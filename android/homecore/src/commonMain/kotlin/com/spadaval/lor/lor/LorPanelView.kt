@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.spadaval.lor.agent.CaptureButton
 import com.spadaval.lor.agent.Gate
 import com.spadaval.lor.agent.Gates
 import com.spadaval.lor.agent.InGrid
@@ -56,7 +55,6 @@ import com.spadaval.lor.agent.ServiceState
 import com.spadaval.lor.agent.Tap
 import com.spadaval.lor.agent.TaskWrite
 import com.spadaval.lor.lab.labAnchor
-import com.spadaval.lor.quicksend.CaptureMode
 import com.spadaval.lor.ui.Bad
 import com.spadaval.lor.ui.BodyText
 import com.spadaval.lor.ui.Cy
@@ -80,16 +78,9 @@ import com.spadaval.lor.ui.Unseen
 import com.spadaval.lor.ui.Veil
 
 /*
- * My Day, the page between Agent and Home (the layout file's `lor` panel; lor-lz97, lor-r36x): the
- * day from LoR, and nothing of T3. Today (the day's arc, what is next, the events ahead, the timer),
- * LoR's flags, the tasks due and who to be in touch with. T3's approvals, its running turns and the
- * tasks given to the agent are the Agent page's (`agent/AgentPageView.kt`), so nothing shows on both.
- *
- * Narrow, one column of cards. Wide (600 dp and up, the Fold's inner screen), one page too: Today
- * across the whole width, and under it the flags and people beside every open task, all in one
- * scroll. A tap on a row's text opens its place in the dashboard. The rows write to LoR as the
- * web's Today and Tasks do (lor-rz50): a task's tick, Give to the agent from a long press, and a
- * flag card's Done and Seen.
+ * My Day and the app's Today share timer controls, goals, habits, recent sessions and owner tasks.
+ * At 600 dp the agenda sits beside the timer and goals beside habits. Time and Goals open the
+ * longer lists in the app. Tap a row for its dashboard editor.
  *
  * The page says one thing about LoR at most ([Gates.lor]): never read and not reachable, one card
  * with the one thing to do and nothing else; read before and not reachable now, one banner over
@@ -102,7 +93,7 @@ private const val PEOPLE_NARROW = 3
 
 /** My Day. */
 @Composable
-fun LorPanel(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
+fun LorPanel(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid(), page: DayPage = DayPage.TODAY, navigate: ((DayPage) -> Unit)? = null) {
     // One scroll for both forms, so a fold keeps its place.
     val scroll = rememberScrollState()
     // The Agent page's veil, so the text reads on any wallpaper.
@@ -122,22 +113,46 @@ fun LorPanel(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
         ScrollColumn(scroll, Modifier.fillMaxWidth(), bottom = 120.dp, grid) {
             if (gate is PageGate.Stale) StaleBanner(Gates.banner(gate.since, lor.now), lor.retrying, on.retry)
             Notice(ui.notice)
-            TodayCard(lor, on, home, wide)
+            if (page == DayPage.TIME) {
+                SectionCard("Timer") { Timer(lor, on) }
+                RecentCard(lor, on, home, full = true)
+                if (home.focus == null) Link("Review time") { on.openLor("/?view=time", Tap.CARD) }
+                return@ScrollColumn
+            }
+            if (page == DayPage.TODAY) TodayCard(lor, on, home, wide)
+            else if (home.day.running != null) SectionCard("Now") { Timer(lor, on) }
+            val full = page == DayPage.GOALS
+            home.focus?.let { focus ->
+                if (wide) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) { GoalCard(lor, on, focus, full, navigate) }
+                        Column(Modifier.weight(1f)) { HabitCard(lor, on, focus, full) }
+                    }
+                } else {
+                    GoalCard(lor, on, focus, full, navigate)
+                    HabitCard(lor, on, focus, full)
+                }
+            } ?: Link("Goals and habits") { on.openLor("/goals", Tap.CARD) }
+            if (full) {
+                lor.tasks.value?.let { TasksCard(lor, on, it) }
+                return@ScrollColumn
+            }
             if (wide) {
                 Row(Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
+                        RecentCard(lor, on, home, full = false, navigate = navigate)
                         Flags(lor, on, home)
-                        lor.people.value?.let { PeopleCard(lor, on, it, max = null) }
+                        lor.people.value?.let { PeopleCard(lor, on, it, max = PEOPLE_NARROW) }
                     }
-                    Column(Modifier.weight(1f)) { lor.tasks.value?.let { TasksCard(lor, on, it) } }
+                    Column(Modifier.weight(1f)) { lor.tasks.value?.let { DueSoonCard(lor, on, it) } }
                 }
             } else {
+                RecentCard(lor, on, home, full = false, navigate = navigate)
                 Flags(lor, on, home)
                 lor.tasks.value?.let { DueSoonCard(lor, on, it) }
                 lor.people.value?.let { PeopleCard(lor, on, it, max = PEOPLE_NARROW) }
             }
         }
-        CaptureButton(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 18.dp), "Quick capture", plus = true) { on.capture(CaptureMode.TASK) }
     }
 }
 
@@ -303,6 +318,7 @@ private fun TaskRow(lor: LorUi, on: PanelActions, t: LorTasks.Task, line: (Boole
                     else on.task(t.id, t.title, TaskWrite.DONE, "Done: ${t.title}", TaskWrite.REOPEN, null)
                 }
             },
+            trailing = { if (!done && !withAgent) StartHere(lor, on, t.id) },
             onLongClick = if (owners && !done) ({ menu = true }) else null,
         ) { on.openLor(LorRows.taskPath(t.id), Tap.CARD) }
         RowMenu(menu, { menu = false }, "Give to the agent") {
@@ -375,6 +391,7 @@ fun LorRow(
     failure: String? = null,
     busy: Boolean = false,
     lead: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -403,6 +420,7 @@ fun LorRow(
             if (text.isNotEmpty()) Text(text, style = SmallText, maxLines = 2, overflow = TextOverflow.Ellipsis)
             failure?.let { Text(it, style = SmallText.copy(color = Bad), maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
+        trailing?.invoke()
     }
 }
 
@@ -417,7 +435,7 @@ private fun GroupHead(title: String, count: Int) {
 
 /** A line that opens the dashboard, under a list. */
 @Composable
-private fun Link(text: String, onClick: () -> Unit) {
+internal fun Link(text: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

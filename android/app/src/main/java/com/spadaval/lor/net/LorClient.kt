@@ -36,6 +36,10 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
     /** Who to be in touch with, for the `lor` panel's People ([DevicePeople]). */
     fun people(): DevicePeople = DevicePeople.parse(request("GET", "/device/people"))
 
+    fun habit(id: String) {
+        request("POST", "/device/habit", JSONObject().put("id", id))
+    }
+
     fun timer(action: String, device: String, intentId: String? = null, title: String? = null): JSONObject {
         val body = JSONObject().put("action", action).put("device", device)
         if (intentId != null) body.put("intent_id", intentId)

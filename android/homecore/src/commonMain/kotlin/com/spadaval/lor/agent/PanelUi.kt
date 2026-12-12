@@ -164,6 +164,7 @@ data class ThreadRead(val threadId: String, val messages: List<ThreadMessage>?, 
  * or LoR in them, the lab answers from its fixture. Each returns null while its read is under way.
  */
 class PanelActions(
+    val habit: (String) -> Unit = {},
     /** Reads LoR now instead of at the next minute, and has T3 connect again now instead of at its next try. */
     val retry: () -> Unit = {},
     /**

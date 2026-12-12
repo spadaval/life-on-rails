@@ -308,8 +308,8 @@ const flows = {
         (gen_random_uuid(), ${at(day, 0)}, ${at(day, 24)}, 'fold', 'android', '4210 steps', '{"kind":"steps","count":4210,"date":"${day}"}'),
         (gen_random_uuid(), ${at(day, -5)}, ${at(day, -4.3)}, 'fold', 'android', 'Amma', '{"kind":"call","direction":"out","phone":"+14155550100","name":"Amma","duration_s":2520}'),
         (gen_random_uuid(), ${at(day, -4)}, ${at(day, -4)}, 'fold', 'android', 'Unknown', '{"kind":"call","direction":"missed","phone":"+14155550101","duration_s":0}'),
-        (gen_random_uuid(), ${at(day, -3)}, ${at(day, -3)}, 'fold', 'android', 'Lena', '{"kind":"whatsapp","direction":"out","phone":"+14155550102","group":false,"chat_name":"Lena","text":"icons?"}'),
-        (gen_random_uuid(), ${at(day, -2)}, ${at(day, -2)}, 'fold', 'android', 'Lena', '{"kind":"whatsapp","direction":"in","phone":"+14155550102","group":false,"chat_name":"Lena","text":"sent"}');
+        (gen_random_uuid(), ${at(day, -3)}, ${at(day, -3)}, 'fold', 'android', 'Lena', '{"kind":"whatsapp","direction":"out","chat":"fixture-lena","group":false,"chat_name":"Lena","text":"icons?"}'),
+        (gen_random_uuid(), ${at(day, -2)}, ${at(day, -2)}, 'fold', 'android', 'Lena', '{"kind":"whatsapp","direction":"in","chat":"fixture-lena","group":false,"chat_name":"Lena","text":"sent"}');
       DELETE FROM page WHERE slug = 'briefs/${day}';
     `);
     lor(["intent", "create", "--type", "task", "--title", "Call the dentist back", "--flag", "They need an answer about Thursday."]);
@@ -358,8 +358,8 @@ const flows = {
     await shot("today-1-open");
     const first = await order();
     expect(
-      ["Needs you", "Due soon", "Goals this week", "Where today went", "Habits", "This morning", "Ask"].every((h, i) => first[i] === h),
-      "Needs you, Due soon and Goals this week right after the lanes, then where the day went and the habits, then the brief, then the Ask box",
+      ["Goals this week", "Habits", "Due soon", "Needs you", "Where today went", "This morning", "Ask"].every((h, i) => first[i] === h),
+      "Goals and habits first, then tasks, flags and where the day went, then the brief, then the Ask box",
       first,
     );
     const dueText = await panelOf("Due soon").innerText();
@@ -615,8 +615,8 @@ const flows = {
     const panel = page.locator("section", { has: page.locator("#relabel-search") }).last();
     expect(/from the calendar/.test(await panel.innerText()), "the block panel to say it came from the calendar", await panel.innerText());
     const withPanel = await order();
-    const needsAt = withPanel.indexOf("Needs you");
-    expect(needsAt >= 1 && withPanel.slice(needsAt, needsAt + 3).join() === "Needs you,Due soon,Goals this week", "the open block panel between the lanes and Needs you", withPanel);
+    const needsAt = withPanel.indexOf("Goals this week");
+    expect(needsAt >= 1 && withPanel.slice(needsAt, needsAt + 3).join() === "Goals this week,Habits,Due soon", "the open block panel between the lanes and goals", withPanel);
     // Any block can go to a category that is no goal: the panel's picker finds Leisure.
     await page.fill("#relabel-search", "leis");
     expect((await panel.locator("button", { hasText: "Leisure" }).count()) === 1, "the block panel's picker to offer Leisure", await panel.innerText());
@@ -712,6 +712,24 @@ const flows = {
     await headStart.waitFor();
     await settle();
     expect((await picker.count()) === 0, "no picker left open after stopping");
+    await page.getByRole("button", { name: "Start Ship Life on Rails", exact: true }).click();
+    await stop.waitFor();
+    expect(/Ship Life on Rails/.test(await card.innerText()) && await picker.count() === 0, "the goal starts without a second search");
+    await page.getByRole("button", { name: "Switch to Renew the passport", exact: true }).click();
+    await card.getByText("Renew the passport").waitFor();
+    await stop.click();
+    await headStart.waitFor();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Time", exact: true }).click();
+    await page.getByRole("heading", { name: "Sessions" }).waitFor();
+    const sessions = panelOf("Sessions");
+    await sessions.getByRole("button", { name: /Writing the spec/ }).first().click();
+    await page.locator("#block-editor #relabel-search").waitFor();
+    await shot("today-12-time-editor");
+    await sessions.getByRole("button", { name: "Restart Ship Life on Rails", exact: true }).first().click();
+    await stop.waitFor();
+    expect(/Writing the spec/.test(await card.innerText()), "restarting a session keeps its title");
+    await stop.click();
+    await headStart.waitFor();
     await page.setViewportSize({ width: 1500, height: 950 });
   },
 
@@ -754,7 +772,7 @@ const flows = {
     await settle();
     expect(new URL(page.url()).pathname === "/goals" && (await page.getByRole("textbox", { name: "Title" }).inputValue()) === "Renew the passport", "/tasks?id= to open that task beside Goals", page.url());
     const nav = await page.locator('nav[aria-label="Main"] a').allInnerTexts();
-    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "goals", "people", "notes"]), "the rail to read Today, Goals, People, Notes, with no Tasks", nav);
+    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "time", "goals", "people", "notes"]), "the rail to read Today, Time, Goals, People, Notes, with no Tasks", nav);
 
     await page.goto(`${BASE}/goals`);
     await settle();
@@ -873,7 +891,7 @@ const flows = {
     await shot("goals-4-editor");
 
     // A task opens in the same place, and Escape closes it.
-    await aside.locator("li[data-task]", { hasText: "Call the florist" }).getByRole("button", { name: "Call the florist" }).click();
+    await aside.locator("li[data-task]", { hasText: "Call the florist" }).getByRole("button", { name: "Call the florist", exact: true }).click();
     await page.getByRole("textbox", { name: "Title" }).waitFor();
     expect((await page.getByRole("textbox", { name: "Title" }).inputValue()) === "Call the florist" && (await aside.count()) === 1, "a task opens beside the list, in place of the project");
     await shot("goals-5-task");

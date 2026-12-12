@@ -19,10 +19,7 @@ import com.spadaval.lor.ui.SettingsApp
 import com.spadaval.lor.ui.SettingsRoute
 
 /**
- * The LoR app's one screen of its own: Settings (lor-q5rj). The launcher icon opens its index;
- * [open] opens a page of it; Android's own entries for the app's use of health data open Sensors &
- * Permissions. The timer is a Home widget, a card on My Day and the tile's sheet
- * ([com.spadaval.lor.tile.TimerSheetActivity]).
+ * A normal launch opens Today. Settings shortcuts and health rationale intents go straight to Settings.
  *
  * The manifest has it ride out a fold, a rotation and a keyboard (`configChanges`), so the screen
  * is not rebuilt under a half-typed field.
@@ -37,7 +34,13 @@ class MainActivity : ComponentActivity() {
         connection = T3Connection.get(applicationContext)
         // Exported, so any app can pass any name: one no page has is the index.
         val start = if (intent.action in HEALTH_RATIONALE) SettingsRoute.SENSORS else SettingsRoute.of(intent.getStringExtra(EXTRA_PAGE))
-        setContent { LorTheme { key(start) { SettingsApp(start) } } }
+        val settings = intent.action in HEALTH_RATIONALE || intent.hasExtra(EXTRA_PAGE)
+        setContent {
+            LorTheme {
+                if (settings) key(start) { SettingsApp(start) }
+                else DayApp { startActivity(Intent(this, MainActivity::class.java).putExtra(EXTRA_PAGE, SettingsRoute.INDEX.id)) }
+            }
+        }
     }
 
     override fun onStart() {

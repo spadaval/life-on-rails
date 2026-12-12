@@ -209,6 +209,12 @@ export function taskRow(n: GraphNode): TaskRow {
   };
 }
 
+/** Use the same order on My Day and the dashboard. */
+export function activeGoals(nodes: GraphNode[]): GraphNode[] {
+  return nodes.filter((n) => n.type === "goal" && n.status === "active")
+    .sort((a, b) => (b.weekly_hour_target ?? 0) - (a.weekly_hour_target ?? 0) || a.title.localeCompare(b.title));
+}
+
 /** The open tasks (active or waiting), by due date with undated ones last, then by title: Today's Due soon and the phone's Tasks. */
 export function openTasks(nodes: GraphNode[]): TaskRow[] {
   return nodes
