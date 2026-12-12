@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-4gam
 title: Show four weeks of goal progress and habit history with editable evidence and logs
-status: open
+status: building
 mission: lor-c0o2
 labels: []
 priority: medium
 blocked_by:
 - lor-1jxb
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af5a577a0-50b3-4949-9ba2-8588c0322612%3Adelegate-task%3A89ddfd18-018b-49fb-b069-77b2b7bd112b
 ready: null
 trivial: null
 caused_by: null
