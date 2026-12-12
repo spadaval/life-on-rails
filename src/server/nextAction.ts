@@ -84,8 +84,8 @@ export interface RunningContext {
   /** The open tasks under the project (the running task alone when there is none), the one to do next first; at most OPEN. */
   open: { id: string; title: string; agent: boolean; waiting: boolean; thread: string | null }[];
   open_count: number;
-  /** The project's page and its first paragraph; the running task's description. */
-  notes: { page: string | null; outcome: string | null; description: string | null };
+  /** The project's page and its first paragraph, the project's own Notes (`intent.description`), and the running task's. */
+  notes: { page: string | null; outcome: string | null; project: string | null; description: string | null };
   /** Committed seconds today on it and everything under it, the running timer not included. */
   today_s: number;
   /** Committed hours over the last seven local days. */
@@ -294,7 +294,8 @@ async function suggestion(db: Tx, today: TodayView, graph: Graph, cards: Record<
     ...projects.map((p): Candidate => ({
       intent_id: p.id, task_id: null, title: cards[p.id]!.next_step!.text, kind: "project", project: { id: p.id, title: p.title }, goals: goalsOf(p),
       due: p.due_local, overdue: p.overdue, flagged: false,
-      estimate_min: p.estimate_hours === null ? null : Math.max(1, Math.round(p.estimate_hours * 60)), guess_min: guessOf.get(p.id) ?? null,
+      // The project's estimate is for the whole project, not this step: the step's length is unknown, or a guess from its sessions.
+      estimate_min: null, guess_min: guessOf.get(p.id) ?? null,
       last_worked: lastWorked(descendantSet(p.id, edges)), at_place: atPlace(p), created_at: p.created_at,
     })),
   ];
@@ -339,7 +340,7 @@ export function runningContext(today: TodayView, graph: Graph, cards: Record<str
     next_step: nextAfter(card?.next_step ?? null, task, open),
     open: open.slice(0, OPEN).map((n) => ({ id: n.id, title: n.title, agent: n.assignee === "agent", waiting: n.status === "waiting", thread: n.thread_ref })),
     open_count: open.length,
-    notes: { page: card?.page ?? null, outcome: card?.outcome ?? null, description: task?.description?.trim() || null },
+    notes: { page: card?.page ?? null, outcome: card?.outcome ?? null, project: project?.description?.trim() || null, description: task?.description?.trim() || null },
     today_s: Math.round(todayS),
     week_hours: (project ?? node).week_hours,
     threads: [...threads].slice(0, THREADS).map(([id, label]) => ({ id, label })),

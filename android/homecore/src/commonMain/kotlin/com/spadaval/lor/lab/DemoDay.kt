@@ -2711,6 +2711,7 @@ object DemoDay {
     "notes": {
       "page": "projects/offline-maps",
       "outcome": "Download a region's trails and tiles before a hike.",
+      "project": null,
       "description": null
     },
     "today_s": 8700,

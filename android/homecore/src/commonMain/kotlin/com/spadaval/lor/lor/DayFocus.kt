@@ -131,7 +131,7 @@ data class DayFocus(
         @Serializable data class Change(val text: String, val at: String)
         @Serializable data class Step(val text: String, @SerialName("task_id") val taskId: String? = null)
         @Serializable data class Open(val id: String, val title: String, val agent: Boolean = false, val waiting: Boolean = false, val thread: String? = null)
-        @Serializable data class Notes(val page: String? = null, val outcome: String? = null, val description: String? = null)
+        @Serializable data class Notes(val page: String? = null, val outcome: String? = null, val project: String? = null, val description: String? = null)
         @Serializable data class Thread(val id: String, val label: String)
     }
 

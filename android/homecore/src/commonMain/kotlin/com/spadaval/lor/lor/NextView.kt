@@ -125,9 +125,10 @@ private fun ColumnScope.Facts(lor: LorUi, on: PanelActions, c: DayFocus.Context)
         // The agent's task is the agent's to do: no timer on it from here.
         if (next?.taskId != null && c.open.none { it.id == next.taskId && it.agent }) StartHere(lor, on, next.taskId)
     }
+    c.notes.project?.let { Line("Notes", it) }
     if (c.notes.outcome != null || c.notes.page != null) {
         Column(Modifier.then(c.notes.page?.let { p -> Modifier.clickable { on.openLor("/notes?slug=$p", Tap.CARD) } } ?: Modifier)) {
-            Line("Notes", listOfNotNull(c.notes.outcome, c.notes.page?.let { "Open page" }).joinToString(" · "))
+            Line("Page", listOfNotNull(c.notes.outcome, c.notes.page?.let { "Open page" }).joinToString(" · "))
         }
     }
     c.notes.description?.let { Line("This task", it) }

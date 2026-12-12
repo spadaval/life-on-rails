@@ -99,7 +99,7 @@ dbDescribe("the next action and the running project", () => {
       last_change: { text: "Worked 1h on Benchmark a download", from: "time" },
       // The next step is the task already running, so the one after it.
       next_step: { text: "Benchmark a download", from: "task", task_id: w.bench.id },
-      notes: { page: "projects/offline-maps", outcome: "Download a region before a hike.", description: "Cover regions and storage." },
+      notes: { page: "projects/offline-maps", outcome: "Download a region before a hike.", project: null, description: "Cover regions and storage." },
       today_s: 3600,
       open_count: 3,
       threads: [{ id: "thread-7", label: "Research tile providers" }],
@@ -132,6 +132,22 @@ dbDescribe("the next action and the running project", () => {
     n = await read(at(12, 41));
     expect(n.running).toBeNull();
     expect(n.suggestion?.pick).not.toBeNull();
+  });
+
+  it("keeps a project's own Notes beside it with no page, and never takes the project's estimate as its written step's", async () => {
+    const garden = await createIntent(sql, { type: "project", title: "Garden", description: "Order native seeds before planting.", estimateHours: 20 }, ui);
+    await sql`UPDATE intent SET next_step_summary = 'Choose seeds' WHERE id = ${garden.id}`;
+    // An hour free: the 20-hour estimate is the project's, so the step is offered with its length unknown.
+    const s = (await read(at(12))).suggestion!;
+    expect(s.pick).toMatchObject({ title: "Choose seeds", kind: "project", intent_id: garden.id, length: null, fits: null });
+
+    await startManualBlock(sql, { intentId: garden.id }, ui, at(12));
+    expect((await read(at(12, 10))).running?.notes).toEqual({ page: null, outcome: null, project: "Order native seeds before planting.", description: null });
+    // A task under it keeps the project's Notes and adds its own.
+    const seeds = await createIntent(sql, { type: "task", title: "Order seeds", parentId: garden.id, description: "From the native nursery." }, ui);
+    await stopRunningBlock(sql, ui, at(12, 15));
+    await startManualBlock(sql, { intentId: seeds.id }, ui, at(12, 15));
+    expect((await read(at(12, 20))).running?.notes).toEqual({ page: null, outcome: null, project: "Order native seeds before planting.", description: "From the native nursery." });
   });
 
   it("offers a break after a long run of work", async () => {

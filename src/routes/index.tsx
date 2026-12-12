@@ -373,8 +373,9 @@ function OnProject({ c, now }: { c: Context; now: number }) {
                 ) : <span className="text-dim">No next action written</span>}
               </dd>
             </div>
+            {c.notes.project ? <div><dt className="inline text-dim">Notes </dt><dd className="inline whitespace-pre-line">{c.notes.project}</dd></div> : null}
             {c.notes.outcome || c.notes.page ? (
-              <div><dt className="inline text-dim">Notes </dt><dd className="inline">{c.notes.outcome ?? ""} {c.notes.page ? <Link to="/notes" search={{ slug: c.notes.page }} className="text-cy hover:underline">Open page</Link> : null}</dd></div>
+              <div><dt className="inline text-dim">Page </dt><dd className="inline">{c.notes.outcome ?? ""} {c.notes.page ? <Link to="/notes" search={{ slug: c.notes.page }} className="text-cy hover:underline">Open page</Link> : null}</dd></div>
             ) : null}
             {c.notes.description ? <div><dt className="inline text-dim">This task </dt><dd className="inline">{c.notes.description}</dd></div> : null}
           </dl>
