@@ -10,7 +10,7 @@ import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { handleApi } from "../../src/server/api/v1.js";
 import { deleteBlock, editBlock, recategorizeBlock, uncommitBlock, undoBlockChange } from "../../src/server/attribution/blocks.js";
-import { type Evidence, type SliceInput, excludeTime, pendingDays, reconstructDay, releaseExclusion } from "../../src/server/attribution/reconstruct.js";
+import { type Evidence, type EvidenceInput, type SliceInput, excludeTime, pendingDays, reconstructDay, releaseExclusion } from "../../src/server/attribution/reconstruct.js";
 import { ingest } from "../../src/server/device.js";
 import { env } from "../../src/server/env.js";
 import { BadInput, Refused } from "../../src/server/errors.js";
@@ -29,7 +29,7 @@ const on = (date: Ymd, hm: string) => localTimeOnDay(tz, date, hm);
 let n = 0;
 const msg = (date: Ymd, hm: string): Evidence => ({ kind: "t3_message", thread: "t3-lor", message: `m${++n}`, at: on(date, hm).toISOString() });
 const msgs = (date: Ymd, ...hms: string[]) => hms.map((h) => msg(date, h));
-const slice = (date: Ymd, from: string, to: string, intentId: string, evidence: Evidence[], reason = "Sumeet wrote in the life-on-rails threads"): SliceInput => ({
+const slice = (date: Ymd, from: string, to: string, intentId: string, evidence: EvidenceInput[], reason = "Sumeet wrote in the life-on-rails threads"): SliceInput => ({
   t_start: on(date, from), t_end: on(date, to), intent_id: intentId, source: "T3 messages", reason, evidence,
 });
 
