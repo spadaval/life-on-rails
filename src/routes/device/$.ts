@@ -20,7 +20,10 @@ async function handle(request: Request): Promise<Response> {
     if (request.method === "GET" && path === "/people") return json(200, await devicePeople());
     if (request.method === "POST" && path === "/ingest") return json(200, await ingest(await request.json()));
     if (request.method === "POST" && path === "/whatsapp-backup") return json(200, await receiveWhatsappBackup(request.body, url.searchParams.get("device")));
-    if (request.method === "POST" && path === "/habit") return json(201, await deviceHabit(await request.json()));
+    if (request.method === "POST" && path === "/habit") {
+      const done = await deviceHabit(await request.json());
+      return json(done.removed ? 200 : 201, done);
+    }
     if (request.method === "POST" && path === "/timer") return json(200, await deviceTimer(await request.json(), loginOf(request)));
     if (request.method === "POST" && path === "/capture") return json(201, await deviceCapture(await request.json()));
     if (request.method === "POST" && path === "/task") return json(200, await deviceTask(await request.json()));

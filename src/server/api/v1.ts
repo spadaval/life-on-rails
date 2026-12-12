@@ -22,6 +22,7 @@ import { agentLog } from "../memory/agentLog.js";
 import { getChanges } from "../memory/changes.js";
 import { getContext } from "../memory/context.js";
 import { resolveDate } from "../memory/day.js";
+import { intentHistory, renderHistory } from "../history.js";
 import "../memory/todaySection.js";
 import "../memory/peopleSection.js";
 import { PEOPLE_FILTERS, type PeopleFilter, birthdayLine, dueLine, listPeople } from "../people.js";
@@ -384,6 +385,12 @@ route("GET", /^\/graph$/, async ({ query }) => {
 
 route("GET", /^\/intents\/([0-9a-f-]{36})$/, async ({ params }) => {
   return getIntentDetail(sql, params[0]!);
+});
+
+// Four weeks of a goal, project or habit: weekly hours, where they came from, sessions, logs.
+route("GET", /^\/intents\/([0-9a-f-]{36})\/history$/, async ({ params }) => {
+  const h = await intentHistory(sql, params[0]!);
+  return { ...h, markdown: renderHistory(h) };
 });
 
 const CreateIntent = z.object({

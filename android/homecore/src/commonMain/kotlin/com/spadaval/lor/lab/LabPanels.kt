@@ -1,5 +1,7 @@
 package com.spadaval.lor.lab
 
+import com.spadaval.lor.lor.HabitDays
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -259,8 +261,14 @@ object LabPanels {
                 home { h ->
                     val focus = h.focus
                     h.copy(focus = focus?.copy(habits = focus.habits.map {
-                        if (it.id == id) it.copy(today = it.today + 1, logged = it.logged + 1) else it
+                        if (it.id == id) HabitDays.log(it, it.history?.days?.lastOrNull()?.date ?: "", remove = false) else it
                     }))
+                }
+            },
+            habitDay = { id, date, remove ->
+                home { h ->
+                    val focus = h.focus
+                    h.copy(focus = focus?.copy(habits = focus.habits.map { if (it.id == id) HabitDays.log(it, date, remove) else it }))
                 }
             },
             timer = { action, intentId, title, done ->

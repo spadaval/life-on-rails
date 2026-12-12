@@ -246,6 +246,7 @@ lor wall pin "Leave for the airport" --why "UA 2623 boards 14:05" --until 13:30 
 lor wall unpin                                # back to: timer, an event within 30 min, the brief, a flag
 lor intent set <project_id> --last-change "Tiles render offline on the Pixel" --next-step "Benchmark a region download"   # the project's card on Goals; off clears one
 lor intent short <goal_id> "Make & play"      # a goal's name on the wall, where its title would not fit
+lor intent history <id>                       # four weeks of a goal, project or habit: weekly hours, which projects, sessions, done tasks, habit logs and sensed days (never counted)
 lor task queue <task_id>                      # for the agent to do on its own; a work run starts a thread on it
 lor done <task_id> --memo "Booked for Nov 3; confirmation in mail:18c2..."
 lor intent status <id> paused                 # only when Sumeet asks: paused | later | archived | active

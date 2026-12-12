@@ -52,13 +52,16 @@ const people = await read("/device/people");
 // Each load gives its rows new uuidv7 ids, so they are renumbered in the order they appear,
 // one map across the three replies (a task in needs_you keeps its id in /device/tasks).
 const ids = new Map();
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// An id inside a string (a session's link into Time, "/?view=time&block=<id>") is renumbered too.
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const stable = (v) => {
   if (Array.isArray(v)) return v.map(stable);
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, stable(x)]));
-  if (typeof v === "string" && UUID.test(v)) {
-    if (!ids.has(v)) ids.set(v, `00000000-0000-7000-8000-${String(ids.size + 1).padStart(12, "0")}`);
-    return ids.get(v);
+  if (typeof v === "string") {
+    return v.replace(UUID, (id) => {
+      if (!ids.has(id)) ids.set(id, `00000000-0000-7000-8000-${String(ids.size + 1).padStart(12, "0")}`);
+      return ids.get(id);
+    });
   }
   return v;
 };

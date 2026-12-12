@@ -92,6 +92,7 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
             retry = { model.retry() },
             timer = { action, intentId, title, done -> model.writes.timer(action, intentId, title, done) },
             habit = { model.writes.habit(it) },
+            habitDay = { id, date, remove -> model.writes.habit(id, date, remove) },
             timerChoices = { timerChoices(model) },
             task = { id, title, action, say, undo, thread -> model.writes.task(id, title, action.wire(), say, undo?.wire(), thread) },
             openLor = { path, from -> model.openLor(path, from.launch()) },

@@ -92,6 +92,7 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `timer-picker`: The timer's picker: search, a title, then Unlabelled, the recent intents and everything else in one list.
 - `timer-picker-search`: The timer's picker with "sp" typed: the intents that start with it first.
 - `timer-picker-failed`: The timer's picker with "sp" typed and LoR refusing every start: a tapped row leaves the picker open, what was typed kept, and says why.
+- `app-goals`: The LoR app's Goals page on the demo day: a goal opens to its four weeks, projects, sessions and next action; a habit to its 28 days, sensed days apart, and today's and yesterday's corrections.
 
 ## Surfaces in the module
 
@@ -106,6 +107,7 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 | LoR's blocks (`current`, `where.cell` at a stack holding `today`, `needs-you`, `running`, `t3-queue` or `timer`) | Those blocks one under another, as the stack draws them (home's other blocks are lor-xdoi's). |
 | The set-up card (`current`, a state with no layout file and `settings.setupDone` false) | The home role (`phone.permissions.home`), T3's pairing, LoR's `/device/home` read (OK reached, loading checking, else failed). `first-run`, `empty`. |
 | The Quick Capture sheet (`current`, `where.open` QUICK_SEND; or the capture button on Agent or My Day) | The kind `where.target` names (`task`, `note`, else Ask Agent), `where.typed` as the field's start, and for Ask Agent T3's connection and projects; `where.target` "assist" opens it as the assistant does, with a stand-in screenshot. `quick-capture`, `quick-capture-task`, `quick-capture-unpaired`. |
+| The LoR app's pages (`current`, `where.open` `DAY_PAGE`, `where.target` `today`, `time` or `goals`) | `/device/home`'s focus, `/device/tasks`; drawn as the app's DayApp draws a page under its tabs. On Goals a goal's row opens its four weeks (`focus.goals[].history`) and a habit's its 28 days and corrections (`focus.habits[].history`); a sensed day is a cyan tick and never a log. `app-goals`. |
 | The gesture test surface (`gestures`) | One look for every state: a pager, a list, a tile with a long-press menu, two panes on the inner screen. Not a launcher; `scripts/lab/run.mjs` is proven on it. |
 
 A screen in each of its states, by link (`android/web-dev.sh`, then `http://127.0.0.1:3860/` and the hash;

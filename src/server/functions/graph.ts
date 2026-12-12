@@ -6,10 +6,11 @@ import { env } from "../env.js";
 import { BadInput } from "../errors.js";
 import { getGraph, getProjectCards } from "../graph.js";
 import {
-  INTENT_STATUSES, INTENT_TYPES, LINK_KINDS, assignTask, queueTask, commitHabit, commitMetric, completeNextStep, completeTask, createIntent,
-  deleteIntent, getIntent, linkIntents, reopenTask, resetVisibility, unflagTask, unlinkIntents, updateIntent,
+  EVIDENCE_SOURCES, INTENT_STATUSES, INTENT_TYPES, LINK_KINDS, assignTask, queueTask, commitHabit, commitMetric, completeNextStep, completeTask, createIntent,
+  deleteIntent, getIntent, linkIntents, removeHabitLog, reopenTask, resetVisibility, unflagTask, unlinkIntents, updateIntent,
 } from "../intents.js";
 import { entityNames } from "../memory/entities.js";
+import { intentHistory } from "../history.js";
 import { clockNow } from "../clock.js";
 
 const ui = { via: "ui" as const };
@@ -46,6 +47,8 @@ const IntentForm = z.object({
   weeklyHourTarget: num,
   frequency: num,
   frequencyHorizon: z.enum(["day", "week"]).optional(),
+  /** Habits: the sensor shown beside it; null reads it from the title. */
+  evidenceSource: z.enum(EVIDENCE_SOURCES).nullable().optional(),
   metricMin: num,
   metricMax: num,
   estimateHours: num,
@@ -180,9 +183,21 @@ export const assignFn = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Log a habit for today, or for an earlier local day the owner missed logging. */
 export const habitFn = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), date: z.string().optional() }).parse(d))
+  .handler(async ({ data }) => commitHabit(sql, data.id, { ...ui, date: data.date ? checkYmd(data.date) : undefined }));
+
+/** Take back a wrong habit log: one by id, or the latest on a local day. */
+export const habitRemoveFn = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.union([z.object({ id: z.string().uuid(), commitmentId: z.string().uuid() }), z.object({ id: z.string().uuid(), date: z.string() })]).parse(d))
+  .handler(async ({ data }) => removeHabitLog(sql, data.id, "commitmentId" in data ? { commitmentId: data.commitmentId } : { date: checkYmd(data.date) }));
+
+/** Four weeks of a goal, project or habit. */
+export const intentHistoryFn = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => Id.parse(d))
-  .handler(async ({ data }) => commitHabit(sql, data.id, ui));
+  .handler(async ({ data }) => intentHistory(sql, data.id));
 
 export const metricFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), value: z.number() }).parse(d))

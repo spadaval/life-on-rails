@@ -41,15 +41,18 @@ class LorWrites(
     private val sendTimer: suspend (action: String, intentId: String?, title: String?) -> TimerReply,
     private val describe: (Exception) -> String,
     private val log: (String) -> Unit,
-    private val sendHabit: suspend (String) -> Unit = { error("Habit logging unavailable") },
+    private val sendHabit: suspend (id: String, date: String?, remove: Boolean) -> Unit = { _, _, _ -> error("Habit logging unavailable") },
 ) {
-    fun habit(id: String) {
+    fun habit(id: String) = habit(id, null, false)
+
+    /** One more log on [date] (today when null), or with [remove] the latest on that day taken back. */
+    fun habit(id: String, date: String?, remove: Boolean) {
         if (id in busy) return
         busy = busy + id
         failures = failures - id
         scope.launch {
             try {
-                sendHabit(id)
+                sendHabit(id, date, remove)
                 reads.refresh()
             } catch (e: CancellationException) {
                 throw e

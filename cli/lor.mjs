@@ -31,6 +31,7 @@ read
   lor day [<YYYY-MM-DD>]
   lor graph [--waiting]                   goals and projects with their hours this week, habits, metrics, tasks
   lor intent show <id>
+  lor intent history <id>   four weeks of a goal, project or habit: hours, sources, sessions, logs
   lor intent set <id> [--last-change "..."|off] [--next-step "..."|off]   a project's card: what last changed, the one next step
   lor places                              named places, and places the phone keeps visiting that have no name
   lor apps [--days N]                     which phone apps took the time, and what each is labelled as
@@ -350,6 +351,8 @@ function plan(positionals, flags) {
       switch (b) {
         case "show":
           return { method: "GET", path: `/intents/${need(c, "<id>")}` };
+        case "history":
+          return { method: "GET", path: `/intents/${need(c, "<id>")}/history`, md: true };
         case "status":
           return { method: "POST", path: `/intents/${need(c, "<id>")}/status`, body: write({ status: need(d, "active|paused|later|archived") }) };
         case "short": {
