@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-i4cc
 title: Stop from a stale page stops the timer that page shows, not one started elsewhere
-status: open
+status: building
 mission: null
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- 81d6a462-6e6f-4393-981c-a6756bb36fae
 ready: null
 trivial: null
 caused_by: null
