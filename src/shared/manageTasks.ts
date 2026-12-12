@@ -15,7 +15,9 @@ export interface TaskLike {
   via: string;
   created_at: string;
   updated_at: string;
-  parents: { id: string; title: string }[];
+  /** The local day of `updated_at` (creating a task sets it too). */
+  changed_local: string;
+  parents: { id: string; title: string; kind: string }[];
 }
 
 export const VIEWS = [
@@ -79,8 +81,26 @@ export function fromMatches(f: FromFilter, n: TaskLike): boolean {
   return n.via !== "agent" && n.via !== "ui";
 }
 
-/** Added or changed on one of the last seven local days, read from the timestamp's UTC date (a day's slack at most). */
-export const isRecent = (n: TaskLike, today: Ymd) => n.updated_at.slice(0, 10) >= addDays(today, -6) || n.created_at.slice(0, 10) >= addDays(today, -6);
+/** Added or changed on one of the last seven local days, today included. */
+export const isRecent = (n: TaskLike, today: Ymd) => n.changed_local >= addDays(today, -6);
+
+/**
+ * Everything [n] counts toward, all the way up, so choosing a goal finds its projects' tasks.
+ * Only `measures` links count; a task that blocks a project, or was derived from it, doesn't.
+ */
+export function countsToward<T extends Pick<TaskLike, "parents">>(n: T, byId: ReadonlyMap<string, T>): Set<string> {
+  const seen = new Set<string>();
+  const walk = (x: T) => {
+    for (const p of x.parents) {
+      if (p.kind !== "measures" || seen.has(p.id)) continue;
+      seen.add(p.id);
+      const up = byId.get(p.id);
+      if (up) walk(up);
+    }
+  };
+  walk(n);
+  return seen;
+}
 
 /**
  * The tasks a view and its filters show, in order: Done and Recent newest change first, else by

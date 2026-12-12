@@ -24,6 +24,8 @@ fun captureWords(c: LorFind.Capture): String = buildString {
     append("Add task “${c.title}”")
     c.due?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { append(" · due ${LorRows.shortDate(it)}") }
     c.parentName?.let { append(" · for $it") }
+    if (c.agent) append(" · the agent's")
+    c.waitingOnName?.let { append(" · waiting on $it") }
 }
 
 /**

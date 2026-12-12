@@ -50,6 +50,14 @@ class SearchLorTest {
     }
 
     @Test
+    fun addKeepsWhoItIsForAndWhoItWaitsOn() {
+        val c = LorFind.read(Parts.obj("""{"query":"add x","verb":"add","term":"x","hits":[],"fits":true,"choices":false,
+            "capture":{"title":"Chase reply","due":null,"parentId":null,"parentName":null,"assignee":"agent","waitingOnId":"p1","waitingOnName":"Alice"},"ask":"x"}""")).capture!!
+        assertEquals(LorFind.Capture("Chase reply", null, null, null, agent = true, waitingOnId = "p1", waitingOnName = "Alice"), c)
+        assertEquals("Add task “Chase reply” · the agent's · waiting on Alice", captureWords(c))
+    }
+
+    @Test
     fun askingStillOffersLorsAskWithoutTheVerb() {
         val ask = reply.copy(verb = "ask", term = "what is due", choices = false, capture = null, ask = "what is due")
         val e = lorEntries(LorFound.Read("ask what is due", ask), "ask what is due", askedElsewhere = true)

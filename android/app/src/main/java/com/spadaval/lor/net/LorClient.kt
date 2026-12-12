@@ -56,10 +56,12 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
         DeviceTask.parse(request("POST", "/device/task", JSONObject().put("id", id).put("action", action.wire).put("device", device)))
 
     /** A task, note or question for the agent; a task can carry its due date ("2026-12-18") and what it counts toward. */
-    fun capture(kind: String, text: String, device: String, due: String? = null, parentId: String? = null) {
+    fun capture(kind: String, text: String, device: String, due: String? = null, parentId: String? = null, agent: Boolean = false, waitingOnId: String? = null) {
         val body = JSONObject().put("kind", kind).put("text", text).put("device", device)
         if (due != null) body.put("due", due)
         if (parentId != null) body.put("parent_id", parentId)
+        if (agent) body.put("assignee", "agent")
+        if (waitingOnId != null) body.put("waiting_on_id", waitingOnId)
         request("POST", "/device/capture", body)
     }
 

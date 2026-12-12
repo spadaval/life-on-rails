@@ -52,7 +52,7 @@ dbDescribe("find or act (lor-uh4l)", () => {
     const today = localYmd(env.LOR_TZ, new Date());
     const home = await createIntent(sql, { type: "project", title: "Home" }, ui);
     const found = await deviceSearch("add call the plumber tomorrow #Home");
-    expect(found.capture).toEqual({ title: "call the plumber", due: addDays(today, 1), parentId: home.id, parentName: "Home" });
+    expect(found.capture).toEqual({ title: "call the plumber", due: addDays(today, 1), parentId: home.id, parentName: "Home", assignee: "owner", waitingOnId: null, waitingOnName: null });
 
     await deviceCapture({ kind: "task", text: found.capture!.title, due: found.capture!.due, parent_id: found.capture!.parentId, device: "test-phone" });
     const [t] = await sql<{ due: string; parent: string }[]>`
@@ -60,6 +60,31 @@ dbDescribe("find or act (lor-uh4l)", () => {
       FROM intent i JOIN intent_link l ON l.from_id = i.id WHERE i.title = 'call the plumber'`;
     expect(t).toEqual({ due: addDays(today, 1), parent: home.id });
     await expect(deviceCapture({ kind: "task", text: "Bad date", due: "tomorrow" })).rejects.toThrow();
+  });
+
+  it("finds what can take the verb however many other things match first", async () => {
+    const project = await createIntent(sql, { type: "project", title: "Needle district renovation" }, ui);
+    for (let i = 0; i < 20; i++) await upsertEntity(sql, { kind: "person", name: `Needle ${String(i).padStart(2, "0")}` });
+    for (let i = 0; i < 10; i++) await createIntent(sql, { type: "task", title: `Needle chore ${i}`, status: "done" }, ui);
+    const found = await find(sql, "start Needle", { limit: 8 });
+    expect(found.fits).toBe(true);
+    expect(found.hits.map((h) => h.id)).toEqual([project.id]);
+  });
+
+  it("keeps @agent and @Person when search adds a task, on the web and from the phone", async () => {
+    const alice = await upsertEntity(sql, { kind: "person", name: "Alice Chaser" });
+    const forAgent = (await find(sql, "add Arrange repair @agent tomorrow")).capture!;
+    expect(forAgent).toMatchObject({ title: "Arrange repair", assignee: "agent", waitingOnId: null });
+    const waiting = (await find(sql, "add Chase reply @Alice Chaser tomorrow")).capture!;
+    expect(waiting).toMatchObject({ title: "Chase reply", assignee: "owner", waitingOnId: alice.id, waitingOnName: "Alice Chaser" });
+    await deviceCapture({ kind: "task", text: forAgent.title, due: forAgent.due, assignee: forAgent.assignee, device: "test-phone" });
+    await deviceCapture({ kind: "task", text: waiting.title, due: waiting.due, waiting_on_id: waiting.waitingOnId, device: "test-phone" });
+    const rows = await sql<{ title: string; assignee: string; status: string; waiting_on_entity_id: string | null }[]>`
+      SELECT title, assignee::text, status::text, waiting_on_entity_id FROM intent WHERE title IN ('Arrange repair', 'Chase reply') ORDER BY title`;
+    expect(rows).toEqual([
+      { title: "Arrange repair", assignee: "agent", status: "active", waiting_on_entity_id: null },
+      { title: "Chase reply", assignee: "owner", status: "waiting", waiting_on_entity_id: alice.id },
+    ]);
   });
 
   it("offers a question for the agent, not a task, when the words start with ask", async () => {

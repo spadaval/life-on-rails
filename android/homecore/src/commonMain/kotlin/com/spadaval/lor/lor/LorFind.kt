@@ -41,7 +41,17 @@ data class LorFind(
     )
 
     /** The task Add would create: its title, its due date ("2026-12-18") and what it counts toward, as read from the words. */
-    data class Capture(val title: String, val due: String?, val parentId: String?, val parentName: String?)
+    data class Capture(
+        val title: String,
+        val due: String?,
+        val parentId: String?,
+        val parentName: String?,
+        /** `@agent` in the words: the agent's task. */
+        val agent: Boolean = false,
+        /** `@Person` in the words: waiting on them. */
+        val waitingOnId: String? = null,
+        val waitingOnName: String? = null,
+    )
 
     companion object {
         /** Reads the reply as the server sends it. Throws on a reply that doesn't read. */
@@ -56,7 +66,7 @@ data class LorFind(
             fits = o["fits"]?.jsonPrimitive?.boolean ?: true,
             choices = o.getValue("choices").jsonPrimitive.boolean,
             capture = o["capture"]?.takeUnless { it is JsonNull }?.jsonObject?.let { c ->
-                Capture(c.string("title"), c.str("due"), c.str("parentId"), c.str("parentName"))
+                Capture(c.string("title"), c.str("due"), c.str("parentId"), c.str("parentName"), c.str("assignee") == "agent", c.str("waitingOnId"), c.str("waitingOnName"))
             },
             ask = o.str("ask"),
         )

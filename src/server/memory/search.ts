@@ -23,6 +23,12 @@ export interface SearchInput {
   from?: Date;
   to?: Date;
   limit?: number;
+  /**
+   * Intents only of these types that can be acted on: active or waiting, and no task of the
+   * agent's. Search's "start …" and "log …" filter here, before the limit, so unrelated matches
+   * cannot crowd out the ones that can take the action (lor-uh4l).
+   */
+  actionable?: ("goal" | "project" | "task" | "habit")[];
 }
 
 interface Row {
@@ -109,6 +115,8 @@ export async function search(db: Tx, input: SearchInput): Promise<SearchHit[]> {
                  CASE WHEN i.description ILIKE ${like} THEN 0.3 ELSE 0 END)::float8 AS score
         FROM intent i
         WHERE NOT i.system AND i.status <> 'archived'
+          AND (${!input.actionable} OR (i.type::text = ANY(${input.actionable ?? []}::text[])
+               AND i.status IN ('active', 'waiting') AND NOT (i.type = 'task' AND i.assignee = 'agent')))
           AND (similarity(i.title, ${q}) > 0.3 OR i.title ILIKE ${like} OR i.description ILIKE ${like})
         ORDER BY score DESC LIMIT ${limit}`,
     );

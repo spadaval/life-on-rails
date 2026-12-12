@@ -669,9 +669,8 @@ class HomeActivity : ComponentActivity() {
             is com.spadaval.lor.lor.LorAct.Start -> writes.timer("start", act.hit.id) { why ->
                 if (why == null) say("Started \u201C${act.hit.title}\u201D.") else fail("Can't start it: $why")
             }
-            is com.spadaval.lor.lor.LorAct.Log -> {
-                writes.habit(act.hit.id)
-                say("Logged \u201C${act.hit.title}\u201D.")
+            is com.spadaval.lor.lor.LorAct.Log -> writes.habit(act.hit.id, null, false) { why ->
+                if (why == null) say("Logged \u201C${act.hit.title}\u201D.") else fail("Can't log it: $why")
             }
             is com.spadaval.lor.lor.LorAct.Open -> openLorPath(act.hit.path, query)
             is com.spadaval.lor.lor.LorAct.Add -> {
@@ -679,7 +678,7 @@ class HomeActivity : ComponentActivity() {
                 lifecycleScope.launch {
                     try {
                         val prefs = Prefs(this@HomeActivity)
-                        withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).capture("task", c.title, prefs.deviceName, c.due, c.parentId) }
+                        withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).capture("task", c.title, prefs.deviceName, c.due, c.parentId, c.agent, c.waitingOnId) }
                         say(com.spadaval.lor.home.captureWords(c).replaceFirst("Add task", "Added"))
                         (application as LorApp).reads.refresh()
                     } catch (e: kotlinx.coroutines.CancellationException) {

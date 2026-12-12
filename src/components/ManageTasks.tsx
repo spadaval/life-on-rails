@@ -9,7 +9,7 @@ import { type GraphNode, TaskCheck } from "./IntentEditor.js";
 import { Key, typing } from "./QuickAdd.js";
 import { Empty, Star } from "./ui.js";
 import { bulkTasksFn, taskDoneFn } from "../server/functions/graph.js";
-import { DUE, type DueFilter, FROM, type Filters, type FromFilter, VIEWS, type View, filterTasks, inView, quickDates } from "../shared/manageTasks.js";
+import { DUE, type DueFilter, FROM, type Filters, type FromFilter, VIEWS, type View, countsToward, filterTasks, inView, quickDates } from "../shared/manageTasks.js";
 
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
@@ -47,20 +47,7 @@ export function ManageTasks({ nodes, parents, today, search, set, selected, onOp
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const tasks = nodes.filter((n) => n.type === "task");
-  /** Everything a task counts toward, all the way up, so choosing a goal finds its projects' tasks. */
-  const ancestors = (n: GraphNode): Set<string> => {
-    const seen = new Set<string>();
-    const walk = (x: GraphNode) => {
-      for (const p of x.parents) {
-        if (seen.has(p.id)) continue;
-        seen.add(p.id);
-        const up = byId.get(p.id);
-        if (up) walk(up);
-      }
-    };
-    walk(n);
-    return seen;
-  };
+  const ancestors = (n: GraphNode) => countsToward(n, byId);
   const view: View = search.view ?? "open";
   const filters: Filters = { view, for: search.for, due: search.due, from: search.from, recent: search.recent, q: search.q };
   const rows = filterTasks(tasks, filters, today, ancestors);
@@ -276,7 +263,7 @@ function ManageRow({ node: n, today, open, cursor, picked, onOpen, onPick, act }
   const done = n.status === "done";
   const past = !done && n.due_local !== null && n.due_local < today;
   return (
-    <li id={`task-${n.id}`} data-task className={`group relative flex items-center gap-3 border-b border-line py-[7px] pr-2 pl-4 ${open || picked ? "row-sel" : cursor ? "bg-raised" : "hover:bg-raised"}`}>
+    <li id={`task-${n.id}`} data-task className={`group relative flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-line py-[7px] pr-2 pl-4 ${open || picked ? "row-sel" : cursor ? "bg-raised" : "hover:bg-raised"}`}>
       <button
         className={`absolute inset-y-0 left-0 w-[9px] ${picked ? "bg-or" : cursor ? "bg-or/50" : "bg-line group-hover:bg-edge"}`}
         onClick={onPick}
@@ -284,15 +271,16 @@ function ManageRow({ node: n, today, open, cursor, picked, onOpen, onPick, act }
         aria-pressed={picked}
       />
       <TaskCheck id={n.id} title={n.title} done={done} act={act} className="size-[15px]" />
-      <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={(e) => (e.shiftKey || e.metaKey || e.ctrlKey ? onPick() : onOpen())} aria-expanded={open}>
+      <button className="flex min-w-[10rem] flex-1 basis-[12rem] items-center gap-2 text-left" onClick={(e) => (e.shiftKey || e.metaKey || e.ctrlKey ? onPick() : onOpen())} aria-expanded={open}>
         {n.flagged_at ? <Star size={9} className="text-or" /> : null}
         <span className={`[overflow-wrap:anywhere] ${done ? "text-dim line-through" : ""}`}>{n.title}</span>
       </button>
-      <span className="flex shrink-0 items-center gap-2 text-small">
-        {n.status === "waiting" ? <span className="text-mute">waiting on {n.waiting_on ?? "someone"}</span> : null}
+      {/* What else there is to know about it; below the title when the row is too narrow for both. */}
+      <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-2 text-small">
+        {n.status === "waiting" ? <span className="min-w-0 [overflow-wrap:anywhere] text-mute">waiting on {n.waiting_on ?? "someone"}</span> : null}
         {n.assignee === "agent" && !done ? <span className="tag-agent">agent</span> : null}
         {n.parents[0] ? <span className="hidden max-w-[220px] truncate text-dim sm:block" title={n.parents[0].title}>{n.parents[0].title}</span> : null}
-        <span className={`w-[68px] text-right ${n.due_local === today && !done ? "text-or" : past ? "text-txt" : "text-mute"}`}>{n.due_local ? dueLabel(n.due_local, today) : ""}</span>
+        {n.due_local ? <span className={`min-w-[68px] text-right ${n.due_local === today && !done ? "text-or" : past ? "text-txt" : "text-mute"}`}>{dueLabel(n.due_local, today)}</span> : null}
       </span>
     </li>
   );
@@ -312,10 +300,7 @@ function BulkBar({ ids, view, parents, today, run, onClear }: {
         </button>
       ) : null}
       <Choice label="Due" always onChange={(v) => v && run(ids, { op: "due", due: v === "none" ? null : v }, "Rescheduled")} options={[...dates.map((d) => ({ id: d.ymd, label: d.label })), { id: "none", label: "No date" }]} value={undefined} />
-      <label className="flex items-center gap-1 text-mute">
-        on
-        <input type="date" className="input w-[150px] py-0.5" aria-label="Due on a date" onChange={(e) => e.target.value && run(ids, { op: "due", due: e.target.value }, "Rescheduled")} />
-      </label>
+      <DueOn onSet={(due) => run(ids, { op: "due", due }, "Rescheduled")} />
       {view === "later" || view === "done" ? (
         <button className="btn btn-secondary btn-sm" onClick={() => run(ids, { op: "active" }, "Brought back")}>
           Bring back
@@ -328,7 +313,8 @@ function BulkBar({ ids, view, parents, today, run, onClear }: {
         <button className="btn btn-secondary btn-sm" onClick={() => run(ids, { op: "assign", assignee: "owner" }, "Taken back")}>
           Take back
         </button>
-      ) : view !== "done" ? (
+      ) : view === "open" || view === "waiting" ? (
+        // Only an active or waiting task can go to the agent's queue; Later's and Done's can't.
         <button className="btn btn-secondary btn-sm" onClick={() => run(ids, { op: "assign", assignee: "agent" }, "Given to the agent")}>
           Give to the agent
         </button>
@@ -340,5 +326,32 @@ function BulkBar({ ids, view, parents, today, run, onClear }: {
         Clear
       </button>
     </div>
+  );
+}
+
+/**
+ * A due date typed or picked for the whole selection. The date input changes as each part is typed
+ * (the year's first digit is already a valid date, year 2), so nothing is written until Set, or
+ * Enter, applies the date as it stands once complete.
+ */
+function DueOn({ onSet }: { onSet: (due: string) => void }) {
+  const [draft, setDraft] = useState("");
+  const ready = /^[12]\d{3}-\d{2}-\d{2}$/.test(draft);
+  const apply = () => ready && onSet(draft);
+  return (
+    <span className="flex items-center gap-1 text-mute">
+      on
+      <input
+        type="date"
+        className="input w-[150px] py-0.5"
+        aria-label="Due on a date"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && apply()}
+      />
+      <button className="btn btn-secondary btn-sm" disabled={!ready} onClick={apply}>
+        Set
+      </button>
+    </span>
   );
 }

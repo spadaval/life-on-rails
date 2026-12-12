@@ -139,6 +139,8 @@ function MakeNew({ found, busy, act }: { found: Found; busy: boolean; act: (fn: 
               <span className="text-small text-mute">
                 {c.due ? ` · due ${longDate(c.due)}` : " · no date"}
                 {c.parentName ? ` · for ${c.parentName}` : ""}
+                {c.assignee === "agent" ? " · the agent's" : ""}
+                {c.waitingOnName ? ` · waiting on ${c.waitingOnName}` : ""}
               </span>
             </span>
             <button
@@ -146,7 +148,7 @@ function MakeNew({ found, busy, act }: { found: Found; busy: boolean; act: (fn: 
               disabled={busy}
               onClick={() =>
                 act(
-                  () => saveIntentFn({ data: { type: "task", title: c.title, dueAt: c.due, parentId: c.parentId, weight: 1 } }),
+                  () => saveIntentFn({ data: { type: "task", title: c.title, dueAt: c.due, parentId: c.parentId, assignee: c.assignee, waitingOnEntityId: c.waitingOnId, weight: 1 } }),
                   `Added “${c.title}”${c.due ? `, due ${longDate(c.due)}` : ""}.`,
                 )
               }

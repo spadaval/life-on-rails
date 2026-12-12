@@ -389,18 +389,22 @@ const CaptureBody = z.object({
   due: z.string().refine(isYmd, "due must be YYYY-MM-DD").nullish(),
   /** What a task counts toward. */
   parent_id: z.string().uuid().nullish(),
+  /** `@agent` in search's Add: a task for the agent, as the dashboard's quick add makes it. */
+  assignee: z.enum(["owner", "agent"]).nullish(),
+  /** `@Person` in search's Add: waiting on them. */
+  waiting_on_id: z.string().uuid().nullish(),
 });
 
 export async function deviceCapture(body: unknown) {
-  const { kind, text, device, due, parent_id } = CaptureBody.parse(body);
+  const { kind, text, device, due, parent_id, assignee, waiting_on_id } = CaptureBody.parse(body);
   const who = { via: "ui" as const, sourceRef: device ?? null };
   if (kind === "note") {
     const { page } = await updatePage(sql, { slug: "inbox", append: text, ...who });
     return { slug: page.slug, version: page.head_version };
   }
   const task = await createIntent(sql, {
-    type: "task", title: text, assignee: kind === "ask" ? "agent" : "owner", queueForAgent: kind === "ask",
-    dueAt: due ? localTimeOnDay(env.LOR_TZ, due, "23:59") : null, parentId: parent_id ?? null,
+    type: "task", title: text, assignee: kind === "ask" ? "agent" : (assignee ?? "owner"), queueForAgent: kind === "ask",
+    dueAt: due ? localTimeOnDay(env.LOR_TZ, due, "23:59") : null, parentId: parent_id ?? null, waitingOnEntityId: waiting_on_id ?? null,
   }, who);
   return { id: task.id };
 }

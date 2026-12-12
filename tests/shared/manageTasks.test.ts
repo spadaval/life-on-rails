@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { type TaskLike, dueMatches, filterTasks, fromMatches, inView, quickDates } from "../../src/shared/manageTasks.js";
+import { type TaskLike, countsToward, dueMatches, filterTasks, fromMatches, inView, quickDates } from "../../src/shared/manageTasks.js";
 
 const today = "2026-12-12"; // a Saturday
 const task = (o: Partial<TaskLike> & { id: string }): TaskLike => ({
   title: o.id, description: null, status: "active", assignee: "owner", due_local: null, waiting_on: null, flagged_at: null,
-  via: "ui", created_at: "2026-11-01T10:00:00.000Z", updated_at: "2026-11-01T10:00:00.000Z", parents: [], ...o,
+  via: "ui", created_at: "2026-11-01T10:00:00.000Z", updated_at: "2026-11-01T10:00:00.000Z", changed_local: "2026-11-01", parents: [], ...o,
 });
 
 describe("Manage tasks' views", () => {
+  it("counts a task toward its goal through projects, by measures links only", () => {
+    const goal = task({ id: "goal" });
+    const project = task({ id: "project", parents: [{ id: "goal", title: "Goal", kind: "measures" }] });
+    const step = task({ id: "step", parents: [{ id: "project", title: "Project", kind: "measures" }] });
+    const blocker = task({ id: "blocker", parents: [{ id: "project", title: "Project", kind: "blocks" }] });
+    const byId = new Map([goal, project, step, blocker].map((n) => [n.id, n]));
+    expect([...countsToward(step, byId)]).toEqual(["project", "goal"]);
+    expect([...countsToward(blocker, byId)]).toEqual([]);
+  });
+
   it("splits tasks into open, waiting, the agent's, later and done", () => {
     expect(inView("open", task({ id: "a" }))).toBe(true);
     expect(inView("open", task({ id: "a", assignee: "agent" }))).toBe(false);
@@ -38,7 +48,7 @@ describe("Manage tasks' filters", () => {
   it("combines the view with every filter, and orders by due date, undated last", () => {
     const rows = [
       task({ id: "late", due_local: "2026-12-20" }),
-      task({ id: "soon", due_local: "2026-12-13", parents: [{ id: "p", title: "Garden" }] }),
+      task({ id: "soon", due_local: "2026-12-13", parents: [{ id: "p", title: "Garden", kind: "measures" }] }),
       task({ id: "undated", title: "Water the garden" }),
       task({ id: "gone", status: "done" }),
     ];
@@ -53,9 +63,10 @@ describe("Manage tasks' filters", () => {
   it("keeps what was added or changed in the last seven days, newest change first", () => {
     const rows = [
       task({ id: "old" }),
-      task({ id: "changed", updated_at: "2026-12-10T09:00:00.000Z" }),
-      task({ id: "new", created_at: "2026-12-06T09:00:00.000Z", updated_at: "2026-12-06T09:00:00.000Z" }),
-      task({ id: "eight days", updated_at: "2026-12-05T09:00:00.000Z" }),
+      task({ id: "changed", updated_at: "2026-12-10T09:00:00.000Z", changed_local: "2026-12-10" }),
+      task({ id: "new", created_at: "2026-12-06T09:00:00.000Z", updated_at: "2026-12-06T09:00:00.000Z", changed_local: "2026-12-06" }),
+      // 23:00 on 5 December in New York is already 6 December in UTC: the local day decides.
+      task({ id: "eight days", updated_at: "2026-12-06T04:00:00.000Z", changed_local: "2026-12-05" }),
     ];
     expect(filterTasks(rows, { view: "open", recent: true }, today, () => new Set()).map((r) => r.id)).toEqual(["changed", "new"]);
   });
