@@ -21,8 +21,8 @@ LoR accounts for supported project time, explains it, and respects a correction 
 
 ## Success criteria
 
-- [ ] Run the nightly interface twice on a test day containing mixed evidence, missing intervals, a protected timer and a late arrival. Database checks show no double counting or lost edits. Open the resulting session in Time, correct it, undo it and check the next run.
-- [ ] In the verification server and the Android test app, trace a goal total to its projects and sessions, inspect four weeks, log a habit, correct yesterday and see sensed activity separately.
+- [ ] Run the nightly interface twice on a test day containing mixed evidence, missing intervals, a protected timer and late evidence from seven local days ago. Verify a change from eight days ago triggers a targeted replay outside the routine window. Changed evidence revises or withdraws untouched inferences and preserves owner corrections. Database checks show no double counting or lost edits. Open the resulting session in Time, correct it, undo it and check the next run.
+- [ ] In the verification server and the Android test app, trace a goal total to its projects and sessions, inspect four weeks, log a habit, correct yesterday and see sensed activity separately without increasing logged history or target progress.
 - [ ] With the same fixture, use a free stretch on Today and My Day, switch to a project, reach its next action and stop. Verify the app, cover and wide layouts, pinning, section order and Home actions across reload.
 - [ ] Exercise multi-select task changes and keyboard shortcuts on web. Search and invoke actions on web and launcher, including ambiguous and offline cases. Open a weekly review with sparse data, enter and correct an optional observation and verify the comparison.
 - [ ] Run pnpm test, pnpm test:db, typecheck with generated routes, verify-lor flows and Mac Android and shared tests on the integrated tree. Record evidence, remaining limitations and activation instructions in Result. Live inference accuracy and real Fold ergonomics remain field checks.

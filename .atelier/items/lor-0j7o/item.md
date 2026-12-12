@@ -22,7 +22,7 @@ Open a weekly review without filling in a form. See where counted time went, how
 
 ## Done when
 
-- [ ] Compare consecutive local weeks, explain missing data, and distinguish agent outcomes from owner activity. Show project movement, habits, neglected intentions and up to three grounded next steps.
+- [ ] Compare consecutive local weeks, explain missing data, and distinguish agent outcomes from owner activity. Show project movement, habits, neglected intentions and up to three next steps selected from stored project next actions and open tasks by rules over progress and due dates. Show why each was picked and omit empty suggestions. No model call on page load.
 - [ ] Voluntary mood and energy entries can be viewed and corrected alongside activity. Show descriptive patterns only with enough observations, never a score or prompt. Verify sparse and empty weeks, local boundaries and mobile layout.
 
 ## Scope

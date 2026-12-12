@@ -27,4 +27,4 @@ Make a reconstructed stretch understandable and reversible without a review inbo
 
 ## Scope
 
-Time on web, mobile deep links, correction and undo. Include stale edit handling and preserve existing block editing.
+Time on web, mobile deep links, correction and undo. Use the exclusion record from lor-qo0o. Include stale edit handling and preserve existing block editing.

@@ -23,7 +23,7 @@ Show what moved each goal and how often habits happened, including recent correc
 ## Done when
 
 - [ ] Goal detail shows four comparable weeks, last progress, recent completed work, contributing projects and sessions with links to Time, and a next action. Overlapping descendants count once.
-- [ ] Habits show dated logs, daily or weekly frequency and flexible targets, editable evidence sources including none, and corrections for missed or erroneous logs including yesterday. Evidence alone never records a completion. Verify timezone boundaries and app rendering.
+- [ ] Habits show dated logs, daily or weekly frequency and flexible targets, editable evidence sources including none, and corrections for missed or erroneous logs including yesterday. Sensor evidence alone never writes a completion, fills a logged day, increases a logged count or advances a target on any surface. Test an evidence-only day. Verify timezone boundaries and app rendering.
 
 ## Scope
 

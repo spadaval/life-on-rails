@@ -27,4 +27,4 @@ Put chosen goals and habits within reach even when they fall outside the default
 
 ## Scope
 
-Launcher layout, settings, My Day, Home blocks and adaptive app detail in shared Kotlin. Preserve layouts and gestures.
+Launcher layout, settings, My Day, Home blocks and adaptive app detail in shared Kotlin. Use the existing launcher settings, overview and widget picker. Preserve layouts and gestures. Check overlap with lor-2fkr, lor-znfb and lor-4h34 before starting.
