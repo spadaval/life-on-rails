@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-qo0o
 title: Reconstruct supported intervals across gaps and mixed activity without touching protected time
-status: changes_requested
+status: in_review
 mission: lor-c0o2
 labels: []
 priority: medium
@@ -73,3 +73,4 @@ The nightly agent can now count supported project time that has no block under i
 - 1-dnzi.3: fixed in cfa61ec93a8d64ed62698257fa8ff2942b2063b7
 - 1-dnzi.4: fixed in cfa61ec93a8d64ed62698257fa8ff2942b2063b7
 - 1-dnzi.5: fixed in cfa61ec93a8d64ed62698257fa8ff2942b2063b7
+- 2-t5pe.4: fixed in 57cd292f0b4738543c87918c80734a1590f165d4
