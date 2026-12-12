@@ -420,6 +420,31 @@ dbDescribe("reconstructing a day", () => {
     expect(await lines(D)).toEqual(["inferred 09:00-09:10 Finished agent", "inferred 10:00-10:20 Live agent"]);
   });
 
+  it("an archived project's time survives being regrouped or extended; only the seconds it never had are refused", async () => {
+    const done = await project("Finished");
+    const live = await project("Live");
+    await run(D, [slice(D, "09:00", "09:10", done.id, msgs(D, "09:00", "09:05", "09:10")), slice(D, "10:00", "10:10", live.id, msgs(D, "10:00", "10:10"))]);
+    await deleteIntent(sql, done.id);
+
+    // Regrouped into two halves, while another project's evidence changes on the same day.
+    const regrouped = await run(D, [
+      slice(D, "09:00", "09:05", done.id, msgs(D, "09:00", "09:05")),
+      slice(D, "09:05", "09:10", done.id, msgs(D, "09:05", "09:10")),
+      slice(D, "10:00", "10:20", live.id, msgs(D, "10:00", "10:10", "10:20")),
+    ]);
+    expect(regrouped.archived).toEqual([]);
+    expect(await lines(D)).toEqual(["inferred 09:00-09:05 Finished agent", "inferred 09:05-09:10 Finished agent", "inferred 10:00-10:20 Live agent"]);
+
+    // Extended to 09:20: the ten minutes it had stay, the ten new ones are refused.
+    const extended = await run(D, [slice(D, "09:00", "09:20", done.id, msgs(D, "09:00", "09:05", "09:10", "09:20")), slice(D, "10:00", "10:20", live.id, msgs(D, "10:00", "10:10", "10:20"))]);
+    expect(extended.archived).toEqual([{ slice: 0, t_start: on(D, "09:10").toISOString(), t_end: on(D, "09:20").toISOString() }]);
+    expect(await lines(D)).toEqual(["inferred 09:00-09:10 Finished agent", "inferred 10:00-10:20 Live agent"]);
+
+    // Evidence that now supports only part of it withdraws the rest, as for any project.
+    await run(D, [slice(D, "09:00", "09:05", done.id, msgs(D, "09:00", "09:05")), slice(D, "10:00", "10:20", live.id, msgs(D, "10:00", "10:10", "10:20"))]);
+    expect(await lines(D)).toEqual(["inferred 09:00-09:05 Finished agent", "inferred 10:00-10:20 Live agent"]);
+  });
+
   it("an unchanged replay rewrites nothing, not even the inference rows", async () => {
     const a = await project("A");
     const session = app(on(D, "14:00"), on(D, "14:40"));

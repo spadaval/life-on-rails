@@ -328,8 +328,22 @@ export async function reconstructDay(
     );
 
     const existing = await ownBlocks(tx, start, end);
+    // An archived intent keeps the seconds it already had, however the slices now group them; any
+    // second it did not have is refused and reported.
+    const refusedArchived: Piece[] = [];
+    const pieces: Piece[] = [];
+    for (const p of plan.pieces) {
+      if (!archived.has(p.intentId)) {
+        pieces.push(p);
+        continue;
+      }
+      const had = existing.filter((b) => b.intent_id === p.intentId).map((b) => ({ t: b.t_start.getTime(), tEnd: b.t_end.getTime() }));
+      const whole = [{ t: p.t, tEnd: p.tEnd }];
+      for (const k of intersect(whole, had)) pieces.push({ ...p, ...k });
+      for (const r of subtractSpans(whole, had)) refusedArchived.push({ ...p, ...r });
+    }
     const key = (t: number, tEnd: number, intentId: string) => `${t}\n${tEnd}\n${intentId}`;
-    const want = new Map(plan.pieces.map((p) => [key(p.t, p.tEnd, p.intentId), p]));
+    const want = new Map(pieces.map((p) => [key(p.t, p.tEnd, p.intentId), p]));
     let kept = 0;
     let withdrawn = 0;
     for (const b of existing) {
@@ -353,17 +367,11 @@ export async function reconstructDay(
         }
       }
     }
-    let added = 0;
-    const refusedArchived: Piece[] = [];
     for (const p of want.values()) {
-      if (archived.has(p.intentId)) {
-        refusedArchived.push(p);
-        continue;
-      }
       const s = slices[p.slice]!;
       await insertInferred(tx, { ...p, source: s.source, reason: s.reason, evidence: s.evidence }, input.thread);
-      added++;
     }
+    const added = want.size;
 
     if (added > 0 || withdrawn > 0) {
       const { from, to } = fillWindow(now, new Date(start.getTime() - LOOKBACK_MS), new Date(end.getTime() + LOOKBACK_MS));

@@ -62,6 +62,8 @@ The nightly agent can now count supported project time that has no block under i
 - Evidence is compared in canonical form, so an unchanged replay rewrites no row.
 - Seven new database tests cover these, including the dashboard Undo round trip. The reviewer's reproduction scripts now show the stale run refused, the imported day queued and provenance restored. `pnpm test` 282, `pnpm test:db` 197 and typecheck pass.
 
+**Round 3 (answers review 2-t5pe)**: an archived intent's slices are now cut to the seconds its untouched inferred blocks already cover, so regrouping or extending them keeps that time and refuses only the new seconds. A new test covers regrouping, extension and partial withdrawal alongside another project's revision on the same day. `pnpm test` 282, `pnpm test:db` 198 and typecheck pass.
+
 **Limits**: the server trusts the timestamps on T3 message evidence, because LoR cannot see T3. It also cannot tell a delegated thread from a human one; the instructions carry that rule. The seven-day routine scan is what catches T3 messages that arrive late. A first import of a long WhatsApp history queues every day that has a message the owner sent, and the nightly works through them seven a night. Exclusions bar reconstruction only. Fill still shows its uncounted guesses there, and auto-apply rules are unaffected. Day pages and history UI are left to lor-1jxb and lor-4gam.
 
 ### Responses
