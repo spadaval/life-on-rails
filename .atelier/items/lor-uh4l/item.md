@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-uh4l
 title: Manage multiple tasks from Goals and find or act from dashboard and launcher search
-status: in_review
+status: approved
 mission: lor-c0o2
 labels: []
 priority: medium
