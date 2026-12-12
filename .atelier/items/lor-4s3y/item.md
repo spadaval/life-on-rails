@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4s3y
 title: Offer one useful next action and open the running project on Today and My Day
-status: in_review
+status: approved
 mission: lor-c0o2
 labels: []
 priority: medium
