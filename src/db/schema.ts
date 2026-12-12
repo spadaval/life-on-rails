@@ -334,6 +334,28 @@ export const timeExclusion = pgTable(
   (t) => [index("time_exclusion_span_idx").on(t.tStart, t.tEnd), check("time_exclusion_order", sql`${t.tEnd} > ${t.tStart}`)],
 );
 
+// Mood and energy, when the owner chose to note them (lor-0j7o). Each 1 to 5, either may be left out.
+// Nothing asks for an entry and nothing scores them; the weekly review shows them beside the activity.
+export const checkin = pgTable(
+  "checkin",
+  {
+    id: uuid("id").primaryKey(),
+    t: ts("t").notNull(),
+    mood: integer("mood"),
+    energy: integer("energy"),
+    note: text("note"),
+    via: text("via").notNull().default("ui"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("checkin_t_idx").on(t.t),
+    check("checkin_something", sql`${t.mood} IS NOT NULL OR ${t.energy} IS NOT NULL`),
+    check("checkin_mood_range", sql`${t.mood} BETWEEN 1 AND 5`),
+    check("checkin_energy_range", sql`${t.energy} BETWEEN 1 AND 5`),
+  ],
+);
+
 // Local days whose evidence changed after they ended, waiting for the nightly reconstruction.
 // `token` is new on every change and never reused, so a run that read an older change does not
 // clear a newer one, even after the entry was cleared and queued again.

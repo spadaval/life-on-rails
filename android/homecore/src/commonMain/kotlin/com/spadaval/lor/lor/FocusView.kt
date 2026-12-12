@@ -144,6 +144,8 @@ internal fun GoalCard(lor: LorUi, on: PanelActions, focus: DayFocus, full: Boole
         Link(if (full) "Manage goals" else "All goals") {
             if (!full && navigate != null) navigate(DayPage.GOALS) else on.openLor("/goals", Tap.CARD)
         }
+        // The weekly review (lor-0j7o) is the dashboard's, read when opened; the phone opens it in the browser.
+        if (full) Link("Weekly review") { on.openLor("/review", Tap.CARD) }
     }
 }
 
