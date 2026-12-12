@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4gam
 title: Show four weeks of goal progress and habit history with editable evidence and logs
-status: changes_requested
+status: in_review
 mission: lor-c0o2
 labels: []
 priority: medium
@@ -67,3 +67,13 @@ Goals now answers "what moved this goal over the last four weeks, and what next"
 - Live service: migration 0018 has to be applied when this deploys (`pnpm db:migrate`). Nothing was deployed or applied to the real database.
 - The web's "With the agent" and one-off columns squeeze to a letter per line when a side panel is open at 1500 px (visible in `goal/goals.png`). That layout existed before this change, and I did not change it.
 - A weekly habit's "week" is the rolling seven local days, the same window as the headline hours, not a calendar week.
+
+**Round 2 (answers review 1-y0g9)**
+- Removals (b9b4ea88): `removeHabitLog` now locks the habit's `intent` row and deletes with `RETURNING`, so a second removal waits and sees the first one's delete. It reports success only for a row it deleted, and the habit and type checks stay. The habit panel also sends one write at a time and disables its controls while one runs. New DB test: five rounds of two concurrent date removals starting with two logs remove two different rows, and of two concurrent removals of one id exactly one succeeds and the other gets "no log". The test fails against the old writer ("expected 1, got 2"). Through the web, a double-click on Remove a log with yesterday at 2 sends one POST and leaves 1 (`/tmp/lor-verify/life-on-rails-lor-4gam/4gam/web-dblclick/`).
+- Goals flow (10feed87): `scripts/ui-check.mjs` waits for the task panel's own Title textarea before reading it, with no sleep and the same assertion. `verify.mjs screen goals` passes in full on a rebuilt server on the real clock, 1100px and 412px included (`/tmp/lor-verify/life-on-rails-lor-4gam/4gam/goals-flow/goals.log`). The verify-lor Goals reference now describes the history panel.
+- `pnpm typecheck`, `pnpm test` (293) and `pnpm test:db` (214) pass.
+
+### Responses
+
+- 1-y0g9.1: fixed in b9b4ea884076cb8fbe902c3d5348542d4e160928
+- 1-y0g9.2: fixed in 10feed87c6360de8f2b0e291bc7878f45fbff89c
