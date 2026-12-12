@@ -14,6 +14,8 @@ export interface GraphNode extends IntentView {
   overdue: boolean;
   /** The due date as a local calendar date, for display and editing. */
   due_local: string | null;
+  /** The local day it last changed (created, edited, done), for Manage tasks' "Last 7 days". */
+  changed_local: string;
   /** Projects: how many of their tasks are done. */
   tasks_done: number;
   tasks_total: number;
@@ -41,6 +43,7 @@ export async function getGraph(db: Tx, now = clockNow()): Promise<Graph> {
         week_hours: hours.get(i.id) ?? 0,
         overdue: i.due_at !== null && new Date(i.due_at).getTime() < now.getTime() && i.status !== "done",
         due_local: i.due_at ? localYmd(env.LOR_TZ, new Date(i.due_at)) : null,
+        changed_local: localYmd(env.LOR_TZ, new Date(i.updated_at)),
         tasks_done: tasks.filter((t) => t.status === "done").length,
         tasks_total: tasks.length,
         parents: links

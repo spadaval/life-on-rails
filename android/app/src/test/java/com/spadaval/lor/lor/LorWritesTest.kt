@@ -145,6 +145,38 @@ class LorWritesTest {
         holder.cancel()
     }
 
+    /**
+     * A habit log (search's Log, lor-uh4l) says how it ended only once its call has: a rejected log
+     * says why and is never reported as saved, and a second tap while one is under way sends nothing.
+     */
+    @Test
+    fun aHabitLogSaysHowItEndedNotBefore() = runTest {
+        val r = reader(mutableListOf())
+        val holder = launch { r.hold() }
+        runCurrent()
+        val answer = CompletableDeferred<Unit>()
+        var calls = 0
+        val w = LorWrites(backgroundScope, r, { _, _ -> error("no task") }, { _, _, _ -> error("no timer") }, describe = { it.message ?: "?" }, log = {},
+            sendHabit = { _, _, _ -> calls++; answer.await(); throw java.io.IOException("LoR didn't answer.") })
+        val heard = mutableListOf<String?>()
+        w.habit("stretch", null, false) { heard += it }
+        runCurrent()
+        assertEquals(emptyList<String?>(), heard)
+        w.habit("stretch", null, false) { heard += it }
+        assertEquals(listOf<String?>("it's already being logged."), heard)
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals(1, calls)
+        assertEquals(listOf<String?>("it's already being logged.", "LoR didn't answer."), heard)
+        assertEquals("LoR didn't answer.", w.failures["stretch"])
+        val saved = LorWrites(backgroundScope, r, { _, _ -> error("no task") }, { _, _, _ -> error("no timer") }, describe = { it.message ?: "?" }, log = {},
+            sendHabit = { _, _, _ -> })
+        saved.habit("stretch", null, false) { heard += it }
+        runCurrent()
+        assertEquals(null, heard.last())
+        holder.cancel()
+    }
+
     /** A write that fails puts the row back as it was, says why under it, and takes back its bar. */
     @Test
     fun aFailedWritePutsTheRowBack() = runTest {

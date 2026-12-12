@@ -55,6 +55,9 @@ import kotlin.time.toKotlinInstant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonObject
+import com.spadaval.lor.data.Prefs
+import com.spadaval.lor.net.LorClient
 
 /**
  * LoR's home app (T3 Launcher): the agent page, home from the layout file, and the drawer
@@ -345,6 +348,20 @@ class HomeActivity : ComponentActivity() {
         }
 
         override suspend fun holdLor() = reads.hold()
+
+        override suspend fun findLor(query: String): com.spadaval.lor.lor.LorFind = withContext(Dispatchers.IO) {
+            try {
+                val reply = LorClient(Prefs(this@HomeActivity).serverSettings).search(query)
+                com.spadaval.lor.lor.LorFind.read(kotlinx.serialization.json.Json.parseToJsonElement(reply.toString()).jsonObject)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The search row says this in a line of its own, so the reason is LorClient's plain words.
+                throw IllegalStateException(LorClient.describe(e), e)
+            }
+        }
+
+        override fun lorAct(act: com.spadaval.lor.lor.LorAct, query: String) = lorSearchAct(act, query)
 
         override val opens: StateFlow<AppOpens> get() = store.opens
 
@@ -639,6 +656,54 @@ class HomeActivity : ComponentActivity() {
 
     /** The process's home store (launcher polish P1). */
     private val store: HomeStore get() = (application as LorApp).home
+
+    /**
+     * A LoR search row's tap (lor-uh4l): the timer and habit go through the process's writes, as the
+     * panels' do; Open opens the dashboard there; Add posts the task with its date; Ask opens Quick
+     * Capture on Ask Agent with the words typed in, which sends nothing until its Send.
+     */
+    private fun lorSearchAct(act: com.spadaval.lor.lor.LorAct, query: String) {
+        val writes = (application as LorApp).writes
+        store.searched(query)
+        when (act) {
+            is com.spadaval.lor.lor.LorAct.Start -> writes.timer("start", act.hit.id) { why ->
+                if (why == null) say("Started \u201C${act.hit.title}\u201D.") else fail("Can't start it: $why")
+            }
+            is com.spadaval.lor.lor.LorAct.Log -> writes.habit(act.hit.id, null, false) { why ->
+                if (why == null) say("Logged \u201C${act.hit.title}\u201D.") else fail("Can't log it: $why")
+            }
+            is com.spadaval.lor.lor.LorAct.Open -> openLorPath(act.hit.path, query)
+            is com.spadaval.lor.lor.LorAct.Add -> {
+                val c = act.capture
+                lifecycleScope.launch {
+                    try {
+                        val prefs = Prefs(this@HomeActivity)
+                        withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).capture("task", c.title, prefs.deviceName, c.due, c.parentId, c.agent, c.waitingOnId) }
+                        say(com.spadaval.lor.home.captureWords(c).replaceFirst("Add task", "Added"))
+                        (application as LorApp).reads.refresh()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        fail("Can't add it: ${LorClient.describe(e)}")
+                    }
+                }
+            }
+            is com.spadaval.lor.lor.LorAct.Ask -> QuickSend.open(this, QuickSend.From.HOME, text = act.text)
+        }
+    }
+
+    /** Opens LoR's dashboard at [path] in the browser, recorded as a launch from search, as the panels' links are. */
+    private fun openLorPath(path: String, query: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(Prefs(this).serverUrl + path))
+        try {
+            startActivity(intent)
+            val pkg = packageManager.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName?.takeIf { it != "android" }
+            Launches.record(this, Launch(LaunchFrom.SEARCH, pkg, label = pkg?.let { Launches.label(this, it) }, query = query, url = intent.dataString))
+        } catch (e: android.content.ActivityNotFoundException) {
+            fail("No browser can open LoR.")
+        }
+    }
 
     /** A refusal or a plain notice, in the bar without Undo (launcher polish 6.2: no toasts). */
     private fun say(text: String) = ui.undo.say(text, failed = false)

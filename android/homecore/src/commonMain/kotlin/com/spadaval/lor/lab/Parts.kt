@@ -473,6 +473,12 @@ object Parts {
     /** What search-mixed has typed: an app, contacts and a settings page all match it. */
     const val MIXED_QUERY = "st"
 
+    /** `GET /device/search?q=start pi`, as the server answers it (lor-uh4l). */
+    const val LOR_FIND_REPLY = """{"query":"start pi","verb":"start","term":"pi","fits":true,"choices":true,
+        "hits":[{"kind":"project","id":"0193a000-0000-7000-8000-00000000a001","title":"Piano practice","sub":"project · Music","path":"/goals?id=0193a000-0000-7000-8000-00000000a001","actions":["start","open"]},
+                {"kind":"task","id":"0193a000-0000-7000-8000-00000000a002","title":"Tune the piano","sub":"task · Piano practice","path":"/goals?id=0193a000-0000-7000-8000-00000000a002","actions":["start","open"]}],
+        "capture":{"title":"pi","due":null,"parentId":null,"parentName":null},"ask":"pi"}"""
+
     val demoSearch = SearchSources(
         contacts = listOf("Maya Okafor", "Daniel Reyes", "Priya Raman", "Lena Fischer", "Sam Whitfield", "Inês Carvalho", "Marcus Bell", "Grandpa Joe")
             .mapIndexed { i, n -> Contact(n, listOf("+1 917 555 01${(10 + i)}")) },

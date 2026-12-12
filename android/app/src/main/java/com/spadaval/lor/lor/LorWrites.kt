@@ -45,19 +45,26 @@ class LorWrites(
 ) {
     fun habit(id: String) = habit(id, null, false)
 
-    /** One more log on [date] (today when null), or with [remove] the latest on that day taken back. */
-    fun habit(id: String, date: String?, remove: Boolean) {
-        if (id in busy) return
+    /**
+     * One more log on [date] (today when null), or with [remove] the latest on that day taken back.
+     * [done] hears how it ended (null when it was saved, else why not); a habit with a write already
+     * under way takes no second one, and [done] says so.
+     */
+    fun habit(id: String, date: String?, remove: Boolean, done: (String?) -> Unit = {}) {
+        if (id in busy) return done("it's already being logged.")
         busy = busy + id
         failures = failures - id
         scope.launch {
             try {
                 sendHabit(id, date, remove)
+                done(null)
                 reads.refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failures = failures + (id to describe(e))
+                val why = describe(e)
+                failures = failures + (id to why)
+                done(why)
             } finally {
                 busy = busy - id
             }

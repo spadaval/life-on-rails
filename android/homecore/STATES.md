@@ -49,6 +49,8 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `home-full`: A full home: five pages of 24 with folders, on the cover screen over a pale wallpaper (#current/home-full/cover/pale).
 - `drawer-all-scrolled`: The drawer's All tab, scrolled 600 dp down its letters.
 - `search-mixed`: Search with an app, contacts and a settings page among the results.
+- `search-lor`: Search with "start pi" typed: LoR's two choices to start, then Add and Ask Agent.
+- `search-lor-offline`: Search with LoR not answering: the phone's results and one line about LoR.
 - `app-menu`: WhatsApp's long-press menu on home.
 - `sensors-failed`: Sensors & Permissions after a failed sync with two permissions missing.
 - `home-settings-tabs`: Settings' Drawer categories page with four drawer tabs.

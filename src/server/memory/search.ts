@@ -23,6 +23,12 @@ export interface SearchInput {
   from?: Date;
   to?: Date;
   limit?: number;
+  /**
+   * Intents only of these types that can be acted on: active or waiting, and no task of the
+   * agent's. Search's "start …" and "log …" filter here, before the limit, so unrelated matches
+   * cannot crowd out the ones that can take the action (lor-uh4l).
+   */
+  actionable?: ("goal" | "project" | "task" | "habit")[];
 }
 
 interface Row {
@@ -72,9 +78,9 @@ export async function search(db: Tx, input: SearchInput): Promise<SearchHit[]> {
         SELECT p.slug AS id, p.title,
                ts_headline('english', p.body, q.tsq, 'MaxWords=30, MinWords=10, MaxFragments=2, StartSel="", StopSel=""') AS snippet,
                p.updated_at AS t,
-               (ts_rank_cd(p.search, q.tsq) + similarity(p.title, ${q}))::float8 AS score
+               (ts_rank_cd(p.search, q.tsq) + greatest(similarity(p.title, ${q}), CASE WHEN p.title ILIKE ${like} THEN 0.5 ELSE 0 END))::float8 AS score
         FROM page p, q
-        WHERE (p.search @@ q.tsq OR similarity(p.title, ${q}) > 0.25)
+        WHERE (p.search @@ q.tsq OR similarity(p.title, ${q}) > 0.25 OR p.title ILIKE ${like})
           AND (${from}::timestamptz IS NULL OR p.updated_at >= ${from})
           AND (${to}::timestamptz IS NULL OR p.updated_at < ${to})
         ORDER BY score DESC LIMIT ${limit}`,
@@ -88,12 +94,12 @@ export async function search(db: Tx, input: SearchInput): Promise<SearchHit[]> {
                concat_ws(' · ', e.kind, nullif(array_to_string(e.aliases, ', '), ''),
                  (SELECT string_agg(i.value, ', ') FROM entity_identifier i WHERE i.entity_id = e.id)) AS snippet,
                e.updated_at AS t,
-               greatest(similarity(e.name, ${q}),
+               greatest(similarity(e.name, ${q}), CASE WHEN e.name ILIKE ${like} THEN 0.5 ELSE 0 END,
                  CASE WHEN EXISTS (SELECT 1 FROM unnest(e.aliases) a WHERE a ILIKE ${like}) THEN 0.6 ELSE 0 END,
                  CASE WHEN EXISTS (SELECT 1 FROM entity_identifier i WHERE i.entity_id = e.id AND i.value ILIKE ${like}) THEN 0.6 ELSE 0 END
                )::float8 AS score
         FROM entity e
-        WHERE similarity(e.name, ${q}) > 0.3
+        WHERE similarity(e.name, ${q}) > 0.3 OR e.name ILIKE ${like}
            OR EXISTS (SELECT 1 FROM unnest(e.aliases) a WHERE a ILIKE ${like})
            OR EXISTS (SELECT 1 FROM entity_identifier i WHERE i.entity_id = e.id AND i.value ILIKE ${like})
         ORDER BY score DESC LIMIT ${limit}`,
@@ -109,6 +115,8 @@ export async function search(db: Tx, input: SearchInput): Promise<SearchHit[]> {
                  CASE WHEN i.description ILIKE ${like} THEN 0.3 ELSE 0 END)::float8 AS score
         FROM intent i
         WHERE NOT i.system AND i.status <> 'archived'
+          AND (${!input.actionable} OR (i.type::text = ANY(${input.actionable ?? []}::text[])
+               AND i.status IN ('active', 'waiting') AND NOT (i.type = 'task' AND i.assignee = 'agent')))
           AND (similarity(i.title, ${q}) > 0.3 OR i.title ILIKE ${like} OR i.description ILIKE ${like})
         ORDER BY score DESC LIMIT ${limit}`,
     );

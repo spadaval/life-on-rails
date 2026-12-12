@@ -12,7 +12,7 @@ import { z } from "zod";
 import { sql } from "../db/client.js";
 import { systemIntentId } from "../db/seed.js";
 import { ObservationEnvelope } from "../shared/observation.js";
-import { isYmd, localYmd } from "../shared/localTime.js";
+import { isYmd, localTimeOnDay, localYmd } from "../shared/localTime.js";
 import { normalizePhone } from "../shared/phone.js";
 import { fillWindow, pauseRunningBlock, resumeRunningBlock, startManualBlock, stopRunningBlock } from "./attribution/blocks.js";
 import { LOOKBACK_MS, lockBlocks, syncFill } from "./attribution/fill.js";
@@ -29,6 +29,7 @@ import { recordObservation } from "./observations.js";
 import { BACKUP_FILE, noteUploader } from "./whatsapp/import.js";
 import { type Place, type Weather, type WeatherCache, weatherCache } from "./weather.js";
 import { clockNow } from "./clock.js";
+import { find } from "./find.js";
 import { type GoalHistory, type HabitHistory, goalHistories, habitHistories } from "./history.js";
 import { type NextSuggestion, type RunningContext, dayNext } from "./nextAction.js";
 
@@ -384,17 +385,26 @@ const CaptureBody = z.object({
   kind: z.enum(["task", "note", "ask"]),
   text: z.string().trim().min(1).max(8000),
   device: z.string().max(64).optional(),
+  /** A task's local due date, "2026-12-18", as search's Add read it from the words (lor-uh4l). */
+  due: z.string().refine(isYmd, "due must be YYYY-MM-DD").nullish(),
+  /** What a task counts toward. */
+  parent_id: z.string().uuid().nullish(),
+  /** `@agent` in search's Add: a task for the agent, as the dashboard's quick add makes it. */
+  assignee: z.enum(["owner", "agent"]).nullish(),
+  /** `@Person` in search's Add: waiting on them. */
+  waiting_on_id: z.string().uuid().nullish(),
 });
 
 export async function deviceCapture(body: unknown) {
-  const { kind, text, device } = CaptureBody.parse(body);
+  const { kind, text, device, due, parent_id, assignee, waiting_on_id } = CaptureBody.parse(body);
   const who = { via: "ui" as const, sourceRef: device ?? null };
   if (kind === "note") {
     const { page } = await updatePage(sql, { slug: "inbox", append: text, ...who });
     return { slug: page.slug, version: page.head_version };
   }
   const task = await createIntent(sql, {
-    type: "task", title: text, assignee: kind === "ask" ? "agent" : "owner", queueForAgent: kind === "ask",
+    type: "task", title: text, assignee: kind === "ask" ? "agent" : (assignee ?? "owner"), queueForAgent: kind === "ask",
+    dueAt: due ? localTimeOnDay(env.LOR_TZ, due, "23:59") : null, parentId: parent_id ?? null, waitingOnEntityId: waiting_on_id ?? null,
   }, who);
   return { id: task.id };
 }
@@ -461,4 +471,13 @@ export async function receiveWhatsappBackup(body: ReadableStream<Uint8Array> | n
   renameSync(partial, final);
   noteUploader(device);
   return { bytes };
+}
+
+/**
+ * `GET /device/search?q=`: the launcher's LoR results (lor-uh4l), as the dashboard's search finds
+ * them, without the record. Reads only; each action is a separate write the owner taps.
+ */
+export async function deviceSearch(q: string | null) {
+  const query = (q ?? "").slice(0, 200);
+  return find(sql, query, { limit: 8 });
 }

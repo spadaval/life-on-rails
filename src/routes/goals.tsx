@@ -18,6 +18,7 @@ import {
 import { TimeThis } from "../components/TimerControl.js";
 import { GlobalActions } from "./__root.js";
 import { GoalHistoryView, HabitHistoryView } from "../components/History.js";
+import { ManageTasks } from "../components/ManageTasks.js";
 
 const Search = z.object({
   /** A goal, project, habit or task by id or title. It opens beside the list. */
@@ -26,6 +27,14 @@ const Search = z.object({
   done: z.boolean().optional(),
   /** Opens the selected one's editor, by link. */
   edit: z.coerce.boolean().optional(),
+  /** Manage tasks (lor-uh4l): every task in one list, to change many at once; the rest are its view and filters. */
+  manage: z.coerce.boolean().optional(),
+  view: z.enum(["open", "waiting", "agent", "later", "done"]).optional(),
+  for: z.string().optional(),
+  due: z.enum(["overdue", "today", "week", "dated", "none"]).optional(),
+  from: z.enum(["you", "agent", "lor"]).optional(),
+  recent: z.coerce.boolean().optional(),
+  q: z.string().optional(),
 });
 
 export const Route = createFileRoute("/goals")({
@@ -140,23 +149,56 @@ function Goals() {
   const count = (t: IntentType) => live.filter((n) => n.type === t && isOpen(n)).length;
   const ctx: Ctx = { byId, cards, today, selected: selected?.id ?? null, onSelect: select, act };
 
-  // Escape closes what is open beside the list, unless a field has the key.
+  const manage = !!search.manage;
+  const toManage = (on: boolean) =>
+    set(on ? { manage: true, id: selected?.type === "task" ? selected.id : undefined, edit: undefined } : { manage: undefined, view: undefined, for: undefined, due: undefined, from: undefined, recent: undefined, q: undefined });
+
+  // Escape closes what is open beside the list, unless a field has the key; `m` opens Manage tasks.
+  // In Manage tasks, its own keys take over.
   useEffect(() => {
-    if (!selected) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !typing(e.target) && close();
+    if (manage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape" && selected) close();
+      else if (e.key === "m") (e.preventDefault(), toManage(true));
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
   return (
     <div className="flex flex-col gap-4 pb-4">
-      <PageHead title="Goals" sub={`${plural(count("goal"), "goal")} · ${plural(count("project"), "project")} · ${plural(open.length, "open task")}`}>
+      <PageHead
+        title="Goals"
+        sub={
+          <>
+            {plural(count("goal"), "goal")} · {plural(count("project"), "project")} ·{" "}
+            {/* The count is the way into Manage tasks, so Goals' own view gains no control (lor-uh4l). */}
+            <button className="link" onClick={() => toManage(!manage)} title="Manage tasks (m)" aria-pressed={manage}>
+              {plural(open.length, "open task")}
+            </button>
+          </>
+        }
+      >
         <GlobalActions />
       </PageHead>
       <Notice text={notice} onClose={() => setNotice(null)} />
 
       {/* The second column exists only while something is open in it. */}
       <div className={`grid items-start gap-[22px] ${selected ? "xl:grid-cols-[minmax(0,1fr)_420px]" : ""}`}>
+        {manage ? (
+          <ManageTasks
+            nodes={live}
+            parents={parentChoices(live)}
+            today={today}
+            search={search}
+            set={set}
+            selected={selected?.type === "task" ? selected.id : null}
+            onOpen={(id) => set({ id: id ?? undefined, edit: undefined })}
+            act={act}
+            onExit={() => toManage(false)}
+          />
+        ) : (
         <div className="flex min-w-0 flex-col gap-[22px]">
           {needsYou.length > 0 ? <NeedsYou rows={needsYou} ctx={ctx} /> : null}
 
@@ -259,6 +301,7 @@ function Goals() {
             </span>
           </footer>
         </div>
+        )}
 
         {selected ? (
           <aside className="xl:sticky xl:top-4">

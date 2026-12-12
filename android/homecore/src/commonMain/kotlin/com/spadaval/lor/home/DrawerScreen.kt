@@ -80,6 +80,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.lerp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import com.spadaval.lor.lor.LorFound
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -131,6 +133,10 @@ internal sealed interface Entry {
     class HiddenApps(val count: Int) : Entry {
         override val key = "hidden-apps"
     }
+    /** Something LoR found for the search, with its buttons (lor-uh4l). */
+    class LorHit(val hit: com.spadaval.lor.lor.LorFind.Hit, override val key: String) : Entry
+    /** Add (the words as a task) or Ask Agent, from LoR's block. */
+    class LorMake(val kind: LorMakeKind, val text: String, val capture: com.spadaval.lor.lor.LorFind.Capture?, val ask: String?, override val key: String) : Entry
 }
 
 /** The grid's entries for a tab, and All's letters with the index of each header. */
@@ -189,8 +195,9 @@ private fun build(tab: DrawerTab, apps: List<HomeApp>, file: LayoutFile?, stats:
  * the field): each block's entries best first, then its header, which a reversed grid draws above
  * them, when more than one block shows.
  */
-internal fun searchEntries(results: Results<Any>, goKey: String?): Built {
+internal fun searchEntries(results: Results<Any>, goKey: String?, lor: List<Entry> = emptyList(), lorFirst: Boolean = false): Built {
     val out = mutableListOf<Entry>()
+    if (lorFirst) out.addAll(lor)
     val headers = results.blocks.size > 1
     results.blocks.forEach { block ->
         block.entries.forEach { e ->
@@ -199,8 +206,9 @@ internal fun searchEntries(results: Results<Any>, goKey: String?): Built {
                 else -> out.add(Entry.Row(v, "q:${e.key}", e.key == goKey))
             }
         }
-        if (headers) out.add(Entry.Header(block.kind.title, "qh:${block.kind}"))
+        if (headers || lor.isNotEmpty()) out.add(Entry.Header(block.kind.title, "qh:${block.kind}"))
     }
+    if (!lorFirst) out.addAll(lor)
     return Built(out, emptyList())
 }
 
@@ -277,6 +285,24 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
     // While the app list loads (launcher polish 3.2), nothing matches, but there's nothing to say yet.
     val nothing = searching && fresh && results.nothing && apps.isNotEmpty()
     val ways = remember(nothing, ui.query, sources.targets) { if (nothing) elsewhere(sources.targets, ui.query) else emptyList() }
+    // LoR's answer for the text (lor-uh4l), asked a moment after typing stops, so each keystroke
+    // doesn't make a round trip. Reading it changes nothing; only a tap on a row acts.
+    val lorFound by produceState<LorFound?>(null, ui.query, searching) {
+        val q = ui.query
+        if (!searching || !asksLor(q)) {
+            value = null
+            return@produceState
+        }
+        value = LorFound.Waiting(q)
+        delay(LOR_ASK_AFTER_MS)
+        value = try {
+            LorFound.Read(q, platform.findLor(q.trim()))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LorFound.Failed(q, e.message?.takeIf { it.isNotBlank() }?.let { if (it.endsWith(".")) it else "$it." } ?: "LoR didn't answer.")
+        }
+    }
     var focused by remember { mutableStateOf(false) }
     // The field's text and cursor; a chip or a home press changes ui.query, which puts the cursor at the end.
     var field by remember { mutableStateOf(TextFieldValue(ui.query, TextRange(ui.query.length))) }
@@ -388,7 +414,9 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
         val folds = { ui.searchOpen && ui.query.isBlank() }
         Box(Modifier.fillMaxSize().nestedScroll(drag)) {
             if (searching) {
-                val entries = remember(results, goKey) { searchEntries(results, goKey) }
+                val entries = remember(results, goKey, lorFound, nothing) {
+                    searchEntries(results, goKey, lorEntries(lorFound, results.query, askedElsewhere = nothing), lorFirst(lorFound))
+                }
                 // Results run upward from the field, the best nearest it (Kvaesitso's bottom search bar).
                 EntryGrid(entries, found, columns, reversed = true, controls, folds, at, home, spots, live, Modifier.fillMaxSize())
             } else {
@@ -433,7 +461,7 @@ internal fun Drawer(apps: List<HomeApp>, stats: LaunchStats, sources: SearchSour
         Column(
             Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth().padding(bottom = 16.dp).onSizeChanged { controlsPx = it.height },
         ) {
-            if (nothing) NoResults(ui.query, ways, line = results.answer == null) { home.actions.elsewhere(it, ui.query) }
+            if (nothing) NoResults(ui.query, ways, line = results.answer == null && !lorFoundAny(lorFound, results.query)) { home.actions.elsewhere(it, ui.query) }
             // A quick answer (launcher polish 5.4) is the result nearest the field; it opens nothing, so Go passes it by.
             if (searching) results.answer?.let { AnswerCard(it) }
             // Recent searches, while the field is open and empty (launcher polish 5.5).
@@ -502,6 +530,8 @@ private fun EntryGrid(built: Built, state: LazyGridState, columns: Int, reversed
                     MenuTile(e.app, at, home, dot = e.dot, icon = spots.getOrPut(e.key) { IconSpot() }, live = live)
                 }
                 is Entry.Row -> ResultRow(e.value, e.go, at, home, spots.getOrPut(e.key) { IconSpot() }, live)
+                is Entry.LorHit -> LorHitRow(e.hit, at.query.orEmpty(), home, live)
+                is Entry.LorMake -> LorMakeRow(e, at.query.orEmpty(), home, live)
                 is Entry.Note -> Text(
                     e.text,
                     style = Type.body.copy(color = Dim, fontSize = 13.sp),
@@ -516,6 +546,9 @@ private fun EntryGrid(built: Built, state: LazyGridState, columns: Int, reversed
         }
     }
 }
+
+/** How long after the last keystroke the drawer asks LoR (lor-uh4l). */
+private const val LOR_ASK_AFTER_MS = 300L
 
 /** How long a tab's name shows above the bar after a switch. */
 private const val FLASH_MS = 1200L

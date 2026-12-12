@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.spadaval.lor.net.DeviceHome
+import com.spadaval.lor.lor.LorAct
+import com.spadaval.lor.lor.LorFind
 import com.spadaval.lor.ui.Line
 import com.spadaval.lor.ui.Mute
 import com.spadaval.lor.ui.Type
@@ -119,6 +121,12 @@ interface HomePlatform : HomeActions {
 
     /** Keeps LoR's reader going until cancelled; held while the header or quick dial's card shows. */
     suspend fun holdLor()
+
+    /** LoR's answer to what search typed (`GET /device/search`, lor-uh4l). Throws when LoR can't answer. */
+    suspend fun findLor(query: String): LorFind
+
+    /** Takes a LoR search row's action, on the owner's tap on it (lor-uh4l); [query] is what was typed. */
+    fun lorAct(act: LorAct, query: String)
 
     /** Quick dial's counts of when apps are opened. */
     val opens: StateFlow<AppOpens>
@@ -275,6 +283,10 @@ open class PlaceholderPlatform(
     override fun dateWords(now: Instant): String = englishDate(now, zone)
 
     override suspend fun holdLor() {}
+
+    override suspend fun findLor(query: String): LorFind = throw IllegalStateException("no server in the lab")
+
+    override fun lorAct(act: LorAct, query: String) = say("lor: $act")
 
     override fun readUsage() {}
 
