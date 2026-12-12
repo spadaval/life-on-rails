@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4gam
 title: Show four weeks of goal progress and habit history with editable evidence and logs
-status: in_review
+status: approved
 mission: lor-c0o2
 labels: []
 priority: medium
