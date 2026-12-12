@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-qo0o
 title: Reconstruct supported intervals across gaps and mixed activity without touching protected time
-status: open
+status: building
 mission: lor-c0o2
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0cba84b1-81b5-40c6-a6c0-1be99c880ba7%3Adelegate-task%3A4e8b2e5d-08da-4769-9060-84aa5b1ec912
 ready: null
 trivial: null
 caused_by: null
