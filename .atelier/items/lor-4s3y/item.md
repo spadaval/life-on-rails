@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4s3y
 title: Offer one useful next action and open the running project on Today and My Day
-status: changes_requested
+status: in_review
 mission: lor-c0o2
 labels: []
 priority: medium
@@ -61,8 +61,15 @@ A free stretch now gets one plausible use on Today and My Day, and a running pro
   - `fold.mjs`: the context stays through a fold to the cover and back.
 - Mac (`mac-build.sh`, default tasks): `assembleDebug`, the app's unit tests and homecore's `allTests` all pass, `NextTest` included on Android host and wasm (`mac-build.log`). The first run failed only `FixtureCatalogueTest`, because the Mac copied the tree before STATES.md listed the new states.
 
+**Round 2** (commit 3eed55de): the running context carries the project's own Notes (`notes.project`, `intent.description`), shown as "Notes" with the page as "Page", on Today and My Day; a project's written next step no longer takes the project's estimate (`estimate_min` null, a session guess still allowed). `tests/db/nextAction.test.ts` adds both cases (a 20-hour Garden offers "Choose seeds" with its length unknown; Notes with no page, for the project and a task under it). `pnpm test` 299, `pnpm test:db` 218, typecheck, the web `today` flow (97 checks) and the Mac build (`mac-build-round2.log`) pass. `DemoDay.kt` regenerated.
+
 **Limits and notes**
 - Location counts only when a place rule names the candidate's goal, project or the task itself. Tasks have no location of their own.
 - On the web a thread is a `t3-thread://` link, as the notes use; it opens only where T3's handler is installed. On the phone it opens the T3 app.
 - Home's `today` block on the launcher is unchanged. The cards are on My Day and the app's Today.
 - No emulator check: the change is drawing in the shared module, checked in the lab and by the Mac tests. A real-Fold check stays with the mission's field checks.
+
+### Responses
+
+- 1-a0d7.1: fixed in 3eed55debdbe90d3f93338588770790731976e7a
+- 1-a0d7.2: fixed in 3eed55debdbe90d3f93338588770790731976e7a
