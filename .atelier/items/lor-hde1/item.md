@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-hde1
 title: Put time, goals and habits within reach on My Day, in the app and on the dashboard
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
