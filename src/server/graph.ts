@@ -198,14 +198,14 @@ export interface TaskRow {
   /** The first project or goal it serves. */
   parent: string | null;
   flagged: boolean;
-  /** Made by the agent. */
+  /** Currently assigned to the agent, regardless of who created it. */
   agent: boolean;
 }
 
 export function taskRow(n: GraphNode): TaskRow {
   return {
     id: n.id, title: n.title, due: n.due_local, overdue: n.overdue, waiting_on: n.status === "waiting" ? (n.waiting_on ?? "someone") : null,
-    parent: n.parents[0]?.title ?? null, flagged: n.flagged_at !== null, agent: n.via === "agent",
+    parent: n.parents[0]?.title ?? null, flagged: n.flagged_at !== null, agent: n.assignee === "agent",
   };
 }
 

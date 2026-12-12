@@ -18,7 +18,7 @@ data class DeviceTasks(
     val tasks: List<Task>,
     val doneToday: List<Task>,
 ) {
-    /** A task as `TaskRow` in `src/server/graph.ts` has it. [agent] is made by the agent; [parent] the first project or goal it serves. */
+    /** A task as `TaskRow` in `src/server/graph.ts` has it. [agent] means assigned to the agent; [parent] the first project or goal it serves. */
     data class Task(
         val id: String,
         val title: String,

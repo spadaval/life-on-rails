@@ -21,6 +21,12 @@ export interface RunningTimer {
 type Options = Awaited<ReturnType<typeof timerOptionsFn>>;
 type Undo = NonNullable<Awaited<ReturnType<typeof timerFn>>["undo"]>;
 
+// The stop snapshot records what actually happened, even if another device stopped first.
+function stopMessage(undo: Undo | null) {
+  if (!undo) return "Timer was already stopped.";
+  return undo.after === null ? "Under a minute. No time saved." : "Stopped. Time saved.";
+}
+
 export function TimerControl({ running: run }: { running: RunningTimer | null }) {
   const router = useRouter();
   const now = useNow(run ? 20_000 : null);
@@ -42,14 +48,14 @@ export function TimerControl({ running: run }: { running: RunningTimer | null })
     return () => window.removeEventListener(PAGE_ACTION, endOffer);
   }, []);
 
-  const move = async (fn: () => Promise<{ undo: Undo | null }>, done?: string) => {
+  const move = async (fn: () => Promise<{ undo: Undo | null }>, done?: (undo: Undo | null) => string) => {
     if (busy) return;
     setBusy(true);
     announcePageAction();
     const mine = epoch.current;
     try {
       const r = await fn();
-      if (done && epoch.current === mine) setSaid({ text: done, undo: r.undo });
+      if (done && epoch.current === mine) setSaid({ text: done(r.undo), undo: r.undo });
     } catch (err) {
       setSaid({ text: err instanceof Error ? err.message : String(err), undo: null });
     }
@@ -73,7 +79,7 @@ export function TimerControl({ running: run }: { running: RunningTimer | null })
             <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void move(async () => {
               await undoBlockFn({ data: said.undo! });
               return { undo: null };
-            }, "Put back.")}>
+            }, () => "Put back.")}>
               Undo
             </button>
           ) : null}
@@ -101,7 +107,7 @@ export function TimerControl({ running: run }: { running: RunningTimer | null })
           <button className="btn btn-quiet btn-sm" disabled={busy} aria-haspopup="dialog" onClick={() => setPicking(true)}>
             Switch
           </button>
-          <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void move(() => timerFn({ data: { action: "stop" } }), "Stopped.")}>
+          <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void move(() => timerFn({ data: { action: "stop" } }), stopMessage)}>
             Stop
           </button>
         </div>
@@ -118,9 +124,10 @@ export function TimerControl({ running: run }: { running: RunningTimer | null })
 /** What to time: a goal, project, habit or task, a category that is no goal, or nothing yet. Picking one starts it. */
 function TimerPicker({ switching, onStart, onClose }: { switching: boolean; onStart: (intentId: string | null, title: string) => void; onClose: () => void }) {
   const [options, setOptions] = useState<Options | null>(null);
+  const [failed, setFailed] = useState(false);
   const [title, setTitle] = useState("");
   useEffect(() => {
-    void timerOptionsFn().then(setOptions);
+    void timerOptionsFn().then(setOptions, () => setFailed(true));
   }, []);
   useEffect(() => {
     if (options) document.getElementById("timer-search")?.focus();
@@ -132,8 +139,8 @@ function TimerPicker({ switching, onStart, onClose }: { switching: boolean; onSt
   }, [onClose]);
   const name = switching ? "Switch the timer" : "Start the timer";
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-4 pt-[14vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div id="timer-picker" className="panel panel-framed w-full max-w-[620px]" role="dialog" aria-label={name}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-black/55 px-4 pt-[min(14dvh,6rem)] pb-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div id="timer-picker" className="panel panel-framed min-w-0 w-full max-w-[620px] wrap-anywhere" role="dialog" aria-label={name}>
         <div className="face space-y-3 px-5 py-4 text-left">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="h-sec">{name}</h2>
@@ -158,7 +165,7 @@ function TimerPicker({ switching, onStart, onClose }: { switching: boolean; onSt
               </div>
             </>
           ) : (
-            <p className="py-2 text-dim">…</p>
+            <p role="status" className="py-2 text-mute">{failed ? "Couldn’t load timer choices. Close and reopen to try again." : "Loading timer choices…"}</p>
           )}
         </div>
       </div>

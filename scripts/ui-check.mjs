@@ -362,6 +362,9 @@ const flows = {
       "Needs you, Due soon and Goals this week right after the lanes, then where the day went and the habits, then the brief, then the Ask box",
       first,
     );
+    const dueText = await panelOf("Due soon").innerText();
+    expect(/All 5 tasks/.test(dueText) && /Renew the passport/.test(dueText) && !/Call the dentist back|Compare the two quotes|Find a physio near work/.test(dueText),
+      "Due soon to count all five tasks but leave flags and delegated work to Needs you", dueText);
     // Honest numbers. A goal with no committed time says so; it is never 0 against its target.
     const goalRow = () => panelOf("Goals this week").locator("[data-goal]", { hasText: "Ship Life on Rails" }).innerText();
     expect(/No data yet · 10h a week/i.test(await goalRow()) && !/0 \/ 10|last touched/i.test(await goalRow()), "the goal with no hours to read No data yet · 10h a week, with no 0 / 10h and no last touched", await goalRow());
@@ -457,6 +460,12 @@ const flows = {
     const categories = await picker.locator("[data-category]").allInnerTexts();
     expect(JSON.stringify(categories.map((c) => c.trim().toLowerCase())) === JSON.stringify(["work", "sleep", "leisure", "admin"]), "the picker to offer Work, Sleep, Leisure and Admin as what is not a goal", categories);
     expect(await search.evaluate((el) => el === document.activeElement), "the picker's search focused when it opens");
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 360, height: 320 });
+    const lastChoice = picker.getByRole("button", { name: "No label yet", exact: true });
+    await lastChoice.scrollIntoViewIfNeeded();
+    expect(await onTop(lastChoice) === "on top", "the last timer choice reachable on a short screen");
+    await page.setViewportSize(desktop);
     await titleBox.fill("Writing the spec");
     await search.fill("ship");
     const pickShip = picker.locator("button", { hasText: "Ship Life on Rails" });
@@ -523,7 +532,7 @@ const flows = {
     const said = head.locator("[data-timer-said]");
     const notice = page.locator('main p[role="status"]');
     const undo = page.locator('main [role="status"]').getByRole("button", { name: "Undo", exact: true });
-    expect(/Stopped\./.test(await said.innerText()) && (await undo.count()) === 1, "the timer to say Stopped. and offer Undo", await said.innerText());
+    expect(/Stopped\. Time saved\./.test(await said.innerText()) && (await undo.count()) === 1, "the timer to say Stopped. and offer Undo", await said.innerText());
     await undo.click();
     await stop.waitFor();
     await settle();
@@ -571,9 +580,10 @@ const flows = {
     expect(/Uncategorized/.test(await card.innerText()), "a timer started with no label to read Uncategorized", await card.innerText());
     await stop.click();
     await undo.waitFor();
+    expect(/Under a minute. No time saved/.test(await said.innerText()), "a discarded session explained beside Undo");
     await startUnlabelled();
     await settle();
-    expect((await undo.count()) === 0, "no Undo once another timer has started", await said.innerText().catch(() => "nothing said"));
+    expect((await undo.count()) === 0, "no Undo once another timer has started", await said.allInnerTexts());
     // A Stop whose answer arrives after a navigation offers nothing on the page it lands on.
     const answered = Promise.withResolvers();
     await page.route("**/*", async (route) => {
@@ -591,7 +601,7 @@ const flows = {
     await landed;
     await settle();
     await page.unroute("**/*");
-    expect((await undo.count()) === 0, "no Undo from a Stop that answered after a navigation", await said.innerText().catch(() => "nothing said"));
+    expect((await undo.count()) === 0, "no Undo from a Stop that answered after a navigation", await said.allInnerTexts());
     await page.goto(`${BASE}/?at=${day}T16:10`);
     await settle();
     expect(blocks() === stopped, "the dropped timers left the blocks as they were", blocks());
