@@ -14,6 +14,8 @@ import { BadInput, NotFound, Refused } from "../errors.js";
 import { recordObservation } from "../observations.js";
 import { placeOf } from "./activity.js";
 import { loadPlaces, loadRules, lockBlocks, syncFill } from "./fill.js";
+import { subtractSpans } from "./intervals.js";
+import { insertExclusion } from "./reconstruct.js";
 import { clockNow } from "../clock.js";
 import type { JsonObject } from "../../shared/json.js";
 
@@ -30,7 +32,7 @@ interface BlockRow {
   t_start: Date;
   t_end: Date | null;
   paused_at: Date | null;
-  origin: "auto_activity" | "calendar" | "manual" | "merged" | "place";
+  origin: "auto_activity" | "calendar" | "manual" | "merged" | "place" | "inferred";
   intent_id: string | null;
   calendar_id: string | null;
   calendar_event_id: string | null;
@@ -266,12 +268,22 @@ async function placeForBlock(tx: Tx, blockId: string): Promise<string | null> {
 /**
  * Remove a block's commitment: it keeps its label but counts for nothing until it is labelled again.
  * It drops its rule too, so an auto-apply rule does not commit it straight back.
+ * An inferred block is only its commitment, so it goes, and its time is left unknown: reconstruction
+ * does not write it back (an exclusion), and fill shows what the evidence there was.
  */
 export async function uncommitBlock(db: Sql, blockId: string, now = clockNow()): Promise<void> {
   await db.begin(async (tx) => {
     await lockBlocks(tx);
     const block = await getBlock(tx, blockId);
     if (!block.committed) return;
+    if (block.origin === "inferred" && block.t_end) {
+      await tx`UPDATE time_block SET commitment_id = NULL WHERE id = ${blockId}`;
+      await tx`DELETE FROM commitment WHERE time_block_id = ${blockId}`;
+      await tx`DELETE FROM time_block WHERE id = ${blockId}`;
+      await insertExclusion(tx, { tStart: block.t_start, tEnd: block.t_end, note: "not counted, from Today" }, { via: "ui" });
+      await resync(tx, now, block.t_start, block.t_end);
+      return;
+    }
     await tx`DELETE FROM commitment WHERE kind = 'time_spent' AND time_block_id = ${blockId}`;
     await tx`UPDATE time_block SET committed = false, commitment_id = NULL, rule_id = NULL, updated_at = ${clockNow()} WHERE id = ${blockId}`;
     await resync(tx, now, block.t_start, block.t_end);
@@ -283,7 +295,8 @@ export async function uncommitBlock(db: Sql, blockId: string, now = clockNow()):
 async function refuseOverlap(tx: Tx, blockId: string, start: Date, end: Date): Promise<void> {
   const clash = await tx<{ id: string; title: string | null }[]>`
     SELECT id, title FROM time_block
-    WHERE id <> ${blockId} AND origin IN ('manual', 'merged') AND t_start < ${end} AND coalesce(t_end, 'infinity') > ${start} LIMIT 1`;
+    WHERE id <> ${blockId} AND (origin IN ('manual', 'merged', 'inferred') OR committed)
+      AND t_start < ${end} AND coalesce(t_end, 'infinity') > ${start} LIMIT 1`;
   if (clash[0]) throw new Refused("overlaps", "that would overlap another block", { block_id: clash[0].id });
 }
 
@@ -304,6 +317,11 @@ export async function editBlock(db: Sql, blockId: string, patch: { tStart?: Date
     if (block.commitment_id && end) {
       await tx`UPDATE commitment SET t = ${start}, t_end = ${end}, value = ${hoursBetween(start, end)} WHERE id = ${block.commitment_id}`;
     }
+    // Trimming an inferred block says the time cut off was not that: reconstruction leaves it unknown.
+    if (block.origin === "inferred" && block.t_end && end) {
+      const removed = subtractSpans([{ t: block.t_start.getTime(), tEnd: block.t_end.getTime() }], [{ t: start.getTime(), tEnd: end.getTime() }]);
+      for (const r of removed) await insertExclusion(tx, { tStart: new Date(r.t), tEnd: new Date(r.tEnd), note: "trimmed from an inferred block" }, { via: "ui" });
+    }
     await resync(tx, now, block.t_start, block.t_end, start, end);
   });
 }
@@ -317,6 +335,10 @@ export async function deleteBlock(db: Sql, blockId: string, now = clockNow()): P
     undo = { ...(await snapshotOf(tx, blockId)), after: null };
     await tx`DELETE FROM commitment WHERE time_block_id = ${blockId}`;
     await tx`DELETE FROM time_block WHERE id = ${blockId}`;
+    // Deleting an inferred block says that time was not that: reconstruction leaves it unknown until undone.
+    if (block.origin === "inferred" && block.t_end) {
+      undo.exclusions = [await insertExclusion(tx, { tStart: block.t_start, tEnd: block.t_end, note: "deleted from Today" }, { via: "ui" })];
+    }
     await resync(tx, now, block.t_start, block.t_end);
   });
   return undo!;
@@ -340,6 +362,10 @@ export interface BlockSnapshot {
   commitments: RowJson[];
   links: RowJson[];
   after: RowJson | null;
+  /** Exclusions the change made (deleting an inferred block); undo takes them away again. */
+  exclusions?: string[];
+  /** An inferred block's record of what reconstruction wrote, so undo puts back its provenance too. */
+  inference?: RowJson[];
 }
 
 async function rowJson(tx: Tx, blockId: string): Promise<RowJson | null> {
@@ -356,6 +382,7 @@ async function snapshotOf(tx: Tx, blockId: string): Promise<Omit<BlockSnapshot, 
     proposals: await rows(tx`SELECT to_jsonb(p) AS row FROM proposal p WHERE time_block_id = ${blockId} ORDER BY id`),
     commitments: await rows(tx`SELECT to_jsonb(c) AS row FROM commitment c WHERE time_block_id = ${blockId} ORDER BY id`),
     links: await rows(tx`SELECT to_jsonb(l) AS row FROM time_block_observation l WHERE block_id = ${blockId}`),
+    inference: await rows(tx`SELECT to_jsonb(ti) AS row FROM time_inference ti WHERE block_id = ${blockId}`),
   };
 }
 
@@ -413,6 +440,11 @@ export async function undoBlockChange(db: Sql, snap: BlockSnapshot, now = clockN
     }
     if (snap.commitments.length) await tx`INSERT INTO commitment SELECT * FROM jsonb_populate_recordset(NULL::commitment, ${json(snap.commitments)}::jsonb)`;
     await tx`UPDATE time_block SET commitment_id = ${(snap.block.commitment_id as string | null) ?? null} WHERE id = ${id}`;
+    if (snap.inference?.length) {
+      await tx`INSERT INTO time_inference SELECT * FROM jsonb_populate_recordset(NULL::time_inference, ${json(snap.inference)}::jsonb)
+        ON CONFLICT (block_id) DO NOTHING`;
+    }
+    if (snap.exclusions?.length) await tx`DELETE FROM time_exclusion WHERE id = ANY(${snap.exclusions}::uuid[])`;
     if (snap.links.length) {
       await tx`INSERT INTO time_block_observation
         SELECT l.* FROM jsonb_populate_recordset(NULL::time_block_observation, ${json(snap.links)}::jsonb) l

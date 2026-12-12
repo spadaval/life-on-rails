@@ -30,9 +30,10 @@ export function stableId(kind: string, key: string): string {
 
 /**
  * Insert, or extend. Sending an id again with a later t_end extends the row;
- * it never shortens it and never reopens a closed one.
+ * it never shortens it and never reopens a closed one. `changed` is true when
+ * the row is new or was extended.
  */
-export async function recordObservation(tx: Tx, o: ObservationInput): Promise<{ id: string; inserted: boolean }> {
+export async function recordObservation(tx: Tx, o: ObservationInput): Promise<{ id: string; inserted: boolean; changed: boolean }> {
   const id = o.id ?? uuidv7();
   const rows = await tx<{ inserted: boolean }[]>`
     INSERT INTO observation (id, t_start, t_end, device, source, app, calendar_id, title, url, payload, intent_hint)
@@ -42,5 +43,5 @@ export async function recordObservation(tx: Tx, o: ObservationInput): Promise<{ 
     ON CONFLICT (id) DO UPDATE SET t_end = EXCLUDED.t_end, payload = EXCLUDED.payload
       WHERE EXCLUDED.t_end IS NOT NULL AND (observation.t_end IS NULL OR EXCLUDED.t_end > observation.t_end)
     RETURNING (xmax = 0) AS inserted`;
-  return { id, inserted: rows[0]?.inserted ?? false };
+  return { id, inserted: rows[0]?.inserted ?? false, changed: rows.length > 0 };
 }

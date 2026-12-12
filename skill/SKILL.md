@@ -274,13 +274,17 @@ lor place add "Office" --at 35.8553,-78.8752 --intent <goal_id>
 You may create and link tasks, goals, and projects freely; they are marked as yours and
 Sumeet can delete them.
 
-**Labelling time is the nightly run's job** (`lor recategorize`, to the project where the
-evidence names one; he fixes it on the dashboard). Never ask him what he was doing. Other runs, and the rest of what
-he did, only when he asks:
+**Accounting for time is the nightly run's job** (`lor reconstruct`, to the project where the
+evidence names one; the `agent` page says how; he fixes it on the dashboard). Never ask him what he
+was doing. A day's inferred time shows in `lor day <date>` with its source, reason and exact bounds;
+time he said to leave unknown shows as "Left unknown". Other runs, and the rest of what he did, only
+when he asks:
 
 ```bash
 lor timer start --intent <id> --title "Deep work"      # also stop | pause | resume
 lor recategorize <block_id> <intent_id>                # the block counts toward that intent at once
+lor time exclude 2026-12-05T13:00:00-08:00 2026-12-05T14:00:00-08:00 --note "lunch"   # never infer this time
+lor time release <exclusion_id>                        # let the nightly reconsider it
 # Time that served no goal goes to a category: Work, Sleep, Leisure or Admin. `lor graph` lists
 # their ids under "Not goals"; use them with `lor timer start --intent` and `lor recategorize`.
 lor habit <habit_id>
