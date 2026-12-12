@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-qo0o
 title: Reconstruct supported intervals across gaps and mixed activity without touching protected time
-status: changes_requested
+status: in_review
 mission: lor-c0o2
 labels: []
 priority: medium
@@ -63,3 +63,11 @@ The nightly agent can now count supported project time that has no block under i
 - Seven new database tests cover these, including the dashboard Undo round trip. The reviewer's reproduction scripts now show the stale run refused, the imported day queued and provenance restored. `pnpm test` 282, `pnpm test:db` 197 and typecheck pass.
 
 **Limits**: the server trusts the timestamps on T3 message evidence, because LoR cannot see T3. It also cannot tell a delegated thread from a human one; the instructions carry that rule. The seven-day routine scan is what catches T3 messages that arrive late. A first import of a long WhatsApp history queues every day that has a message the owner sent, and the nightly works through them seven a night. Exclusions bar reconstruction only. Fill still shows its uncounted guesses there, and auto-apply rules are unaffected. Day pages and history UI are left to lor-1jxb and lor-4gam.
+
+### Responses
+
+- 1-dnzi.1: fixed in cfa61ec93a8d64ed62698257fa8ff2942b2063b7
+- 1-dnzi.2: fixed in cfa61ec93a8d64ed62698257fa8ff2942b2063b7
+- 1-dnzi.3: fixed in cfa61ec93a8d64ed62698257fa8ff2942b2063b7
+- 1-dnzi.4: fixed in cfa61ec93a8d64ed62698257fa8ff2942b2063b7
+- 1-dnzi.5: fixed in cfa61ec93a8d64ed62698257fa8ff2942b2063b7
