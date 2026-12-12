@@ -33,8 +33,8 @@ if (["3847", "3848", "3849"].includes(port)) {
   process.exit(3);
 }
 
-async function read(p) {
-  const url = `${base}${p}${p.includes("?") ? "&" : "?"}at=${encodeURIComponent(AT)}&data=base`;
+async function read(p, data = "base") {
+  const url = `${base}${p}${p.includes("?") ? "&" : "?"}at=${encodeURIComponent(AT)}&data=${data}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: ${res.status} ${await res.text()}`);
   return res.json();
@@ -48,6 +48,9 @@ if (!String(home.now).startsWith("2026-11-17T20:00")) {
 if (home.weather) home.weather = WEATHER;
 const tasks = await read("/device/tasks");
 const people = await read("/device/people");
+// The same moment with the demo's timer running (variant `running`): what My Day keeps beside it (lor-4s3y).
+const runningHome = await read("/device/home?device=fold7", "running");
+const running = { running: runningHome.day.running, context: runningHome.focus.context };
 
 // Each load gives its rows new uuidv7 ids, so they are renumbered in the order they appear,
 // one map across the three replies (a task in needs_you keeps its id in /device/tasks).
@@ -65,7 +68,7 @@ const stable = (v) => {
   }
   return v;
 };
-const [homeS, tasksS, peopleS] = [stable(home), stable(tasks), stable(people)];
+const [homeS, tasksS, peopleS, runningS] = [stable(home), stable(tasks), stable(people), stable(running)];
 
 // A Kotlin raw string holds anything but `"""` and `$`; the payloads have no `"""`.
 const raw = (o) => {
@@ -91,6 +94,9 @@ object DemoDay {
 
     /** \`GET /device/people\`. */
     val people = ${raw(peopleS)}
+
+    /** \`GET /device/home\` with the demo's timer running: its \`day.running\` and \`focus.context\`. */
+    val running = ${raw(runningS)}
 }
 `;
 let before = "";

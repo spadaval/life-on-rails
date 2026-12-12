@@ -301,6 +301,8 @@ a {
   .day-focus { grid-template-columns: 1fr 1fr; }
   .day-focus > div + div { border-left: 1px solid var(--color-edge); padding-left: 1.5rem; }
 }
+/* The next action across the foot of the band (lor-4s3y). */
+.day-focus > .day-next { grid-column: 1 / -1; margin-top: -.5rem; padding-top: .75rem; border-top: 1px solid var(--color-edge); }
 .time-this {
   display: inline-flex;
   align-items: center;

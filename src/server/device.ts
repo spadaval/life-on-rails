@@ -30,6 +30,7 @@ import { BACKUP_FILE, noteUploader } from "./whatsapp/import.js";
 import { type Place, type Weather, type WeatherCache, weatherCache } from "./weather.js";
 import { clockNow } from "./clock.js";
 import { type GoalHistory, type HabitHistory, goalHistories, habitHistories } from "./history.js";
+import { type NextSuggestion, type RunningContext, dayNext } from "./nextAction.js";
 
 /** Sources a device may send. Calendar, mail, and the agent's log have their own writers. */
 const DEVICE_SOURCES = new Set(["android", "linux_activity", "windows_activity"]);
@@ -167,6 +168,10 @@ export interface DeviceHome {
       history: DeviceHabitHistory | null;
     }[];
     recent: { id: string; title: string; intent: string | null; note: string | null; start: string; end: string }[];
+    /** One thing for the next free stretch, with why and an alternative or a break; null while a timer runs. */
+    suggestion: NextSuggestion | null;
+    /** What to keep beside a timer running on a project or a task: its last change, next step, open work, notes, time and threads. */
+    context: RunningContext | null;
   };
   now: string;
   timezone: string;
@@ -236,7 +241,9 @@ export async function deviceHome(now = clockNow(), weatherNow: WeatherCache = we
   const r = today.running;
   const goals = activeGoals(graph.nodes);
   const habitNodes = graph.nodes.filter((n) => today.habits.some((h) => h.id === n.id));
-  const [goalHistory, habitHistory] = await Promise.all([goalHistories(sql, goals.map((g) => g.id), now, graph), habitHistories(sql, habitNodes, now)]);
+  const [goalHistory, habitHistory, next] = await Promise.all([
+    goalHistories(sql, goals.map((g) => g.id), now, graph), habitHistories(sql, habitNodes, now), dayNext(sql, today, graph, now),
+  ]);
   return {
     now: now.toISOString(),
     timezone: env.LOR_TZ,
@@ -264,6 +271,8 @@ export async function deviceHome(now = clockNow(), weatherNow: WeatherCache = we
       })),
       recent: today.actual.filter((b) => b.committed && b.t_end).sort((a, b) => Date.parse(b.t_end!) - Date.parse(a.t_end!))
         .slice(0, 12).map((b) => ({ id: b.id, title: b.intent ?? b.title ?? "Uncategorized", intent: b.intent_id, note: b.title, start: b.t_start, end: b.t_end! })),
+      suggestion: next.suggestion,
+      context: next.running,
     },
     one: oneFrom(now, { today, needs, pin, brief }),
     brief,

@@ -417,13 +417,18 @@ const flows = {
     await page.mouse.move(5, 5);
     const hint = lanes.getByText("Click a block to label it.");
     expect(await hint.isVisible(), "the label hint while the 12:00 timer block has no label");
-    const slots = lanes.locator("[data-free-slot]");
-    const slotText = (await slots.allInnerTexts()).join(" | ");
+    // One next action for the free stretch after the afternoon hold (lor-4s3y): the task due soonest that fits by its
+    // estimate, why, and the flagged call as the other choice. The 20-hour rewrite does not fit and is not offered.
+    const nextUp = page.locator("[data-next-up]");
+    const nextText = (await nextUp.allInnerTexts()).join(" | ");
     expect(
-      (await slots.count()) === 1 && /free at 17:00/.test(slotText) && /fits Renew the passport/.test(slotText),
-      "one free slot, at 17:00 after the afternoon hold, offering the task due soonest that fits it",
-      slotText,
+      (await nextUp.count()) === 1 && /NEXT FREE · 17:00–22:00/i.test(nextText) && /Renew the passport/.test(nextText) && /Due tomorrow/.test(nextText)
+        && /1h estimated, fits/.test(nextText) && /Or\s+Call the dentist back/.test(nextText) && !/Rewrite the whole spec/.test(nextText)
+        && (await nextUp.getByRole("button", { name: "Start Renew the passport", exact: true }).count()) === 1,
+      "one next action for 17:00–22:00: Renew the passport, due tomorrow, 1h estimated and fits, with Start, and the flagged call as the other choice",
+      nextText,
     );
+    expect((await lanes.locator("[data-free-slot]").count()) === 0, "no second free-slot chip under the lanes");
     const main = await page.locator("main").textContent();
     expect(!/Calendar confirmed|time accounted for/i.test(main) && /Too much\? Reset visibility/.test(main), "the footer without a percentage, with Reset visibility", main.slice(-200));
     expect(!/starving|behind on its hours|under target/i.test(main), "no goal called starving, behind or under target on Today", main.slice(0, 400));
@@ -715,10 +720,19 @@ const flows = {
     await page.getByRole("button", { name: "Start Ship Life on Rails", exact: true }).click();
     await stop.waitFor();
     expect(/Ship Life on Rails/.test(await card.innerText()) && await picker.count() === 0, "the goal starts without a second search");
+    // The goal is no project, so nothing is kept beside it; a task is, with its notes, open work and time (lor-4s3y).
+    expect((await page.locator("[data-on-project]").count()) === 0 && (await page.locator("[data-next-up]").count()) === 0, "a running goal shows no project context and no next action");
     await page.getByRole("button", { name: "Switch to Renew the passport", exact: true }).click();
     await card.getByText("Renew the passport").waitFor();
+    const onTask = page.locator("[data-on-project]");
+    await onTask.waitFor();
+    const onText = await onTask.innerText();
+    expect(/ON THIS TASK/i.test(onText) && /Renew the passport/.test(onText) && /OPEN WORK · 1/i.test(onText) && /running/.test(onText) && /Last change/.test(onText) && /in the last 7 days/.test(onText),
+      "the running task's context: its open work with it marked running, the last change and its time", onText);
+    await shot("today-13-on-task");
     await stop.click();
     await headStart.waitFor();
+    await page.locator("[data-next-up]").waitFor();
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Time", exact: true }).click();
     await page.getByRole("heading", { name: "Sessions" }).waitFor();
     const sessions = panelOf("Sessions");

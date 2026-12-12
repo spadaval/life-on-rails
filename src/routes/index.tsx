@@ -195,6 +195,7 @@ function Today() {
               {event === next && next ? ` · next in ${duration((Date.parse(next.t_start) - now) / 1000)}` : nextLine}
             </p>
           </div>
+          {data.suggestion ? <NextUp s={data.suggestion} clock={clock} /> : null}
         </section>
       ) : <DayArc
         wakeStart={t.wake_start}
@@ -230,6 +231,8 @@ function Today() {
           </>
         )}
       </DayArc>}
+
+      {t.is_today && !time && data.context ? <OnProject c={data.context} now={now} /> : null}
 
       <Lanes t={t} now={now} selected={selected} onSelect={setSelected} hm={hm} clock={clock} />
 
@@ -286,6 +289,123 @@ function Today() {
         </button>
       </footer>
     </div>
+  );
+}
+
+type Suggestion = NonNullable<Data["suggestion"]>;
+type Pick = NonNullable<Suggestion["pick"]>;
+
+/** A length as known: an estimate (said to fit only when it does), a guess marked as one, or unknown. Never "fits" for a guess. */
+function lengthLine(p: Pick): string {
+  if (!p.length) return "Length unknown";
+  if (p.length.source === "guess") return `About ${duration(p.length.minutes * 60)}, a guess from past sessions`;
+  return `${duration(p.length.minutes * 60)} estimated${p.fits ? ", fits" : ""}`;
+}
+
+/** Where a pick opens on Goals: the task, or the project whose written next step it is. */
+const pickId = (p: Pick) => p.task_id ?? p.project?.id ?? p.intent_id;
+
+/** One thing for the next free stretch, why, and another or a break (lor-4s3y), across the foot of the day band. Shown only while no timer runs; two lines, so the lists stay in view. */
+function NextUp({ s, clock }: { s: Suggestion; clock: (iso: string) => string }) {
+  const st = s.stretch;
+  const kicker = !st ? "NO FREE STRETCH" : st.starts_now ? `FREE NOW · ${duration(st.minutes * 60)}, until ${clock(st.t_end)}` : `NEXT FREE · ${clock(st.t_start)}–${clock(st.t_end)}`;
+  const where = (p: Pick) => (p.kind === "project" ? `Next step on ${p.project?.title}` : p.project?.title ?? null);
+  return (
+    <section className="day-next space-y-1" aria-label="What to do next" data-next-up>
+      <div className="contents">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="cond text-small tracking-widest text-or">{kicker}</span>
+          {s.pick ? (
+            <>
+              <Link to="/goals" search={{ id: pickId(s.pick) }} className="text-lead font-medium wrap-anywhere hover:underline">{s.pick.title}</Link>
+              <TimeThis id={s.pick.intent_id} label={s.pick.title} />
+              <span className="text-small text-mute">{[s.pick.reason, where(s.pick), `${lengthLine(s.pick)}.`].filter(Boolean).join(" ")}</span>
+            </>
+          ) : (
+            <span className="text-body text-mute">{s.note}</span>
+          )}
+        </div>
+        {s.alternative || s.rest ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small">
+            {s.alternative ? (
+              <span className="inline-flex flex-wrap items-center gap-x-2">
+                <span className="text-dim">Or</span>
+                <Link to="/goals" search={{ id: pickId(s.alternative) }} className="font-medium wrap-anywhere hover:underline">{s.alternative.title}</Link>
+                <span className="text-mute">{s.alternative.reason} {lengthLine(s.alternative)}.</span>
+                <TimeThis id={s.alternative.intent_id} label={s.alternative.title} />
+              </span>
+            ) : null}
+            {s.rest ? (
+              <span><span className="text-dim">Or</span> <span className="font-medium">take a {duration(s.rest.minutes * 60)} break</span> <span className="text-mute">· {s.rest.reason}.</span></span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+type Context = NonNullable<Data["context"]>;
+
+/** What to keep close while a timer runs on a project or one of its tasks (lor-4s3y). */
+function OnProject({ c, now }: { c: Context; now: number }) {
+  const name = c.project?.title ?? c.task?.title ?? "";
+  const more = c.open_count - c.open.length;
+  return (
+    <section className="panel" aria-label={`Working on ${name}`} data-on-project>
+      <div className="face grid gap-x-8 gap-y-3 px-5 py-4 md:grid-cols-2">
+        <div className="min-w-0 space-y-2">
+          <p className="cond text-small tracking-widest text-or">ON THIS {c.project ? "PROJECT" : "TASK"}</p>
+          <Link to="/goals" search={{ id: c.project?.id ?? c.intent_id }} className="block text-lead font-medium wrap-anywhere hover:underline">{name}</Link>
+          <p className="text-small text-mute">
+            {c.today_s > 0 ? `${duration(c.today_s)} today before this session` : "No time on it earlier today"} · {c.week_hours > 0 ? `${weekHoursLabel(c.week_hours, null)} in the last 7 days` : "nothing in the last 7 days"}
+          </p>
+          <dl className="space-y-1.5 text-small">
+            <div><dt className="inline text-dim">Last change </dt><dd className="inline">{c.last_change ? <>{c.last_change.text} <span className="text-dim">· {ago(c.last_change.at, now)}</span></> : <span className="text-dim">None recorded yet</span>}</dd></div>
+            <div>
+              <dt className="inline text-dim">Next </dt>
+              <dd className="inline">
+                {c.next_step ? (
+                  <span className="inline-flex flex-wrap items-center gap-x-3">
+                    {c.next_step.task_id ? <Link to="/goals" search={{ id: c.next_step.task_id }} className="text-or hover:underline">{c.next_step.text}</Link> : <span className="text-or">{c.next_step.text}</span>}
+                    {c.next_step.task_id && !c.open.some((o) => o.id === c.next_step?.task_id && o.agent) ? <TimeThis id={c.next_step.task_id} label={c.next_step.text} /> : <span className="text-dim">{c.next_step.task_id ? "with the agent" : ""}</span>}
+                  </span>
+                ) : <span className="text-dim">No next action written</span>}
+              </dd>
+            </div>
+            {c.notes.project ? <div><dt className="inline text-dim">Notes </dt><dd className="inline whitespace-pre-line">{c.notes.project}</dd></div> : null}
+            {c.notes.outcome || c.notes.page ? (
+              <div><dt className="inline text-dim">Page </dt><dd className="inline">{c.notes.outcome ?? ""} {c.notes.page ? <Link to="/notes" search={{ slug: c.notes.page }} className="text-cy hover:underline">Open page</Link> : null}</dd></div>
+            ) : null}
+            {c.notes.description ? <div><dt className="inline text-dim">This task </dt><dd className="inline">{c.notes.description}</dd></div> : null}
+          </dl>
+        </div>
+        <div className="min-w-0 space-y-2">
+          <p className="cond text-small tracking-widest text-cy">OPEN WORK · {c.open_count}</p>
+          {c.open.length === 0 ? <p className="text-small text-dim">Nothing open under it.</p> : (
+            <ul className="space-y-1 text-small">
+              {c.open.map((o) => (
+                <li key={o.id} className="flex flex-wrap items-center gap-x-2">
+                  <Link to="/goals" search={{ id: o.id }} className={`wrap-anywhere hover:underline ${o.id === c.task?.id ? "text-or" : ""}`}>{o.title}</Link>
+                  {o.id === c.task?.id ? <span className="text-dim">running</span> : null}
+                  {o.agent ? <span className="text-dim">with the agent</span> : null}
+                  {o.waiting ? <span className="text-dim">waiting</span> : null}
+                </li>
+              ))}
+              {more > 0 ? <li><Link to="/goals" search={{ id: c.project?.id ?? c.intent_id }} className="text-cy hover:underline">{more} more</Link></li> : null}
+            </ul>
+          )}
+          {c.threads.length > 0 ? (
+            <>
+              <p className="cond pt-1 text-small tracking-widest text-cy">THREADS</p>
+              <ul className="space-y-1 text-small">
+                {c.threads.map((th) => <li key={th.id}><a href={`t3-thread://v1/${th.id}`} className="text-cy hover:underline">{th.label}</a> <span className="text-dim">in T3</span></li>)}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -510,8 +630,6 @@ function Lanes({ t, now, selected, onSelect, hm, clock }: {
   for (let h = from; h <= to; h += 4 * 3_600_000) ticks.push(h);
   const timed = t.planned.filter((e) => !e.all_day);
   const allDay = t.planned.filter((e) => e.all_day);
-  // One free slot: the next stretch from now that an open task fits. The server gives each stretch its own task.
-  const slot = t.gaps.find((g) => g.fits);
   const unlabelled = t.actual.some((b) => !b.intent);
   const showNow = t.is_today && now >= from && now <= to;
 
@@ -596,14 +714,6 @@ function Lanes({ t, now, selected, onSelect, hm, clock }: {
           </span>
         ) : null}
       </div>
-      {slot ? (
-        <p className="pl-[66px]">
-          <span className="chip max-w-full flex-wrap whitespace-normal" data-free-slot>
-            {duration(slot.minutes * 60)} free at {clock(slot.t_start)}
-            <span className="text-dim">· fits {slot.fits}</span>
-          </span>
-        </p>
-      ) : null}
     </section>
   );
 }

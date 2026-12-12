@@ -87,6 +87,8 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `timer-widget`: Home with the Timer widget under the header, a timer running for 48 minutes.
 - `timer-widget-idle`: Home with the Timer widget and no timer running: Start.
 - `my-day-timer`: My Day with its timer card paused at 14:40.
+- `my-day-project`: My Day with a timer on a task: its project's last change, next action, open work, notes, time and T3 thread.
+- `my-day-nothing-free`: My Day with no free stretch left today: no suggestion, and why.
 - `timer-sheet`: The Timer tile's sheet over the wallpaper, a timer running: Pause, Switch, Stop.
 - `timer-sheet-offline`: The Timer tile's sheet with LoR not answering: why, and Retry, never a wait that doesn't end.
 - `timer-picker`: The timer's picker: search, a title, then Unlabelled, the recent intents and everything else in one list.

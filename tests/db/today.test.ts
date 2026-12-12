@@ -97,9 +97,12 @@ dbDescribe("time over the API", () => {
     expect((await api("POST", "/proposals", { block_id: stopped.id, intent_id: deep.id, thread: "t-1" })).status).toBe(404);
   });
 
-  it("free stretches go to open tasks; a goal short of its hours is never put in one", async () => {
+  it("free stretches go to open tasks that fit by estimate; a goal short of its hours is never put in one", async () => {
     await event("review", 14, 15);
-    await createIntent(sql, { type: "task", title: "Renew the passport" }, ui);
+    const passport = await createIntent(sql, { type: "task", title: "Renew the passport" }, ui);
+    await sql`UPDATE intent SET estimate_hours = 1 WHERE id = ${passport.id}`;
+    // No estimate: nothing says it fits a stretch, so no stretch names it.
+    await createIntent(sql, { type: "task", title: "Sort the receipts" }, ui);
     await createIntent(sql, { type: "goal", title: "Ship Life on Rails", weight: 3, weeklyHourTarget: 10 }, ui);
     await fill();
     const t = await getToday(sql, "2026-10-14", at(12));

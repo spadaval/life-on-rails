@@ -241,6 +241,26 @@ object Parts {
         return home.with("day", home.getValue("day").jsonObject.with("running", running))
     }
 
+    /** The demo's `/device/home` with its timer running on a task (`DemoDay.running`): no suggestion, the project kept close (lor-4s3y). */
+    fun homeOnProject(): JsonObject {
+        val home = obj(DemoDay.home)
+        val running = obj(DemoDay.running)
+        val focus = home.getValue("focus").jsonObject.with("suggestion", JsonNull).with("context", running.getValue("context"))
+        return home.with("day", home.getValue("day").jsonObject.with("running", running.getValue("running"))).with("focus", focus)
+    }
+
+    /** What `DemoDay.running` keeps beside its timer, for the lab's Start to draw as the server would. */
+    val runningContext: com.spadaval.lor.lor.DayFocus.Context by lazy {
+        Json { ignoreUnknownKeys = true }.decodeFromJsonElement(com.spadaval.lor.lor.DayFocus.Context.serializer(), obj(DemoDay.running).getValue("context"))
+    }
+
+    /** The demo's `/device/home` late in the day: no free stretch is left, so nothing is suggested, and it says why. */
+    fun homeNothingFree(): JsonObject {
+        val home = obj(DemoDay.home)
+        val none = buildJsonObject { put("stretch", JsonNull); put("pick", JsonNull); put("alternative", JsonNull); put("rest", JsonNull); put("note", "No free stretch of 15 minutes is left today.") }
+        return home.with("focus", home.getValue("focus").jsonObject.with("suggestion", none))
+    }
+
     /** The demo's `/device/home` with [n] flagged tasks in Needs you, long notes included. */
     fun homeWithFlags(n: Int): JsonObject {
         val home = obj(DemoDay.home)

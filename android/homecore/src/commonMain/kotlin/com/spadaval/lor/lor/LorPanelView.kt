@@ -119,7 +119,12 @@ fun LorPanel(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid(), page: DayPa
                 if (home.focus == null) Link("Review time") { on.openLor("/?view=time", Tap.CARD) }
                 return@ScrollColumn
             }
-            if (page == DayPage.TODAY) TodayCard(lor, on, home, wide)
+            if (page == DayPage.TODAY) {
+                TodayCard(lor, on, home, wide)
+                // The next free stretch's one thing, or the running project kept close (lor-4s3y).
+                NextCard(lor, on, home)
+                ContextCard(lor, on, home, wide)
+            }
             else if (home.day.running != null) SectionCard("Now") { Timer(lor, on) }
             val full = page == DayPage.GOALS
             home.focus?.let { focus ->

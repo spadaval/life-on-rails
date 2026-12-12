@@ -27,9 +27,9 @@ describe("free stretches and the tasks they could go to", () => {
     ]);
   });
 
-  it("a task with no estimate fits any gap, but still only one", () => {
-    const gaps = assignGapTasks(free, [{ title: "Tidy the desk", estimate_min: null }]);
-    expect(gaps.map((g) => g.fits)).toEqual(["Tidy the desk", null, null]);
+  it("a task with no estimate is never said to fit a gap", () => {
+    const gaps = assignGapTasks(free, [{ title: "Tidy the desk", estimate_min: null }, { title: "Call the dentist back", estimate_min: 15 }]);
+    expect(gaps.map((g) => g.fits)).toEqual(["Call the dentist back", null, null]);
   });
 
   it("the brief's free-stretch lines name each gap's own task", () => {

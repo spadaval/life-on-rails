@@ -1961,7 +1961,44 @@ object DemoDay {
         "start": "2026-11-17T12:00:00.000Z",
         "end": "2026-11-17T12:35:00.000Z"
       }
-    ]
+    ],
+    "suggestion": {
+      "stretch": {
+        "t_start": "2026-11-17T20:00:00.000Z",
+        "t_end": "2026-11-17T21:30:00.000Z",
+        "minutes": 90,
+        "starts_now": true
+      },
+      "pick": {
+        "intent_id": "00000000-0000-7000-8000-000000000048",
+        "task_id": "00000000-0000-7000-8000-000000000048",
+        "title": "Fix the crash on rotate in the map view",
+        "kind": "task",
+        "project": {
+          "id": "00000000-0000-7000-8000-000000000002",
+          "title": "Public beta"
+        },
+        "length": null,
+        "fits": null,
+        "reason": "Overdue since Sun 15 Nov. You're at Studio."
+      },
+      "alternative": {
+        "intent_id": "00000000-0000-7000-8000-000000000008",
+        "task_id": "00000000-0000-7000-8000-000000000008",
+        "title": "Draft the offline maps spec",
+        "kind": "task",
+        "project": {
+          "id": "00000000-0000-7000-8000-000000000003",
+          "title": "Offline maps"
+        },
+        "length": null,
+        "fits": null,
+        "reason": "Due tomorrow. You're at Studio."
+      },
+      "rest": null,
+      "note": null
+    },
+    "context": null
   },
   "one": {
     "kicker": "From this morning's brief",
@@ -1978,7 +2015,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000048",
+      "id": "00000000-0000-7000-8000-000000000049",
       "title": "Find a physio for the left knee",
       "note": "Two physios near the studio take your insurance; pick one and I'll book.",
       "flagged_at": "2026-11-17T12:55:00.000Z",
@@ -2018,7 +2055,7 @@ object DemoDay {
   },
   "agent_queue": [
     {
-      "id": "00000000-0000-7000-8000-000000000049",
+      "id": "00000000-0000-7000-8000-000000000050",
       "title": "Benchmark tile cache sizes",
       "queued_at": "2026-11-17T12:40:00.000Z",
       "thread": null
@@ -2030,25 +2067,25 @@ object DemoDay {
       "thread": null
     },
     {
-      "id": "00000000-0000-7000-8000-000000000050",
+      "id": "00000000-0000-7000-8000-000000000051",
       "title": "Back up the laptop",
       "queued_at": "2026-11-17T12:50:00.000Z",
       "thread": null
     },
     {
-      "id": "00000000-0000-7000-8000-000000000051",
+      "id": "00000000-0000-7000-8000-000000000052",
       "title": "Cancel the unused streaming subscription",
       "queued_at": null,
       "thread": "demo-thread-subs"
     },
     {
-      "id": "00000000-0000-7000-8000-000000000052",
+      "id": "00000000-0000-7000-8000-000000000053",
       "title": "Pick a vector tile provider",
       "queued_at": null,
       "thread": "demo-thread-tiles"
     },
     {
-      "id": "00000000-0000-7000-8000-000000000053",
+      "id": "00000000-0000-7000-8000-000000000054",
       "title": "Find an apartment in Alfama for six nights",
       "queued_at": null,
       "thread": null
@@ -2072,7 +2109,7 @@ object DemoDay {
   "open": 33,
   "tasks": [
     {
-      "id": "00000000-0000-7000-8000-000000000054",
+      "id": "00000000-0000-7000-8000-000000000055",
       "title": "Fix the dripping bathroom tap",
       "due": "2026-11-13",
       "overdue": true,
@@ -2083,7 +2120,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000055",
+      "id": "00000000-0000-7000-8000-000000000056",
       "title": "Move the emergency fund to the high-yield account",
       "due": "2026-11-14",
       "overdue": true,
@@ -2094,7 +2131,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000056",
+      "id": "00000000-0000-7000-8000-000000000048",
       "title": "Fix the crash on rotate in the map view",
       "due": "2026-11-15",
       "overdue": true,
@@ -2193,7 +2230,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000049",
+      "id": "00000000-0000-7000-8000-000000000050",
       "title": "Benchmark tile cache sizes",
       "due": "2026-11-20",
       "overdue": false,
@@ -2292,7 +2329,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000050",
+      "id": "00000000-0000-7000-8000-000000000051",
       "title": "Back up the laptop",
       "due": null,
       "overdue": false,
@@ -2303,7 +2340,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000051",
+      "id": "00000000-0000-7000-8000-000000000052",
       "title": "Cancel the unused streaming subscription",
       "due": null,
       "overdue": false,
@@ -2325,7 +2362,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000048",
+      "id": "00000000-0000-7000-8000-000000000049",
       "title": "Find a physio for the left knee",
       "due": null,
       "overdue": false,
@@ -2336,7 +2373,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000053",
+      "id": "00000000-0000-7000-8000-000000000054",
       "title": "Find an apartment in Alfama for six nights",
       "due": null,
       "overdue": false,
@@ -2358,7 +2395,7 @@ object DemoDay {
       "google": false
     },
     {
-      "id": "00000000-0000-7000-8000-000000000052",
+      "id": "00000000-0000-7000-8000-000000000053",
       "title": "Pick a vector tile provider",
       "due": null,
       "overdue": false,
@@ -2613,6 +2650,79 @@ object DemoDay {
       "turning": 37
     }
   ]
+}
+"""
+
+    /** `GET /device/home` with the demo's timer running: its `day.running` and `focus.context`. */
+    val running = """
+{
+  "running": {
+    "title": "Draft the offline maps spec",
+    "note": null,
+    "intent_id": "00000000-0000-7000-8000-000000000008",
+    "start": "2026-11-17T19:13:00.000Z",
+    "paused": false,
+    "paused_at": null
+  },
+  "context": {
+    "intent_id": "00000000-0000-7000-8000-000000000008",
+    "project": {
+      "id": "00000000-0000-7000-8000-000000000003",
+      "title": "Offline maps"
+    },
+    "task": {
+      "id": "00000000-0000-7000-8000-000000000008",
+      "title": "Draft the offline maps spec"
+    },
+    "last_change": {
+      "text": "Worked 1h 50m",
+      "at": "2026-11-17T17:05:00.000Z",
+      "from": "time"
+    },
+    "next_step": {
+      "text": "Benchmark tile cache sizes",
+      "from": "task",
+      "task_id": "00000000-0000-7000-8000-000000000050"
+    },
+    "open": [
+      {
+        "id": "00000000-0000-7000-8000-000000000008",
+        "title": "Draft the offline maps spec",
+        "agent": false,
+        "waiting": false,
+        "thread": null
+      },
+      {
+        "id": "00000000-0000-7000-8000-000000000050",
+        "title": "Benchmark tile cache sizes",
+        "agent": true,
+        "waiting": false,
+        "thread": null
+      },
+      {
+        "id": "00000000-0000-7000-8000-000000000053",
+        "title": "Pick a vector tile provider",
+        "agent": true,
+        "waiting": false,
+        "thread": "demo-thread-tiles"
+      }
+    ],
+    "open_count": 3,
+    "notes": {
+      "page": "projects/offline-maps",
+      "outcome": "Download a region's trails and tiles before a hike.",
+      "project": null,
+      "description": null
+    },
+    "today_s": 8700,
+    "week_hours": 10.583333333333334,
+    "threads": [
+      {
+        "id": "demo-thread-tiles",
+        "label": "Pick a vector tile provider"
+      }
+    ]
+  }
 }
 """
 }
