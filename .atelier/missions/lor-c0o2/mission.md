@@ -37,4 +37,11 @@ Leave desktop collection conditional on evidence of missed non-T3 computer use. 
 
 Implement and test reversible changes, including additive schema when used, and update product documentation. Use synthetic data and the test database during development. No destructive changes, new credentials, spend, outside messages, unattended live edits, production rollout or physical phone install in this mission. Preserve the existing trust boundaries and direct commitment rules. Never weaken checks to get a pass.
 
+## Plan responses
+
+- 1-1icj.1: fixed in acf8eee3d571c0bbd5b6574cc904264c7fe86140
+- 1-1icj.2: fixed in acf8eee3d571c0bbd5b6574cc904264c7fe86140
+- 1-xil0.1: fixed in acf8eee3d571c0bbd5b6574cc904264c7fe86140
+- 1-xil0.2: fixed in acf8eee3d571c0bbd5b6574cc904264c7fe86140
+
 ## Result
