@@ -304,7 +304,7 @@ function Moved({ r }: { r: Data }) {
   return (
     <Section title="What moved" aside="this week · the week before" attr="moved">
       {r.movement.length === 0 ? (
-        <p className="py-2 text-dim">No counted time or finished tasks under a goal or project in either week.</p>
+        <p className="py-2 text-dim">No counted time, finished tasks or written progress under a goal or project in either week.</p>
       ) : (
         <ul>
           {r.movement.map((m) => (
@@ -320,19 +320,31 @@ function Moved({ r }: { r: Data }) {
                   <span className="text-dim"> · {hrs(m.prev_hours)}</span>
                 </span>
               </div>
-              {m.done.length > 0 ? (
-                <p className="mt-0.5 text-small text-mute [overflow-wrap:anywhere]">
-                  Done:{" "}
-                  {m.done.map((d, i) => (
-                    <span key={d.title + i} className={d.by === "agent" ? "text-cy/85" : ""}>{i > 0 ? ", " : ""}{d.title}{d.by === "agent" ? " (agent)" : ""}</span>
-                  ))}
-                </p>
+              <Outcomes done={m.done} noted={m.noted} />
+              {m.prev_done.length > 0 || m.prev_noted.length > 0 ? (
+                <div className="opacity-70"><Outcomes done={m.prev_done} noted={m.prev_noted} before /></div>
               ) : null}
             </li>
           ))}
         </ul>
       )}
     </Section>
+  );
+}
+
+/** Tasks done and written progress in one week, the agent's in cyan. */
+function Outcomes({ done, noted, before = false }: { done: Data["movement"][number]["done"]; noted: Data["movement"][number]["noted"]; before?: boolean }) {
+  if (!done.length && !noted.length) return null;
+  return (
+    <p className="mt-0.5 text-small text-mute [overflow-wrap:anywhere]" data-outcomes-week={before ? "prev" : "this"}>
+      {before ? "The week before: " : ""}
+      {done.length > 0 ? "Done: " : null}
+      {done.map((d, i) => (
+        <span key={d.title + i} className={d.by === "agent" ? "text-cy/85" : ""}>{i > 0 ? ", " : ""}{d.title}{d.by === "agent" ? " (agent)" : ""}</span>
+      ))}
+      {done.length > 0 && noted.length > 0 ? ". " : null}
+      {noted.map((n, i) => <span key={n.project + i}>{i > 0 ? "; " : ""}{n.project}: {n.text}</span>)}
+    </p>
   );
 }
 

@@ -3,7 +3,7 @@ import { sql } from "../../src/db/client.js";
 import { startManualBlock, stopRunningBlock } from "../../src/server/attribution/blocks.js";
 import { addCheckin, removeCheckin, updateCheckin } from "../../src/server/checkins.js";
 import { withClock } from "../../src/server/clock.js";
-import { commitHabit, completeTask, createIntent, updateIntent } from "../../src/server/intents.js";
+import { commitHabit, completeNextStep, completeTask, createIntent, updateIntent } from "../../src/server/intents.js";
 import { readPage } from "../../src/server/memory/pages.js";
 import { recordObservation } from "../../src/server/observations.js";
 import { saveWeekNote, weeklyReview } from "../../src/server/review.js";
@@ -130,6 +130,61 @@ dbDescribe("weekly review", () => {
     await timed(loose.id, at(9, 0, 9), at(14, 0, 9));
     const r = await weeklyReview(sql, undefined, NOW);
     expect(r.movement.map((m) => m.title)).toEqual(["Big goal", "B", "Small goal", "A", "Loose"]);
+  });
+
+  it("reviewing last week, picks next steps from this week's real hours (review 1-d7r1.1)", async () => {
+    const { met, part } = await withClock(LONG_AGO, async () => {
+      const met = await createIntent(sql, { type: "goal", title: "Met goal", weeklyHourTarget: 7 }, ui);
+      const mp = await createIntent(sql, { type: "project", title: "Met project", parentId: met.id }, ui);
+      await updateIntent(sql, mp.id, { nextStepSummary: "Keep going" });
+      const part = await createIntent(sql, { type: "goal", title: "Part goal", weeklyHourTarget: 14 }, ui);
+      const pp = await createIntent(sql, { type: "project", title: "Part project", parentId: part.id }, ui);
+      await updateIntent(sql, pp.id, { nextStepSummary: "Write more" });
+      return { met: mp, part: pp };
+    });
+    // Monday this week: 8h on the met goal (7h target, 4h due by Thursday) and 3h on the part goal (14h, 8h due).
+    await timed(met.id, at(1, 0, 7), at(9, 0, 7));
+    await timed(part.id, at(10, 0, 7), at(13, 0, 7));
+    for (const week of [undefined, "2026-12-01"]) {
+      const r = await weeklyReview(sql, week, NOW);
+      expect(r.next_steps.filter((s) => s.rule === "behind").map((s) => [s.text, s.why])).toEqual([
+        ["Write more", "Part goal has 3h of its 14h this week; this is the next step of Part project, the project under it that moved last."],
+      ]);
+    }
+    // Last week's own totals still stop at its end.
+    expect((await weeklyReview(sql, "2026-12-01", NOW)).totals.hours).toBe(0);
+  });
+
+  it("counts a completed written next action as progress, not as quiet (review 1-d7r1.2)", async () => {
+    const { goal, p } = await withClock(LONG_AGO, async () => {
+      const goal = await createIntent(sql, { type: "goal", title: "Publish" }, ui);
+      const p = await createIntent(sql, { type: "project", title: "Manuscript", parentId: goal.id }, ui);
+      await updateIntent(sql, p.id, { nextStepSummary: "Send the manuscript" });
+      return { goal, p };
+    });
+    await withClock(at(15, 0, 9), () => completeNextStep(sql, p.id));
+    const r = await weeklyReview(sql, undefined, NOW);
+    const noted = [{ project: "Manuscript", text: "Send the manuscript", at: at(15, 0, 9).toISOString() }];
+    expect(r.movement.map((m) => [m.title, m.hours, m.noted])).toEqual([["Publish", 0, noted], ["Manuscript", 0, noted]]);
+    expect(r.neglected.map((n) => n.id)).not.toContain(p.id);
+    expect(r.neglected.map((n) => n.id)).not.toContain(goal.id);
+    // The week after, it is last week's progress.
+    const next = await weeklyReview(sql, undefined, at(12, 0, 16));
+    expect(next.movement.find((m) => m.id === p.id)).toMatchObject({ noted: [], prev_noted: noted });
+  });
+
+  it("keeps a project whose only outcome was last week's task, the agent's included (review 1-d7r1.3)", async () => {
+    const p = await createIntent(sql, { type: "project", title: "Taxes" }, ui);
+    const mine = await createIntent(sql, { type: "task", title: "Gather receipts", parentId: p.id }, ui);
+    const theirs = await createIntent(sql, { type: "task", title: "Download statements", parentId: p.id, assignee: "agent" }, ui);
+    await withClock(at(10, 0, 2), () => completeTask(sql, mine.id, ui));
+    await withClock(at(11, 0, 3), () => completeTask(sql, theirs.id, agent));
+    const r = await weeklyReview(sql, undefined, NOW);
+    expect(r.prev_totals.tasks_done).toEqual({ owner: 1, agent: 1 });
+    expect(r.movement).toEqual([expect.objectContaining({
+      title: "Taxes", hours: 0, prev_hours: 0, done: [],
+      prev_done: [{ title: "Gather receipts", by: "owner" }, { title: "Download statements", by: "agent" }],
+    })]);
   });
 
   it("says why an empty week is empty and suggests nothing", async () => {

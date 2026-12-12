@@ -123,7 +123,12 @@ export interface Movement {
   target: number | null;
   hours: number;
   prev_hours: number;
+  /** Tasks under it finished in this week, and in the week before. */
   done: { title: string; by: "owner" | "agent" }[];
+  prev_done: { title: string; by: "owner" | "agent" }[];
+  /** A project's written last change (`last_change_summary`) dated in this week, and in the week before. */
+  noted: { project: string; text: string; at: string }[];
+  prev_noted: { project: string; text: string; at: string }[];
 }
 
 export interface HabitChange {
@@ -343,6 +348,8 @@ export async function weeklyReview(db: Tx, weekOf?: Ymd, now = clockNow()): Prom
   const patternStart = localDayStart(tz, patternFrom);
   const loadFrom = patternStart < prev.start ? patternStart : prev.start;
   const end = week.end;
+  // Counted time is loaded up to now, not to the reviewed week's end: the next steps are about this week even
+  // when last week is reviewed. Every total below clips to its own week.
 
   const dayList: Ymd[] = [];
   for (let d = week.from; d <= week.to; d = addDays(d, 1)) dayList.push(d);
@@ -354,7 +361,7 @@ export async function weeklyReview(db: Tx, weekOf?: Ymd, now = clockNow()): Prom
     db<{ intent_id: string; t: Date; t_end: Date; via: string; origin: string | null }[]>`
       SELECT c.intent_id, c.t, c.t_end, c.via, b.origin::text AS origin
       FROM commitment c LEFT JOIN time_block b ON b.id = c.time_block_id
-      WHERE c.kind = 'time_spent' AND c.t_end IS NOT NULL AND c.t < ${end} AND c.t_end > ${loadFrom}`,
+      WHERE c.kind = 'time_spent' AND c.t_end IS NOT NULL AND c.t < ${now} AND c.t_end > ${loadFrom}`,
     db<{ intent_id: string; t: Date; via: string; title: string; assignee: string }[]>`
       SELECT c.intent_id, c.t, c.via, i.title, i.assignee FROM commitment c JOIN intent i ON i.id = c.intent_id
       WHERE c.kind = 'task_done' AND c.t >= ${prev.start} AND c.t < ${end}`,
@@ -436,11 +443,24 @@ export async function weeklyReview(db: Tx, weekOf?: Ymd, now = clockNow()): Prom
     const mine = spans.filter((s) => set.has(s.intentId));
     const hours = hoursBetween(mine, week.start.getTime(), week.end.getTime());
     const prevHours = hoursBetween(mine, prev.start.getTime(), prev.end.getTime());
-    const done = doneRows
-      .filter((r) => set.has(r.intent_id) && r.intent_id !== n.id && r.t >= week.start && r.t < week.end)
+    const doneIn = (w: ReviewWeek) => doneRows
+      .filter((r) => set.has(r.intent_id) && r.intent_id !== n.id && r.t >= w.start && r.t < w.end)
       .map((r) => ({ title: r.title, by: byAgent(r) }));
-    if (hours === 0 && prevHours === 0 && done.length === 0) continue;
-    movement.push({ id: n.id, title: n.title, type: n.type, under: n.type === "project" ? (goalOf(n)?.title ?? null) : null, under_id: n.type === "project" ? (goalOf(n)?.id ?? null) : null, target: n.type === "goal" ? n.weekly_hour_target : null, hours, prev_hours: prevHours, done });
+    // A project's written last change (a completed next step, or one the owner or the agent wrote) is progress too.
+    const notedIn = (w: ReviewWeek) => [...set]
+      .map((id) => byId.get(id))
+      .filter((p): p is GraphNode => p?.type === "project" && !!p.last_change_summary && !!p.last_change_at)
+      .filter((p) => Date.parse(p.last_change_at!) >= w.start.getTime() && Date.parse(p.last_change_at!) < w.end.getTime())
+      .map((p) => ({ project: p.title, text: p.last_change_summary!, at: p.last_change_at! }));
+    const done = doneIn(week);
+    const prevDone = doneIn(prev);
+    const noted = notedIn(week);
+    const prevNoted = notedIn(prev);
+    if (hours === 0 && prevHours === 0 && !done.length && !prevDone.length && !noted.length && !prevNoted.length) continue;
+    movement.push({
+      id: n.id, title: n.title, type: n.type, under: n.type === "project" ? (goalOf(n)?.title ?? null) : null, under_id: n.type === "project" ? (goalOf(n)?.id ?? null) : null,
+      target: n.type === "goal" ? n.weekly_hour_target : null, hours, prev_hours: prevHours, done, prev_done: prevDone, noted, prev_noted: prevNoted,
+    });
   }
   // Each goal, most hours first, with the projects under it right after it; then projects under no goal that moved.
   const most = (a: Movement, b: Movement) => b.hours - a.hours || b.done.length - a.done.length || a.title.localeCompare(b.title);
@@ -472,7 +492,12 @@ export async function weeklyReview(db: Tx, weekOf?: Ymd, now = clockNow()): Prom
     });
   }
 
+  // When anything was last recorded: a commitment, or a project's dated written last change.
   const lastAt = new Map(lastRows.map((r) => [r.intent_id, r.at.getTime()]));
+  for (const n of graph.nodes) {
+    const at = n.type === "project" && n.last_change_summary && n.last_change_at ? Date.parse(n.last_change_at) : 0;
+    if (at && at <= now.getTime() && at > (lastAt.get(n.id) ?? 0)) lastAt.set(n.id, at);
+  }
   const lastUnder = (id: string) => Math.max(0, ...[...descendantSet(id, edges)].map((d) => lastAt.get(d) ?? 0));
   const quietSince = localDayStart(tz, addDays(today, -(QUIET_DAYS - 1))).getTime();
   const neglected: Neglected[] = graph.nodes
