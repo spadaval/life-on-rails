@@ -158,6 +158,7 @@ export const blockSnapshotSchema = z.object({
   links: z.array(snapshotRowSchema),
   after: snapshotRowSchema.nullable(),
   exclusions: z.array(z.string().uuid()).optional(),
+  exclusions_seen: z.array(z.string().uuid()).optional(),
   inference: z.array(snapshotRowSchema).optional(),
 });
 

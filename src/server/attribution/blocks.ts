@@ -135,7 +135,7 @@ export async function stopRunningBlock(db: Sql, who: Who, now = clockNow(), expe
     const before = open ? await snapshotOf(tx, open.id) : null;
     closed = await closeOpen(tx, now, who);
     await resync(tx, now, open?.t_start);
-    if (before) undo = { ...before, after: await rowJson(tx, before.block.id) };
+    if (before) undo = await sealed(tx, { ...before, after: await rowJson(tx, before.block.id) });
   });
   if (changed) return { id: null, undo: null, changed: true };
   return { id: (closed as BlockRow | null)?.id ?? null, undo };
@@ -235,7 +235,7 @@ export async function recategorizeBlocks(db: Sql, blockIds: string[], intentId: 
       touched.push(block.t_start, block.t_end);
     }
     await resync(tx, now, ...touched);
-    for (const b of before) undo.push({ ...b, after: await rowJson(tx, b.block.id) });
+    for (const b of before) undo.push(await sealed(tx, { ...b, after: await rowJson(tx, b.block.id) }));
   });
   return undo;
 }
@@ -301,6 +301,7 @@ export async function uncommitBlocks(db: Sql, blockIds: string[], now = clockNow
   await db.begin(async (tx) => {
     await lockBlocks(tx);
     const touched: (Date | null)[] = [];
+    const removed: BlockSnapshot[] = [];
     const changed: Omit<BlockSnapshot, "after">[] = [];
     for (const blockId of new Set(blockIds)) {
       const block = await getBlock(tx, blockId);
@@ -312,7 +313,7 @@ export async function uncommitBlocks(db: Sql, blockIds: string[], now = clockNow
         await tx`DELETE FROM commitment WHERE time_block_id = ${blockId}`;
         await tx`DELETE FROM time_block WHERE id = ${blockId}`;
         const exclusion = await insertExclusion(tx, { tStart: block.t_start, tEnd: block.t_end, note: "not counted, from Time" }, { via: "ui" });
-        undo.push({ ...before, after: null, exclusions: [exclusion] });
+        removed.push({ ...before, after: null, exclusions: [exclusion] });
         continue;
       }
       await tx`DELETE FROM commitment WHERE kind = 'time_spent' AND time_block_id = ${blockId}`;
@@ -320,7 +321,8 @@ export async function uncommitBlocks(db: Sql, blockIds: string[], now = clockNow
       changed.push(before);
     }
     await resync(tx, now, ...touched);
-    for (const b of changed) undo.push({ ...b, after: await rowJson(tx, b.block.id) });
+    for (const b of removed) undo.push(await sealed(tx, b));
+    for (const b of changed) undo.push(await sealed(tx, { ...b, after: await rowJson(tx, b.block.id) }));
   });
   return undo;
 }
@@ -375,6 +377,7 @@ export async function deleteBlock(db: Sql, blockId: string, now = clockNow()): P
       undo.exclusions = [await insertExclusion(tx, { tStart: block.t_start, tEnd: block.t_end, note: "deleted from Today" }, { via: "ui" })];
     }
     await resync(tx, now, block.t_start, block.t_end);
+    undo = await sealed(tx, undo);
   });
   return undo!;
 }
@@ -401,6 +404,26 @@ export interface BlockSnapshot {
   exclusions?: string[];
   /** An inferred block's record of what reconstruction wrote, so undo puts back its provenance too. */
   inference?: RowJson[];
+  /**
+   * Every exclusion over the block's time just after the change, its own included. Undo refuses unless
+   * the set is still the same: one released since (reconsidered) or added since (a later "leave it
+   * unknown") is later work that putting the time back would overrule.
+   */
+  exclusions_seen?: string[];
+}
+
+/** The exclusions that overlap [start, end), in id order. An open block runs to the end of time. */
+async function exclusionsOver(tx: Tx, start: unknown, end: unknown): Promise<string[]> {
+  const rows = await tx<{ id: string }[]>`
+    SELECT id FROM time_exclusion WHERE t_start < coalesce(${end as string | null}::timestamptz, 'infinity') AND t_end > ${start as string}::timestamptz ORDER BY id`;
+  return rows.map((r) => r.id);
+}
+
+/** Finish a snapshot inside the change's transaction: note the exclusions over the time Undo would restore. */
+async function sealed(tx: Tx, snap: BlockSnapshot): Promise<BlockSnapshot> {
+  const r = (await tx<{ t_start: Date; t_end: Date | null }[]>`
+    SELECT t_start, t_end FROM jsonb_populate_record(NULL::time_block, ${tx.json(snap.block as never)}::jsonb)`)[0]!;
+  return { ...snap, exclusions_seen: await exclusionsOver(tx, r.t_start, r.t_end) };
 }
 
 async function rowJson(tx: Tx, blockId: string): Promise<RowJson | null> {
@@ -465,6 +488,14 @@ async function undoOne(tx: Tx, snap: BlockSnapshot, now: Date): Promise<void> {
   if (clash[0]) {
     const name = clash[0].intent ?? clash[0].title ?? "another block";
     throw new Refused("overlaps", `Can't undo: ${name} now covers part of that time.`, { block_id: clash[0].id });
+  }
+  if (!snap.exclusions_seen) throw new Refused("changed", "Can't undo from a page loaded before this change: reload it.");
+  {
+    const current = (await exclusionsOver(tx, r.t_start, r.t_end)).sort();
+    const seen = [...snap.exclusions_seen].sort();
+    if (current.length !== seen.length || current.some((id, i) => id !== seen[i])) {
+      throw new Refused("changed", "Can't undo: what is left unknown around that time was changed since.");
+    }
   }
   const intents = [snap.block.intent_id, ...snap.commitments.map((c) => c.intent_id)].filter(
     (x): x is string => typeof x === "string",

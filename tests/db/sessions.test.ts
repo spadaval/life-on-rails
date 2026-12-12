@@ -6,7 +6,7 @@ import { sql } from "../../src/db/client.js";
 import {
   type BlockSnapshot, editBlock, recategorizeBlock, recategorizeBlocks, uncommitBlocks, undoBlockChanges,
 } from "../../src/server/attribution/blocks.js";
-import { type Evidence, type SliceInput, reconstructDay, releaseExclusion } from "../../src/server/attribution/reconstruct.js";
+import { type Evidence, type SliceInput, excludeTime, reconstructDay, releaseExclusion } from "../../src/server/attribution/reconstruct.js";
 import { env } from "../../src/server/env.js";
 import { Refused } from "../../src/server/errors.js";
 import { blockSnapshotSchema } from "../../src/server/functions/today.js";
@@ -193,6 +193,41 @@ dbDescribe("reconstructed sessions in Time", () => {
     expect(await lines()).toEqual(["inferred 09:00-09:30 Life on Rails agent", "manual 09:45-09:55 Reading ui"]);
     await expect(undoBlockChanges(sql, [excluded[0]!])).rejects.toThrow(Refused);
     expect(await lines()).toEqual(["inferred 09:00-09:30 Life on Rails agent", "manual 09:45-09:55 Reading ui"]);
+  });
+
+  it("an undo of not counting is refused, changing nothing, when what is left unknown there changed since", async () => {
+    const { leisure, slices } = await stretch();
+    await run(slices);
+    const [a, b] = (await getToday(sql, D)).sessions[0]!.blocks;
+    // The owner's label first, so a restored piece would be protected from every later run.
+    await recategorizeBlocks(sql, [a!, b!], leisure.id, ui);
+    const excluded = roundTrip(await uncommitBlocks(sql, [a!, b!]));
+    const exclusionsAfter = async () => (await getToday(sql, D)).reconstruction.exclusions.map((x) => `${hm(x.t_start)}-${hm(x.t_end)}`);
+
+    // A later "leave it unknown" inside the second piece's time: Undo would count it again.
+    const later = await excludeTime(sql, { tStart: on("09:45"), tEnd: on("09:50") }, ui);
+    await expect(undoBlockChanges(sql, excluded)).rejects.toThrow(/left unknown around that time was changed/);
+    // All or none: the first piece, whose time nobody touched, did not come back either.
+    expect(await lines()).toEqual([]);
+    expect(await exclusionsAfter()).toEqual(["09:00-09:30", "09:40-10:00", "09:45-09:50"]);
+    // The first piece alone is still undoable: nothing changed around it.
+    await undoBlockChanges(sql, [excluded[0]!]);
+    expect(await lines()).toEqual(["inferred 09:00-09:30 Leisure ui"]);
+    await releaseExclusion(sql, later.id);
+  });
+
+  it("an undo of not counting is refused after the time was reconsidered, even when the rerun wrote nothing there", async () => {
+    const { slices } = await stretch();
+    await run(slices);
+    const s = (await getToday(sql, D)).sessions[0]!;
+    const excluded = roundTrip(await uncommitBlocks(sql, s.blocks));
+    const [first] = (await getToday(sql, D)).reconstruction.exclusions;
+    await releaseExclusion(sql, first!.id);
+    // The reconsidered run finds no support any more.
+    expect(await run([])).toMatchObject({ added: 0 });
+    await expect(undoBlockChanges(sql, excluded)).rejects.toThrow(Refused);
+    expect(await lines()).toEqual([]);
+    expect((await getToday(sql, D)).reconstruction.exclusions).toHaveLength(1);
   });
 
   it("relabelling or not counting a single block offers an undo too, and existing block editing is unchanged", async () => {
