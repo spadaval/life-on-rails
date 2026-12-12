@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-4s3y
 title: Offer one useful next action and open the running project on Today and My Day
-status: open
+status: building
 mission: lor-c0o2
 labels: []
 priority: medium
 blocked_by:
 - lor-4gam
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab151d7fa-5b6f-49a3-ae5f-217f3c129f7d%3Adelegate-task%3A4db10406-7890-4c6e-859d-750f030c537a
 ready: null
 trivial: null
 caused_by: null
