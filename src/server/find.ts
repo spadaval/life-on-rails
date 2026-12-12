@@ -29,6 +29,8 @@ export interface Found {
   /** What was searched for: the query without its verb. */
   term: string;
   hits: FindHit[];
+  /** The hits can all take the verb's action; false when none could and these are what was found instead. */
+  fits: boolean;
   /**
    * The verb names an action that more than one hit can take ("start gym" with two gym projects):
    * the hits are the choices, and none is taken for the owner.
@@ -49,7 +51,7 @@ const KINDS_WEB: SearchKind[] = ["intent", "entity", "page", "obs"];
 export async function find(db: Tx, query: string, opts: { limit?: number; records?: boolean } = {}): Promise<Found> {
   const { verb, term } = splitVerb(query);
   const limit = opts.limit ?? 12;
-  if (!term) return { query, verb, term, hits: [], choices: false, capture: null, ask: null };
+  if (!term) return { query, verb, term, hits: [], fits: true, choices: false, capture: null, ask: null };
 
   const raw = await search(db, { q: term, in: opts.records ? KINDS_WEB : KINDS_WEB.filter((k) => k !== "obs"), limit: limit * 2 });
   const intentIds = raw.filter((h) => h.kind === "intent").map((h) => h.id);
@@ -78,10 +80,16 @@ export async function find(db: Tx, query: string, opts: { limit?: number; record
       hits.push({ kind: "record", id: h.id, title: h.title || "(untitled)", sub: h.snippet.slice(0, 120), path: `/?obs=${h.id}`, actions: ["open"] });
     }
   }
-  // "start …" and "log …" keep only what can be started or logged; open, add and ask keep everything.
-  if (verb === "start" || verb === "log") hits = hits.filter((h) => h.actions.includes(verb));
+  // "start …" and "log …" keep what can be started or logged; when nothing can ("start run" for a
+  // habit), everything found stays, each with its own actions. Open, add and ask keep everything.
+  let fits = true;
+  if (verb === "start" || verb === "log") {
+    const can = hits.filter((h) => h.actions.includes(verb));
+    fits = can.length > 0;
+    if (fits) hits = can;
+  }
   hits = hits.slice(0, limit);
-  const choices = (verb === "start" || verb === "log" || verb === "open") && hits.length > 1;
+  const choices = fits && (verb === "start" || verb === "log" || verb === "open") && hits.length > 1;
 
   const today = localYmd(env.LOR_TZ, clockNow());
   const [parents, people] = await Promise.all([
@@ -94,5 +102,5 @@ export async function find(db: Tx, query: string, opts: { limit?: number; record
   const capture = parsed.title
     ? { title: parsed.title, due: parsed.due, parentId: parsed.parentId, parentName: parents.find((p) => p.id === parsed.parentId)?.name ?? null }
     : null;
-  return { query, verb, term, hits, choices, capture, ask: term };
+  return { query, verb, term, hits, fits, choices, capture, ask: term };
 }

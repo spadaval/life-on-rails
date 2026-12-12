@@ -48,8 +48,8 @@ function SearchPage() {
   };
 
   const hits = (
-    <Panel title={found.choices ? `Which one? ${found.hits.length} can ${found.verb}` : found.hits.length === 0 ? "Nothing found" : `${found.hits.length} found`}>
-      {found.hits.length === 0 ? <Empty>{found.verb === "start" || found.verb === "log" ? `Nothing to ${found.verb} matches “${found.term}”.` : "Try fewer words, or another spelling."}</Empty> : null}
+    <Panel title={found.choices ? `Which one? ${found.hits.length} can ${found.verb}` : found.hits.length === 0 ? "Nothing found" : !found.fits ? `Nothing to ${found.verb}; ${found.hits.length} found` : `${found.hits.length} found`}>
+      {found.hits.length === 0 ? <Empty>Try fewer words, or another spelling.</Empty> : null}
       <ul className="grid gap-x-8 lg:grid-cols-2" aria-label="Found">
         {found.hits.map((h) => (
           <HitRow key={`${h.kind}:${h.id}`} hit={h} busy={busy} act={act} />
@@ -90,6 +90,8 @@ function SearchPage() {
   );
 }
 
+const sub = (h: FindHit) => (h.sub.startsWith(h.kind) ? h.sub.slice(h.kind.length).replace(/^ · /, "") : h.sub);
+
 function HitRow({ hit: h, busy, act }: { hit: FindHit; busy: boolean; act: (fn: () => Promise<unknown>, done: string) => Promise<void> }) {
   return (
     <li className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-line py-2">
@@ -98,7 +100,8 @@ function HitRow({ hit: h, busy, act }: { hit: FindHit; busy: boolean; act: (fn: 
         <HitLink hit={h} className="link font-medium [overflow-wrap:anywhere]">
           {h.title}
         </HitLink>
-        {h.sub && h.sub !== h.kind ? <span className="mt-0.5 line-clamp-2 block text-small text-mute">{h.sub}</span> : null}
+        {/* The chip says the kind, so the line under it starts after it. */}
+        {sub(h) ? <span className="mt-0.5 line-clamp-2 block text-small text-mute">{sub(h)}</span> : null}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2">
         {h.actions.includes("start") ? <TimeThis id={h.id} label={h.title} /> : null}

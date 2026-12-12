@@ -48,7 +48,15 @@ internal fun lorEntries(found: LorFound?, typed: String, askedElsewhere: Boolean
             )
             val rows = if (f.verb == "add" || f.verb == "ask") make + hits else hits + make
             if (rows.isEmpty()) emptyList()
-            else rows + Entry.Header(if (f.choices) "Which one?" else "LoR", "lor:h", if (f.choices) "${f.hits.size} can ${f.verb}" else null)
+            else rows + Entry.Header(
+                if (f.choices) "Which one?" else "LoR",
+                "lor:h",
+                when {
+                    f.choices -> "${f.hits.size} can ${f.verb}"
+                    !f.fits -> "nothing to ${f.verb}"
+                    else -> null
+                },
+            )
         }
     }
 }

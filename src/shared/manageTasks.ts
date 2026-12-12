@@ -29,8 +29,8 @@ export type View = (typeof VIEWS)[number]["id"];
 
 export const DUE = [
   { id: "overdue", label: "Past due" },
-  { id: "today", label: "Due today" },
-  { id: "week", label: "Due this week" },
+  { id: "today", label: "Today" },
+  { id: "week", label: "Next 7 days" },
   { id: "dated", label: "Has a date" },
   { id: "none", label: "No date" },
 ] as const;

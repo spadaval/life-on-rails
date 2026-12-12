@@ -42,6 +42,10 @@ dbDescribe("find or act (lor-uh4l)", () => {
     const log = await find(sql, "log piano");
     expect(log).toMatchObject({ verb: "log", choices: false });
     expect(log.hits.map((h) => h.title)).toEqual(["Piano scales"]);
+    // Nothing can be logged: what was found stays, with its own actions, and is no choice.
+    const none = await find(sql, "log tune");
+    expect(none).toMatchObject({ verb: "log", fits: false, choices: false });
+    expect(none.hits.map((h) => [h.title, h.actions])).toEqual([["Tune the piano", ["start", "open"]]]);
   });
 
   it("reads a date and a parent in the words Add would save, and the device saves them", async () => {

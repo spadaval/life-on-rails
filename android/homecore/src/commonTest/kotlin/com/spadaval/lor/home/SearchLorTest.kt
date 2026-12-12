@@ -18,6 +18,7 @@ class SearchLorTest {
         assertEquals("start", reply.verb)
         assertEquals("pi", reply.term)
         assertTrue(reply.choices)
+        assertTrue(reply.fits)
         assertEquals(listOf("Piano practice", "Tune the piano"), reply.hits.map { it.title })
         assertEquals(setOf("start", "open"), reply.hits[0].actions)
         assertEquals(LorFind.Capture("pi", null, null, null), reply.capture)
@@ -54,6 +55,14 @@ class SearchLorTest {
         assertEquals(emptyList<String>(), keys(lorEntries(LorFound.Waiting("start pi"), "start pi", askedElsewhere = false)))
         assertEquals(emptyList<String>(), keys(lorEntries(null, "start pi", askedElsewhere = false)))
         assertTrue(!asksLor("p"))
+    }
+
+    @Test
+    fun whatCannotTakeTheVerbIsShownAsFoundNotAsChoices() {
+        val none = reply.copy(verb = "log", fits = false, choices = false)
+        val header = lorEntries(LorFound.Read("log pi", none), "log pi", askedElsewhere = false).last() as Entry.Header
+        assertEquals("LoR", header.title)
+        assertEquals("nothing to log", header.sub)
     }
 
     @Test

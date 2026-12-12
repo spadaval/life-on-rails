@@ -474,7 +474,7 @@ object Parts {
     const val MIXED_QUERY = "st"
 
     /** `GET /device/search?q=start pi`, as the server answers it (lor-uh4l). */
-    const val LOR_FIND_REPLY = """{"query":"start pi","verb":"start","term":"pi","choices":true,
+    const val LOR_FIND_REPLY = """{"query":"start pi","verb":"start","term":"pi","fits":true,"choices":true,
         "hits":[{"kind":"project","id":"0193a000-0000-7000-8000-00000000a001","title":"Piano practice","sub":"project · Music","path":"/goals?id=0193a000-0000-7000-8000-00000000a001","actions":["start","open"]},
                 {"kind":"task","id":"0193a000-0000-7000-8000-00000000a002","title":"Tune the piano","sub":"task · Piano practice","path":"/goals?id=0193a000-0000-7000-8000-00000000a002","actions":["start","open"]}],
         "capture":{"title":"pi","due":null,"parentId":null,"parentName":null},"ask":"pi"}"""

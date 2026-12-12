@@ -21,6 +21,8 @@ data class LorFind(
     /** What was searched for: the query without its verb. */
     val term: String,
     val hits: List<Hit>,
+    /** The hits can all take the verb's action; false when none could and these are what was found instead. */
+    val fits: Boolean,
     /** More than one hit can take the verb's action: they are choices, and none is taken. */
     val choices: Boolean,
     val capture: Capture?,
@@ -51,6 +53,7 @@ data class LorFind(
                 val h = e.jsonObject
                 Hit(h.string("kind"), h.string("id"), h.string("title"), h.string("sub"), h.string("path"), h.getValue("actions").jsonArray.map { it.jsonPrimitive.content }.toSet())
             },
+            fits = o["fits"]?.jsonPrimitive?.boolean ?: true,
             choices = o.getValue("choices").jsonPrimitive.boolean,
             capture = o["capture"]?.takeUnless { it is JsonNull }?.jsonObject?.let { c ->
                 Capture(c.string("title"), c.str("due"), c.str("parentId"), c.str("parentName"))
