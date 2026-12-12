@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-1jxb
 title: Explain reconstructed sessions in Time and let the owner correct and undo a label
-status: in_review
+status: changes_requested
 mission: lor-c0o2
 labels: []
 priority: medium
