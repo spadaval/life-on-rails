@@ -73,3 +73,15 @@ The owner can now open `/review` (rail and top strip: Review, and "Weekly review
 - There is no agent read (`lor review`) and no device API for entries. Scope asked for a dashboard review with a phone entry point and no new scheduled messages.
 - Live: migration 0019 must be applied when this deploys (`pnpm db:migrate`). Nothing was deployed or applied to the real database.
 - Weeks are calendar weeks, unlike Goals' rolling seven days, so this week's hours here differ from Goals' headline mid-week. That is on purpose: "consecutive local weeks".
+
+**Round 2 (answers review 1-d7r1)**, commit after the review:
+- 1-d7r1.1: counted time now loads up to now, not to the reviewed week's end. The next steps read this week's real hours whichever week is open, and every total still clips to its own week. A new DB test covers both a met goal and a part-met goal, opening this week and last; the explanation gives the real 3h.
+- 1-d7r1.2: a project's dated written last change (`last_change_summary` and `last_change_at`, which `completeNextStep` writes) is progress. It appears in What moved for the project and its goal (`noted`, `prev_noted`), and it counts as "last recorded" for Quiet and for picking the project that moved last. Counted hours still come only from time commitments. New DB test: a completed next step with no timer or task shows under the project and goal, is not quiet, and the week after shows as the week before's.
+- 1-d7r1.3: goals and projects stay in What moved with outcomes in either week. Last week's tasks are `prev_done` and are shown dimmed as "The week before: Done: …", with the agent's marked. New DB test: one owner task and one agent task finished only last week.
+- The three new tests fail against the round-1 code and pass now. `pnpm typecheck`, `pnpm test` (324) and `pnpm test:db` (234) pass. The web flow was re-run on a rebuilt server with no browser errors and 0px overflow at 412px; last week's What moved shows "Done:" lines for the week before. Evidence is in `/tmp/lor-verify/life-on-rails-lor-0j7o/review-r2/`.
+
+### Responses
+
+- 1-d7r1.1: fixed in 2f8103c42124b985475cd703524bba2a3b1a00a3
+- 1-d7r1.2: fixed in 2f8103c42124b985475cd703524bba2a3b1a00a3
+- 1-d7r1.3: fixed in 2f8103c42124b985475cd703524bba2a3b1a00a3
