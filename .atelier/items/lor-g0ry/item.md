@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-g0ry
 title: The Goals browser check passes again now that the rail has Review
-status: open
+status: building
 mission: lor-c0o2
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A01033b48-f867-44e6-b3d6-41e36912fad9%3Adelegate-task%3A60325782-2f09-4cae-bd0b-dfdbb3c979e9
 ready: null
 trivial: null
 caused_by: null
