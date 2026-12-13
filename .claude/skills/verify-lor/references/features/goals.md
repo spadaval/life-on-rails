@@ -45,7 +45,7 @@ What the owner's time is for, and the work under it: each goal with this week's 
 
 `screen goals` exits 0 with every check `ok`:
 
-- `/tasks` lands on `/goals`, `/tasks?id=<title>` opens that task there, and the rail reads Today, Goals, People, Notes.
+- `/tasks` lands on `/goals`, `/tasks?id=<title>` opens that task there, and the rail reads Today, Time, Goals, Review, People, Notes.
 - At rest there is no select, text field, task tab or side panel.
 - The wedding goal reads "1.5 / 6h this week". The Wedding vendors card shows the page's first paragraph and nothing after it, "1.5h this week", "Worked 1h 30m on Shortlist venues" as the last change, the flagged task as the one next action with "2 more open", and no chart, ratio or percentage. Health admin reads "No data yet", "Nothing yet", "No next action yet".
 - One-offs / Admin lists exactly the three tasks under no project; Needs you and With the agent list theirs.
