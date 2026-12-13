@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-c0o2
 title: Make recorded time explainable and turn goal progress into useful daily actions
-status: open
+status: done
 labels: []
 lead: thread:delegated-task:command%3Amcp%3Ac84542e6-83ac-4283-bf0a-5a5c6bc5306e%3Adelegate-task%3Aef8e58ea-62cc-43e9-81b6-ef8dab7a086d
 planners:
