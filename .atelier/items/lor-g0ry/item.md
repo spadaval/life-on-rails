@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-g0ry
 title: The Goals browser check passes again now that the rail has Review
-status: in_review
+status: approved
 mission: lor-c0o2
 labels: []
 priority: medium
