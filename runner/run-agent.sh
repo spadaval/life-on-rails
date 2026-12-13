@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
-# run-agent.sh "<prompt>": one unattended agent run that is not a T3 thread.
-# Headless Claude Code in the assistant directory, with the same skills and
-# `agent` page as the T3 threads. Mail uses it, because a thread for every
-# burst of mail would be clutter. Not part of LoR: systemd timers start this.
-#
-# Prints the agent's reply. Exits non-zero unless the run finished and used at
-# least one tool, so a caller can tell a run that did the work from one that
-# never started.
-#
-# The session id doubles as the run's LoR thread, so `claude -r <id>` in
-# ~/google/assistant reopens a run that LoR credits with a write.
+# Mail runs headlessly to avoid a T3 thread for every burst of messages.
 set -euo pipefail
-session=$(cat /proc/sys/kernel/random/uuid)
-export LOR_THREAD="claude:$session"
+source "$(dirname "$(readlink -f "$0")")/model.sh"
 cd "$HOME/google/assistant"
-echo "run $LOR_THREAD" >&2
-out=$(claude -p "$1" --session-id "$session" --model claude-opus-5-5 --dangerously-skip-permissions --output-format json \
-  --append-system-prompt "You are running unattended, outside T3: nobody reads this output, and there is no T3CODE_THREAD_ID. LOR_THREAD is already set for your lor writes. Reach Sumeet the way your \`agent\` page says: \`lor message\` for what cannot wait, a flagged task when he has something to do, \`lor log\` for the rest." </dev/null)
-if ! jq -e '.is_error == false and .num_turns > 1' <<<"$out" >/dev/null; then
-  echo "run $LOR_THREAD did not finish its work:" >&2
-  jq -c '{subtype, is_error, num_turns, result}' <<<"$out" >&2 || echo "$out" >&2
-  exit 1
-fi
-jq -r .result <<<"$out"
+# Codex chooses its session ID after launch. Log it beside the LoR run ID
+# so a write can be traced back to a session with `codex resume <id>`.
+LOR_THREAD="codex:$(cat /proc/sys/kernel/random/uuid)"
+export LOR_THREAD
+reply=$(mktemp)
+trap 'rm -f "$reply"' EXIT
+
+# Only the final answer may acknowledge messages. Progress and tool output
+# can also contain "handled:" lines. Keep both out of the reply and journal.
+codex exec --model "$assistant_model" --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox \
+  --json --output-last-message "$reply" - <<PROMPT | jq -ner --arg run "$LOR_THREAD" '
+  reduce inputs as $event ({};
+    if $event.type == "thread.started" then
+      ("run \($run) session \($event.thread_id)\n" | stderr) as $_ | .
+    elif $event.type == "item.completed" and $event.item.status == "completed"
+      and ($event.item.type == "command_execution" or $event.item.type == "mcp_tool_call")
+    then .used_tool = true
+    elif $event.type == "turn.completed" then .finished = true
+    elif $event.type == "turn.failed" or $event.type == "error" then .failed = true
+    else . end)
+  | if .finished and .used_tool and (.failed | not) then true
+    else error("run \($run) did not complete successfully with tool use") end
+' >/dev/null
+You are running unattended, outside T3. Nobody reads this output. LOR_THREAD is set for your lor writes. Follow the agent page to reach the owner. Use lor message for what cannot wait, a flagged task when he has something to do, and lor log for the rest.
+
+$1
+PROMPT
+cat "$reply"

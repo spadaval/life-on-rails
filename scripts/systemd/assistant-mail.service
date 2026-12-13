@@ -1,5 +1,5 @@
 [Unit]
-Description=Assistant: unattended mail run (headless Claude Code)
+Description=Assistant: unattended mail run (headless Codex)
 
 [Service]
 Type=oneshot

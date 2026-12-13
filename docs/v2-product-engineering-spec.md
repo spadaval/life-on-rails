@@ -25,7 +25,7 @@ The owner has executive dysfunction, so the system must cost less to keep up tha
 
 - **T3 Code** is the engine of the conversation: threads, models, tools, delegation. It runs on this box like Postgres does, so LoR may call it directly and plans no fallback for its absence.
 - **The channel** is how the owner and the agent reach each other from anywhere: a private WhatsApp contact. LoR owns it; the conversation behind it is one long-running T3 thread. See "The channel".
-- **The runner** (`runner/`, systemd timers) starts the unattended runs: nightly and queued work as T3 threads, mail as headless Claude Code.
+- **The runner** (`runner/`, systemd timers) starts the brief, nightly and queued work as T3 threads and mail through headless Codex. All four use GPT-6.3 Astra, set in `runner/model.sh`.
 - **LoR** is what the agent knows, the owner's dashboard, the senses, and the channel. It records, shows, notices, and decides by fixed rules when mail is ready. It may start agent work through T3 and make one-shot model calls with no tools whose output is data (none yet; add one when a screen has to wait for an answer). It never holds an agent loop, acts on anything itself, or approves anything. It writes one message to the owner by itself, when the phone has stopped reporting; every other message is the agent's.
 - **The agent** is a role, not a program: any session (a T3 thread or a headless run) that has the skills and has run `lor context`. Its standing instructions are the `agent` wiki page, served by `lor context`.
 - **The phone app** (`android/`) is the owner's home screen as well as LoR's sensor. It is a client of both servers and changes neither one's role: it speaks a small part of T3's WebSocket protocol directly (paired like T3's own mobile app) and reads LoR's `/device/*`. Two pages left of Home keep the two apart (lor-r36x): Agent shows T3's approvals, questions, failures, running turns and threads, and My Day shows the current activity, calendar, goals, habits, recent sessions, flags, tasks and people. Each is built on the phone from its server's live state; neither server holds a queue for it. See "The phone".
@@ -392,7 +392,7 @@ lor reconstruct <date> --base <revision> < slices.json
 - **`lor context`** returns the `in_digest` pages, today's plan and running block, the agent's open tasks, waiting tasks, and the titles of recently changed pages. Keep it short; add a size budget when a digest is actually too long. `--task <id>` returns the `agent` page, the task, its parent and linked intents, and the pages for the entities and projects it touches.
 - **`lor search`** runs `websearch_to_tsquery` against each requested table's `search` column plus trigram and substring matches on entity names, page titles and intent titles, merges by rank with a recency boost, and returns ids and snippets, never full bodies.
 - **`lor changes`** keys on arrival time, so something recorded late is not missed. The caller remembers its own last run time.
-- Every write takes `--thread <id>` (or `LOR_THREAD` in the environment). In a T3 thread the CLI falls back to `T3CODE_THREAD_ID`, which T3 sets in every thread's shell; the runner sets `LOR_THREAD=claude:<session id>` for headless runs.
+- Every write takes `--thread <id>` (or `LOR_THREAD` in the environment). In a T3 thread the CLI falls back to `T3CODE_THREAD_ID`, which T3 sets in every thread's shell; the mail runner sets `LOR_THREAD=codex:<run id>` and logs the matching Codex session ID in the systemd journal.
 - Verbs are added with the code behind them.
 
 **`/api/v1`** is one server route with one endpoint per verb. Handlers call the same functions as the UI, so each write has one implementation. Auth is a loopback source address and `Authorization: Bearer $LOR_AGENT_TOKEN`. Requests are stamped `via=agent`.
@@ -459,7 +459,7 @@ A private contact in the owner's WhatsApp (the WhatsApp Agent Platform, `src/ser
 
 ### Agent runs
 
-The owner's assistant lives in the T3 project `assistant`, rooted at `~/google/assistant/`, whose `AGENTS.md` says to load the `lor` skill, run `lor context`, and follow the `agent` page. What each run does is written on that page, so the owner can change it in Notes. Any thread that has run `lor context` is the agent; there is no "main thread". Mail stays headless (`claude -p`) because ten threads a day would be clutter.
+The owner's assistant lives in the T3 project `assistant`, rooted at `~/google/assistant/`, whose `AGENTS.md` says to load the `lor` skill, run `lor context`, and follow the `agent` page. What each run does is written on that page, so the owner can change it in Notes. Any thread that has run `lor context` is the agent; there is no "main thread". Mail stays headless (`codex exec`) because ten threads a day would be clutter.
 
 | Run | Started by | Does |
 | --- | --- | --- |
@@ -609,7 +609,7 @@ src/server/attribution/ fill, the block state machine, rules, interval math
 src/server/hours.ts     committed weekly hours (pure, and the read)
 src/server/memory/     pages, entities, search, the digest, changes
 src/server/mail/       check, bulk rules, the wake queue
-runner/                the unattended runs (not LoR): headless Claude Code
+runner/                scheduled T3 threads and headless Codex for mail
 src/server/api/v1.ts   one endpoint per lor verb
 src/server/functions/  what the screens call
 src/routes/            Today, Graph, Memory, Capture, /health, /api/v1
