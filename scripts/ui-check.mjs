@@ -786,7 +786,7 @@ const flows = {
     await settle();
     expect(new URL(page.url()).pathname === "/goals" && (await page.getByRole("textbox", { name: "Title" }).inputValue()) === "Renew the passport", "/tasks?id= to open that task beside Goals", page.url());
     const nav = await page.locator('nav[aria-label="Main"] a').allInnerTexts();
-    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "time", "goals", "people", "notes"]), "the rail to read Today, Time, Goals, People, Notes, with no Tasks", nav);
+    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "time", "goals", "review", "people", "notes"]), "the rail to read Today, Time, Goals, Review, People, Notes, with no Tasks", nav);
 
     await page.goto(`${BASE}/goals`);
     await settle();
