@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-lqmz
 title: Run all four scheduled assistant jobs on GPT-6.3 Astra
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
