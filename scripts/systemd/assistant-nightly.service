@@ -1,5 +1,5 @@
 [Unit]
-Description=Assistant: unattended nightly run (headless Claude Code)
+Description=Assistant: unattended nightly run (T3 thread)
 
 [Service]
 Type=oneshot

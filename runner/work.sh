@@ -6,8 +6,9 @@ next=$(lor work next)
 id=$(jq -r '.task.id // empty' <<<"$next")
 [ -n "$id" ] || exit 0
 title=$(jq -r .task.title <<<"$next")
+source "$(dirname "$(readlink -f "$0")")/model.sh"
 cd "$HOME/google/assistant"
-thread=$(t3 thread start . --title "Work: $title" --json - <<PROMPT | jq -r .threadId
+thread=$(t3 thread start . --provider codex --model "$assistant_model" --title "Work: $title" --json - <<PROMPT | jq -r .threadId
 Do this queued task on your own: run \`lor context --task $id --md\` and follow your \`agent\` page. You are unattended: nobody reads this thread. Finish with \`lor done $id --memo "<what happened>"\` and tell Sumeet with \`lor message\` if the outcome is one he would want to know now, otherwise it goes in the brief. If you need him, flag the task with why.
 PROMPT
 )

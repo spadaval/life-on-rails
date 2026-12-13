@@ -17,7 +17,7 @@ const QUICK_DATES = (today: string) => [
 
 /** Who made a task, in words. */
 function madeBy(n: GraphNode): string {
-  if (n.via === "agent") return n.source_ref?.startsWith("claude:") ? "Added by the agent in an unattended run" : "Added by the agent in a T3 thread";
+  if (n.via === "agent") return /^(claude|codex):/.test(n.source_ref ?? "") ? "Added by the agent in an unattended run" : "Added by the agent in a T3 thread";
   if (n.via === "ui") return "Added by you";
   return "Added by LoR";
 }
