@@ -92,8 +92,9 @@ export function AssistantInbox({
     if (!trimmed || busy) return;
     const ok = await onSend(trimmed, replyTarget?.id);
     if (ok) {
-      setText("");
-      setReplyToId(null);
+      // A handoff can take long enough to start writing the next reply.
+      setText((current) => current === text ? "" : current);
+      setReplyToId((current) => current === replyToId ? null : current);
     }
   };
 

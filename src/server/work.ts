@@ -124,7 +124,10 @@ export async function reserveWork(db: Sql) {
   return db.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(1120112)`;
     const [w] = await tx`SELECT id,title,version FROM assistant_work
-      WHERE state='ready' AND (NOT automatic OR
+      WHERE state='ready' AND (source_thread IS NOT NULL OR EXISTS (
+        SELECT 1 FROM intent WHERE id=assistant_work.id AND queued_at IS NOT NULL
+          AND assignee='agent' AND status IN ('active','waiting')
+      )) AND (NOT automatic OR
        (SELECT count(*) FROM assistant_work WHERE started_at >= ${day.start} AND started_at < ${day.end}) < ${AUTO_PER_DAY})
       ORDER BY CASE priority WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, created_at,id
       LIMIT 1 FOR UPDATE SKIP LOCKED`;
@@ -142,7 +145,8 @@ export async function beginWork(db: Sql, body: unknown) {
   return db.begin(async (tx) => {
     const [task] = await tx`SELECT id FROM intent WHERE id=${d.id} FOR UPDATE`;
     const [w] = await tx<WorkRow[]>`UPDATE assistant_work SET worker_thread=${d.thread},updated_at=now()
-      WHERE id=${d.id} AND state='running' AND worker_thread IS NULL AND version=${d.version} RETURNING *`;
+      WHERE id=${d.id} AND state='running' AND worker_thread IS NULL AND version=${d.version}
+        AND (source_thread IS NOT NULL OR ${!!task}) RETURNING *`;
     if (!w) throw conflict();
     if (task) await tx`UPDATE intent SET queued_at=NULL,thread_ref=${d.thread},updated_at=now() WHERE id=${d.id}`;
     return { ...w, task_id: task?.id ?? null };

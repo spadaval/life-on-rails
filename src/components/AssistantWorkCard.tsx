@@ -197,6 +197,7 @@ export function AssistantWorkCard({
             id={`answer-${w.id}`}
             className="input min-h-[76px] resize-y"
             placeholder="Write your decision or clarification…"
+            disabled={busy}
             value={answerText}
             onChange={(e) => setAnswerText(e.target.value)}
             onKeyDown={(e) => {

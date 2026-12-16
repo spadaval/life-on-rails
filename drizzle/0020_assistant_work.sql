@@ -28,6 +28,12 @@ CREATE INDEX "work_dispatch" ON "assistant_work" USING btree ("state","priority"
 -- the same transaction. Unassigned personal tasks never enter the work list.
 CREATE FUNCTION lor_task_work() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    UPDATE assistant_work SET state = 'dismissed', updated_at = now(), version = version + 1,
+      history = history || jsonb_build_array(jsonb_build_object('action','task-deleted','at',now(),'from',state))
+    WHERE id = OLD.id AND origin_key = 'task:' || OLD.id AND state NOT IN ('done','dismissed');
+    RETURN OLD;
+  END IF;
   IF NEW.type <> 'task' THEN RETURN NEW; END IF;
   IF NEW.queued_at IS NOT NULL AND NEW.assignee = 'agent' AND NEW.status IN ('active','waiting') THEN
     INSERT INTO assistant_work (id, origin_key, title, why, priority, state, created_at)
@@ -54,7 +60,7 @@ BEGIN
   RETURN NEW;
 END $$;
 --> statement-breakpoint
-CREATE TRIGGER lor_task_work_change AFTER INSERT OR UPDATE OF queued_at, assignee, status, thread_ref, title, description
+CREATE TRIGGER lor_task_work_change AFTER INSERT OR DELETE OR UPDATE OF queued_at, assignee, status, thread_ref, title, description
 ON intent FOR EACH ROW EXECUTE FUNCTION lor_task_work();
 --> statement-breakpoint
 INSERT INTO assistant_work (id, origin_key, title, why, priority, state, created_at)

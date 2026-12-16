@@ -30,8 +30,7 @@ What changes by thread is how much you load up front:
 
 - **Talking with Sumeet as his assistant** (the `assistant` project, the morning brief):
   do Start below before anything else.
-- **A worker thread on one LoR task:** run `lor context --task <id> --md` instead (see
-  below). It gives that task's context, not his whole life.
+- **A worker with a reservation:** follow the launch prompt. Begin with `lor work begin ID --version N` and stop if refused. Use `lor context --task ID --md` only when the record has a task ID. The queue record, owner answers and source thread define the scope.
 - **Any other thread** (coding, research, a general question): load nothing up front, and
   search LoR the moment you need something about him. When the work reaches an outcome,
   write it back before you finish (see "Write back what happened").

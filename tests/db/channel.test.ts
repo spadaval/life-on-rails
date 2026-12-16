@@ -229,6 +229,16 @@ dbDescribe("the channel", () => {
     ]);
   });
 
+  it("retains unread messages even when newer replies fill the history window", async () => {
+    const older = await postInbox(sql, { text: "Earlier alert", thread: "worker" });
+    await replyInbox(sql, "Another question", null, async () => {});
+    const inbox = await readInbox(sql, { limit: 1 });
+    expect(inbox.unread).toBe(1);
+    expect(inbox.messages.map(m => m.text)).toEqual(["Earlier alert", "Another question"]);
+    await markInboxRead(sql, older.id);
+    expect((await readInbox(sql, { limit: 1 })).messages).toHaveLength(1);
+  });
+
   it("advances the inbox read marker durably and monotonically in sync_cursor", async () => {
     env.LOR_CHANNEL_KEY = "";
     const fixed = new Date("2026-12-15T12:00:00.000Z");

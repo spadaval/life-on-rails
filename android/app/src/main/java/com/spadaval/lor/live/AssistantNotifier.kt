@@ -32,13 +32,12 @@ object AssistantNotifier {
         val app = context.applicationContext
         val prefs = Prefs(app)
         val manager = app.getSystemService(NotificationManager::class.java) ?: return
-        when (val plan = AssistantAlerts.plan(assistant, prefs.lastNotifiedAssistantMessageId.ifEmpty { null })) {
+        when (val plan = AssistantAlerts.plan(assistant, prefs.lastNotifiedAssistantMessageId.ifEmpty { null }, isDestinationOpen)) {
             AssistantAlerts.AlertPlan.Clear -> {
                 manager.cancel(NOTIFICATION_ID)
             }
             AssistantAlerts.AlertPlan.Keep -> Unit
             is AssistantAlerts.AlertPlan.Notify -> {
-                if (isDestinationOpen) return
                 if (app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
                 ensureChannel(manager)
                 val openIntent = MainActivity.assistantIntent(app, inbox = true)

@@ -272,11 +272,11 @@ object AssistantAlerts {
         ) : AlertPlan
     }
 
-    fun plan(assistant: LorAssistant, lastNotifiedId: String?): AlertPlan {
+    fun plan(assistant: LorAssistant, lastNotifiedId: String?, visible: Boolean = false): AlertPlan {
         if (assistant.unread <= 0) return AlertPlan.Clear
         val unreadOut = assistant.messages.filter { it.direction == MessageDirection.OUT && !it.read }
         val latest = unreadOut.lastOrNull() ?: return AlertPlan.Clear
-        if (latest.id == lastNotifiedId) return AlertPlan.Keep
+        if (visible || latest.id == lastNotifiedId) return AlertPlan.Keep
         val count = maxOf(assistant.unread, unreadOut.size)
         val title = if (count == 1) "Assistant" else "Assistant ($count unread)"
         val previews = unreadOut.takeLast(4).map { it.text.trim() }.filter { it.isNotEmpty() }

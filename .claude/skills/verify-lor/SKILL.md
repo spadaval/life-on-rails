@@ -113,10 +113,10 @@ timing checks belong on the Mac.
   `node $V api POST /intents --body '{"type":"task","title":"x"}'`. Paths are
   under `/api/v1`. Writes get `"thread":"verify-lor"` when the body has none.
   It prints `{method, path, status, body}`.
-- **Web:** `node $V screen <goals|people|notes|today> <out-dir>` runs that
+- **Web:** `node $V screen <assistant|goals|people|notes|today> <out-dir>` runs that
   flow of `scripts/ui-check.mjs` (each one first deletes rows in the test
   database; the feature file says which). `node $V screen /goals <out-dir>`
-  takes one 1500x950 screenshot of a path and changes nothing. The `today`
+  takes one 1500x950 screenshot of a path and changes nothing. The `assistant`, `today`
   and `goals` flows check what they drive and stop at the first wrong thing
   with `FLOW FAILED: expected ...; found ...`.
 - **Launcher:** drive only through the `agent-device` command that `device_open`

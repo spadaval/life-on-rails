@@ -256,7 +256,9 @@ class AssistantDataTest {
     fun notificationPlannerDeduplicatesAndClearsOnRead() {
         val a = LorAssistant.parse(sampleJson)
         // First unread assistant message triggers a notification.
-        val first = assertIs<AssistantAlerts.AlertPlan.Notify>(AssistantAlerts.plan(a, null))
+        // An unread update suppressed on screen is eligible as soon as the activity pauses.
+        assertEquals(AssistantAlerts.AlertPlan.Keep, AssistantAlerts.plan(a, null, visible = true))
+        val first = assertIs<AssistantAlerts.AlertPlan.Notify>(AssistantAlerts.plan(a, null, visible = false))
         assertEquals("m-3", first.latestId)
         assertEquals(1, first.unreadCount)
         assertEquals("Assistant", first.title)

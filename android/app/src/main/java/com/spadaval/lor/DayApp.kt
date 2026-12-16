@@ -42,10 +42,11 @@ internal fun DayApp(
             assistantInbox = initialAssistantInbox
         }
     }
-    DisposableEffect(page) {
-        AssistantNotifier.isDestinationOpen = (page == DayPage.ASSISTANT)
-        onDispose {
-            if (page == DayPage.ASSISTANT) AssistantNotifier.isDestinationOpen = false
+    // A paused activity can keep the Assistant composition alive behind the lock screen.
+    if (page == DayPage.ASSISTANT) {
+        LifecycleResumeEffect(Unit) {
+            AssistantNotifier.isDestinationOpen = true
+            onPauseOrDispose { AssistantNotifier.isDestinationOpen = false }
         }
     }
     val model = rememberAgentModel(t3 = false, lists = true, assistant = true)

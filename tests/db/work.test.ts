@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { beginWork, captureWork, decideWork, reportWork, reserveWork, workList } from "../../src/server/work.js";
-import { assignTask, completeTask, createIntent, getIntent, queueTask } from "../../src/server/intents.js";
+import { assignTask, completeTask, createIntent, deleteIntent, getIntent, queueTask } from "../../src/server/intents.js";
 import { dbDescribe } from "./helpers.js";
 
 const input = {
@@ -64,6 +64,20 @@ dbDescribe("assistant work", () => {
     const p = await captureWork(sql, { ...input, key: "bonus" });
     await decideWork(sql, { id: p.id, version: 1, action: "approve" });
     expect(await reserveWork(sql)).toMatchObject({ id: p.id });
+  });
+  it.each(["before reserve", "after reserve"])("revokes the handoff on deletion %s", async (timing) => {
+    const task = await createIntent(sql, { type: "task", title: "Cancel this handoff" }, { via: "ui" });
+    await queueTask(sql, task.id);
+    const ticket = timing === "after reserve" ? await reserveWork(sql) : null;
+    if (timing === "after reserve") expect(ticket?.id).toBe(task.id);
+    expect(await deleteIntent(sql, task.id)).toEqual({ removed: "deleted" });
+    expect(await reserveWork(sql)).toBeNull();
+    if (ticket) {
+      await expect(beginWork(sql, { ...ticket, thread: "late" })).rejects.toMatchObject({ code: "work-changed" });
+    }
+    const [entry] = await workList(sql);
+    expect(entry?.state).toBe("dismissed");
+    expect(entry?.history.at(-1)?.action).toBe("task-deleted");
   });
   it("closes a question when the owner completes the original task", async () => {
     const task = await createIntent(sql, { type: "task", title: "Check delivery" }, { via: "ui" });

@@ -420,7 +420,7 @@ const CreateIntent = z.object({
   estimate_hours: z.number().nullish(),
   /** Why it needs Sumeet: also flags it (see flagTask). */
   flag: z.string().trim().min(1).nullish(),
-  /** With `flag`: Needs you only, no WhatsApp message (the brief already says it). */
+  /** With `flag`: Needs you only, no inbox message (the brief already says it). */
   quiet: z.boolean().nullish(),
   thread: Thread,
 });

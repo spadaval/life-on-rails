@@ -838,7 +838,7 @@ function AskAgent({ about, busy, act, setNotice }: { about: string; busy: boolea
     void act(async () => {
       await askAgentFn({ data: { text: question, about } });
       announceAssistantChanged();
-      setText("");
+      setText((current) => current === text ? "" : current);
       setNotice("Sent to Assistant. The reply will appear in your inbox.");
     });
   };

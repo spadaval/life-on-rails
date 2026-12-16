@@ -274,44 +274,28 @@ interface InboxRow {
  */
 export async function readInbox(db: Sql, opts?: { limit?: number }): Promise<InboxView> {
   const limit = Math.max(1, Math.min(opts?.limit ?? DEFAULT_INBOX_LIMIT, 200));
-  const rawMarker = await cursor(db, INBOX_READ);
-  const markerId = rawMarker && UUID_RE.test(rawMarker) ? rawMarker : null;
-
-  const [rows, counts] = await Promise.all([
-    db<InboxRow[]>`
-      WITH marker AS (
-        SELECT t_start, ingested_at, id FROM observation
-        WHERE ${markerId ? db`id = ${markerId}::uuid AND kind = 'channel'` : db`FALSE`}
-      )
-      SELECT
-        o.id,
-        o.t_start,
-        o.payload->>'direction' AS direction,
-        coalesce(o.payload->>'text', '') AS text,
-        o.payload->>'thread' AS thread,
+  // The history window must not strand older unread messages or let a newer
+  // WhatsApp exchange mark them read without showing them. Fetch both sets in
+  // the same snapshot, so the badge always agrees with the displayed messages.
+  const rows = await db<InboxRow[]>`
+    WITH marker AS (
+      SELECT o.t_start, o.ingested_at, o.id FROM observation o
+      JOIN sync_cursor c ON c.token = o.id::text
+      WHERE c.name = ${INBOX_READ} AND o.kind = 'channel'
+    ), messages AS (
+      SELECT o.id, o.t_start, o.payload->>'direction' AS direction,
+        coalesce(o.payload->>'text', '') AS text, o.payload->>'thread' AS thread,
+        row_number() OVER (ORDER BY o.t_start DESC, o.ingested_at DESC, o.id DESC) AS recency,
         CASE
-          WHEN o.payload->>'direction' <> 'out' OR o.device <> 'app' THEN TRUE
+          WHEN o.payload->>'direction' <> 'out' OR o.device IS DISTINCT FROM 'app' THEN TRUE
           WHEN EXISTS (SELECT 1 FROM marker m WHERE (o.t_start, o.ingested_at, o.id) <= (m.t_start, m.ingested_at, m.id)) THEN TRUE
           ELSE FALSE
         END AS read
       FROM observation o
-      WHERE o.kind = 'channel'
-        AND o.payload->>'direction' IN ('in', 'out')
-      ORDER BY o.t_start DESC, o.ingested_at DESC, o.id DESC
-      LIMIT ${limit}`,
-    db<{ unread: number }[]>`
-      WITH marker AS (
-        SELECT t_start, ingested_at, id FROM observation
-        WHERE ${markerId ? db`id = ${markerId}::uuid AND kind = 'channel'` : db`FALSE`}
-      )
-      SELECT count(*)::int AS unread
-      FROM observation o
-      WHERE o.kind = 'channel'
-        AND o.payload->>'direction' = 'out'
-        AND o.device = 'app'
-        AND NOT EXISTS (SELECT 1 FROM marker m WHERE (o.t_start, o.ingested_at, o.id) <= (m.t_start, m.ingested_at, m.id))`,
-  ]);
-
+      WHERE o.kind = 'channel' AND o.payload->>'direction' IN ('in', 'out')
+    )
+    SELECT id, t_start, direction, text, thread, read FROM messages
+    WHERE recency <= ${limit} OR NOT read ORDER BY recency`;
   return {
     messages: rows.reverse().map((r) => ({
       id: r.id,
@@ -321,7 +305,7 @@ export async function readInbox(db: Sql, opts?: { limit?: number }): Promise<Inb
       thread: r.thread,
       read: r.read,
     })),
-    unread: counts[0]?.unread ?? 0,
+    unread: rows.filter((m) => !m.read).length,
   };
 }
 

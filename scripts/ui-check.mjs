@@ -91,6 +91,27 @@ const flows = {
     const snapshot = await page.evaluate(async () => (await fetch("/device/assistant")).json());
     expect(snapshot.unread === 0, "opening the inbox marks the new message read");
     expect(snapshot.work.find(w => w.id === question.id).history.some(e => e.text === "Use the lab machine."), "the worker gets the owner's answer");
+    // Hold a synthetic send open while the owner composes another reply.
+    // Never send test messages to an actual assistant thread.
+    const request = new Promise(resolve => {
+      page.route("**/device/assistant", route => {
+        if (route.request().method() === "POST" && route.request().postDataJSON().action === "send") {
+          resolve(route);
+          return;
+        }
+        return route.continue();
+      });
+    });
+    const composer = page.getByRole("textbox", {name:"Message the assistant"});
+    await composer.fill("First message");
+    await composer.press("Control+Enter");
+    const held = await request;
+    await page.getByRole("button", {name:"Reply", exact:true}).last().click();
+    await composer.fill("Next draft");
+    await held.fulfill({json:{ok:true}});
+    await page.getByText("Message sent.", {exact:true}).first().waitFor();
+    expect(await composer.inputValue() === "Next draft", "send preserves the next draft");
+    expect(await page.locator("[data-reply-context]").isVisible(), "send preserves the new reply target");
   },
 
   // The test server's fixed clock (src/server/clock.ts): Today drawn at 09:00 by link stays at
