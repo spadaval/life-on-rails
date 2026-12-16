@@ -83,3 +83,19 @@ which the owner edits in the Memory screen.
 ## Layout
 
 See "Where things are" in the spec.
+
+### Assistant queue and inbox
+
+Open **Assistant** in the app or `/assistant` on the dashboard. The nightly run
+finds unfinished T3 requests. Review proposals, answer blockers, adjust priority
+or leave something for later. Ready work runs in priority order. Unattended
+follow-ups can start three times per local day. An explicit handoff or approval
+uses no automatic allowance.
+
+`lor message` delivers to LoR. Replies go to the T3 conversation configured by
+`LOR_CHANNEL_THREAD`. Set `LOR_CHANNEL_KEY` only for the optional WhatsApp
+bridge. `lor message --whatsapp` deliberately sends outside LoR.
+
+On upgrade apply migration 0020 before restarting the work timer. Merge the new
+queue and inbox guidance into the versioned agent and messaging-rules pages
+while preserving local edits. Seeding alone never overwrites these pages.

@@ -72,6 +72,11 @@ class Prefs(context: Context) {
         get() = p.getLong("uploaded_total", 0L)
         set(value) = p.edit { putLong("uploaded_total", value) }
 
+    /** Latest assistant message id for which a local notification was shown or marked read. */
+    var lastNotifiedAssistantMessageId: String
+        get() = p.getString("last_notified_assistant_msg_id", null) ?: ""
+        set(value) = p.edit { putString("last_notified_assistant_msg_id", value) }
+
     companion object {
         const val DEFAULT_SERVER = "http://buildbot.tail47515a.ts.net:3847"
 

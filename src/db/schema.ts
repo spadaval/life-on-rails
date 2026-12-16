@@ -658,3 +658,29 @@ export const moneyTxn = pgTable(
   },
   (t) => [index("money_txn_date_idx").on(t.date), index("money_txn_account_date_idx").on(t.accountId, t.date)],
 );
+
+// A follow-up can exist before it becomes a commitment. Its origin key survives
+// dismissal and completion, so replaying a nightly sweep cannot recreate it.
+export const assistantWork = pgTable("assistant_work", {
+  id: uuid("id").primaryKey(),
+  originKey: text("origin_key").notNull().unique(),
+  sourceThread: text("source_thread"),
+  sourceLink: text("source_link"),
+  project: text("project"),
+  title: text("title").notNull(),
+  why: text("why").notNull(),
+  priority: text("priority").notNull(),
+  state: text("state").notNull(),
+  automatic: boolean("automatic").notNull().default(false),
+  workerThread: text("worker_thread"),
+  result: text("result"),
+  version: integer("version").notNull().default(1),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  startedAt: ts("started_at"),
+  history: jsonb("history").notNull().default([]),
+}, (t) => [
+  check("work_state", sql`${t.state} in ('proposed','ready','needs_you','later','running','done','dismissed')`),
+  check("work_priority", sql`${t.priority} in ('high','normal','low')`),
+  index("work_dispatch").on(t.state, t.priority, t.createdAt),
+]);

@@ -28,12 +28,12 @@ fun AgentPage() {
  * the lists when [lists]) and, when [t3], the T3 connection.
  */
 @Composable
-internal fun rememberAgentModel(t3: Boolean, lists: Boolean = false): AgentModel {
+internal fun rememberAgentModel(t3: Boolean, lists: Boolean = false, assistant: Boolean = false): AgentModel {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val model = remember { AgentModel(context, scope) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, t3, lists) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.whileVisible(t3, lists) } }
+    LaunchedEffect(lifecycle, t3, lists, assistant) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.whileVisible(t3, lists, assistant) } }
     DisposableEffect(model) { onDispose { model.dispose() } }
     return model
 }

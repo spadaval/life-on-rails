@@ -17,6 +17,7 @@ import com.spadaval.lor.collect.LaunchFrom
 import com.spadaval.lor.home.cellInsetsPadding
 import com.spadaval.lor.home.listTakes
 import com.spadaval.lor.home.scrollsInGrid
+import com.spadaval.lor.lor.AssistantActions
 import com.spadaval.lor.lor.LorHome
 import com.spadaval.lor.lor.LorPeople
 import com.spadaval.lor.lor.LorTasks
@@ -60,6 +61,8 @@ internal fun panelUi(model: AgentModel): PanelUi {
             retrying = model.retrying,
             tasks = model.tasks.common { writes.tasks(it).common() },
             people = model.people.common { it.common() },
+            assistant = model.assistant.common { it },
+            assistantUi = model.assistantWrites.ui(),
             busy = writes.busy,
             failures = writes.failures,
             done = writes.doneHeld(),
@@ -96,6 +99,17 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
             timerChoices = { timerChoices(model) },
             task = { id, title, action, say, undo, thread -> model.writes.task(id, title, action.wire(), say, undo?.wire(), thread) },
             openLor = { path, from -> model.openLor(path, from.launch()) },
+            openLink = { urlOrPath, from -> model.openLink(urlOrPath, from.launch()) },
+            openAssistant = { model.openAssistant() },
+            assistant = AssistantActions(
+                refresh = { model.assistantWrites.refresh() },
+                act = { work, action -> model.assistantWrites.act(work, action) },
+                editAnswer = { workId, text -> model.assistantWrites.editAnswer(workId, text) },
+                editDraft = { text -> model.assistantWrites.editDraft(text) },
+                selectReplyTo = { messageId -> model.assistantWrites.selectReplyTo(messageId) },
+                send = { model.assistantWrites.sendMessage() },
+                markRead = { latestId -> model.assistantWrites.markRead(latestId) },
+            ),
             openThread = { id, from -> model.openThread(id, from.launch()) },
             approve = { card, approve -> model.approve(card, approve) },
             answer = { card, answers -> model.answer(card, answers) },

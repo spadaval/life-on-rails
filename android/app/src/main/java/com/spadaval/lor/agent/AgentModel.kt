@@ -9,11 +9,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.spadaval.lor.LorApp
+import com.spadaval.lor.MainActivity
 import com.spadaval.lor.collect.Launch
 import com.spadaval.lor.collect.LaunchFrom
 import com.spadaval.lor.collect.Launches
 import com.spadaval.lor.data.Prefs
+import com.spadaval.lor.lor.AssistantWrites
+import com.spadaval.lor.lor.LorAssistant
 import com.spadaval.lor.lor.LorWrites
+import com.spadaval.lor.lor.parseT3ThreadLink
 import com.spadaval.lor.net.DeviceHome
 import com.spadaval.lor.net.timerReply
 import com.spadaval.lor.ui.TimerChoices
@@ -51,6 +55,8 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
     private val reads = (context.applicationContext as LorApp).reads
     /** The panels' writes to LoR (lor-rz50), held over the reader's replies until a read has them. */
     val writes: LorWrites = (context.applicationContext as LorApp).writes
+    /** Assistant queue & inbox writes (`POST /device/assistant`). */
+    val assistantWrites: AssistantWrites = (context.applicationContext as LorApp).assistantWrites
     /**
      * LoR's last good reply, with the writes it doesn't have yet ([LorWrites.home]); kept for the
      * process, so a recreated page starts with it (greyed until it is current).
@@ -85,22 +91,24 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
     val tasks: LorReads.Kept<DeviceTasks> get() = reads.tasks
     /** Who to be in touch with, read with [tasks]. */
     val people: LorReads.Kept<DevicePeople> get() = reads.people
+    /** Assistant work queue & two-way inbox, read while a holder asks for it ([whileVisible]'s `assistant`). */
+    val assistant: LorReads.Kept<LorAssistant> get() = reads.assistant
 
     private var holding = false
     private var release: Job? = null
 
     /**
      * Holds what this screen shows while it is started: LoR's reader, with `/device/tasks` and
-     * `/device/people` too when [lists] (the agent page and the `lor` panel), and the T3 connection when [t3].
+     * `/device/people` too when [lists], `/device/assistant` when [assistant], and the T3 connection when [t3].
      */
-    suspend fun whileVisible(t3: Boolean = true, lists: Boolean = false) {
+    suspend fun whileVisible(t3: Boolean = true, lists: Boolean = false, assistant: Boolean = false) {
         release?.cancel()
         if (t3 && !holding) {
             connection.start()
             holding = true
         }
         try {
-            reads.hold(lists)
+            reads.hold(lists = lists, assistant = assistant)
         } finally {
             release = scope.launch {
                 delay(RELEASE_AFTER_MS)
@@ -174,6 +182,40 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
         } catch (e: ActivityNotFoundException) {
             "No browser can open LoR."
         }
+    }
+
+    /** Opens an external `http(s)://` URL, a `t3-thread://` link, or a LoR relative path (`/…`) from a work item's `source_link`. */
+    fun openLink(urlOrPath: String, from: LaunchFrom) {
+        val trimmed = urlOrPath.trim()
+        if (trimmed.startsWith("/")) return openLor(trimmed, from)
+        parseT3ThreadLink(trimmed)?.let { (envId, threadId) ->
+            if (envId != null) {
+                notice = T3App.open(context, envId, threadId, from)
+            } else {
+                openThread(threadId, from)
+            }
+            return
+        }
+        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+            notice = "Can't open that link."
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addFlags(T3App.flags(context))
+        notice = try {
+            context.startActivity(intent)
+            val pkg = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName?.takeIf { it != "android" }
+            Launches.record(context, Launch(from, pkg, label = pkg?.let { Launches.label(context, it) }, url = intent.dataString))
+            null
+        } catch (e: ActivityNotFoundException) {
+            "No browser can open that link."
+        }
+    }
+
+    /** Opens the LoR app straight to the Assistant destination (from Home's My Day panel). */
+    fun openAssistant() {
+        notice = null
+        MainActivity.openAssistant(context)
     }
 
     companion object {

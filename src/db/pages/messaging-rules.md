@@ -6,4 +6,8 @@ The agent keeps this page. When he says "don't tell me about things like this" (
 - Everything else: it waits for the morning brief. `lor log` it.
 - Sensitive information (therapy notes, health, finances, codes): don't send it unless he explicitly asks. Say where to read it instead.
 
+## Delivery
+
+Use the LoR inbox for briefs, flags and replies. Keep decisions in the work queue. Reply on WhatsApp only when contacted there or explicitly asked. Never forward an inbox conversation as a workaround for a delivery failure.
+
 ## What he has told you

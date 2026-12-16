@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, Outlet, createRootRoute, HeadContent, Scripts, retainSearchParams, useNavigate } from "@tanstack/react-router";
+import { Link, Outlet, createRootRoute, HeadContent, Scripts, retainSearchParams, useNavigate, useRouterState } from "@tanstack/react-router";
 import { FixedClockProvider, useNow } from "../components/clock.js";
 import { Key, QuickAddDialog, openQuickAdd } from "../components/QuickAdd.js";
 import { TimerControl, TimerProvider } from "../components/TimerControl.js";
+import { partitionWork, useAssistantData } from "../components/assistantClient.js";
 import { healthLine } from "../shared/phoneSilence.js";
 import { getShellFn } from "../server/functions/shell.js";
 import appCss from "../styles.css?url";
@@ -38,6 +39,7 @@ export type Shell = Awaited<ReturnType<typeof getShellFn>>;
 
 const NAV = [
   { to: "/", label: "Today" },
+  { to: "/assistant", label: "Assistant" },
   { to: "/", label: "Time" },
   { to: "/goals", label: "Goals" },
   { to: "/review", label: "Review" },
@@ -48,6 +50,18 @@ const NAV = [
 function RootComponent() {
   const shell = Route.useLoaderData();
   const { add, scroll } = Route.useSearch();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const assistant = useAssistantData({ pollMs: 60_000, silent: true });
+  const unread = assistant.data?.unread ?? 0;
+  const needsYou = assistant.data ? partitionWork(assistant.data.work).counts.needsYou : 0;
+  const assistantActive = pathname === "/assistant";
+  const badgeCount = unread > 0 ? unread : needsYou;
+  const badgeTitle = [
+    unread > 0 ? `${unread} unread` : null,
+    needsYou > 0 ? `${needsYou} waiting on you` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   useEffect(() => {
     if (scroll) window.scrollTo(0, scroll);
   }, [scroll]);
@@ -71,7 +85,16 @@ function RootComponent() {
                 activeProps={{ className: "!bg-or !text-[#1a0d02]" }}
                 activeOptions={{ exact: n.to === "/", includeSearch: n.to === "/" }}
               >
-                {n.label}
+                <span>{n.label}</span>
+                {n.to === "/assistant" && badgeCount > 0 ? (
+                  <span
+                    className={`ml-auto font-sans text-small font-semibold tabular-nums ${assistantActive ? "text-[#1a0d02]" : unread > 0 ? "text-or" : "text-mute"}`}
+                    title={badgeTitle}
+                    data-assistant-nav-badge
+                  >
+                    {badgeCount}
+                  </span>
+                ) : null}
               </Link>
             ))}
           </nav>
@@ -86,11 +109,19 @@ function RootComponent() {
             <Link
               key={n.label} search={n.to === "/" ? { view: n.label === "Time" ? "time" : undefined } : {}}
               to={n.to}
-              className="cond px-2.5 py-3 text-body font-semibold whitespace-nowrap text-mute"
+              className="cond inline-flex items-center gap-1.5 px-2.5 py-3 text-body font-semibold whitespace-nowrap text-mute"
               activeProps={{ className: "!text-or" }}
               activeOptions={{ exact: n.to === "/", includeSearch: n.to === "/" }}
             >
-              {n.label}
+              <span>{n.label}</span>
+              {n.to === "/assistant" && badgeCount > 0 ? (
+                <span
+                  className={`font-sans text-small font-semibold tabular-nums ${unread > 0 ? "text-or" : "text-mute"}`}
+                  title={badgeTitle}
+                >
+                  {badgeCount}
+                </span>
+              ) : null}
             </Link>
           ))}
           <Health shell={shell} className="ml-auto py-3 pl-3 whitespace-nowrap" />

@@ -51,3 +51,32 @@ registerChangeProvider(async (db, since, until) => {
     { kind: "task:done", count: done.length, items: toItems(done) },
   ];
 });
+
+registerContextSection(async (db) => {
+  const rows = await db`SELECT id, project, state, title, left(coalesce(result, why), 320) AS detail FROM assistant_work
+    WHERE state IN ('ready','running','proposed','needs_you')
+    ORDER BY state='needs_you' DESC, priority='high' DESC, priority='low', updated_at DESC LIMIT 20`;
+  if (!rows.length) return null;
+  return {
+    title: "Assistant queue (lor work list for decisions and sources)",
+    markdown: rows
+      .map((w) => `- [${w.state}] ${w.project ? w.project + ": " : ""}${w.title} (${w.id}) ${w.detail}`)
+      .join("\n"),
+  };
+});
+
+registerChangeProvider(async (db, since, until) => {
+  const rows = await db`SELECT id,state,title,left(result, 320) AS result,updated_at FROM assistant_work
+    WHERE updated_at > ${since} AND updated_at <= ${until} ORDER BY updated_at DESC`;
+  return [
+    {
+      kind: "assistant:work",
+      count: rows.length,
+      items: rows.slice(0, 100).map((w) => ({
+        id: w.id,
+        at: w.updated_at.toISOString(),
+        summary: `${w.state}: ${w.title}${w.result ? " — " + w.result : ""}`,
+      })),
+    },
+  ];
+});

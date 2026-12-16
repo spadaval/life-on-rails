@@ -67,6 +67,16 @@ object Gates {
         return if (any) PageGate.Stale(behind.minOrNull()) else PageGate.Open
     }
 
+    /** The Assistant destination's gate: `/device/assistant` is its source. */
+    fun assistant(lor: LorUi): PageGate {
+        val a = lor.assistant
+        if (a.value == null) return when (val s = a.state) {
+            null, ServiceState.Ready -> PageGate.Loading
+            else -> PageGate.Blocked(s)
+        }
+        return if (down(a.state)) PageGate.Stale(a.at) else PageGate.Open
+    }
+
     /** The Agent page's: T3's connection, and whether its list of threads ever arrived. */
     fun t3(t3: T3Ui): PageGate {
         val seen = t3.loaded || t3.threads.isNotEmpty() || t3.seenAt != null
@@ -86,6 +96,12 @@ object Gates {
         ServiceState.Unconfigured -> GateCopy("Connect to LoR", "Add your LoR address in Settings to see your day here.", "Open Settings", GateAction.SETTINGS)
         ServiceState.AuthRequired -> GateCopy("Sign in to LoR", "LoR didn't accept this phone. Check its access details in Settings.", "Open Settings", GateAction.SETTINGS)
         else -> GateCopy("Can't reach LoR", "Check your connection, then try again.", "Retry", GateAction.RETRY)
+    }
+
+    fun assistantCopy(state: ServiceState): GateCopy = when (state) {
+        ServiceState.Unconfigured -> GateCopy("Connect to LoR", "Add your LoR address in Settings to see the assistant queue and inbox.", "Open Settings", GateAction.SETTINGS)
+        ServiceState.AuthRequired -> GateCopy("Sign in to LoR", "LoR didn't accept this phone. Check its access details in Settings.", "Open Settings", GateAction.SETTINGS)
+        else -> GateCopy("Can't reach Assistant", "Check your connection to LoR, then try again.", "Retry", GateAction.RETRY)
     }
 
     fun t3Copy(state: ServiceState): GateCopy = when (state) {

@@ -1,5 +1,5 @@
 [Unit]
-Description=Assistant: start a thread on the oldest task queued for the agent
+Description=Assistant: run one prioritized assignment and retain the outcome
 
 [Service]
 Type=oneshot

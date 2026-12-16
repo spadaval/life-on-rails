@@ -21,7 +21,7 @@ finds. Never answer from an assumed version of his life; if LoR has nothing, say
 ask.
 
 LoR records and shows. It never acts or approves: you do the acting. In a T3 thread he is
-reading, he answers you there. Anywhere else, only `lor message` reaches him.
+reading, he answers you there. For unattended work use the LoR inbox (`lor message`). Reply to incoming WhatsApp there with `lor message --whatsapp`.
 
 ## When to load what
 
@@ -85,8 +85,8 @@ He reviews afterwards.
 ## Reaching him
 
 ```bash
-lor message "The notice is due Friday. Want me to draft it?"     # WhatsApp
-lor message --attach notice.pdf - < body.txt
+lor message "The notice is due Friday. Want me to draft it?"     # LoR inbox
+lor message --whatsapp --attach notice.pdf - < body.txt
 lor message history --search "hawthorne"                         # what was said, in any run
 lor message history --since 3d
 lor message history --around <id>
@@ -96,6 +96,13 @@ Follow the `messaging-rules` page: time-sensitive now, the rest in the morning b
 sensitive unless he explicitly asks. When he says "don't tell me about things like this", or
 the opposite, change that page right away and confirm in one line. If a message refers to
 something you don't remember, look it up before you answer.
+
+## Assistant work
+
+Read `lor work list --all` before recording follow-ups. The nightly sweep follows the live agent page.
+Use `lor work capture --source THREAD --key stable-slug --project PROJECT --link URL --title "action" --why "reason"`.
+A capture defaults to a proposal. Only use `--state ready` with an existing mandate and `--basis requested|verification|investigation`. Other states are `needs_you` and `later`. The app owns decisions.
+Only the assigned worker runs `lor work begin ID --version N`, reads the returned context, and reports with `lor work finish ID "evidence"` or `lor work ask ID "question"`. Never create a second task to run a proposal.
 
 ## Where things go
 
@@ -175,7 +182,7 @@ lor entity show priya@example.com              # also by name or phone number
 lor people --overdue                           # past the keep-in-touch cadence Sumeet set
 lor people --birthdays --days 14
 lor people "raman"                             # find someone
-lor people --groups                            # WhatsApp groups, most recently active first
+lor people --groups                            # LoR inbox groups, most recently active first
 lor entity set priya@example.com --keep-in-touch 30     # or off
 lor entity set "Priya Raman" --birthday 03-14           # MM-DD or YYYY-MM-DD; or off
 lor entity upsert --kind person --name "Priya Raman" --email priya@example.com --alias "PR"
@@ -238,7 +245,7 @@ lor link --from <habit_id> --to <goal_id> --kind measures
 lor unlink --from <task_id> --to <project_id> --kind measures   # a link made by mistake
 lor task assign <task_id> agent               # you are doing it; `owner` hands it back (tasks only)
 lor intent create --type task --title "Reply to Priya about Friday" --flag "She needs a yes or no by Thursday (mail:18c2...)"
-lor task flag <task_id> "Due tomorrow and still open"   # Needs you on Today, and one WhatsApp message
+lor task flag <task_id> "Due tomorrow and still open"   # Needs you on Today, and one LoR inbox message
 lor task flag <task_id> "Renew or cancel?" --quiet      # Needs you only: a message you are sending anyway (the brief) already says it
 lor task unflag <task_id>                     # off Needs you; the task stays
 lor wall                                      # the one thing the fridge display shows on Today, and any pin

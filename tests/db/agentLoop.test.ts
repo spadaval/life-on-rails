@@ -129,3 +129,21 @@ dbDescribe("the morning brief's first sentence", () => {
     expect(edited.changed).toBe(true);
   });
 });
+
+dbDescribe("nightly handoff through the CLI", () => {
+  it("keeps a proposal out of the runner and includes the source in memory", async () => {
+    const args = ["work", "capture", "--source", "source-one", "--key", "compare", "--title", "Compare timelines", "--why", "Unconfirmed idea"];
+    const first = await lor(args);
+    expect(first.json).toMatchObject({state:"proposed", source_thread:"source-one"});
+    const again = await lor([...args,"--state","ready","--basis","requested"]);
+    expect(again.json).toMatchObject({state:"proposed"});
+    expect((await lor(["work","reserve"])).json).toEqual({work:null});
+    expect((await lor(["work","list"])).json).toMatchObject({work:[{title:"Compare timelines"}]});
+    expect(JSON.stringify((await lor(["context"])).json)).toContain("Compare timelines");
+  });
+  it("saves briefing text without a WhatsApp recipient and finds it after compaction", async () => {
+    const sent = await lor(["message","Inspect the prepared comparison"]);
+    expect(sent.status).toBeLessThan(300);
+    expect((await lor(["message","history"])).json).toMatchObject({results:[{text:"Inspect the prepared comparison",direction:"out"}]});
+  });
+});

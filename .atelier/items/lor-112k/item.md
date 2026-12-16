@@ -22,11 +22,19 @@ Deliver LoR's work queue and two-way in-app assistant inbox across web, Android,
 
 ## Ready for review
 
-- [ ] Deduplicated, prioritized work records retain origin, rationale, decisions and result. Proposals and needs-you cannot run without an owner decision. Approved and bounded automatic work can dispatch without duplication.
-- [ ] Dashboard and Android show the queue, actions, source and assistant messages. Owners can send replies. Normal briefs and flags stay in LoR. WhatsApp remains available explicitly.
-- [ ] Nightly instructions cover all unsettled top-level threads, respect active work and capture outstanding questions before settling completed conversations. Worker context, memory, CLI and deployment docs match.
-- [ ] Verify lifecycle and delivery on the test database, web and Android, including legacy tasks and failure paths.
+- [x] Deduplicated, prioritized work records retain origin, rationale, decisions and result. Proposals and needs-you cannot run without an owner decision. Approved and bounded automatic work can dispatch without duplication.
+- [x] Dashboard and Android show the queue, actions, source and assistant messages. Owners can send replies. Normal briefs and flags stay in LoR. WhatsApp remains available explicitly.
+- [x] Nightly instructions cover all unsettled top-level threads, respect active work and capture outstanding questions before settling completed conversations. Worker context, memory, CLI and deployment docs match.
+- [x] Verify lifecycle and delivery on the test database, web and Android, including legacy tasks and failure paths.
 
 ## Scope
 
 Keep T3 as execution engine, preserve existing tasks, memory and channel history. No bulk triage during development or sends to the owner.
+
+## Report
+
+LoR now holds the decisions, source, worker and outcome for unfinished work. The nightly assistant checks unsettled T3 conversations and preserves uncertain cases for the owner. The runner starts one assignment at a time, with a limit of three automatically selected starts per local day. Suggestions need approval by default. Messages and flags stay in LoR unless the owner requests WhatsApp, replies there or needs the phone-down alert.
+
+- Web typecheck, 351 unit tests and 246 database tests passed, including races, owner decisions, legacy task handoff, recovery and read receipts. The Today, Goals and Assistant browser flows passed against the test server. Assistant phone and desktop evidence is in /tmp/lor112k-check.
+- The remote debug build, 350 Android tests and 696 shared tests passed. On the boat phone emulator, My Day showed the expected counts, approving a proposal moved it to ready and Mark read cleared the server count. The device hub failed to return a screenshot twice, so native appearance is unverified.
+- No live sends, phone install or bulk thread changes during verification. Deploy the additive migration and server together, update the versioned agent and messaging-rules pages preserving unrelated live instructions, then resume the work timer.

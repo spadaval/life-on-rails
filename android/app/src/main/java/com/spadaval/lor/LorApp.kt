@@ -14,7 +14,9 @@ import com.spadaval.lor.agent.CardCalls
 import com.spadaval.lor.data.Prefs
 import com.spadaval.lor.home.HomeStore
 import com.spadaval.lor.lab.LabStates
+import com.spadaval.lor.live.AssistantNotifier
 import com.spadaval.lor.live.LiveUpdates
+import com.spadaval.lor.lor.AssistantWrites
 import com.spadaval.lor.lor.LorWrites
 import com.spadaval.lor.net.timerReply
 import com.spadaval.lor.net.LorClient
@@ -58,6 +60,21 @@ class LorApp : Application() {
             describe = { LorClient.describe(it) },
             clock = SystemClock::elapsedRealtime,
             log = { Log.i("LorReads", it) },
+            fetchAssistant = { withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).assistant() } },
+            onAssistantRead = { AssistantNotifier.update(this, it) },
+        )
+    }
+
+    /** Assistant queue & inbox writes (`POST /device/assistant`), kept for the process. */
+    val assistantWrites: AssistantWrites by lazy {
+        val prefs = Prefs(this)
+        AssistantWrites(
+            scope,
+            reads,
+            send = { action -> withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).assistantAction(action) } },
+            describe = { LorClient.describe(it) },
+            log = { Log.i("AssistantWrites", it) },
+            onMarkedRead = { latestId -> AssistantNotifier.markRead(this, latestId) },
         )
     }
 

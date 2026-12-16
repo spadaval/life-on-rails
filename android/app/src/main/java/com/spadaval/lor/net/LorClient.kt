@@ -1,6 +1,8 @@
 package com.spadaval.lor.net
 
 import com.spadaval.lor.agent.ServiceState
+import com.spadaval.lor.lor.AssistantAction
+import com.spadaval.lor.lor.LorAssistant
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -35,6 +37,19 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
 
     /** Who to be in touch with, for the `lor` panel's People ([DevicePeople]). */
     fun people(): DevicePeople = DevicePeople.parse(request("GET", "/device/people"))
+
+    /** `GET /device/assistant`: prioritized work queue and two-way assistant inbox. */
+    fun assistant(): LorAssistant = LorAssistant.parse(request("GET", "/device/assistant").toString())
+
+    /** `POST /device/assistant`: work queue decision or inbox send/read. Throws [LorFailure] on refusal. */
+    fun assistantAction(action: AssistantAction) {
+        val reply = request("POST", "/device/assistant", JSONObject(action.toJson()))
+        if (!reply.optBoolean("ok", true)) {
+            val message = runCatching { reply.getJSONObject("error").getString("message") }
+                .getOrNull()?.takeIf { it.isNotBlank() } ?: "Assistant action was refused"
+            throw LorFailure(ServiceState.Offline, message, said = message)
+        }
+    }
 
     /** Log a habit today, or on [date]; with [remove], take back that day's latest log. */
     fun habit(id: String, date: String? = null, remove: Boolean = false) {

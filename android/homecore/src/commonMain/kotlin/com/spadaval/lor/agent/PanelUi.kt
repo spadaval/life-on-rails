@@ -3,6 +3,9 @@ package com.spadaval.lor.agent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.spadaval.lor.lor.AssistantActions
+import com.spadaval.lor.lor.AssistantUi
+import com.spadaval.lor.lor.LorAssistant
 import com.spadaval.lor.lor.LorHome
 import com.spadaval.lor.lor.LorPeople
 import com.spadaval.lor.lor.LorTasks
@@ -79,6 +82,8 @@ data class LorUi(
     val retrying: Boolean = false,
     val tasks: Kept<LorTasks> = Kept(),
     val people: Kept<LorPeople> = Kept(),
+    val assistant: Kept<LorAssistant> = Kept(),
+    val assistantUi: AssistantUi = AssistantUi(),
     /** Task ids, and [TIMER], with a write under way. */
     val busy: Set<String> = emptySet(),
     /** Why a write failed, by task id or [TIMER]. */
@@ -180,6 +185,12 @@ class PanelActions(
     val task: (id: String, title: String, action: TaskWrite, say: String?, undo: TaskWrite?, thread: String?) -> Unit = { _, _, _, _, _, _ -> },
     /** Opens LoR's dashboard at a path. */
     val openLor: (path: String, from: Tap) -> Unit = { _, _ -> },
+    /** Opens an external URL or LoR dashboard path from a work item's `source_link`. */
+    val openLink: (urlOrPath: String, from: Tap) -> Unit = { _, _ -> },
+    /** Opens the LoR app straight to the Assistant destination (used from Home's My Day panel). */
+    val openAssistant: () -> Unit = {},
+    /** Actions for the Assistant destination's queue and inbox. */
+    val assistant: AssistantActions = AssistantActions(),
     /** Opens the T3 app at a thread. */
     val openThread: (threadId: String, from: Tap) -> Unit = { _, _ -> },
     val approve: (card: T3Card, approve: Boolean) -> Unit = { _, _ -> },

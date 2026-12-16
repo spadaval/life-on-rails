@@ -62,6 +62,37 @@ const lor = (args, input) =>
   execFileSync("node", ["cli/lor.mjs", ...args], { encoding: "utf8", input, env: { ...process.env, LOR_PORT: new URL(BASE).port, LOR_THREAD: "ui-check-thread" } });
 
 const flows = {
+  async assistant() {
+    const source = "screen-" + Date.now();
+    const capture = (key, state, title, why) => JSON.parse(lor(["work", "capture", "--source", source, "--key", key,
+      "--state", state, "--title", title, "--why", why, "--project", "Cosplay Studio"]));
+    const proposal = capture("compare", "proposed", "Compare two photo workflows", "Can we make attaching a photo simpler?");
+    const question = capture("test", "needs_you", "Check the Windows release", "Which device should I test on?");
+    lor(["message", "The test build is ready for your review."]);
+    const row = id => page.locator(`[data-work-id="${id}"]`);
+    const action = (id, name) => row(id).getByRole("button", {name, exact:true}).click();
+    await page.setViewportSize({width:390, height:844});
+    await page.goto(`${BASE}/assistant`);
+    await row(question.id).waitFor();
+    const width = await row(question.id).locator("h3").evaluate(el => el.getBoundingClientRect().width);
+    expect(width >= 180, "phone title to have room beside a long status and project", width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no horizontal overflow");
+    await shot("assistant-phone");
+    await action(question.id, "Answer");
+    await row(question.id).locator("textarea").fill("Use the lab machine.");
+    await action(question.id, "Answer & queue");
+    await page.locator(`[data-work-id="${question.id}"][data-work-state="ready"]`).waitFor();
+    await action(proposal.id, "Approve");
+    await page.locator(`[data-work-id="${proposal.id}"][data-work-state="ready"]`).waitFor();
+    await page.setViewportSize({width:1500,height:950});
+    await page.getByText("The test build is ready for your review.").last().waitFor();
+    await settle();
+    await shot("assistant-desktop");
+    const snapshot = await page.evaluate(async () => (await fetch("/device/assistant")).json());
+    expect(snapshot.unread === 0, "opening the inbox marks the new message read");
+    expect(snapshot.work.find(w => w.id === question.id).history.some(e => e.text === "Use the lab machine."), "the worker gets the owner's answer");
+  },
+
   // The test server's fixed clock (src/server/clock.ts): Today drawn at 09:00 by link stays at
   // 09:00 past the page's 20-second tick, keeps the time across a link, and at 00:05 the whole waking day is ahead.
   // Changes no rows; meant for the demo set (pnpm demo:test).
@@ -786,7 +817,7 @@ const flows = {
     await settle();
     expect(new URL(page.url()).pathname === "/goals" && (await page.getByRole("textbox", { name: "Title" }).inputValue()) === "Renew the passport", "/tasks?id= to open that task beside Goals", page.url());
     const nav = await page.locator('nav[aria-label="Main"] a').allInnerTexts();
-    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "time", "goals", "review", "people", "notes"]), "the rail to read Today, Time, Goals, Review, People, Notes, with no Tasks", nav);
+    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "assistant", "time", "goals", "review", "people", "notes"]), "the rail to read Today, Assistant, Time, Goals, Review, People, Notes, with no Tasks", nav);
 
     await page.goto(`${BASE}/goals`);
     await settle();

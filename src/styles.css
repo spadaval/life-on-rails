@@ -144,6 +144,12 @@ a {
     background: rgb(240 138 44 / 0.08);
     box-shadow: inset 0 0 0 1px rgb(240 138 44 / 0.55);
   }
+  .seg > *:disabled {
+    @apply cursor-default opacity-45;
+  }
+  .seg-sm > * {
+    @apply px-2 py-0 text-small leading-6;
+  }
 
   /* Panels are separated by tone: a plain panel is the panel face on the ground, with a small
      radius and no border. */
