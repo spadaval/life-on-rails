@@ -46,3 +46,4 @@ The updated Android build and test tasks passed on boat. Typecheck, 351 unit tes
 ### Responses
 
 - 1-5u6a.1: fixed in 27b125b71ff4d6719578838a15b1986464cb29f1
+- 1-5u6a.2: fixed in 27b125b71ff4d6719578838a15b1986464cb29f1
