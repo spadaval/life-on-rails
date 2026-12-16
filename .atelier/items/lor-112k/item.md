@@ -42,3 +42,7 @@ LoR now holds the decisions, source, worker and outcome for unfinished work. The
 After review, task deletion closes its queue entry and invalidates reservations. Android suppresses alerts only while Assistant is resumed. The browser keeps drafts and reply selections changed during a send. Inbox history always includes unread updates. The live-page merge preserves unrelated timekeeping edits.
 
 The updated Android build and test tasks passed on boat. Typecheck, 351 unit tests, 249 database tests and the Assistant browser flow passed, including both deletion timings and a deliberately delayed send. The real runner with a simulated T3 command completed, asked and recovered an interrupted turn correctly on the test server. Native alert lifecycle was checked in code and by testing the visibility decision, without a new device run.
+
+### Responses
+
+- 1-5u6a.1: fixed in 27b125b71ff4d6719578838a15b1986464cb29f1
