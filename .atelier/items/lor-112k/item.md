@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-112k
 title: Give the assistant an in-app work queue and inbox so unfinished T3 requests get followed through
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
