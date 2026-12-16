@@ -24,8 +24,8 @@ export function mailConfigured(): boolean {
   return hasScope(SCOPES.gmail);
 }
 
-/** The channel long-polls on its own; these report on it and send what the agent flags. */
-const CHANNEL_JOBS: Job[] = [
+/** The WhatsApp channel long-polls on its own; this reports on its health. */
+const WHATSAPP_JOBS: Job[] = [
   {
     name: "channel",
     everyS: 300,
@@ -35,16 +35,17 @@ const CHANNEL_JOBS: Job[] = [
       return { last_poll_s: Math.round(age / 1000) };
     },
   },
-  {
-    name: "channel_flags",
-    everyS: 30,
-    shouldRun: async () => (await pendingFlags(sql)).length > 0,
-    run: async () => sendFlags(sql, whatsappChannel),
-  },
 ];
 
 export const JOBS: Job[] = [
-  ...(channelConfigured() ? CHANNEL_JOBS : []),
+  ...(channelConfigured() ? WHATSAPP_JOBS : []),
+  {
+    // Flagged tasks go to the in-app inbox independent of WhatsApp config.
+    name: "channel_flags",
+    everyS: 30,
+    shouldRun: async () => (await pendingFlags(sql)).length > 0,
+    run: async () => sendFlags(sql),
+  },
   {
     name: "heartbeat",
     everyS: 300,

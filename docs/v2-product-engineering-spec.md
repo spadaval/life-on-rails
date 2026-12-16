@@ -24,14 +24,14 @@ The owner has executive dysfunction, so the system must cost less to keep up tha
 ## Who is who
 
 - **T3 Code** is the engine of the conversation: threads, models, tools, delegation. It runs on this box like Postgres does, so LoR may call it directly and plans no fallback for its absence.
-- **The channel** is how the owner and the agent reach each other from anywhere: a private WhatsApp contact. LoR owns it; the conversation behind it is one long-running T3 thread. See "The channel".
+- **The channel** connects the LoR Assistant inbox and optional WhatsApp backup to a long-running T3 conversation. The app and dashboard are the primary place to read and reply.
 - **The runner** (`runner/`, systemd timers) starts the brief, nightly and queued work as T3 threads and mail through headless Codex. All four use GPT-6.3 Astra, set in `runner/model.sh`.
 - **LoR** is what the agent knows, the owner's dashboard, the senses, and the channel. It records, shows, notices, and decides by fixed rules when mail is ready. It may start agent work through T3 and make one-shot model calls with no tools whose output is data (none yet; add one when a screen has to wait for an answer). It never holds an agent loop, acts on anything itself, or approves anything. It writes one message to the owner by itself, when the phone has stopped reporting; every other message is the agent's.
 - **The agent** is a role, not a program: any session (a T3 thread or a headless run) that has the skills and has run `lor context`. Its standing instructions are the `agent` wiki page, served by `lor context`.
 - **The phone app** (`android/`) is the owner's home screen as well as LoR's sensor. It is a client of both servers and changes neither one's role: it speaks a small part of T3's WebSocket protocol directly (paired like T3's own mobile app) and reads LoR's `/device/*`. Two pages left of Home keep the two apart (lor-r36x): Agent shows T3's approvals, questions, failures, running turns and threads, and My Day shows the current activity, calendar, goals, habits, recent sessions, flags, tasks and people. Each is built on the phone from its server's live state; neither server holds a queue for it. See "The phone".
 - **`gog`** is the agent's Google tool, signed in with broad access. LoR never runs it.
 
-Do not add a general chat screen or an approval queue to LoR: T3 is the chat, the dashboard has actions in context, and the phone keeps the two apart: its Agent page holds T3's cards and its My Day page holds LoR's flags, each thing on one page only (lor-r36x; before it, one agent page held both side by side). The one place both still meet is Home's optional `needs-you` block. Every message to the owner has to earn its place: few, never guilt-shaped. What is worth one is on the `messaging-rules` page, which the agent changes when he tells it to.
+The Assistant screen holds LoR work decisions and messages. T3 owns coding conversations and tool approvals. The phone keeps the T3 Agent view and My Day available independently.
 
 ## Product rules
 
@@ -212,7 +212,7 @@ Reconstructed time reads as sessions (`src/server/attribution/sessions.ts`). Inf
 - **On this project** (lor-4s3y): while a timer runs on a project or a task, the project (the task's nearest project above it, or the task alone when it has none) is kept beside the day band: its last change and next step as its card on Goals says them (the next is the one after the running task, the owner's before the agent's, and offers Start only for the owner's), its open tasks (five, then "N more") marked running, with the agent or waiting, the project's own Notes, its page's first paragraph and a link to it, the running task's description, its committed time today before this session and over seven days, and the T3 threads working its tasks (`t3-thread://` links; on the phone, the T3 app). A timer on a goal, a habit or a category keeps nothing. My Day draws the same from `focus.context`, beside the rest on the inner screen.
 - **Recategorize:** last five intents plus search (`r`, then type).
 - **This morning:** the brief (`briefs/<date>`), when there is one.
-- **Ask the agent:** a box that sends a question into the channel's thread; the answer comes to WhatsApp.
+- **Ask the agent:** a box that sends a question into the channel's thread; the answer comes to the Assistant inbox.
 - **Fixing time:** there is no confirm step. A guessed label is accepted or changed by labelling the block; a block that counts and should not is relabelled, or set back to not counted, in its panel.
 - **Reset Visibility:** moves overdue active tasks and projects (and any task the owner selects) to `status=later` or sets `snoozed_until`. Goals, habits, and metrics are never moved. Nothing is deleted.
 - **Needs you:** tasks the agent flagged (`--flag`), each with why, until the owner marks it Done or Seen. The channel sends each flag once, and a quiet one (`--quiet`, for a decision the brief already asks for) never.
@@ -445,15 +445,23 @@ The people in the owner's life are entities. Google Contacts is where the owner 
 - **Groups.** Each WhatsApp group with a message becomes a `group` entity, found by its chat id. WhatsApp is the source of its name (a rename keeps the old name as an alias) and of its current members, refreshed on each import into `entity_member`. Groups are their own list on the People screen, not among the people; a cadence works on a group too.
 - **CLI:** `lor people [--overdue | --birthdays | --groups | --all] [<search>]`, `lor entity set <who> --keep-in-touch <days>|off --birthday MM-DD|off --priority on|off`; `lor entity show` includes the last contact.
 
+### Assistant work
+
+The Assistant screen on web and Android uses `/device/assistant` under the same owner and device access checks as the task list. It shows proposed, ready, running, needs-you, later and completed work with its rationale, source, priority, history and outcome. Decisions carry the displayed version. Only the owner can approve, defer, answer, dismiss or reprioritize through this endpoint.
+
+The nightly assistant reads all unsettled top-level T3 conversations. It records worthwhile follow-ups with a stable source and key in `assistant_work` before settling completed conversations. A repeated capture cannot undo a decision. Tasks handed off from Goals or Quick Capture share their ID with a queue record. The task trigger preserves existing take-back and completion behavior. Work results enter the context and change digest. The worker updates project memory for milestones.
+
+The work timer takes a single priority-ordered reservation, oldest first within a priority. A worker claims the exact version once before acting. Up to three automatic starts per local day are allowed. Owner releases use no automatic allowance. An interrupted turn goes to Needs you for inspection. Each timer run waits for the worker. A failure after an external action is never grounds for blind replay.
+
 ### The channel
 
-A private contact in the owner's WhatsApp (the WhatsApp Agent Platform, `src/server/channel/`), which only he can message. There is no webhook: `runChannelLoop` long-polls from `lor-web`, so nothing reaches in from outside. Config: `LOR_CHANNEL_KEY` (the API key) and `LOR_CHANNEL_THREAD` (the T3 thread); with either empty the channel is off.
+LoR stores messages in channel observations. A reply uses the configured assistant thread. The optional WhatsApp contact uses long polling when both LOR_CHANNEL_KEY and LOR_CHANNEL_THREAD are set.
 
 - **Incoming.** Each message is handed to the thread with `t3 thread send`, then recorded as an observation (`source=channel`, `kind=channel`), then the position (`sync_cursor`) moves. A crash can hand one over twice, which is harmless; none is lost. Voice notes and files are saved under `LOR_CHANNEL_DIR` and the agent is told the path.
 - **What the thread receives** (`wrapInbound`) carries, every time, that he is not reading the thread and only `lor message` reaches him, because a thread's first instructions do not survive compaction. It also carries what other runs sent him since his last message, so a one-word reply means something. A message typed in the T3 thread has no header, and the agent answers it there.
-- **Outgoing.** One verb, from any run: `lor message "<text>" [--attach <file>]`. LoR sends one at a time, splits at 4096 characters, retries only what the API says was not sent, and records it. WhatsApp only lets the agent reach the latest `from` it saw, so he has to message it once first, and again after a phone change (which may also need a new key).
+- **Outgoing.** `lor message` stores a message in LoR. Explicit `--whatsapp` uses the backup channel and is required for external attachment delivery. The existing phone-silence alert uses the backup.
 - **History.** `lor message history [--since] [--search] [--around]`. Compaction fails quietly, so the agent looks up what it does not remember. Transcripts say why a run did something; history says what was said, across runs.
-- **Flags** go out over the channel, once each (`channel_flags`), with the task id, so "done" can be acted on.
+- **Flags** appear on Today. Non-quiet flags also reach the LoR inbox once, even with WhatsApp off.
 - **LoR's own message.** One, agreed on 2026-11-10: the phone has stopped reporting. `phone_watch` (`src/server/phoneWatch.ts`) counts the phone as silent when its newest arrival is over two hours old, the same `PHONE_SILENT_AFTER_MS` as the health line. Each silence is one `source=system` observation (`kind=phone_link`, `state: "quiet"`, `since`, `messaged`), and the return is another (`state: "back"`). Inside `LOR_WAKE_START` to `LOR_WAKE_END`, with no silence message tried in the last 24 hours, it marks the observation and then sends "LoR has had no phone data since <time>" on thread `lor:phone`. Marking first means a send that fails is never tried again for that silence. A silence held back by the night or the 24 hours gets its message when that clears, if the phone is still silent. With the channel off the job still records.
 - **Rules.** The `messaging-rules` page: time-sensitive now, the rest in the brief, sensitive information only if asked. The agent changes it when he tells it to; unattended runs are told not to (an instruction, not a mechanism).
 
@@ -465,8 +473,8 @@ The owner's assistant lives in the T3 project `assistant`, rooted at `~/google/a
 | --- | --- | --- |
 | Conversation | A message on the channel, or the dashboard's Ask box | One long-running T3 thread (`LOR_CHANNEL_THREAD`). Compaction is Claude Code's. |
 | Morning brief | `assistant-brief.timer`, 08:00, `t3 thread start`, a new thread each day | Writes `briefs/<date>`, whose first sentence is the one next action in 60 characters or fewer (Today and the wall display show it), and sends it with `lor message`. A decision it asks for is flagged with `--quiet`: under Needs you, with no `lor:flag` message beside the brief. In systemd like the nightly, and because a T3 schedule prepares a worktree, which the assistant directory (not a git repo) cannot have. |
-| Nightly | `assistant-nightly.timer`, 02:00, `t3 thread start` | The day page, `inbox`, task links, app rules, reconstruction of the last seven completed days and of older days with changed evidence, at the level of the project (or Work, Sleep, Leisure, Admin), each active project's last change and next step (`lor intent set`), a read-only look for stale facts on `me` and project pages (logged as `Stale? ...` for the brief), and following up open flags. The timer stays in systemd because T3 skips a fixed-time run it missed. |
-| Queued work | `assistant-work.timer`, every 15 min, `t3 thread start` | The oldest task queued for the agent (`lor task queue`, or giving it to the agent from the task's panel on Goals). Starts with `lor context --task <id>`, ends with `lor done <id> --memo "…"`. One per tick. |
+| Nightly | `assistant-nightly.timer`, 02:00 | Reconstruct time, maintain memory and sweep unsettled T3 threads into Assistant work. |
+| Queued work | `assistant-work.timer`, every 15 min | Reserve one ready assignment, run a fresh T3 worker and record the result or blocker. |
 | Mail (headless) | `assistant-mail.timer`, every 2 min, only when `lor mail pending` is due | Reads the new mail in Gmail; does nothing, logs it for the brief, acts, messages him, or flags a task. |
 
 Every run uses the owner's one `gog` login.

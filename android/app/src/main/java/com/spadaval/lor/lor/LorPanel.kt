@@ -29,7 +29,7 @@ import com.spadaval.lor.ui.SettingsRoute
  */
 @Composable
 fun LorPanel(edit: (String, (LayoutFile) -> LayoutFile) -> Unit) {
-    val model = rememberAgentModel(t3 = false, lists = true)
+    val model = rememberAgentModel(t3 = false, lists = true, assistant = true)
     val context = LocalContext.current
     LorPanel(panelUi(model), rememberPanelActions(model), HomeGrid, day = rememberDayArrangement(edit), arrange = { MainActivity.open(context, SettingsRoute.MY_DAY) })
 }

@@ -105,7 +105,13 @@ fun LorPanel(
     arrange: (() -> Unit)? = null,
     /** What Goals opens on first, "goal:<id>" or "habit:<id>": the lab's fixtures. */
     chosen: String? = null,
+    /** When opening [DayPage.ASSISTANT] from a message notification, focus Inbox first. */
+    assistantInbox: Boolean = false,
 ) {
+    if (page == DayPage.ASSISTANT) {
+        AssistantPanel(ui, on, grid, initialInbox = assistantInbox)
+        return
+    }
     // One scroll for both forms, so a fold keeps its place; the goal or habit open on Goals likewise.
     val scroll = rememberScrollState()
     val detailScroll = rememberScrollState()
@@ -160,6 +166,7 @@ fun LorPanel(
                 return@ScrollColumn
             }
             TodayCard(lor, on, home, wide)
+            AssistantSummaryCard(lor, on, navigate)
             // The sections in the owner's order, those hidden left out (lor-iwab). On the inner
             // screen Next runs the width; the sections between pair off into two columns in turn,
             // and one alone runs the width too.

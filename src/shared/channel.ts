@@ -1,5 +1,5 @@
-// What goes over the owner's WhatsApp channel, as text. Pure: no database, no
-// network.
+// What goes over the owner's channel (in-app inbox and WhatsApp fallback), as
+// text. Pure: no database, no network.
 
 export const MAX_MESSAGE_CHARS = 4096;
 
@@ -27,16 +27,28 @@ export interface SentEarlier {
   intentId?: string | null;
 }
 
+export interface ReplyRef {
+  id: string;
+  /** Local date and time, already formatted. */
+  at: string;
+  direction: "in" | "out";
+  text: string;
+  thread?: string | null;
+  intentId?: string | null;
+}
+
 export interface Inbound {
   /** Local date and time, already formatted. */
   at: string;
-  /** Where he said it: "WhatsApp", or "the dashboard". */
+  /** Where he said it: "the app", "the dashboard", or "WhatsApp". */
   via: string;
   text: string;
   /** A file he sent, saved on this box. */
   file?: { kind: string; path: string; voice: boolean } | null;
   /** What is on his screen, when he asked from the dashboard. */
   about?: string | null;
+  /** The message he is replying to, when sent as an in-app reply. */
+  replyTo?: ReplyRef | null;
   sent: SentEarlier[];
 }
 
@@ -46,10 +58,21 @@ export interface Inbound {
  * reading the thread, and only `lor message` reaches him.
  */
 export function wrapInbound(m: Inbound): string {
+  const replyRule = m.via === "WhatsApp"
+    ? "only `lor message --whatsapp` replies to him on WhatsApp, including any question (use `lor message --whatsapp` only to reply to WhatsApp; default `lor message` posts to his LoR inbox; never use a question tool here)"
+    : "only `lor message` reaches him in his LoR inbox, including any question (never use a question tool here; do not send to WhatsApp unless he explicitly asks)";
   const lines = [
-    `[From Sumeet via ${m.via}, ${m.at}. He is not reading this thread: only \`lor message\` reaches him, including any question (never use a question tool here). If this refers to something you don't remember, check \`lor message history\` first. Work that will take over a minute: send a short "on it" first.]`,
+    `[From Sumeet via ${m.via}, ${m.at}. He is not reading this thread: ${replyRule}. If this refers to something you don't remember, check \`lor message history\` first. Work that will take over a minute: send a short "on it" first.]`,
   ];
   if (m.about) lines.push("", `He is looking at: ${m.about}`);
+  if (m.replyTo) {
+    const who = m.replyTo.direction === "out"
+      ? (m.replyTo.thread ? `assistant (${m.replyTo.thread})` : "assistant")
+      : "Sumeet";
+    const task = m.replyTo.intentId ? `, task ${m.replyTo.intentId}` : "";
+    lines.push("", `In reply to message ${m.replyTo.id} (${m.replyTo.at}, ${who}${task}):`);
+    lines.push(`> ${m.replyTo.text.replace(/\r?\n/g, "\n> ")}`);
+  }
   if (m.sent.length > 0) {
     lines.push("", "Sent to him by other runs since his last message:");
     for (const s of m.sent) lines.push(`- ${s.at}, ${s.from}${s.intentId ? ` (task ${s.intentId})` : ""}: ${s.text}`);

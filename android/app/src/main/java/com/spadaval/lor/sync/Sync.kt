@@ -12,6 +12,7 @@ import com.spadaval.lor.data.Prefs
 import com.spadaval.lor.data.Queue
 import com.spadaval.lor.data.Sensor
 import com.spadaval.lor.data.syncSummary
+import com.spadaval.lor.live.AssistantNotifier
 import com.spadaval.lor.net.LorClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -115,6 +116,13 @@ object Sync {
             } catch (e: Exception) {
                 errors += "${Sensor.WHATSAPP.label}: ${e.message ?: e.javaClass.simpleName}"
             }
+        }
+
+        // Check assistant inbox for new unread messages via the existing sync pass.
+        try {
+            AssistantNotifier.update(context, client.assistant())
+        } catch (_: Exception) {
+            // Keep sensor sync summary focused on sensors; assistant retries on next sync or app open.
         }
 
         val pending = queue.count()

@@ -7,7 +7,7 @@ import {
   startManualBlock, stopRunningBlock, uncommitBlocks, undoBlockChanges, type BlockSnapshot,
 } from "../attribution/blocks.js";
 import { releaseExclusion } from "../attribution/reconstruct.js";
-import { askFromDashboard, channelConfigured, t3Handoff } from "../channel/channel.js";
+import { askFromDashboard, assistantConfigured, t3Handoff } from "../channel/channel.js";
 import { env } from "../env.js";
 import { BadInput } from "../errors.js";
 import { NON_GOAL_CATEGORIES } from "../../db/seed.js";
@@ -178,7 +178,7 @@ export const undoBlockFn = createServerFn({ method: "POST" })
 export const askAgentFn = createServerFn({ method: "POST" })
   .validator(z.object({ text: z.string().trim().min(1), about: z.string().nullish() }))
   .handler(async ({ data }) => {
-    if (!channelConfigured()) throw new BadInput("the agent's channel is not set up");
+    if (!assistantConfigured()) throw new BadInput("the assistant thread is not set up");
     await askFromDashboard(sql, t3Handoff, data.text, data.about);
     return { ok: true };
   });

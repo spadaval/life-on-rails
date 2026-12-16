@@ -20,13 +20,13 @@ function launch(job: string, scenario = "ok") {
   stub("lor", `
     echo "$* $LOR_THREAD" >> "$HOME/calls"
     case "$*" in
-      "work next") echo '{"task":{"title":"A task","id":"t1"}}' ;;
+      "work reserve") echo '{"work":{"title":"A task","id":"t1","version":2}}' ;;
       "mail pending") echo '{"due":true,"text":"Test mail","messages":[{"gmail_id":"abc"},{"gmail_id":"def"}],"observation_ids":["one","two"]}' ;;
     esac
   `);
   stub("t3", `
     echo "$* $PWD" >> "$HOME/calls"
-    cat >/dev/null
+    cat > "$HOME/prompt"
     echo '{"threadId":"thread1"}'
   `);
   stub("codex", `
@@ -47,7 +47,8 @@ function launch(job: string, scenario = "ok") {
     encoding: "utf8",
     env: { HOME: home, PATH: home + ":/usr/bin:/bin", LOR_THREAD: "", SCENARIO: scenario },
   });
-  return { ...run, calls: readFileSync(path.join(home, "calls"), "utf8") };
+  const prompt = job === "work" ? readFileSync(path.join(home, "prompt"), "utf8") : "";
+  return { ...run, prompt, calls: readFileSync(path.join(home, "calls"), "utf8") };
 }
 
 it.each(["brief", "nightly", "work"])("%s pins the scheduled T3 thread to Astra", (job) => {
@@ -55,7 +56,12 @@ it.each(["brief", "nightly", "work"])("%s pins the scheduled T3 thread to Astra"
   expect(run.status, run.stderr).toBe(0);
   expect(run.calls).toContain("thread start . --provider codex --model gpt-6.3-astra ");
   expect(run.calls).toContain("/google/assistant");
-  if (job === "work") expect(run.calls).toContain("work claim t1 thread1");
+  if (job === "work") {
+    expect(run.calls).toContain("work interrupted t1");
+    expect(run.calls).not.toContain("work begin");
+    expect(run.prompt).toContain("lor work begin t1 --version 2");
+    expect(run.prompt).toContain("lor page read agent --md");
+  }
   else expect(run.calls).toContain("--wait");
 });
 

@@ -31,7 +31,8 @@ import { createPage, pageHistory, readPage, searchPages, updatePage } from "../m
 import { SEARCH_KINDS, search } from "../memory/search.js";
 import "../memory/worldSections.js";
 import { markMailHandled, pendingMail } from "../mail/wake.js";
-import { messageHistory, sendMessage } from "../channel/channel.js";
+import { beginWork, captureWork, reportWork, reserveWork, workList } from "../work.js";
+import { messageHistory, postInbox, sendMessage } from "../channel/channel.js";
 import { whatsappChannel } from "../channel/client.js";
 import { addPlace, addRule, deleteRule, listApps, listPlaces, listRules } from "../places.js";
 import { getStatus } from "../status.js";
@@ -335,6 +336,15 @@ route("POST", /^\/intents\/([0-9a-f-]{36})\/unflag$/, async ({ params, body }) =
   return getIntent(sql, params[0]!);
 });
 
+route("GET", /^\/work$/, async ({ query }) => ({ work: await workList(sql, query.has("all")) }));
+route("POST", /^\/work\/capture$/, async ({ body }) => captureWork(sql, body));
+route("POST", /^\/work\/reserve$/, async ({ body }) => {
+  z.object({ thread: Thread }).parse(body);
+  return { work: await reserveWork(sql) };
+});
+route("POST", /^\/work\/begin$/, async ({ body }) => beginWork(sql, body));
+route("POST", /^\/work\/report$/, async ({ body }) => reportWork(sql, body));
+
 // ---- the agent's own work ----
 
 route("GET", /^\/work\/next$/, async () => ({ task: await nextQueuedTask(sql) }));
@@ -349,6 +359,7 @@ route("POST", /^\/intents\/([0-9a-f-]{36})\/claim$/, async ({ params, body }) =>
 // ---- the channel ----
 
 const MessageSend = z.object({
+  whatsapp: z.boolean().default(false),
   text: z.string().trim().min(1),
   attach: z.string().min(1).nullish(),
   intent_id: Uuid.nullish(),
@@ -357,7 +368,8 @@ const MessageSend = z.object({
 
 route("POST", /^\/messages$/, async ({ body }) => {
   const d = MessageSend.parse(body);
-  return sendMessage(sql, whatsappChannel, { text: d.text, thread: d.thread, intentId: d.intent_id, attach: d.attach });
+  const input = { text: d.text, thread: d.thread, intentId: d.intent_id, attach: d.attach };
+  return d.whatsapp ? sendMessage(sql, whatsappChannel, input) : postInbox(sql, input);
 });
 
 route("GET", /^\/messages$/, async ({ query }) => {
@@ -408,7 +420,7 @@ const CreateIntent = z.object({
   estimate_hours: z.number().nullish(),
   /** Why it needs Sumeet: also flags it (see flagTask). */
   flag: z.string().trim().min(1).nullish(),
-  /** With `flag`: Needs you only, no WhatsApp message (the brief already says it). */
+  /** With `flag`: Needs you only, no inbox message (the brief already says it). */
   quiet: z.boolean().nullish(),
   thread: Thread,
 });

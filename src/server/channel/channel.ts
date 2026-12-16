@@ -1,14 +1,16 @@
 // The owner's channel to the agent. LoR carries it; the conversation lives in
 // one T3 thread. Every message, either way, is an observation (kind `channel`),
 // which is also the history the agent searches when compaction has taken it.
+// In-app inbox (`device = 'app'`) is the default; WhatsApp (`device = 'whatsapp'`)
+// is preserved as an explicit fallback, phone-down emergency, and inbound bridge.
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Sql } from "../../db/client.js";
+import type { Sql, Tx } from "../../db/client.js";
 import { localHm, localYmd } from "../../shared/localTime.js";
-import { type SentEarlier, splitMessage, wrapInbound } from "../../shared/channel.js";
+import { type ReplyRef, type SentEarlier, splitMessage, wrapInbound } from "../../shared/channel.js";
 import { env } from "../env.js";
-import { Refused } from "../errors.js";
+import { BadInput, NotFound, Refused } from "../errors.js";
 import { errorMessage, log } from "../log.js";
 import { recordObservation, stableId } from "../observations.js";
 import { type ChannelPort, type InboundMessage, type Outbound, whatsappChannel } from "./client.js";
@@ -16,24 +18,37 @@ import { clockNow } from "../clock.js";
 
 const OFFSET = "channel_offset";
 const RECIPIENT = "channel_recipient";
+const INBOX_READ = "channel_inbox_read";
+const DEFAULT_INBOX_LIMIT = 50;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const POLL_TIMEOUT_S = 25;
 /** The API allows 15 polls a minute. */
 const MIN_POLL_MS = 4_000;
 
+/** Whether the WhatsApp bridge is configured (explicit fallback, phone-down emergency, inbound WhatsApp). */
 export function channelConfigured(): boolean {
   return env.LOR_CHANNEL_KEY !== "" && env.LOR_CHANNEL_THREAD !== "";
+}
+
+/** Whether the assistant's T3 thread is configured (in-app replies and dashboard questions; no WhatsApp key needed). */
+export function assistantConfigured(): boolean {
+  return env.LOR_CHANNEL_THREAD !== "";
 }
 
 /** Passes text to a T3 thread. A busy thread gets it as its next turn. */
 export type Handoff = (text: string) => Promise<void>;
 
-export const t3Handoff: Handoff = (text) =>
-  new Promise((resolve, reject) => {
+export const t3Handoff: Handoff = (text) => {
+  if (!assistantConfigured()) {
+    return Promise.reject(new Refused("channel-off", "the assistant thread is not set up: LOR_CHANNEL_THREAD"));
+  }
+  return new Promise((resolve, reject) => {
     const child = execFile(env.LOR_T3_BIN, ["thread", "send", env.LOR_CHANNEL_THREAD, "-"], { timeout: 60_000 }, (err, _out, stderr) =>
       err ? reject(new Error(`t3 thread send: ${stderr.trim() || err.message}`)) : resolve(),
     );
     child.stdin?.end(text);
   });
+};
 
 /** Starts a thread in the assistant project and returns its id. */
 export function t3StartThread(title: string, prompt: string): Promise<string> {
@@ -68,12 +83,12 @@ function stamp(at: Date): string {
 /** What other runs sent him since he last spoke. The thread never saw these, and "yes" means nothing without them. */
 async function sentSinceHisLast(db: Sql): Promise<SentEarlier[]> {
   const rows = await db<{ t_start: Date; text: string; thread: string | null; intent_id: string | null }[]>`
-    SELECT t_start, payload->>'text' AS text, payload->>'thread' AS thread, payload->>'intent_id' AS intent_id
+    SELECT t_start, coalesce(payload->>'text', '') AS text, payload->>'thread' AS thread, payload->>'intent_id' AS intent_id
     FROM observation
     WHERE kind = 'channel' AND payload->>'direction' = 'out'
-      AND coalesce(payload->>'thread', '') <> ${env.LOR_CHANNEL_THREAD}
+      AND (${env.LOR_CHANNEL_THREAD} = '' OR coalesce(payload->>'thread', '') <> ${env.LOR_CHANNEL_THREAD})
       AND t_start > coalesce((SELECT max(t_start) FROM observation WHERE kind = 'channel' AND payload->>'direction' = 'in'), '-infinity')
-    ORDER BY t_start`;
+    ORDER BY t_start, ingested_at, id`;
   return rows.map((r) => ({ at: localHm(env.LOR_TZ, r.t_start), from: r.thread ?? "LoR", text: r.text, intentId: r.intent_id }));
 }
 
@@ -127,17 +142,49 @@ export async function receive(db: Sql, port: ChannelPort, handoff: Handoff, m: I
   return true;
 }
 
-/** He asks from the dashboard. The reply comes to WhatsApp, like any other. */
-export async function askFromDashboard(db: Sql, handoff: Handoff, text: string, about?: string | null): Promise<{ id: string }> {
+export interface AskOptions {
+  via?: string;
+  device?: string;
+  replyTo?: ReplyRef | null;
+}
+
+/** He asks from the dashboard or in-app inbox. The reply goes to his LoR inbox. */
+export async function askFromDashboard(
+  db: Sql,
+  handoff: Handoff,
+  text: string,
+  about?: string | null,
+  opts?: AskOptions,
+): Promise<{ id: string }> {
+  const body = text.trim();
+  if (!body) throw new BadInput("message text cannot be empty");
   const at = clockNow();
-  await handoff(wrapInbound({ at: stamp(at), via: "the dashboard", text, about, sent: await sentSinceHisLast(db) }));
+  const via = opts?.via ?? "the dashboard";
+  const device = opts?.device ?? "dashboard";
+  await handoff(
+    wrapInbound({
+      at: stamp(at),
+      via,
+      text: body,
+      about,
+      replyTo: opts?.replyTo ?? null,
+      sent: await sentSinceHisLast(db),
+    }),
+  );
   return recordObservation(db, {
     tStart: at,
     tEnd: at,
-    device: "dashboard",
+    device,
     source: "channel",
     title: "Message from Sumeet",
-    payload: { kind: "channel", direction: "in", text, about: about ?? null, type: "text" },
+    payload: {
+      kind: "channel",
+      direction: "in",
+      text: body,
+      about: about ?? null,
+      reply_to: opts?.replyTo?.id ?? null,
+      type: "text",
+    },
   });
 }
 
@@ -171,7 +218,167 @@ export interface SendInput {
   attach?: string | null;
 }
 
-/** The only way anything reaches him. An unclear failure is not retried: it may already have gone out. */
+/** Persists an outgoing message to the in-app inbox without touching WhatsApp. */
+export async function postInbox(db: Tx, input: SendInput): Promise<{ id: string; parts: number }> {
+  if (input.attach) {
+    throw new BadInput("in-app inbox does not support file attachments; pass --whatsapp to send a file over WhatsApp");
+  }
+  const text = input.text.trim();
+  if (!text) throw new BadInput("message text cannot be empty");
+  const now = clockNow();
+  const { id } = await recordObservation(db, {
+    tStart: now,
+    tEnd: now,
+    device: "app",
+    source: "channel",
+    title: "Message to Sumeet",
+    payload: {
+      kind: "channel",
+      direction: "out",
+      text,
+      thread: input.thread,
+      intent_id: input.intentId ?? null,
+      file: null,
+    },
+  });
+  return { id, parts: 1 };
+}
+
+export interface InboxMessage {
+  id: string;
+  t: string;
+  direction: "in" | "out";
+  text: string;
+  thread: string | null;
+  read: boolean;
+}
+
+export interface InboxView {
+  messages: InboxMessage[];
+  unread: number;
+}
+
+interface InboxRow {
+  id: string;
+  t_start: Date;
+  direction: "in" | "out";
+  text: string;
+  thread: string | null;
+  read: boolean;
+}
+
+/**
+ * The owner's in-app inbox: recent channel history oldest-first, plus the
+ * unread count. Only in-app outbound messages (`device = 'app'`) can be unread,
+ * so legacy or fallback WhatsApp messages never flood the inbox as unread.
+ */
+export async function readInbox(db: Sql, opts?: { limit?: number }): Promise<InboxView> {
+  const limit = Math.max(1, Math.min(opts?.limit ?? DEFAULT_INBOX_LIMIT, 200));
+  // The history window must not strand older unread messages or let a newer
+  // WhatsApp exchange mark them read without showing them. Fetch both sets in
+  // the same snapshot, so the badge always agrees with the displayed messages.
+  const rows = await db<InboxRow[]>`
+    WITH marker AS (
+      SELECT o.t_start, o.ingested_at, o.id FROM observation o
+      JOIN sync_cursor c ON c.token = o.id::text
+      WHERE c.name = ${INBOX_READ} AND o.kind = 'channel'
+    ), messages AS (
+      SELECT o.id, o.t_start, o.payload->>'direction' AS direction,
+        coalesce(o.payload->>'text', '') AS text, o.payload->>'thread' AS thread,
+        row_number() OVER (ORDER BY o.t_start DESC, o.ingested_at DESC, o.id DESC) AS recency,
+        CASE
+          WHEN o.payload->>'direction' <> 'out' OR o.device IS DISTINCT FROM 'app' THEN TRUE
+          WHEN EXISTS (SELECT 1 FROM marker m WHERE (o.t_start, o.ingested_at, o.id) <= (m.t_start, m.ingested_at, m.id)) THEN TRUE
+          ELSE FALSE
+        END AS read
+      FROM observation o
+      WHERE o.kind = 'channel' AND o.payload->>'direction' IN ('in', 'out')
+    )
+    SELECT id, t_start, direction, text, thread, read FROM messages
+    WHERE recency <= ${limit} OR NOT read ORDER BY recency`;
+  return {
+    messages: rows.reverse().map((r) => ({
+      id: r.id,
+      t: r.t_start.toISOString(),
+      direction: r.direction,
+      text: r.text,
+      thread: r.thread,
+      read: r.read,
+    })),
+    unread: rows.filter((m) => !m.read).length,
+  };
+}
+
+/** Advances the durable in-app read marker monotonically up to `id`. */
+export async function markInboxRead(db: Sql, id: string): Promise<{ ok: true }> {
+  if (!UUID_RE.test(id)) throw new BadInput("message id must be a UUID");
+  const found = await db<{ id: string }[]>`
+    SELECT id FROM observation WHERE id = ${id}::uuid AND kind = 'channel'`;
+  if (found.length === 0) throw new NotFound("message not found");
+  await db`
+    INSERT INTO sync_cursor (name, token, updated_at)
+    VALUES (${INBOX_READ}, ${id}, now())
+    ON CONFLICT (name) DO UPDATE
+      SET token = EXCLUDED.token, updated_at = now()
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM observation cur
+      JOIN observation nxt ON nxt.id = ${id}::uuid
+      WHERE cur.id = CASE
+          WHEN sync_cursor.token ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+          THEN sync_cursor.token::uuid
+          ELSE NULL
+        END
+        AND cur.kind = 'channel'
+        AND (cur.t_start, cur.ingested_at, cur.id) >= (nxt.t_start, nxt.ingested_at, nxt.id)
+    )`;
+  return { ok: true };
+}
+
+/** Sends an in-app reply to the assistant's T3 thread, optionally quoting a referenced channel message. */
+export async function replyInbox(
+  db: Sql,
+  text: string,
+  replyTo?: string | null,
+  handoff: Handoff = t3Handoff,
+): Promise<{ id: string }> {
+  const body = text.trim();
+  if (!body) throw new BadInput("message text cannot be empty");
+  if (handoff === t3Handoff && !assistantConfigured()) {
+    throw new Refused("channel-off", "the assistant thread is not set up: LOR_CHANNEL_THREAD");
+  }
+  let replyRef: ReplyRef | null = null;
+  if (replyTo) {
+    if (!UUID_RE.test(replyTo)) throw new BadInput("reply_to must be a message UUID");
+    const rows = await db<{
+      id: string;
+      t_start: Date;
+      direction: "in" | "out";
+      text: string;
+      thread: string | null;
+      intent_id: string | null;
+    }[]>`
+      SELECT id, t_start, payload->>'direction' AS direction,
+        coalesce(payload->>'text', '') AS text,
+        payload->>'thread' AS thread,
+        payload->>'intent_id' AS intent_id
+      FROM observation
+      WHERE id = ${replyTo}::uuid AND kind = 'channel'`;
+    const ref = rows[0];
+    if (!ref) throw new NotFound("referenced message not found");
+    replyRef = {
+      id: ref.id,
+      at: stamp(ref.t_start),
+      direction: ref.direction,
+      text: ref.text,
+      thread: ref.thread,
+      intentId: ref.intent_id,
+    };
+  }
+  return askFromDashboard(db, handoff, body, null, { via: "the app", device: "app", replyTo: replyRef });
+}
+
+/** Explicit WhatsApp send (fallback, phone-down emergency, WhatsApp reply). Never retried on unclear failure. */
 export function sendMessage(db: Sql, port: ChannelPort, input: SendInput): Promise<{ id: string; parts: number }> {
   return oneAtATime(async () => {
     const to = await cursor(db, RECIPIENT);
@@ -214,13 +421,19 @@ export async function pendingFlags(db: Sql): Promise<{ id: string; title: string
   return [...rows];
 }
 
-export async function sendFlags(db: Sql, port: ChannelPort): Promise<{ sent: number }> {
-  const flags = await pendingFlags(db);
-  for (const f of flags) {
-    await sendMessage(db, port, { text: `Needs you: ${f.title}\n${f.note}`, thread: "lor:flag", intentId: f.id });
-    await db`UPDATE intent SET notified_at = now() WHERE id = ${f.id}`;
-  }
-  return { sent: flags.length };
+/** Posts flagged tasks to the in-app inbox only, independent of WhatsApp configuration. */
+export async function sendFlags(db: Sql): Promise<{ sent: number }> {
+  return db.begin(async tx => {
+    // A reflag or a second scheduler cannot race the inbox write.
+    const flags = await tx<{id:string; title:string; note:string}[]>`
+      UPDATE intent SET notified_at=now()
+      WHERE flagged_at IS NOT NULL AND notified_at IS NULL AND status IN ('active','waiting')
+      RETURNING id, title, flag_note AS note`;
+    for (const f of flags) {
+      await postInbox(tx, { text: `Needs you: ${f.title}\n${f.note}`, thread: "lor:flag", intentId: f.id });
+    }
+    return { sent: flags.length };
+  });
 }
 
 // ---- history ----

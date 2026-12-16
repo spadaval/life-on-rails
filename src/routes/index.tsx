@@ -10,6 +10,8 @@ import { TaskCheck } from "../components/IntentEditor.js";
 import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
 import { Markdown } from "../components/Markdown.js";
 import { Empty, Meter, Notice, PAGE_ACTION, PageHead, Panel, Star, announcePageAction } from "../components/ui.js";
+import { announceAssistantChanged } from "../components/assistantClient.js";
+import { TodayAssistant } from "../components/TodayAssistant.js";
 import { habitFn, resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
 import {
   askAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, releaseExclusionFn, splitBlockFn, uncommitFn, undoBlockFn,
@@ -273,6 +275,8 @@ function Today() {
       {data.record && t.date <= data.yesterday ? <DayRecord record={data.record} timezone={t.timezone} highlight={search.obs} /> : null}
 
       <AskAgent about={`Today, ${t.date}`} busy={busy} act={act} setNotice={setNotice} />
+
+      {!time && t.is_today ? <TodayAssistant timezone={t.timezone} onNotice={setNotice} /> : null}
 
       {/* The day's measure, time accounted for, is on /status. */}
       <footer className="flex justify-end border-t border-line pt-3">
@@ -825,7 +829,7 @@ function Brief({ body, opened }: { body: string; opened: boolean }) {
   );
 }
 
-/** Goes to the agent's thread; the answer comes to WhatsApp. */
+/** Sends straight to the in-app Assistant inbox; replies arrive there (WhatsApp stays explicit backup). */
 function AskAgent({ about, busy, act, setNotice }: { about: string; busy: boolean; act: Act; setNotice: (s: string) => void }) {
   const [text, setText] = useState("");
   const send = () => {
@@ -833,20 +837,22 @@ function AskAgent({ about, busy, act, setNotice }: { about: string; busy: boolea
     if (!question) return;
     void act(async () => {
       await askAgentFn({ data: { text: question, about } });
-      setText("");
-      setNotice("Sent. The answer will come to WhatsApp.");
+      announceAssistantChanged();
+      setText((current) => current === text ? "" : current);
+      setNotice("Sent to Assistant. The reply will appear in your inbox.");
     });
   };
   return (
-    <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
+    <form className="flex flex-wrap gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); send(); }}>
       <input
         className="input min-w-0 flex-1"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="Ask the agent, or hand it something"
+        placeholder="Message the assistant, or hand it something"
         aria-label="Ask the agent"
       />
       <button className="btn btn-secondary" disabled={busy || !text.trim()}>Send</button>
+      <Link to="/assistant" className="btn btn-quiet">Assistant</Link>
     </form>
   );
 }
@@ -862,7 +868,18 @@ function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) 
   const agents = data.tasks.filter((t) => !t.done && t.agent && !t.flagged);
   const byId = new Map(data.tasks.map((t) => [t.id, t]));
   return (
-    <Panel title="Needs you" aside={data.needsYou.length > 0 ? `${data.needsYou.length} flagged by the agent` : undefined}>
+    <Panel
+      title="Needs you"
+      aside={
+        data.needsYou.length > 0 ? (
+          `${data.needsYou.length} flagged by the agent`
+        ) : (
+          <Link to="/assistant" className="hover:text-txt">
+            Assistant
+          </Link>
+        )
+      }
+    >
       {data.needsYou.length === 0 ? <Empty>Nothing flagged. The agent will put things here when it needs you.</Empty> : null}
       <ul>
         {data.needsYou.map((n) => (

@@ -37,7 +37,14 @@ read
   lor apps [--days N]                     which phone apps took the time, and what each is labelled as
   lor rules                               which app, calendar title, or place stands for which goal
 
-  lor task flag <id> "<why it needs Sumeet>" [--quiet]   Needs you on Today, and one WhatsApp message
+  lor work list [--all]                    prioritized queue, decisions and outcomes
+  lor work capture --source THREAD --key stable-slug --title T --why W [--project P] [--link t3-thread://...]
+    [--state proposed|needs_you|ready|later] [--priority high|normal|low] [--basis requested|verification|investigation]
+  lor work begin ID --version N             worker accepts one reservation
+  lor work finish ID "result" | lor work ask ID "question"
+  lor work interrupted ID "reason" --version N   confirmed stopped run only
+  lor message "text" [--whatsapp]           deliver to LoR, or explicitly to WhatsApp
+  lor task flag <id> "<why it needs Sumeet>" [--quiet]   Needs you on Today, and one LoR inbox message
                                           --quiet: no message (the brief already says it); also with intent create --flag
   lor task unflag <id>                    off Needs you; the task stays
   lor wall                                the one thing the wall display shows on Today, and any pin
@@ -68,7 +75,7 @@ A body comes from stdin, or from --file <path>.
 --thread defaults to LOR_THREAD, then to T3CODE_THREAD_ID (set in every T3 thread).
 `;
 
-const BOOLEAN_FLAGS = new Set(["md", "history", "append", "dry-run", "all", "waiting", "help", "overdue", "birthdays", "groups", "quiet"]);
+const BOOLEAN_FLAGS = new Set(["whatsapp", "md", "history", "append", "dry-run", "all", "waiting", "help", "overdue", "birthdays", "groups", "quiet"]);
 const REPEATABLE_FLAGS = new Set(["email", "alias", "unalias", "id"]);
 
 class Usage extends Error {}
@@ -232,6 +239,7 @@ function plan(positionals, flags) {
           text: readText(positionals.slice(1), flags),
           attach: flags.attach ? path.resolve(flags.attach) : undefined,
           intent_id: flags.intent,
+          whatsapp: flags.whatsapp,
         }),
       };
     case "mail":
@@ -404,6 +412,15 @@ function plan(positionals, flags) {
         body: write({ from_id: need(flags.from, "--from"), to_id: need(flags.to, "--to"), kind: need(flags.kind, "--kind") }),
       };
     case "work":
+      if (b === "list") return { method:"GET", path: `/work${q({all:flags.all})}` };
+      if (b === "capture") return {method:"POST",path:"/work/capture",body:write({
+        title: flags.title, why: flags.why, key:flags.key, source_thread:flags.source,
+        source_link:flags.link, project:flags.project, state:flags.state, priority:flags.priority, basis:flags.basis,
+      })};
+      if (b === "reserve") return {method:"POST",path:"/work/reserve",body:write({})};
+      if (b === "begin") return {method:"POST",path:"/work/begin",body:write({id:c, version:int(flags.version,"version")})};
+      if (["finish","ask","interrupted"].includes(b)) return {method:"POST",path:"/work/report",
+        body:write({id:c,action:b,text:readText(positionals.slice(3),flags),version:int(flags.version,"version")})};
       if (b === "next") return { method: "GET", path: "/work/next" };
       if (b === "claim") return { method: "POST", path: `/intents/${need(c, "<id>")}/claim`, body: write({}) };
       break;

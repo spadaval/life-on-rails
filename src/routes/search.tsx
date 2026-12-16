@@ -8,7 +8,8 @@ import { z } from "zod";
 import { longDate } from "../components/format.js";
 import { TimeThis } from "../components/TimerControl.js";
 import { Empty, Notice, PageHead, Panel } from "../components/ui.js";
-import { askAgentFn, habitFn, saveIntentFn } from "../server/functions/graph.js";
+import { announceAssistantChanged, postAssistant } from "../components/assistantClient.js";
+import { habitFn, saveIntentFn } from "../server/functions/graph.js";
 import { findFn } from "../server/functions/memory.js";
 import type { FindHit, Found } from "../server/find.js";
 import { GlobalActions } from "./__root.js";
@@ -160,10 +161,19 @@ function MakeNew({ found, busy, act }: { found: Found; busy: boolean; act: (fn: 
         {found.ask ? (
           <li className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t border-line py-2 first:border-t-0">
             <span className="min-w-[14rem] flex-1">
-              Ask the agent “<span className="font-medium">{found.ask}</span>”
-              <span className="text-small text-mute"> · at its next run</span>
+              Message Assistant “<span className="font-medium">{found.ask}</span>”
+              <span className="text-small text-mute"> · replies in Assistant</span>
             </span>
-            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => askAgentFn({ data: { text: found.ask! } }), `Asked the agent: “${found.ask}”.`)}>
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={busy}
+              onClick={() =>
+                act(async () => {
+                  await postAssistant({ action: "send", text: found.ask! });
+                  announceAssistantChanged();
+                }, `Sent to Assistant: “${found.ask}”. Replies appear in Assistant.`)
+              }
+            >
               Ask Agent
             </button>
           </li>

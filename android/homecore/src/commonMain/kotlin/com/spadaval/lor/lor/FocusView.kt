@@ -19,7 +19,7 @@ import kotlin.time.Instant
 import com.spadaval.lor.home.MyDay
 import com.spadaval.lor.home.pinnedFirst
 
-enum class DayPage { TODAY, TIME, GOALS }
+enum class DayPage { TODAY, ASSISTANT, TIME, GOALS }
 
 internal fun minutesLabel(minutes: Int): String = when {
     minutes < 60 -> "${minutes}m"

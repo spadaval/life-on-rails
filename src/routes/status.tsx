@@ -1,5 +1,6 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { Ago } from "../components/Ago.js";
+import { partitionWork, useAssistantData } from "../components/assistantClient.js";
 import { pct } from "../components/format.js";
 import { PageHead, Panel } from "../components/ui.js";
 import { getCaptureStatus } from "../server/functions/cockpit.js";
@@ -20,9 +21,16 @@ const STATE: Record<string, { text: string; className: string }> = {
 
 const SOURCE: Record<string, string> = { android: "Phone", gmail: "Mail", calendar: "Calendar", agent: "Agent", manual: "You", google_tasks: "Google Tasks", system: "System" };
 
+const JOB_NOTE: Record<string, string> = {
+  channel: "WhatsApp backup channel",
+  channel_flags: "Assistant inbox alerts",
+};
+
 function Status() {
   const status = Route.useLoaderData();
   const router = useRouter();
+  const assistant = useAssistantData({ pollMs: 60_000, silent: true });
+  const assistantCounts = assistant.data ? partitionWork(assistant.data.work).counts : null;
   const unwell = status.jobs.filter((j) => j.state === "stale" || j.state === "error");
   const phone = status.sources.find((s) => s.source === "android");
   const health = healthLine(
@@ -33,14 +41,20 @@ function Status() {
   return (
     <div className="space-y-[22px] pb-4">
       <PageHead title="Status" sub={health.ok ? "every sense reporting" : health.text}>
-        <button className="btn btn-secondary btn-sm" onClick={() => router.invalidate()}>
+        <button
+          className="btn btn-secondary btn-sm"
+          onClick={() => {
+            void router.invalidate();
+            void assistant.refresh();
+          }}
+        >
           Refresh
         </button>
         <GlobalActions />
       </PageHead>
 
       <Panel>
-        <dl className="grid gap-x-10 gap-y-3 text-body md:grid-cols-[auto_1fr_auto_1fr_auto_1fr]">
+        <dl className="grid gap-x-10 gap-y-3 text-body md:grid-cols-[auto_1fr_auto_1fr]">
           <dt className="cond text-small font-semibold text-mute">Database</dt>
           <dd className={status.db ? "" : "text-bad"}>{status.db ? "Up, on this box's socket" : "Down"}</dd>
           <dt className="cond text-small font-semibold text-mute">Google</dt>
@@ -74,6 +88,16 @@ function Status() {
               </span>
             )}
           </dd>
+          <dt className="cond text-small font-semibold text-mute">Assistant</dt>
+          <dd>
+            <Link to="/assistant" className="link">In-app inbox primary</Link>
+            <span className="text-mute"> · WhatsApp available as backup</span>
+            <span className="block text-small text-dim">
+              {assistantCounts && assistant.data
+                ? `${assistantCounts.open} open in queue (${assistantCounts.needsYou} waiting, ${assistantCounts.proposed} proposed, ${assistantCounts.runnable} runnable) · ${assistant.data.unread} unread`
+                : "Briefs, flags and replies land in Assistant."}
+            </span>
+          </dd>
         </dl>
       </Panel>
 
@@ -103,6 +127,7 @@ function Status() {
                 <tr key={j.name} className="border-b border-line align-top last:border-b-0">
                   <td className="py-2 pr-4 font-medium">
                     {j.name}
+                    {JOB_NOTE[j.name] ? <span className="block text-small font-normal text-dim">{JOB_NOTE[j.name]}</span> : null}
                     {j.lastError ? <span className="block text-small font-normal text-bad">{j.lastError}</span> : null}
                   </td>
                   <td className="py-2 pr-4 text-mute">{j.schedule}</td>

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.spadaval.lor.agent.ServiceState
+import com.spadaval.lor.lor.LorAssistant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -41,6 +42,8 @@ class LorReads(
     private val log: (String) -> Unit,
     /** Where a failed read leaves LoR ([LorClient.state]). */
     private val classify: (Exception) -> ServiceState = { LorClient.state(it) },
+    fetchAssistant: suspend () -> LorAssistant = { LorAssistant() },
+    private val onAssistantRead: ((LorAssistant) -> Unit)? = null,
 ) {
     /**
      * One of LoR's replies as the process last read it: [value] is the last good one, [error] why
@@ -77,6 +80,7 @@ class LorReads(
     val homeRead = Kept("/device/home", fetchHome)
     val tasks = Kept("/device/tasks", fetchTasks)
     val people = Kept("/device/people", fetchPeople)
+    val assistant = Kept("/device/assistant", fetchAssistant)
 
     /** The last good `/device/home` in this process. */
     val home: DeviceHome? get() = homeRead.value
@@ -89,6 +93,9 @@ class LorReads(
     /** A read asked for by [retry] is under way. */
     var retrying by mutableStateOf(false)
         private set
+    /** A read asked for by [refreshAssistant] is under way. */
+    var refreshingAssistant by mutableStateOf(false)
+        private set
 
     /** How many reads have begun in this process, of any path; each read takes the next number. */
     var begun = 0L
@@ -96,23 +103,37 @@ class LorReads(
 
     private var holders = 0
     private var listHolders = 0
+    private var assistantHolders = 0
     private var loop: Job? = null
     private val one = Mutex()
-    /** Wakes the loop when a holder asks for the lists, so it needn't wait out the minute it was waiting. */
+    /** Wakes the loop when a holder asks for the lists or assistant, so it needn't wait out the minute it was waiting. */
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
     /** What the holders want read now. */
-    private val wanted: List<Kept<*>> get() = if (listHolders > 0) listOf(homeRead, tasks, people) else listOf(homeRead)
+    private val wanted: List<Kept<*>>
+        get() = buildList {
+            add(homeRead)
+            if (listHolders > 0) {
+                add(tasks)
+                add(people)
+            }
+            if (assistantHolders > 0) add(assistant)
+        }
 
-    /** Holds the reader until the caller is cancelled; with [lists], `/device/tasks` and `/device/people` too (see the class). */
-    suspend fun hold(lists: Boolean = false) {
+    /** Holds the reader until the caller is cancelled; with [lists], `/device/tasks` and `/device/people`; with [assistant], `/device/assistant`. */
+    suspend fun hold(lists: Boolean = false, assistant: Boolean = false) {
         holders++
         if (lists) listHolders++
+        if (assistant) assistantHolders++
         val now = clock()
         if (holders == 1) stale(homeRead, now)
         if (lists && listHolders == 1) {
             stale(tasks, now)
             stale(people, now)
+            wake.trySend(Unit)
+        }
+        if (assistant && assistantHolders == 1) {
+            stale(this.assistant, now)
             wake.trySend(Unit)
         }
         if (holders == 1) {
@@ -130,6 +151,7 @@ class LorReads(
         } finally {
             holders--
             if (lists) listHolders--
+            if (assistant) assistantHolders--
             if (holders == 0) {
                 loop?.cancel()
                 loop = null
@@ -151,6 +173,19 @@ class LorReads(
         }
     }
 
+    /** Reads `/device/assistant` now, for manual Refresh or right after an assistant write. */
+    fun refreshAssistant() {
+        if (refreshingAssistant) return
+        refreshingAssistant = true
+        scope.launch {
+            try {
+                read(assistant)
+            } finally {
+                refreshingAssistant = false
+            }
+        }
+    }
+
     /**
      * Reads what is held now, after a write (lor-rz50): `/device/home`, and the lists while a
      * holder asks for them. Unlike [retry] it doesn't show "Trying…" on the Retry buttons.
@@ -167,7 +202,7 @@ class LorReads(
      * lists are read as soon as a holder asks for them.
      */
     fun settingsChanged() {
-        listOf(homeRead, tasks, people).forEach {
+        listOf(homeRead, tasks, people, assistant).forEach {
             it.lastStart = null
             it.current = false
         }
@@ -186,11 +221,13 @@ class LorReads(
         val before = kept.lastStart
         kept.lastStart = started
         try {
-            kept.value = kept.fetch()
+            val fetched = kept.fetch()
+            kept.value = fetched
             kept.goodRead = number
             kept.at = java.time.Instant.now()
             kept.error = null
             kept.state = ServiceState.Ready
+            if (kept === assistant && fetched is LorAssistant) onAssistantRead?.invoke(fetched)
             log("read ${kept.path}: ok in ${clock() - started} ms, $holders holding, $listHolders for lists")
         } catch (e: CancellationException) {
             // Let go mid-read: the next holder reads when it would have without this one.
