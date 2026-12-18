@@ -1149,7 +1149,7 @@ const flows = {
       await shot(`goals-8-${width}`);
     }
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-    await phone.goto(`${BASE}/goals`);
+    await phone.goto(`${BASE}/goals`, { waitUntil: "networkidle" });
     const next = phone.locator("[data-project]").getByRole("button", { name: longTitle, exact: true });
     await next.tap();
     const editor = phone.locator('main aside textarea[aria-label="Title"]');
