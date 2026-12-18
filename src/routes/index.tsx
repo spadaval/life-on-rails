@@ -4,7 +4,7 @@ import { z } from "zod";
 import { TimeThis } from "../components/TimerControl.js";
 import { DayArc } from "../components/DayArc.js";
 import { useNow } from "../components/clock.js";
-import { ago, duration, shortDate, splitBrief, weekHoursLabel } from "../components/format.js";
+import { ago, duration, elapsedBlocks, shortDate, splitBrief, weekHoursLabel } from "../components/format.js";
 import { localTimeOnDay } from "../shared/localTime.js";
 import { TaskCheck } from "../components/IntentEditor.js";
 import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
@@ -146,9 +146,7 @@ function Today() {
   const available = fresh && stretch
     ? stretch.starts_now ? `Free now · ${duration(stretch.minutes * 60)}, until ${clock(stretch.t_end)}` : `Next free · ${clock(stretch.t_start)}–${clock(stretch.t_end)}`
     : null;
-  // Fill can span a future meeting. Draw only elapsed time, but keep the original bounds for edits.
-  const actual = t.actual.filter((b) => Date.parse(b.t_start) <= now).map((b) =>
-    b.t_end && Date.parse(b.t_end) > now ? { ...b, t_end: new Date(now).toISOString() } : b);
+  const actual = elapsedBlocks(t.actual, now);
   const elapsed = t.running ? duration(Math.max(0, ((t.running.paused_at ? Date.parse(t.running.paused_at) : now) - Date.parse(t.running.t_start)) / 1000)) : null;
   // A reconstructed group that extends past the clock is shown as its elapsed pieces until it ends.
   const elapsedDay = { ...t, actual, sessions: t.sessions.filter((s) => Date.parse(s.t_end) <= now) };
@@ -284,7 +282,9 @@ function Today() {
         </>
       )}
 
-      {!time && !t.is_today && data.brief ? <Brief body={data.brief} opened={!!search.brief} /> : null}
+      {!time && !t.is_today && data.brief ? (
+        <Panel bodyClass="py-3"><Brief body={data.brief} opened={!!search.brief} /></Panel>
+      ) : null}
 
       {data.record && t.date <= data.yesterday ? <DayRecord record={data.record} timezone={t.timezone} highlight={search.obs} /> : null}
 
