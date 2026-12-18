@@ -1,6 +1,6 @@
 # Goals (and tasks)
 
-What the owner's time is for, and the work under it: each goal with this week's hours, a card for each project, and the tasks. There is no Tasks screen; `/tasks` redirects here.
+What the owner's time is for, and the work under it: each goal with hours in the last 7 days, a card for each project, and the tasks. There is no Tasks screen; `/tasks` redirects here.
 
 ## Reach it
 
@@ -13,15 +13,15 @@ What the owner's time is for, and the work under it: each goal with this week's 
 
 - The page head counts open goals, projects and tasks. At rest the page has no select, no text field, no tabs and no side column.
 - "Flagged for you" (a panel, only when a task is flagged): the task, the reason, "Done" and "Seen".
-- One `section[aria-label="<goal title>"]` per top-level goal, sorted by hour target. Its header reads "<hours> / <target>h this week" with a meter, or "No data yet · <target>h a week" (no meter) when no hours are committed.
+- One `section[aria-label="<goal title>"]` per top-level goal, sorted by hour target. Its header reads "<hours> / <target>h in the last 7 days" with a meter, or "No data yet · <target>h a week" (no meter) when no hours are committed.
 - Under a goal, each project is a card, `section[data-project][aria-label="<title>"]`:
-  - hours this week, or "No data yet";
+  - hours in the last 7 days, or "No data yet";
   - the outcome: the first paragraph of the page linked to the project (`page.intent_id`), if there is one;
   - "Last": `intent.last_change_summary` when set, else "Done: <task>" for the task finished last or "Worked <time> on <task or block title>" for the last committed time, whichever is newer, else "Nothing yet";
   - "Next": `intent.next_step_summary` when set (its checkbox, aria-label "Done: <text>", makes it the last change), else the first open task (its checkbox marks it done, its title opens it), else "No next action yet";
   - "+ Next action" (a field, aria-label "Next action"; Enter adds a task under the project), "<n> more open" (opens the project's panel) and "Edit" (aria-label "Edit <title>'s last change and next step": two fields, "Last change" and "Next step", and Save).
   - Never a count of tasks done, a ratio, a percentage or a chart.
-- Habits, metrics and goals under a goal are rows; a habit row has "Did it" (notice `Logged “<title>”.`). Projects and habits under no goal are under "Not under a goal".
+- Habits, metrics and goals under a goal are rows; a habit row shows logged progress today or over the last 7 days and has "Did it" or "Log again" (notice `Logged “<title>”.`). Projects and habits under no goal are under "Not under a goal".
 - "One-offs / Admin" (a panel): open tasks of the owner's that no shown project holds, rows `li[data-task]`, each naming what it counts toward, with "+ One-off".
 - "With the agent" (a panel, only when the agent has a task): each with "Take back".
 - The foot: "New goal, project or habit" (a form with `select[aria-label="Kind"]`, `input[aria-label="Title"]`, `select[aria-label="Counts toward"]`, `input[aria-label="Hours a week"]`, `Times`, `Per`, "Add"), the checkbox "Show later, paused and done" (adds the panels "Later", with "Bring back", and "Done lately"), and "Reset visibility" (moves everything past due to Later; notice "Moved <n> past due to Later. Nothing was deleted.").
@@ -47,7 +47,7 @@ What the owner's time is for, and the work under it: each goal with this week's 
 
 - `/tasks` lands on `/goals`, `/tasks?id=<title>` opens that task there, and the main rail reads Today, Calendar, Time, Goals, Notebook. Review, People, Assistant and status are secondary.
 - At rest there is no select, text field, task tab or side panel.
-- The wedding goal reads "1.5 / 6h this week". The Wedding vendors card shows the page's first paragraph and nothing after it, "1.5h this week", "Worked 1h 30m on Shortlist venues" as the last change, the flagged task as the one next action with "2 more open", and no chart, ratio or percentage. Health admin reads "No data yet", "Nothing yet", "No next action yet".
+- The wedding goal reads "1.5 / 6h in the last 7 days". The Wedding vendors card shows the page's first paragraph and nothing after it, "1.5h in the last 7 days", "Worked 1h 30m on Shortlist venues" as the last change, the flagged task as the one next action with "2 more open", and no chart, ratio or percentage. Health admin reads "No data yet", "Nothing yet", "No next action yet".
 - One-offs / Admin lists exactly the three tasks under no project; Flagged for you and With the agent list theirs.
 - Ticking the card's next action marks the task done, makes it the last change and moves the card to the next task. "+ Next action" adds a task under the project.
 - `lor intent set` puts both sentences on the card; ticking the written step makes it the last change; Edit on the card saves a next step.
@@ -55,13 +55,13 @@ What the owner's time is for, and the work under it: each goal with this week's 
 - Selecting the project puts its id in the link, marks its card, and opens the side panel with its three open tasks; a task opens in the same place; Escape closes it.
 - Reset visibility moves the past-due task to Later; "Show later, paused and done" lists it; Bring back makes it active. Take back makes the agent's task the owner's.
 - `q` on People adds a one-off; `q` on Goals with `#wedd` and a date adds a task under Wedding vendors.
-- Nothing is wider than the page at 1100px and at 412px.
+- At 1280px with the inspector open and closed, at 1100px and at 412px, the next title has room for words and the parent and waiting facts fit. Enter opens a task and Escape restores focus. A simulated tap at 390px brings the editor into view. The flow also checks a full meter above target and the Monday to Sunday label in Review.
 
 ## Gotchas
 
-- The flow sets the viewport to 1500x950. Cards are two across from `md`, three from `2xl` while no side panel is open; the side panel sits beside the list only from `xl`.
+- The flow sets the viewport to 1500x950. Cards fit as many columns of at least 23rem as the list can hold, with a single flexible column on narrower screens. The side panel sits beside the list from `xl`.
 - `innerText` carries the CSS uppercase of titles and labels ("LAST", "KIND"); the flow matches those without case.
-- "This week" hours are the committed hours of the last seven local days (`weekHours` in `src/server/hours.ts`), computed on every load and stored nowhere. Only `time_spent` commitments count, for the hours and for the card's last change; an uncommitted block says nothing.
+- The hours are the committed hours of the last seven local days (`weekHours` in `src/server/hours.ts`), computed on every load and stored nowhere. Only `time_spent` commitments count, for the hours and for the card's last change; an uncommitted block says nothing.
 - A written next step hides the project's first task on the card; the card then counts every open task ("3 open tasks").
 - A flagged task shows in Flagged for you and also in its own place (its card, or One-offs / Admin).
 - The browser runs in America/Los_Angeles, but the server computes "today" and due dates in `LOR_TZ` (default America/New_York, possibly set in `~/.config/life-on-rails/env`). A date-only due is stored as 23:59 local in `LOR_TZ`.

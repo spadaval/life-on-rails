@@ -1224,12 +1224,14 @@ const flows = {
     const next = phone.locator("[data-project]").getByRole("button", { name: longTitle, exact: true });
     await next.tap();
     const editor = phone.locator('main aside textarea[aria-label="Title"]');
-    await editor.waitFor();
-    expect((await editor.inputValue()) === longTitle && await editor.evaluate((el) => {
-      const rect = el.getBoundingClientRect();
-      return rect.top >= 0 && rect.bottom <= innerHeight;
-    }), "a tap on the phone brings the task inspector into view");
+    await phone.locator("main aside button:focus").waitFor();
     await phone.screenshot({ path: path.join(out, "goals-phone-task.png") });
+    const bounds = await editor.evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { top, bottom, height: innerHeight, scrollY };
+    });
+    expect((await editor.inputValue()) === longTitle && bounds.top >= 0 && bounds.bottom <= bounds.height,
+      "a tap on the phone brings the task inspector into view", bounds);
     await phone.locator("main aside").getByRole("button", { name: "Close", exact: true }).tap();
     await editor.waitFor({ state: "detached" });
     await next.evaluate((el) => el.scrollIntoView({ block: "center" }));

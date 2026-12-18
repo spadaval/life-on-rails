@@ -96,7 +96,8 @@ function Goals() {
     await router.invalidate();
     return ok;
   };
-  const set = (patch: Partial<z.infer<typeof Search>>) => void navigate({ search: (s) => ({ ...s, ...patch }), replace: true });
+  const set = (patch: Partial<z.infer<typeof Search>>, resetScroll = true) =>
+    void navigate({ search: (s) => ({ ...s, ...patch }), replace: true, resetScroll });
 
   const live = nodes.filter((n) => n.status !== "archived");
   const byId = new Map(live.map((n) => [n.id, n]));
@@ -140,9 +141,9 @@ function Goals() {
     if (document.activeElement instanceof HTMLElement && !inspector.current?.contains(document.activeElement)) {
       opener.current = document.activeElement;
     }
-    set({ id: selected?.id === id ? undefined : id, edit: undefined });
+    set({ id: selected?.id === id ? undefined : id, edit: undefined }, false);
   };
-  const close = () => set({ id: undefined, edit: undefined });
+  const close = () => set({ id: undefined, edit: undefined }, false);
   const count = (t: IntentType) => live.filter((n) => n.type === t && isOpen(n)).length;
   const ctx: Ctx = { byId, cards, logs, today, selected: selected?.id ?? null, onSelect: select, act };
 
@@ -150,7 +151,8 @@ function Goals() {
   const toManage = (on: boolean) =>
     set(on ? { manage: true, id: selected?.type === "task" ? selected.id : undefined, edit: undefined } : { manage: undefined, view: undefined, for: undefined, due: undefined, from: undefined, recent: undefined, q: undefined });
 
-  // At phone widths the inspector follows the entire list. Bring its first control into
+  // The inspector follows the entire list on phones. Keep router scroll resets off for
+  // selection changes so the inspector can bring its first control into
   // reach and give focus back to the title on close. Manage tasks owns its own keyboard.
   useEffect(() => {
     if (manage) return;
