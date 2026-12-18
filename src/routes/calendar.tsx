@@ -78,10 +78,11 @@ function Calendar() {
         <ol aria-label="Schedule">
           {rows.map(({ start, end, event }) => {
             const active = start <= now && now < end;
+            const past = end <= now;
             const length = duration((end - start) / 1000);
             return (
-              <li key={event?.id ?? start} className={`grid items-baseline gap-x-6 gap-y-1 border-t border-line px-2 py-3 sm:grid-cols-[12rem_1fr_auto] ${active ? "row-sel" : ""}`}>
-                <span className={`tabular-nums ${active ? "text-or" : event ? "text-cy" : "text-mute"}`}>
+              <li key={event?.id ?? start} className={`grid items-baseline gap-x-6 gap-y-1 border-t border-line px-2 py-3 sm:grid-cols-[12rem_1fr_auto] ${active ? "row-sel" : past ? "text-mute" : ""}`}>
+                <span className={`tabular-nums ${active ? "text-or" : event && !past ? "text-cy" : "text-mute"}`}>
                   {time(start)}–{time(end)}
                 </span>
                 <span className="min-w-0 wrap-anywhere">
@@ -90,7 +91,7 @@ function Calendar() {
                       {event.link ? <a className="text-lead hover:underline" target="_blank" rel="noreferrer" href={event.link}>{event.title}</a> : <span className="text-lead">{event.title}</span>}
                       {!event.busy ? <span className="ml-3 text-small text-mute">Marked free</span> : null}
                     </>
-                  ) : <span className="text-mute">{length} open{status === "stale" ? " at last sync" : ""}</span>}
+                  ) : <span className="text-mute">{past ? `${length} gap` : active ? "Open" : `${length} open`}{status === "stale" ? " at last sync" : ""}</span>}
                 </span>
                 <span className={`text-small ${active ? "text-or" : "text-mute"}`}>{active ? `Now · ${duration((end - now) / 1000)} left` : event ? length : ""}</span>
               </li>

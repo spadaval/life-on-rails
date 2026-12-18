@@ -299,7 +299,7 @@ a {
 .day-focus {
   display: grid;
   gap: 1.25rem;
-  padding: 1.25rem;
+  padding: .75rem 1.25rem;
   border-block: 1px solid var(--color-frame);
   background: linear-gradient(110deg, #f08a2c0d, transparent 48%), var(--color-panel);
 }
@@ -307,6 +307,8 @@ a {
   .day-focus { grid-template-columns: 1fr 1fr; }
   .day-focus > div + div { border-left: 1px solid var(--color-edge); padding-left: 1.5rem; }
 }
+.day-focus > .day-brief { grid-column: 1 / -1; padding-bottom: .75rem; margin-bottom: -.5rem; border-bottom: 1px solid var(--color-edge); }
+.day-next details[open] { flex-basis: 100%; }
 /* The next action across the foot of the band (lor-4s3y). */
 .day-focus > .day-next { grid-column: 1 / -1; margin-top: -.5rem; padding-top: .75rem; border-top: 1px solid var(--color-edge); }
 .time-this {
@@ -325,4 +327,6 @@ a {
   border-radius: 4px;
 }
 .time-this:hover { background: #f08a2c1f; border-color: var(--color-or); }
+.day-next > .time-this { background: var(--color-or); border-color: var(--color-or); color: #1a0d02; font-weight: 600; }
+.day-next > .time-this:hover { background: #ff9c45; border-color: #ff9c45; }
 @media (pointer: coarse) { .time-this { min-height: 44px; } }

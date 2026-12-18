@@ -37,6 +37,7 @@ The value clearly outweighs the cost; no shrink or rejection is warranted.
 ## Finding 1: Useful: Unticked calendars stay in `google_sync_state` and can make `calendarSource` report stale or outside forever
 
 Recommendation: defer
+Dropped by mcp:launch:52c3a51bd857358f97048b5c97b8b30ca25f8c5b6a323f5322b477c0398755bb: Commit 40f410d5 fixed this before merge. The regression covers deselection, retained history and re-selection.
 
 `calendarSource` (`src/server/calendarDay.ts:44-57`) reads every row in `google_sync_state` and sets `outside` or `stale` whenever *any* row's `last_polled_at` fails the window or freshness check (`polls.some(...)`). However, when the owner unticks a calendar in Google Calendar, `syncCalendars` (`src/server/google/calendarSync.ts:170-180`) cancels that calendar's future events in `google_event` without removing its row from `google_sync_state`.
 
