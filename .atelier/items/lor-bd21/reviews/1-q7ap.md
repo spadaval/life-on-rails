@@ -41,5 +41,6 @@ Filtering closed blocks with `b.t_end === null ? Date.parse(b.t_start) <= now : 
 ## Finding 2: Useful: Past-day briefs lose their Panel framing outside `.day-focus`
 
 Recommendation: defer
+Dropped by mcp:launch:52c3a51bd857358f97048b5c97b8b30ca25f8c5b6a323f5322b477c0398755bb: Fixed before landing by 240a7f68 which restores the Panel for earlier briefs
 
 `Brief` (`src/routes/index.tsx:800-822`) replaced `<Panel bodyClass="py-3">` with `<section className="day-brief">`, whose border and spacing rules live under `.day-focus > .day-brief` (`src/styles.css:310`). On Today (`t.is_today && !time`), `Brief` renders inside `.day-focus` as intended, but on a past day that has a `briefs/<date>` page (`src/routes/index.tsx:287`), `Brief` renders directly in the outer page container without panel background or border. Wrapping past-day briefs in `<Panel>` (or keeping a `panel` fallback when rendered outside `.day-focus`) would keep past-day styling consistent.
