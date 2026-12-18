@@ -119,6 +119,11 @@ timing checks belong on the Mac.
   takes one 1500x950 screenshot of a path and changes nothing. The `assistant`, `today`
   and `goals` flows check what they drive and stop at the first wrong thing
   with `FLOW FAILED: expected ...; found ...`.
+  Flows and path screenshots exit 1 if a same-origin stylesheet or script fails to load
+  or has the wrong content type. The JSON sets `ok` to false and `browser_errors`
+  to true. See `asset_errors` for the paths and reasons. Other console errors stay
+  diagnostic, since some flows exercise failed API calls. Run the isolated browser
+  regression with `node --test tests/verify-lor-assets.test.mjs`.
 - **Launcher:** drive only through the `agent-device` command that `device_open`
   returned: `open com.spadaval.lor`, `snapshot -i`, `press @eN --settle`,
   `fill`, `home`, `back`, `screenshot <file>` (`agent-device help` lists the

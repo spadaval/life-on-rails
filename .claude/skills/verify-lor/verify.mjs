@@ -497,7 +497,7 @@ const commands = {
     const out = guardEvidenceDir(outDir);
     const base = `http://127.0.0.1:${port}`;
     const flow = FLOWS.includes(target);
-    const cmd = flow ? ["node", "scripts/ui-check.mjs", target, out] : ["node", "--input-type=module", "-e", SHOT, base + target, out];
+    const cmd = ["node", "scripts/ui-check.mjs", target, out];
     if (flags["dry-run"]) return plan([{ cwd: COPY, env: { LOR_UI_BASE: base }, cmd: flow ? cmd.join(" ") : `screenshot ${base}${target} into ${out}`, note: flow ? `the ${target} flow first deletes rows in ${TEST_DB}` : undefined }]);
     guardListener(port);
     if (!existsSync(path.join(COPY, "scripts/ui-check.mjs"))) throw new Failed(`no copy at ${COPY}. Instead: verify-lor up.`);
@@ -507,8 +507,9 @@ const commands = {
     const log = path.join(out, `${flow ? target : "page"}.log`);
     writeFileSync(log, r.stdout + (r.stderr ? `\n--- stderr\n${r.stderr}` : ""));
     const shots = readdirSync(out).filter((f) => f.endsWith(".png") && statSync(path.join(out, f)).mtimeMs >= started);
-    const failed = r.status !== 0 || /FLOW FAILED/.test(r.stderr);
-    print({ ok: !failed, target, out, shots, log, browser_errors: /browser errors:/.test(r.stdout) });
+    const assetErrors = [...r.stderr.matchAll(/^ASSET FAILED: (.+)$/gm)].map((m) => m[1]);
+    const failed = r.status !== 0 || /FLOW FAILED/.test(r.stderr) || assetErrors.length > 0;
+    print({ ok: !failed, target, out, shots, log, browser_errors: assetErrors.length > 0 || /browser errors:/.test(r.stdout), asset_errors: assetErrors });
     return failed ? 1 : 0;
   },
 
@@ -596,26 +597,6 @@ const commands = {
     return files.length ? 0 : 1;
   },
 };
-
-// One screenshot of a URL with the same browser setup as scripts/ui-check.mjs.
-const SHOT = `
-import path from "node:path";
-import { mkdirSync } from "node:fs";
-import { chromium } from "playwright-core";
-const [url, out] = process.argv.slice(1);
-mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome", headless: true });
-const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 }, timezoneId: "America/Los_Angeles" })).newPage();
-const errors = [];
-page.on("pageerror", (e) => errors.push(e.message));
-await page.goto(url);
-await page.waitForLoadState("networkidle");
-const name = (new URL(url).pathname.replace(/^\\/|\\/$/g, "").replace(/[^a-z0-9]+/gi, "-") || "today") + ".png";
-await page.screenshot({ path: path.join(out, name), fullPage: true });
-console.log("shot " + name);
-if (errors.length) console.log("browser errors:\\n" + errors.join("\\n"));
-await browser.close();
-`;
 
 function parseArgs(argv) {
   const positionals = [];

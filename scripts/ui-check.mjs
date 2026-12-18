@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A scripted browser pass over the UI, against a server on the TEST database:
 //   DATABASE_URL=postgres:///life_on_rails_test?host=/var/run/postgresql LOR_PORT=3857 LOR_OWNER_LOGIN= node scripts/serve.mjs
-//   node scripts/ui-check.mjs <flow> [outDir]
+//   node scripts/ui-check.mjs <flow|/path> [outDir]
 // Uses the system Chrome through playwright-core. Screenshots go to outDir.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -30,11 +30,51 @@ const out = process.argv[3] ?? "/tmp/lor-ui";
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, timezoneId: "America/Los_Angeles" });
-const page = await context.newPage();
+const single = flow.startsWith("/");
+const origin = new URL(BASE).origin;
 const errors = [];
-page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
+const assetErrors = new Map();
+
+// Chrome can quote the whole asset URL again in a MIME error. Keep only paths in diagnostics.
+const diagnostic = (message) => String(message).replace(/https?:\/\/[^\s"'<>]+/gi, (url) => URL.canParse(url) ? new URL(url).pathname : "[url]");
+
+function checkAsset(request, response) {
+  const type = request.resourceType();
+  if (type !== "stylesheet" && type !== "script") return;
+  const url = new URL(request.url());
+  if (url.origin !== origin || !["http:", "https:"].includes(url.protocol)) return;
+  let reason = "network failure";
+  if (response) {
+    const status = response.status();
+    if (status >= 300 && status < 400) return; // Redirects have a separate final response. A 304 uses the cache.
+    reason = `HTTP ${status}`;
+    if (response.ok()) {
+      // A missing chunk can fall through to the app's HTML with a 200.
+      const mime = (response.headers()["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+      if (type === "stylesheet" ? mime === "text/css" : /^(application|text)\/(x-)?(java|ecma)script$/.test(mime)) return;
+      reason = "unexpected content type";
+    }
+  }
+  const asset = `${type} ${url.pathname}`;
+  if (!assetErrors.has(asset)) assetErrors.set(asset, reason);
+}
+
+// Listen on the context so a popup's first requests are covered too.
+async function newPage(options) {
+  const p = await browser.newPage(options);
+  const context = p.context();
+  context.on("response", (response) => checkAsset(response.request(), response));
+  context.on("requestfailed", (request) => checkAsset(request));
+  context.on("weberror", (e) => errors.push(`pageerror: ${diagnostic(e.error().message)}`));
+  context.on("console", (m) => m.type() === "error" && errors.push(`console: ${diagnostic(m.text())}`));
+  return p;
+}
+
+const page = await newPage({
+  viewport: single ? { width: 1500, height: 950 } : { width: 412, height: 915 },
+  deviceScaleFactor: single ? 1 : 2,
+  timezoneId: "America/Los_Angeles",
+});
 const shot = async (name) => {
   await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: true });
   console.log(`shot ${name}${errors.length ? ` (browser errors so far: ${errors.length})` : ""}`);
@@ -1419,7 +1459,7 @@ const flows = {
       await checkRows(`at ${width}px`);
       await shot(`goals-8-${width}`);
     }
-    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const phone = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await phone.goto(`${BASE}/goals`, { waitUntil: "networkidle" });
     const next = phone.locator("[data-project]").getByRole("button", { name: longTitle, exact: true });
     await next.tap();
@@ -1443,14 +1483,23 @@ const flows = {
   },
 };
 
+const name = single ? new URL(BASE + flow).pathname.replace(/^\/|\/$/g, "").replace(/[^a-z0-9]+/gi, "-") || "today" : flow;
 try {
-  if (!flows[flow]) throw new Error(`unknown flow ${flow}; have: ${Object.keys(flows).join(", ")}`);
-  await flows[flow]();
+  if (single) {
+    await page.goto(BASE + flow);
+    await settle();
+    await shot(name);
+  } else {
+    if (!flows[flow]) throw new Error(`unknown flow ${flow}; have: ${Object.keys(flows).join(", ")}`);
+    await flows[flow]();
+  }
 } catch (err) {
-  await shot(`${flow}-FAILED`).catch(() => {});
-  console.error(`FLOW FAILED: ${err.message}`);
+  await shot(`${name}-FAILED`).catch(() => {});
+  console.error(`FLOW FAILED: ${diagnostic(err.message)}`);
   process.exitCode = 1;
 } finally {
   if (errors.length) console.log("browser errors:\n" + errors.join("\n"));
+  for (const [asset, reason] of assetErrors) console.error(`ASSET FAILED: ${asset} (${reason})`);
+  if (assetErrors.size) process.exitCode = 1;
   await browser.close();
 }
