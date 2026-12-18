@@ -57,8 +57,10 @@ data class Shell(
     private fun rolledUp(): Map<String, List<PendingRequest>> {
         val out = HashMap<String, MutableList<PendingRequest>>()
         for ((id, child) in rows) {
-            val request = child.request ?: continue
             val parentId = child.parentId ?: continue
+            val request = child.request?.copy(
+                source = PendingRequest.Source(child.title, projects[child.projectId] ?: child.projectId, child.sideChat),
+            ) ?: continue
             if (child.sideChat) {
                 out.getOrPut(parentId) { mutableListOf() } += request
                 continue
@@ -106,6 +108,7 @@ data class Shell(
     }
 
     companion object {
+        private val ENDED = setOf("cancelled", "interrupted", "completed", "failed")
         private val LIVE = setOf("preparing", "queued", "starting", "running", "waiting")
         /** T3's `isChildRunLive` fallback for servers without `activityRunStatus`. */
         private val CHILD_LIVE = setOf("preparing", "starting", "running", "waiting")
@@ -116,7 +119,11 @@ data class Shell(
             val id = t.getString("id")
             val lineage = t.getJSONObject("lineage")
             val subagent = str(lineage, "relationshipToParent") == "subagent"
+            // A cancelled turn can leave a blocking request behind. Check the originating
+            // turn here, before roll-up: an idle parent can still have an active child.
+            val status = str(t, "activityRunStatus") ?: str(t, "status")
             val request = t.optJSONObject("pendingRuntimeRequest")
+                ?.takeUnless { status in ENDED && it.optBoolean("blocking", true) }
                 ?.takeIf { str(it, "kind") != null && str(it, "kind") != "auth_refresh" }
                 ?.let { PendingRequest(id, it.getString("id"), it.getString("kind")) }
             val runLive = if (t.has("activityRunStatus")) !t.isNull("activityRunStatus") else str(t, "status") in CHILD_LIVE

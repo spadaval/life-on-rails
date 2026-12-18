@@ -227,10 +227,12 @@ class LorWrites(
                 return h.copy(needsYou = needs, agentQueue = queue)
             }
 
-            /** [t]'s rows with the flag [held] says: Seen moves a task out of the Tasks tab's Needs you at once. */
+            /** Keep assignment and flag changes visible until the next task read, including Take back. */
             fun tasks(t: DeviceTasks, held: Map<String, Held>): DeviceTasks {
                 if (held.isEmpty()) return t
-                fun row(r: DeviceTasks.Task) = held[r.id]?.flagged?.let { r.copy(flagged = it) } ?: r
+                fun row(r: DeviceTasks.Task) = held[r.id]?.let {
+                    r.copy(flagged = it.flagged ?: r.flagged, agent = it.agent ?: r.agent)
+                } ?: r
                 return t.copy(tasks = t.tasks.map(::row), doneToday = t.doneToday.map(::row))
             }
         }

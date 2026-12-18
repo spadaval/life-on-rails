@@ -113,9 +113,6 @@ data class LorAssistant(
     val openWork: List<Work> get() = work.filter { it.state.isOpen }
     val closedWork: List<Work> get() = work.filter { !it.state.isOpen }
 
-    /** Items or messages needing the owner's attention right now. */
-    val attentionCount: Int get() = unread.coerceAtLeast(0) + needsYouCount + proposedCount
-
     /** Latest message id (messages are ordered oldest first), used for `action: "read"`. */
     val latestMessageId: String? get() = messages.lastOrNull()?.id
 

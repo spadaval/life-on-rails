@@ -5,7 +5,8 @@ import com.spadaval.lor.lab.LabPanels
 import com.spadaval.lor.lor.LorHome
 import com.spadaval.lor.lor.LorTasks
 import com.spadaval.lor.lor.myDayTasks
-import com.spadaval.lor.lor.tasksEmptyCopy
+import com.spadaval.lor.lor.DayFocus
+import com.spadaval.lor.lor.personalNext
 import com.spadaval.lor.t3.T3Thread
 import com.spadaval.lor.t3.ThreadState
 import kotlinx.datetime.LocalDate
@@ -136,53 +137,58 @@ class GatesTest {
     }
 
     @Test
-    fun myDayTasksExcludesAgentQueueAndExplainsEmptyCardHonesty() {
-        val flaggedTask = LorTasks.Task("t-flag", "Flagged task", null, false, null, null, flagged = true, agent = false, google = false)
-        val agentTask = LorTasks.Task("t-agent", "Agent task", null, false, null, null, flagged = false, agent = false, google = false)
-        val ownerTask = LorTasks.Task("t-own", "Owner task", null, false, null, null, flagged = false, agent = false, google = false)
-        val homeWithBoth = home.copy(
-            needsYou = listOf(LorHome.Need("t-flag", "Flagged task", null)),
-            agentQueue = listOf(LorHome.AgentTask("t-agent", "Agent task", now - 1.hours, null)),
-        )
-        val lorUi = LorUi(home = homeWithBoth, state = ServiceState.Ready)
-        val allThree = tasks.copy(open = 3, tasks = listOf(flaggedTask, agentTask, ownerTask))
-        assertEquals(listOf(ownerTask), myDayTasks(lorUi, allThree))
+    fun theDayCountsOnlyItsOwnRowsAndNeverCountsPastTheServerCap() {
+        val owner = LorTasks.Task("mine", "Personal", null, false, null, null, flagged = false, agent = false, google = false)
+        val flag = owner.copy(id = "flag", flagged = true)
+        val queued = owner.copy(id = "queued")
+        val delegated = owner.copy(id = "outside-queue", agent = true)
+        val done = owner.copy(id = "done")
+        val ui = LorUi(home = home.copy(
+            needsYou = listOf(LorHome.Need(flag.id, "Flag", null)),
+            agentQueue = listOf(LorHome.AgentTask(queued.id, "Queued", now, null)),
+        ))
+        val mixed = tasks.copy(open = 4, tasks = listOf(queued, delegated, flag, owner),
+            doneToday = listOf(done, delegated.copy(id = "other-done")))
+        val day = myDayTasks(ui, mixed)
+        assertEquals(listOf(owner), day.rows.tasks)
+        assertEquals(listOf(done), day.rows.doneToday)
+        assertEquals("1 open", day.count)
+        assertEquals("0 open", myDayTasks(ui.copy(done = mapOf(owner.id to true)), mixed).count)
+        assertEquals("2 open", myDayTasks(ui.copy(done = mapOf(done.id to false)), mixed).count)
+        assertEquals(null, myDayTasks(ui, mixed.copy(open = 101)).count)
+        assertEquals("No open tasks for you.", myDayTasks(ui, tasks).empty)
+        assertEquals("See Needs you for flagged tasks.", myDayTasks(ui, tasks.copy(open = 1, tasks = listOf(flag))).empty)
+        val onlyDelegated = tasks.copy(open = 2, tasks = listOf(queued, delegated))
+        assertEquals("No open tasks for you.", myDayTasks(ui, onlyDelegated).empty)
+        assertEquals("No personal tasks in this part of the list.", myDayTasks(ui, onlyDelegated.copy(open = 101)).empty)
+        // An explicit owner flag keeps Done and Seen on My Day even if the same task was queued.
+        val overlap = ui.home!!.copy(needsYou = listOf(LorHome.Need(queued.id, "Flagged", null)))
+        assertTrue(agentQueueForAgentPage(overlap).isEmpty())
+        assertTrue(myDayTasks(ui.copy(home = overlap), onlyDelegated).rows.tasks.isEmpty())
+    }
 
-        // Zero open tasks still says "No open tasks."
-        assertEquals("No open tasks.", tasksEmptyCopy(lorUi, tasks.copy(open = 0, tasks = emptyList())))
-        // Only a flagged task open: does not say "No open tasks."
-        val onlyFlagged = tasks.copy(open = 1, tasks = listOf(flaggedTask))
-        assertTrue(myDayTasks(lorUi, onlyFlagged).isEmpty())
-        assertEquals("All open tasks are in Needs you above.", tasksEmptyCopy(lorUi, onlyFlagged))
-        // Only an agent task open: does not say "No open tasks."
-        val onlyAgent = tasks.copy(open = 1, tasks = listOf(agentTask))
-        assertTrue(myDayTasks(lorUi, onlyAgent).isEmpty())
-        assertEquals("All open tasks are with the agent.", tasksEmptyCopy(lorUi, onlyAgent))
-        // Both flagged and agent tasks open, none remaining for My Day's list:
-        val bothOnly = tasks.copy(open = 2, tasks = listOf(flaggedTask, agentTask))
-        assertTrue(myDayTasks(lorUi, bothOnly).isEmpty())
-        assertEquals("All open tasks are in Needs you or with the agent.", tasksEmptyCopy(lorUi, bothOnly))
+    @Test
+    fun aRunningProjectOnlyOffersPersonalNextSteps() {
+        val ui = LabPanels.ui(Fixtures.myDayProject).lor
+        val context = ui.home!!.focus!!.context!!
+        assertTrue(context.open.any { it.agent && it.id == context.nextStep?.taskId })
+        assertEquals(null, context.personalNext(ui))
+        val step = DayFocus.Context.Step("Pick up the parcel", "mine")
+        val withStep = context.copy(nextStep = step, open = listOf(DayFocus.Context.Open("mine", step.text)))
+        assertEquals(step, withStep.personalNext(ui))
+        assertEquals(null, withStep.copy(open = emptyList()).personalNext(ui))
+        val written = step.copy(taskId = null)
+        assertEquals(written, context.copy(nextStep = written).personalNext(ui))
+    }
 
-        // Queuing a flagged task keeps the same ID in needsYou, agentQueue, and tasks: My Day's Needs you owns it exclusively.
-        val flaggedAndQueuedHome = home.copy(
-            needsYou = listOf(LorHome.Need("t-both", "Flagged and queued", null)),
-            agentQueue = listOf(
-                LorHome.AgentTask("t-both", "Flagged and queued", now - 1.hours, null),
-                LorHome.AgentTask("t-agent", "Agent task", now - 1.hours, null),
-            ),
-        )
-        assertEquals(listOf("t-agent"), agentQueueForAgentPage(flaggedAndQueuedHome).map { it.id })
-        val overlapTasks = tasks.copy(
-            open = 2,
-            tasks = listOf(
-                flaggedTask.copy(id = "t-both", agent = true),
-                agentTask,
-            ),
-        )
-        assertTrue(myDayTasks(LorUi(home = flaggedAndQueuedHome, state = ServiceState.Ready), overlapTasks).isEmpty())
-
-        // Capped task reply (open > tasks.size): copy scopes to the returned rows rather than claiming ownership of unreturned ones.
-        val capped = tasks.copy(open = 101, tasks = listOf(agentTask))
-        assertEquals("None of the first 1 open tasks are listed here.", tasksEmptyCopy(lorUi, capped))
+    @Test
+    fun assistantWorkCannotLightTheDayInboxAndStaleCountsStayHidden() {
+        val ui = LabPanels.ui(Fixtures.appToday).lor
+        val data = ui.assistant.value!!
+        assertEquals(1, data.needsYouCount)
+        assertEquals(1, ui.unreadMessages)
+        assertEquals(0, ui.copy(assistant = ui.assistant.copy(value = data.copy(unread = 0))).unreadMessages)
+        assertEquals(0, ui.copy(assistant = ui.assistant.copy(state = ServiceState.Offline)).unreadMessages)
+        assertEquals(0, ui.copy(assistant = ui.assistant.copy(current = false)).unreadMessages)
     }
 }

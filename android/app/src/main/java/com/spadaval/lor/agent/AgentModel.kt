@@ -215,7 +215,7 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
     /** Opens the LoR app straight to the Assistant destination (from Home's My Day panel). */
     fun openAssistant() {
         notice = null
-        MainActivity.openAssistant(context)
+        MainActivity.openAssistant(context, inbox = true)
     }
 
     companion object {

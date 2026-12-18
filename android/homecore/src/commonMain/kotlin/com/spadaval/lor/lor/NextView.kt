@@ -2,6 +2,7 @@ package com.spadaval.lor.lor
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -11,7 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,10 +92,18 @@ private fun clock(iso: String, zone: String) = LocalClock.time(Instant.parse(iso
 /** Seconds as "1h 40m". */
 private fun spent(seconds: Int) = minutesLabel((seconds / 60.0).roundToInt())
 
-/**
- * The running project or task's last change, next action, open work, notes, time and T3 threads. [wide] puts
- * the open work and threads beside the rest, for the inner screen; on the cover they follow it.
- */
+/** A project can return a delegated next step, or a task outside its capped open list.
+ * Only offer a timer when we can establish ownership. Written steps without a task are personal context. */
+internal fun DayFocus.Context.personalNext(lor: LorUi): DayFocus.Context.Step? {
+    val id = nextStep?.taskId ?: return nextStep
+    if (lor.home?.agentQueue.orEmpty().any { it.id == id }) return null
+    val task = lor.tasks.value?.tasks?.find { it.id == id }
+    val projectTask = open.find { it.id == id }
+    if (task?.agent == true || projectTask?.agent == true) return null
+    return nextStep.takeIf { task != null || projectTask != null }
+}
+
+/** Keep project time, notes and a personal next step in the day. Reveal other work only on demand. */
 @Composable
 internal fun ContextCard(lor: LorUi, on: PanelActions, home: LorHome, wide: Boolean) {
     val c = home.focus?.context ?: return
@@ -101,29 +114,32 @@ internal fun ContextCard(lor: LorUi, on: PanelActions, home: LorHome, wide: Bool
     SectionCard(if (c.project != null) "On this project" else "On this task", null, Modifier.labAnchor("on-project")) {
         Text(name, Modifier.padding(horizontal = 20.dp).clickable { on.openLor("/goals?id=${c.project?.id ?: c.intentId}", Tap.CARD) }, style = BodyText, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(time, Modifier.padding(start = 20.dp, end = 14.dp, top = 2.dp), style = SmallText)
-        if (wide) {
+        var expanded by remember(c.intentId) { mutableStateOf(false) }
+        val next = c.personalNext(lor)
+        val hasDetails = c.openCount > 0 || c.open.isNotEmpty() || c.threads.isNotEmpty() || next != c.nextStep
+        if (hasDetails) Box(Modifier.labAnchor("project-details")) {
+            Link(if (expanded) "Hide project details" else "Show project details") { expanded = !expanded }
+        }
+        if (wide && expanded) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) { Facts(lor, on, c) }
-                Column(Modifier.weight(1f)) { Work(on, c) }
+                Column(Modifier.weight(1f)) { Facts(lor, on, c, next) }
+                Column(Modifier.weight(1f)) { Work(on, c, next) }
             }
         } else {
-            Facts(lor, on, c)
-            Work(on, c)
+            Facts(lor, on, c, next)
+            if (expanded) Work(on, c, next)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.Facts(lor: LorUi, on: PanelActions, c: DayFocus.Context) {
+private fun ColumnScope.Facts(lor: LorUi, on: PanelActions, c: DayFocus.Context, next: DayFocus.Context.Step?) {
     Line("Last change", c.lastChange?.text ?: "None recorded yet", if (c.lastChange != null) Txt else Dim)
-    val next = c.nextStep
-    Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).then(if (next?.taskId != null) Modifier.clickable { on.openLor("/goals?id=${next.taskId}", Tap.CARD) } else Modifier)) {
-            val agents = next?.taskId != null && c.open.any { it.id == next.taskId && it.agent }
-            Line("Next", next?.let { it.text + if (agents) " · with the agent" else "" } ?: "No next action written", if (next != null) Or else Dim)
+    if (next != null) Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).then(if (next.taskId != null) Modifier.clickable { on.openLor("/goals?id=${next.taskId}", Tap.CARD) } else Modifier)) {
+            Line("Next", next.text, Or)
         }
-        // The agent's task is the agent's to do: no timer on it from here.
-        if (next?.taskId != null && c.open.none { it.id == next.taskId && it.agent }) StartHere(lor, on, next.taskId)
+        if (next.taskId != null) StartHere(lor, on, next.taskId)
     }
     c.notes.project?.let { Line("Notes", it) }
     if (c.notes.outcome != null || c.notes.page != null) {
@@ -135,7 +151,12 @@ private fun ColumnScope.Facts(lor: LorUi, on: PanelActions, c: DayFocus.Context)
 }
 
 @Composable
-private fun ColumnScope.Work(on: PanelActions, c: DayFocus.Context) {
+private fun ColumnScope.Work(on: PanelActions, c: DayFocus.Context, next: DayFocus.Context.Step?) {
+    // The open list is capped. Keep a link to a step outside it, without assuming who owns it.
+    val step = c.nextStep
+    if (next == null && step?.taskId != null && c.open.none { it.id == step.taskId }) {
+        Link(step.text) { on.openLor("/goals?id=${step.taskId}", Tap.CARD) }
+    }
     Text("OPEN WORK · ${c.openCount}", Modifier.padding(start = 20.dp, top = 8.dp), style = Type.bodySmall, color = Cy)
     if (c.open.isEmpty()) Text("Nothing open under it.", Modifier.padding(start = 20.dp, top = 2.dp), style = SmallText)
     for (o in c.open) key(o.id) {

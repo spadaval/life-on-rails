@@ -60,7 +60,15 @@ object ThreadChoice {
     fun shown(threads: List<T3Thread>, cards: List<T3Card>, chosen: String?): T3Thread? =
         threads.firstOrNull { it.id == chosen } ?: cards.firstOrNull()?.thread ?: threads.firstOrNull()
 
-    /** The listed threads not already in Running or Needs you, most recently updated first, at most [MAX_OTHERS]. */
+    /** Only cards still awaiting a response can say "waiting". The shell can lag a successful
+     * response, including when an approval clears to expose a question on the same thread. */
+    fun status(thread: T3Thread, card: T3Card? = null): ThreadState? = when {
+        card?.request != null -> if (card.request.isQuestion) ThreadState.WAITING_ANSWER else ThreadState.WAITING_APPROVAL
+        thread.state == ThreadState.WAITING_APPROVAL || thread.state == ThreadState.WAITING_ANSWER -> null
+        else -> thread.state
+    }
+
+    /** The listed threads not already in Running, Recent failures or Needs you, most recently updated first, at most [MAX_OTHERS]. */
     fun others(threads: List<T3Thread>, cards: List<T3Card>): List<T3Thread> {
         val above = cards.map { it.thread.id }.toSet() + AgentQueue.running(threads).map { it.id }
         return threads.filter { it.id !in above }.take(MAX_OTHERS)
@@ -78,6 +86,7 @@ internal fun Threads(others: List<T3Thread>, chosen: String?, lor: LorUi, choose
 /** A thread in the wide form's left column: a tap shows it on the right; the [selected] one carries the selection. */
 @Composable
 internal fun ThreadRow(thread: T3Thread, selected: Boolean, lor: LorUi, onClick: () -> Unit) {
+    val status = ThreadChoice.status(thread)
     Row(
         Modifier
             .padding(horizontal = 10.dp, vertical = 1.dp)
@@ -89,20 +98,20 @@ internal fun ThreadRow(thread: T3Thread, selected: Boolean, lor: LorUi, onClick:
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(6.dp).background(stateColor(thread.state), CircleShape))
+        Box(Modifier.size(6.dp).background(stateColor(status), CircleShape))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(thread.title, style = BodyText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${thread.projectTitle} · ${thread.state.label}", style = SmallText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${thread.projectTitle} · ${status?.label ?: "Updating…"}", style = SmallText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(at(thread.updatedAt, lor), style = SmallText, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
-private fun stateColor(state: ThreadState): Color = when (state) {
+private fun stateColor(state: ThreadState?): Color = when (state) {
     ThreadState.RUNNING -> Cy
     ThreadState.FAILED -> Bad
     ThreadState.WAITING_APPROVAL, ThreadState.WAITING_ANSWER -> Or
-    ThreadState.IDLE -> Dim
+    ThreadState.IDLE, null -> Dim
 }
 
 /** An ISO time as the clock today, else the date, by the phone's clock and zone. */
@@ -127,7 +136,7 @@ internal fun ThreadColumn(ui: PanelUi, on: PanelActions, thread: T3Thread?, card
         }
         // The read, while T3 is live, and again whenever the thread, its updatedAt or the connection changes.
         val read = on.readThread(thread, live)
-        ThreadHead(on, thread)
+        ThreadHead(on, thread, ThreadChoice.status(thread, card))
         val scroll = rememberScrollState()
         // Anchored at its end (reverse scrolling), so the newest message stays in view when the
         // column shrinks for the keyboard or a message arrives.
@@ -148,7 +157,11 @@ internal fun ThreadColumn(ui: PanelUi, on: PanelActions, thread: T3Thread?, card
             messages?.forEach { m -> key(m.id) { Message(m, ui.lor) } }
             current?.error?.let { Failed(it, Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) }
             if (card != null) {
-                SectionHeader("Waits on you")
+                SectionHeader(when {
+                    card.request == null -> "Recent failure"
+                    !live || !ui.t3.loaded -> "Last known request"
+                    else -> "Waits on you"
+                })
                 T3QueueCard(card, ui, on, expanded = true)
             }
         }
@@ -157,13 +170,13 @@ internal fun ThreadColumn(ui: PanelUi, on: PanelActions, thread: T3Thread?, card
 }
 
 @Composable
-private fun ThreadHead(on: PanelActions, thread: T3Thread) {
+private fun ThreadHead(on: PanelActions, thread: T3Thread, status: ThreadState?) {
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(thread.title, style = BodyText.copy(fontSize = 17.sp, lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                "${thread.projectTitle} · ${thread.state.label}",
-                style = SmallText.copy(color = stateColor(thread.state).takeUnless { thread.state == ThreadState.IDLE } ?: SmallText.color),
+                "${thread.projectTitle} · ${status?.label ?: "Updating…"}",
+                style = SmallText.copy(color = stateColor(status).takeUnless { status == null || status == ThreadState.IDLE } ?: SmallText.color),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

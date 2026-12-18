@@ -30,6 +30,30 @@ class AgentQueueTest {
     }
 
     @Test
+    fun countsDistinctPendingRequestsButNeverFailuresOrStaleResults() {
+        val approval = PendingRequest("child", "r", "command", PendingRequest.Source("Write report", "Research", false))
+        val question = PendingRequest("t", "q", "user_input")
+        val threads = listOf(
+            thread("t", ThreadState.WAITING_APPROVAL, requests = arrayOf(approval, approval, question)),
+            thread("f", ThreadState.FAILED),
+        )
+        val cards = AgentQueue.cards(threads, emptySet(), now)
+        val live = AgentQueue.Sections(cards, current = true)
+        assertEquals(2, live.count)
+        assertEquals(listOf("f"), live.failures.map { it.thread.id })
+        val card = live.requests.single()
+        assertEquals("Write report", card.title)
+        assertEquals("Research", card.project)
+        assertEquals("Command · Subagent in title t · 2 requests", card.detail)
+        assertEquals("child", card.request!!.threadId)
+        assertEquals("t", card.thread.id)
+        assertEquals(null, AgentQueue.Sections(cards, current = false).count)
+        val after = AgentQueue.Sections(AgentQueue.cards(threads, setOf("r", "q"), now), current = true)
+        assertEquals(0, after.count)
+        assertEquals(1, after.failures.size)
+    }
+
+    @Test
     fun withinAKindTheMostRecentlyUpdatedComesFirst() {
         // In the shell's order, most recently updated first, with the kinds interleaved.
         fun approval(id: String, at: String) = thread(id, ThreadState.WAITING_APPROVAL, at, PendingRequest(id, "r-$id", "command"))
