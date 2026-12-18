@@ -38,6 +38,8 @@ Deadlines are active or waiting personal tasks due on the selected civil day. Ea
 
 After merging lor-bd21, pnpm typecheck, 362 unit tests and 12 Today database tests passed. The database tests covered both DST changes with an open timer. The verify-lor dates flow drove keyboard and link navigation, both future URLs, the date picker, missing and out-of-window data, earlier review and the switch to current Time at midnight. One rail item was active at each check. The browser logged no errors and time blocks, commitments and tasks matched before and after browsing. Synthetic captures and dates.log are in the session evidence folder under dates. No live data, deployment or device changes.
 
+The first review found that the browser could send a partial year or month while typing. The native date field now keeps the draft until Enter or Go. The dates flow types 2026 into the year and then 04152026 into the whole field, checks each unsubmitted value and confirms the resulting date. It also checks Go. The revised browser run, typecheck and 362 unit tests passed after syncing the Search and People changes.
+
 ### Responses
 
 - 1-71c6.1: fixed in 4a72980a080bd903da9b7b4c8db7efdc0f310dec
