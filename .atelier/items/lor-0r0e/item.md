@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-0r0e
 title: Read every People field on a phone and turn a search into a draft note
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
