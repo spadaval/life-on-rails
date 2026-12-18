@@ -32,6 +32,7 @@ All four Ready for review criteria hold and the value outweighs the cost.
 ## Finding 1: Useful: Unconditional inspector scrollIntoView nudges the desktop page head off-screen
 
 Recommendation: defer
+Dropped by mcp:launch:fbca284339a1005f0642470d3fbd192928de9c6e0c116b87836ac08d7f957e62: Fixed in 08456fd9. Round two verified that the sticky inspector leaves the desktop header in view and the phone still scrolls to the task.
 
 In `src/routes/goals.tsx` (`useEffect` on `[selected?.id, manage]`, lines 157–166), `inspector.current?.scrollIntoView({ block: "start" })` runs whenever `selected?.id` is set, including on desktop (`>= xl`) where the sticky `<aside>` is already visible beside the list.
 
