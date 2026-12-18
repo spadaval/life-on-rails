@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-69f1
 title: Review unknown commands in T3 and make one timer action stand out on My Day
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
