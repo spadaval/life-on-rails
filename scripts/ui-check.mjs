@@ -65,47 +65,98 @@ const flows = {
   async assistant() {
     const source = "screen-" + Date.now();
     const capture = (key, state, title, why) => JSON.parse(lor(["work", "capture", "--source", source, "--key", key,
-      "--state", state, "--title", title, "--why", why, "--project", "Cosplay Studio"]));
-    const proposal = capture("compare", "proposed", "Compare two photo workflows", "Can we make attaching a photo simpler?");
-    const question = capture("test", "needs_you", "Check the Windows release", "Which device should I test on?");
-    lor(["message", "The test build is ready for your review."]);
+      "--state", state, "--title", title, "--why", why, "--project", "Weekend plans"]));
+    const proposal = capture("compare", "proposed", "Compare two walking routes", "Check both routes for shade and water stops.");
+    const question = capture("test", "needs_you", "Plan a walk along the river", "Should I look for a shorter route home?");
+    const update = "Your last appointment ends at 3. You have 45 minutes before the train.";
+    lor(["message", update]);
+    const snapshot = () => page.evaluate(async () => (await fetch("/device/assistant")).json());
     const row = id => page.locator(`[data-work-id="${id}"]`);
     const action = (id, name) => row(id).getByRole("button", {name, exact:true}).click();
+    const composer = page.getByRole("textbox", {name:"Message the assistant"});
+    const queue = page.locator("[data-assistant-queue]");
+    const switcher = page.getByRole("group", {name:"Assistant view"});
+    const inbox = switcher.getByRole("button", { name: /^Inbox/ });
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no horizontal overflow");
+    const expectInbox = async () => {
+      await composer.waitFor();
+      expect(!await queue.isVisible(), "work stays behind the switch");
+      await page.getByText(update, {exact:true}).last().waitFor();
+      await fits();
+    };
+
+    // Work links must not acknowledge unread messages, even on desktop.
+    await page.setViewportSize({width:1500,height:950});
+    await page.goto(`${BASE}/assistant?view=proposed`);
+    await row(proposal.id).waitFor();
+    expect(!await composer.isVisible(), "legacy filter opens the work queue");
+    await page.goto(`${BASE}/assistant?item=${question.id}`);
+    await row(question.id).locator("textarea").waitFor();
+    await settle();
+    const before = await snapshot();
+    const message = before.messages.filter(m => m.text === update).at(-1);
+    expect(message && !message.read, "hidden inbox leaves the new message unread");
+    await page.goto(`${BASE}/assistant`);
+    await expectInbox();
+    await settle();
+    await shot("assistant-desktop");
+    expect((await snapshot()).unread === 0, "opening the inbox marks the new message read");
+
     await page.setViewportSize({width:390, height:844});
     await page.goto(`${BASE}/assistant`);
+    await expectInbox();
+    await composer.fill("When do I need to leave for the station?");
+    await shot("assistant-phone");
+    await page.getByRole("button", {name:/^Needs you .*Review/}).click();
+    await row(question.id).waitFor();
+    expect(!await row(proposal.id).isVisible(), "review isolates decisions from proposals");
+    await inbox.click();
+    expect(await composer.inputValue() === "When do I need to leave for the station?", "switching keeps the draft");
+    await switcher.getByRole("button", {name:"Work queue"}).click();
+    await queue.getByRole("button", {name:/^Active/}).click();
     await row(question.id).waitFor();
     const width = await row(question.id).locator("h3").evaluate(el => el.getBoundingClientRect().width);
     expect(width >= 180, "phone title to have room beside a long status and project", width);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no horizontal overflow");
-    await shot("assistant-phone");
+    await fits();
+    await shot("assistant-queue-phone");
     await action(question.id, "Answer");
-    await row(question.id).locator("textarea").fill("Use the lab machine.");
+    await row(question.id).locator("textarea").fill("Use the river path.");
     await action(question.id, "Answer & queue");
     await page.locator(`[data-work-id="${question.id}"][data-work-state="ready"]`).waitFor();
     await action(proposal.id, "Approve");
     await page.locator(`[data-work-id="${proposal.id}"][data-work-state="ready"]`).waitFor();
-    await page.setViewportSize({width:1500,height:950});
-    await page.getByText("The test build is ready for your review.").last().waitFor();
-    await settle();
-    await shot("assistant-desktop");
-    const snapshot = await page.evaluate(async () => (await fetch("/device/assistant")).json());
-    expect(snapshot.unread === 0, "opening the inbox marks the new message read");
-    expect(snapshot.work.find(w => w.id === question.id).history.some(e => e.text === "Use the lab machine."), "the worker gets the owner's answer");
-    // Hold a synthetic send open while the owner composes another reply.
-    // Never send test messages to an actual assistant thread.
-    const request = new Promise(resolve => {
-      page.route("**/device/assistant", route => {
-        if (route.request().method() === "POST" && route.request().postDataJSON().action === "send") {
-          resolve(route);
-          return;
-        }
-        return route.continue();
-      });
+    expect((await snapshot()).work.find(w => w.id === question.id).history.some(e => e.text === "Use the river path."), "the worker gets the owner's answer");
+
+    // Intercept every send. Refuse the first and hold the third while composing another reply.
+    const sends = [];
+    let hold;
+    const request = new Promise(resolve => { hold = resolve; });
+    await page.route("**/device/assistant", route => {
+      if (route.request().method() === "POST" && route.request().postDataJSON().action === "send") {
+        sends.push(route.request().postDataJSON());
+        if (sends.length === 1) return route.fulfill({json:{ok:false,error:{message:"Assistant is offline."}}});
+        if (sends.length === 3) return hold(route);
+        return route.fulfill({json:{ok:true}});
+      }
+      return route.continue();
     });
-    const composer = page.getByRole("textbox", {name:"Message the assistant"});
+    await page.goto(`${BASE}/assistant?reply=${message.id}`);
+    await page.locator("[data-reply-context]").waitFor();
+    await composer.fill("Can I walk there in time?");
+    await shot("assistant-reply-phone");
+    await page.getByRole("button", {name:"Send reply"}).click();
+    await page.getByText("Assistant is offline.", {exact:true}).waitFor();
+    expect((await page.getByText(/Assistant is offline/).count()) === 1, "one notice for the refused send");
+    expect(await composer.inputValue() === "Can I walk there in time?" && await page.locator("[data-reply-context]").isVisible(),
+      "a refused send keeps the text and reply target");
+    await page.getByRole("button", {name:"Send reply"}).click();
+    await page.getByText("Reply sent.", {exact:true}).waitFor();
+    expect(sends.slice(0, 2).every(send => send.reply_to === message.id && send.text === "Can I walk there in time?"), "reply retains its target");
+    await page.setViewportSize({width:1500,height:950});
     await composer.fill("First message");
     await composer.press("Control+Enter");
     const held = await request;
+    expect(!sends[2].reply_to, "the next message starts outside the previous reply");
     await page.getByRole("button", {name:"Reply", exact:true}).last().click();
     await composer.fill("Next draft");
     await held.fulfill({json:{ok:true}});

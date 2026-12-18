@@ -447,6 +447,8 @@ The people in the owner's life are entities. Google Contacts is where the owner 
 
 ### Assistant work
 
+On the web, `/assistant` opens the inbox on both phone and desktop. The owner can ask a question, reply to a message or review what needs an answer. Work queue opens proposals, assignments and history. Switching views keeps the draft. Only a visible inbox acknowledges messages. A link with `reply` opens the conversation, and one with `item` or `view` opens the work queue unless the link specifies a tab.
+
 The Assistant screen on web and Android uses `/device/assistant` under the same owner and device access checks as the task list. It shows proposed, ready, running, needs-you, later and completed work with its rationale, source, priority, history and outcome. Decisions carry the displayed version. Only the owner can approve, defer, answer, dismiss or reprioritize through this endpoint.
 
 The nightly assistant reads all unsettled top-level T3 conversations. It records worthwhile follow-ups with a stable source and key in `assistant_work` before settling completed conversations. A repeated capture cannot undo a decision. Tasks handed off from Goals or Quick Capture share their ID with a queue record. The task trigger preserves existing take-back and completion behavior. Work results enter the context and change digest. The worker updates project memory for milestones.
