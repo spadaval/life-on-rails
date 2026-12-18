@@ -62,7 +62,7 @@ function Review() {
 
   return (
     <div className="space-y-[22px] pb-4" data-review={r.week.from}>
-      <PageHead title="Weekly review" sub={`${r.week.label}${isThisWeek ? `, ${r.week.days_begun} of 7 days so far` : ""}`}>
+      <PageHead title="Weekly review" sub={`Calendar week · Mon–Sun · ${r.week.label}${isThisWeek ? `, ${r.week.days_begun} of 7 days so far` : ""}`}>
         <nav className="flex items-center gap-1.5" aria-label="Weeks">
           <Link to="/review" search={{ week: r.prev.from }} className="btn btn-secondary btn-sm" data-week-prev>
             ← {r.prev.iso.slice(5)}

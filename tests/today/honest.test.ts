@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { elapsedBlocks, weekHoursLabel } from "../../src/components/format.js";
+import { elapsedBlocks, habitLogLabel, weekHoursLabel } from "../../src/components/format.js";
 import { callsLine, evidenceKindFor, messagesLine, movementLine } from "../../src/server/habitEvidence.js";
 import { type BreakdownBlock, type TodayView, dayBreakdown, renderToday } from "../../src/server/today.js";
+
+describe("progress labels", () => {
+  it("uses the habit’s own horizon, including zero today and no explicit target", () => {
+    const logs = { logged: 3, logged_today: 0 };
+    expect(habitLogLabel({ ...logs, frequency: 1, frequency_horizon: null })).toBe("0 of 1 logged today");
+    expect(habitLogLabel({ ...logs, frequency: 2, frequency_horizon: "week" })).toBe("3 of 2 logged in the last 7 days");
+    expect(habitLogLabel({ ...logs, frequency: null, frequency_horizon: "week" })).toBe("3 logged in the last 7 days");
+  });
+
+  it("marks a met target from the actual time, not the rounded label", () => {
+    expect(weekHoursLabel(4.99, 5)).not.toContain("Target met");
+    expect(weekHoursLabel(5, 5)).toBe("5 / 5h · Target met");
+    expect(weekHoursLabel(13, 5)).toBe("13 / 5h · Target met");
+  });
+});
 
 const H = 3_600_000;
 const block = (from: number, to: number | null, over: Partial<BreakdownBlock> = {}): BreakdownBlock => ({
@@ -79,16 +94,16 @@ describe("which sensor speaks to a habit", () => {
 describe("what was sensed, as a line", () => {
   const tz = "America/New_York";
   it("steps today, this week, and workouts", () => {
-    expect(movementLine({ today: 4210, weekTotal: 21500, weekDays: 5, workouts: 2, lastDay: null })).toEqual({ line: "4,210 steps today · 21,500 this week over 5 days · 2 workouts this week", seen: true });
-    expect(movementLine({ today: null, weekTotal: 1228, weekDays: 1, workouts: 0, lastDay: null }).line).toBe("1,228 this week over 1 day");
+    expect(movementLine({ today: 4210, weekTotal: 21500, weekDays: 5, workouts: 2, lastDay: null })).toEqual({ line: "4,210 steps today · 21,500 steps in 7 days (5 days reported) · 2 workouts in the last 7 days", seen: true });
+    expect(movementLine({ today: null, weekTotal: 1228, weekDays: 1, workouts: 0, lastDay: null }).line).toBe("1,228 steps in 7 days (1 day reported)");
   });
 
-  it("a silent week says when the sensor last reported, and a sensor that never did says No data yet", () => {
-    expect(movementLine({ today: null, weekTotal: 0, weekDays: 0, workouts: 0, lastDay: "2026-11-27" })).toEqual({ line: "No steps reported this week. The last count came on 27 Nov.", seen: false });
-    expect(movementLine({ today: null, weekTotal: 0, weekDays: 0, workouts: 0, lastDay: null }).line).toBe("No data yet");
-    expect(callsLine([], new Date("2026-11-15T18:23:00Z"), tz).line).toBe("No calls recorded this week. The last was on 15 Nov.");
-    expect(callsLine([], null, tz).line).toBe("No data yet");
-    expect(messagesLine({ sent: 0, people: [], last: null }, tz).line).toBe("No data yet");
+  it("a silent week says when the sensor last reported, and a sensor that never did names what is missing", () => {
+    expect(movementLine({ today: null, weekTotal: 0, weekDays: 0, workouts: 0, lastDay: "2026-11-27" })).toEqual({ line: "No steps reported in the last 7 days. The last count came on 27 Nov.", seen: false });
+    expect(movementLine({ today: null, weekTotal: 0, weekDays: 0, workouts: 0, lastDay: null }).line).toBe("No steps or workouts reported");
+    expect(callsLine([], new Date("2026-11-15T18:23:00Z"), tz).line).toBe("No calls recorded in the last 7 days. The last was on 15 Nov.");
+    expect(callsLine([], null, tz).line).toBe("No calls reported");
+    expect(messagesLine({ sent: 0, people: [], last: null }, tz).line).toBe("No sent messages reported");
   });
 
   it("calls name the longest first, and messages the busiest conversations", () => {
@@ -96,11 +111,11 @@ describe("what was sensed, as a line", () => {
       { name: "Priya", at: new Date("2026-12-01T17:00:00Z"), duration_s: 300 },
       { name: "Amma", at: new Date("2026-12-02T17:00:00Z"), duration_s: 2520 },
     ];
-    expect(callsLine(calls, null, tz).line).toBe("2 calls this week · Amma 42m Wed, Priya 5m Tue");
-    expect(messagesLine({ sent: 34, people: ["Neha", "Arjun", "Priya", "Lena", "Sam"], last: null }, tz).line).toBe("34 messages sent to 5 people this week · Neha, Arjun, Priya and 2 more");
-    expect(messagesLine({ sent: 1, people: ["Neha"], last: null }, tz).line).toBe("1 message sent to 1 person this week · Neha");
-    expect(messagesLine({ sent: 2, people: [], unnamed: 2, last: null }, tz).line).toBe("2 messages sent to 2 chats this week");
-    expect(messagesLine({ sent: 3, people: ["Neha"], unnamed: 2, last: null }, tz).line).toBe("3 messages sent to 3 chats this week · Neha and 2 unnamed");
+    expect(callsLine(calls, null, tz).line).toBe("2 calls in the last 7 days · Amma 42m Wed, Priya 5m Tue");
+    expect(messagesLine({ sent: 34, people: ["Neha", "Arjun", "Priya", "Lena", "Sam"], last: null }, tz).line).toBe("34 messages sent to 5 people in the last 7 days · Neha, Arjun, Priya and 2 more");
+    expect(messagesLine({ sent: 1, people: ["Neha"], last: null }, tz).line).toBe("1 message sent to 1 person in the last 7 days · Neha");
+    expect(messagesLine({ sent: 2, people: [], unnamed: 2, last: null }, tz).line).toBe("2 messages sent to 2 chats in the last 7 days");
+    expect(messagesLine({ sent: 3, people: ["Neha"], unnamed: 2, last: null }, tz).line).toBe("3 messages sent to 3 chats in the last 7 days · Neha and 2 unnamed");
   });
 });
 

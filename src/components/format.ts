@@ -45,9 +45,18 @@ export function hoursAmount(hours: number): string {
 export function weekHoursLabel(hours: number, target: number | null, suffix = ""): string {
   if (hours > 0) {
     const h = hoursAmount(hours);
-    return target ? `${h} / ${round1(target)}h${suffix}` : `${h}h${suffix}`;
+    if (!target) return `${h}h${suffix}`;
+    const met = hours >= target ? " · Target met" : "";
+    return `${h} / ${round1(target)}h${suffix}${met}`;
   }
   return target ? `No data yet · ${round1(target)}h a week` : "No data yet";
+}
+
+/** A sensor observation never enters either count. An unset frequency has no target to display. */
+export function habitLogLabel(h: { frequency: number | null; frequency_horizon: string | null; logged: number; logged_today: number }): string {
+  const weekly = h.frequency_horizon === "week";
+  const count = weekly ? h.logged : h.logged_today;
+  return `${count}${h.frequency ? ` of ${h.frequency}` : ""} logged ${weekly ? "in the last 7 days" : "today"}`;
 }
 
 export function pct(x: number | null | undefined): string {

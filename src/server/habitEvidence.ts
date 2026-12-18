@@ -66,10 +66,10 @@ export interface MovementFacts {
 export function movementLine(f: MovementFacts): { line: string; seen: boolean } {
   const parts: string[] = [];
   if (f.today !== null) parts.push(`${n(f.today)} steps today`);
-  if (f.weekDays > 0) parts.push(`${n(f.weekTotal)} this week over ${plural(f.weekDays, "day")}`);
-  if (f.workouts > 0) parts.push(`${plural(f.workouts, "workout")} this week`);
+  if (f.weekDays > 0) parts.push(`${n(f.weekTotal)} steps in 7 days (${plural(f.weekDays, "day")} reported)`);
+  if (f.workouts > 0) parts.push(`${plural(f.workouts, "workout")} in the last 7 days`);
   if (parts.length > 0) return { line: parts.join(" · "), seen: true };
-  return { line: f.lastDay ? `No steps reported this week. The last count came on ${dayMonth(f.lastDay, "UTC")}.` : "No data yet", seen: false };
+  return { line: f.lastDay ? `No steps reported in the last 7 days. The last count came on ${dayMonth(f.lastDay, "UTC")}.` : "No steps or workouts reported", seen: false };
 }
 
 export interface CallFact {
@@ -80,9 +80,9 @@ export interface CallFact {
 
 /** Calls that connected this week, the longest named first. */
 export function callsLine(calls: CallFact[], last: Date | null, tz: string): { line: string; seen: boolean } {
-  if (calls.length === 0) return { line: last ? `No calls recorded this week. The last was on ${dayMonth(last, tz)}.` : "No data yet", seen: false };
+  if (calls.length === 0) return { line: last ? `No calls recorded in the last 7 days. The last was on ${dayMonth(last, tz)}.` : "No calls reported", seen: false };
   const top = [...calls].sort((a, b) => b.duration_s - a.duration_s).slice(0, 3);
-  return { line: `${plural(calls.length, "call")} this week · ${top.map((c) => `${c.name} ${mins(c.duration_s)} ${weekday(c.at, tz)}`).join(", ")}`, seen: true };
+  return { line: `${plural(calls.length, "call")} in the last 7 days · ${top.map((c) => `${c.name} ${mins(c.duration_s)} ${weekday(c.at, tz)}`).join(", ")}`, seen: true };
 }
 
 export interface MessageFacts {
@@ -95,7 +95,7 @@ export interface MessageFacts {
 }
 
 export function messagesLine(f: MessageFacts, tz: string): { line: string; seen: boolean } {
-  if (f.sent === 0) return { line: f.last ? `No sent messages recorded this week. The last was on ${dayMonth(f.last, tz)}.` : "No data yet", seen: false };
+  if (f.sent === 0) return { line: f.last ? `No sent messages recorded in the last 7 days. The last was on ${dayMonth(f.last, tz)}.` : "No sent messages reported", seen: false };
   const unnamed = f.unnamed ?? 0;
   const total = f.people.length + unnamed;
   const target = unnamed > 0 ? plural(total, "chat") : plural(total, "person").replace("persons", "people");
@@ -103,7 +103,7 @@ export function messagesLine(f: MessageFacts, tz: string): { line: string; seen:
   const rest = total - shown.length;
   const tail = shown.length > 0 ? ` · ${shown.join(", ")}${rest > 0 ? ` and ${rest} ${shown.length === f.people.length ? "unnamed" : "more"}` : ""}` : "";
   return {
-    line: `${plural(f.sent, "message")} sent to ${target} this week${tail}`,
+    line: `${plural(f.sent, "message")} sent to ${target} in the last 7 days${tail}`,
     seen: true,
   };
 }
@@ -162,15 +162,23 @@ async function messages(db: Tx, from: Date, now: Date): Promise<MessageFacts> {
   return { sent: rows.reduce((a, r) => a + r.n, 0), people, unnamed, last };
 }
 
-/** The active habits, each with what was sensed toward it in the last seven local days. */
-export async function habitRows(db: Tx, now = clockNow()): Promise<HabitRow[]> {
+/** Goals also shows waiting and paused habits. Both screens count only logged completions. */
+export async function habitLogRows(db: Tx, now: Date, scope: "active" | "unarchived") {
   const { from } = weekWindow(now);
   const { start } = localDayBounds(env.LOR_TZ, localYmd(env.LOR_TZ, now));
-  const habits = await db<{ id: string; title: string; frequency: number | null; frequency_horizon: string | null; evidence_source: EvidenceSource | null; logged: number; logged_today: number }[]>`
+  return db<Omit<HabitRow, "evidence">[]>`
     SELECT i.id, i.title, i.frequency, i.frequency_horizon, i.evidence_source,
            (SELECT count(*)::int FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'habit_completion' AND c.t >= ${start} AND c.t <= ${now}) AS logged_today,
            (SELECT count(*)::int FROM commitment c WHERE c.intent_id = i.id AND c.kind = 'habit_completion' AND c.t >= ${from} AND c.t <= ${now}) AS logged
-    FROM intent i WHERE i.type = 'habit' AND i.status = 'active' AND NOT i.system ORDER BY lower(i.title)`;
+    FROM intent i WHERE i.type = 'habit' AND NOT i.system
+      AND ${scope === "active" ? db`i.status = 'active'` : db`i.status <> 'archived'`}
+    ORDER BY lower(i.title)`;
+}
+
+/** The active habits, each with what was sensed toward it in the last seven local days. */
+export async function habitRows(db: Tx, now = clockNow()): Promise<HabitRow[]> {
+  const { from } = weekWindow(now);
+  const habits = await habitLogRows(db, now, "active");
   const kinds = new Set(habits.map((h) => evidenceKind(h.evidence_source, h.title)));
   const tz = env.LOR_TZ;
   // One read per sensor, however many habits share it.
