@@ -46,14 +46,14 @@ object Commands {
 
     fun newId(): String = UUID.randomUUID().toString()
 
-    /** Approves (`accept`, once) or denies (`decline`) a pending approval. */
-    fun respond(request: PendingRequest, approve: Boolean, commandId: String = newId()): JSONObject =
+    /** Decline only. The shell does not carry the exact command and target required to approve. */
+    fun deny(request: PendingRequest, commandId: String = newId()): JSONObject =
         JSONObject()
             .put("type", "runtime-request.respond")
             .put("commandId", commandId)
             .put("threadId", request.threadId)
             .put("requestId", request.requestId)
-            .put("decision", if (approve) "accept" else "decline")
+            .put("decision", "decline")
 
     /** Answers a pending question. [answers] maps question id to a string, or a list of strings for a multi-select. */
     fun answer(request: PendingRequest, answers: Map<String, Any>, commandId: String = newId()): JSONObject {

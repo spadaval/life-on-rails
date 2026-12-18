@@ -134,7 +134,7 @@ fun AgentPage(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
             Box(if (wide) Modifier.width(listWidth).fillMaxHeight() else Modifier.fillMaxSize()) {
                 ScrollColumn(scroll, Modifier.fillMaxWidth(), bottom = 120.dp, grid) {
                     if (gate is PageGate.Stale) StaleBanner(Gates.banner(gate.since, ui.lor.now), retrying = false, on.retry)
-                    Notice(ui.notice)
+                    if (ui.notice != null) Box(Modifier.labAnchor("agent-notice")) { Notice(ui.notice) }
                     SectionHeader(if (sections.count == null) "Last known requests" else "Needs you", sections.count?.toString())
                     if (sections.requests.isEmpty()) {
                         Unseen(if (sections.count == null) "Waiting for T3 to update." else "No approvals or questions.")
@@ -351,8 +351,11 @@ fun T3QueueCard(card: T3Card, ui: PanelUi, on: PanelActions, selected: Boolean =
     ) {
         when (card.kind) {
             T3Card.Kind.APPROVAL -> {
-                Box(Modifier.labAnchor("$anchor/deny")) { Pill("Deny", enabled = ready) { on.approve(card, false) } }
-                Box(Modifier.labAnchor("$anchor/approve")) { Pill(if (busy) "…" else "Approve once", primary = true, enabled = ready) { on.approve(card, true) } }
+                Box(Modifier.labAnchor("$anchor/deny")) { Pill("Deny", enabled = ready) { on.deny(card) } }
+                // The summary has neither exact command nor target. Thread prose is not proof.
+                Box(Modifier.labAnchor("$anchor/review")) {
+                    Pill("Review in T3", primary = true) { on.openThread(card.request!!.threadId, Tap.CARD) }
+                }
             }
             T3Card.Kind.QUESTION -> Box(Modifier.labAnchor("$anchor/answer")) { Pill(if (open) "Close" else "Answer", primary = !open) { open = !open } }
             T3Card.Kind.FAILED -> Pill("Open") { on.openThread(card.thread.id, Tap.CARD) }

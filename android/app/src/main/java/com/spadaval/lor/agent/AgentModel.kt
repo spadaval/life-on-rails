@@ -144,9 +144,9 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
         calls.act(key, request?.requestId, call)
     }
 
-    fun approve(card: T3Card, approve: Boolean) {
+    fun deny(card: T3Card) {
         val request = card.request ?: return
-        act(card.key, request) { connection.respond(request, approve) }
+        act(card.key, request) { connection.deny(request) }
     }
 
     fun answer(card: T3Card, answers: Map<String, Any>) {
@@ -224,7 +224,7 @@ class AgentModel(private val context: Context, private val scope: CoroutineScope
 }
 
 /**
- * The cards' calls (approve, answer) and what the cards show of them. Each runs at most once at a
+ * The cards' calls (deny, answer) and what the cards show of them. Each runs at most once at a
  * time, and in [work], the process's scope ([LorApp.scope]) rather than the page's, so leaving the
  * agent page (a move two cells away, a recreated home) never cancels a call under way (F4 from T3
  * Launcher 3.3, as quick send's send already runs). One is held for the process

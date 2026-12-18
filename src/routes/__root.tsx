@@ -140,15 +140,24 @@ function Health({ shell, className }: { shell: Shell; className: string }) {
 }
 
 /** Add task, search and the timer, on the right of every page head. The timer is the same control on every page, Today included. */
-export function GlobalActions() {
-  const navigate = useNavigate();
-  const [q, setQ] = useState("");
-
+export function GlobalActions({ showSearch = true }: { showSearch?: boolean }) {
   return (
     <>
       <button className="btn btn-secondary" onClick={openQuickAdd} title="Add a task (q)">
         Add task <Key>q</Key>
       </button>
+      {showSearch ? <GlobalSearch /> : null}
+      <TimerControl />
+    </>
+  );
+}
+
+function GlobalSearch() {
+  const navigate = useNavigate();
+  const [q, setQ] = useState("");
+
+  return (
+    <>
       <form
         className="hidden lg:block"
         onSubmit={(e) => {
@@ -162,7 +171,6 @@ export function GlobalActions() {
       <Link to="/search" className="btn btn-secondary lg:hidden" aria-label="Search everything">
         Search
       </Link>
-      <TimerControl />
     </>
   );
 }

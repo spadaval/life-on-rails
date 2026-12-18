@@ -66,6 +66,7 @@ const bday = (b: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", m
 
 function People() {
   const { person, list } = Route.useLoaderData();
+  const count = list && (list.total > list.people.length ? `${list.people.length} of ${list.total} shown` : `${list.total} shown`);
   const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
   const act: Act = async (fn, done) => {
@@ -80,7 +81,7 @@ function People() {
 
   return (
     <div className="space-y-5 pb-4">
-      <PageHead title="People" sub={person ? person.entity.name : list ? `${list.total} shown` : undefined}>
+      <PageHead title="People" sub={person?.entity.name ?? count}>
         <GlobalActions />
       </PageHead>
       <Notice text={notice} onClose={() => setNotice(null)} />
@@ -92,7 +93,7 @@ function People() {
 function Cadence({ id, name, days, act }: { id: string; name: string; days: number | null; act: Act }) {
   return (
     <select
-      className="input w-[150px] py-1"
+      className="input w-[150px] max-w-full py-1 @max-[860px]:min-h-11"
       aria-label={`Keep in touch with ${name}`}
       value={days ?? ""}
       onChange={(e) => act(() => setPersonFn({ data: { id, keepInTouchDays: e.target.value ? Number(e.target.value) : null } }))}
@@ -115,31 +116,30 @@ function PeopleList({ list, act }: { list: List; act: Act }) {
   const { people, total } = list;
 
   return (
-    <Panel
-      title={filter === "groups" ? "Groups" : "People"}
-      aside={total === 0 ? undefined : `${total} ${filter === "groups" ? (total === 1 ? "group" : "groups") : total === 1 ? "person" : "people"}${total > people.length ? `, showing ${people.length}` : ""}`}
-    >
+    <Panel bodyClass="@container">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="seg">
+        <nav aria-label="People filters" className="grid w-full grid-cols-2 gap-px overflow-hidden rounded-sm border border-edge bg-edge @[360px]:grid-cols-3 @[660px]:w-auto @[660px]:grid-cols-6">
           {FILTERS.map((f) => (
             <Link
               key={f.id}
               to="/people"
               search={{ filter: f.id === "important" ? undefined : f.id, q: search.q }}
-              className={`text-small ${filter === f.id ? "active" : ""}`}
+              activeOptions={{ exact: true, explicitUndefined: true }}
+              aria-current={filter === f.id ? "page" : undefined}
+              className={`flex min-h-11 items-center justify-center px-2 text-center text-small hover:text-txt focus-visible:-outline-offset-2 @[660px]:min-h-9 ${filter === f.id ? "row-sel text-txt" : "bg-panel text-mute"}`}
             >
               {f.label}
             </Link>
           ))}
-        </div>
+        </nav>
         <form
-          className="ml-auto flex w-full max-w-[380px] gap-2"
+          className="flex w-full gap-2 @[660px]:max-w-[380px] @[1060px]:ml-auto"
           onSubmit={(e) => {
             e.preventDefault();
             void navigate({ search: (s) => ({ ...s, q: q.trim() || undefined }) });
           }}
         >
-          <input className="input" placeholder="Find by name, email, or number" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a person" />
+          <input className="input min-h-11 min-w-0 @[660px]:min-h-0" placeholder="Name, email, or number" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a person" />
           <button className="btn btn-secondary" type="submit">
             Find
           </button>
@@ -149,51 +149,56 @@ function PeopleList({ list, act }: { list: List; act: Act }) {
       {total === 0 ? (
         <Empty>{filter === "important" && !search.q ? "No one yet. People arrive from Google Contacts once LoR is signed in, and the agent adds people who matter." : "No one matches."}</Empty>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-left text-body">
-            <thead>
-              <tr className="cond border-b border-line text-small text-dim">
-                <th className="py-2 pr-4 font-medium">Name</th>
-                <th className="py-2 pr-4 font-medium">Last in touch</th>
-                <th className="py-2 pr-4 font-medium">Birthday</th>
-                <th className="py-2 pr-4 font-medium">Keep in touch</th>
-                <th className="py-2 font-medium">Mail goes straight to the agent</th>
+        <table className="block w-full table-fixed text-left text-body @[860px]:table" aria-label={filter === "groups" ? "Groups" : "People"}>
+          <thead className="@max-[860px]:sr-only">
+            <tr className="cond border-b border-line text-small text-dim">
+              <th scope="col" className="w-[30%] py-2 pr-4 font-medium">Name</th>
+              <th scope="col" className="w-[19%] py-2 pr-4 font-medium">Last in touch</th>
+              <th scope="col" className="py-2 pr-4 font-medium">Birthday</th>
+              <th scope="col" className="w-[176px] py-2 pr-4 font-medium">Keep in touch</th>
+              <th scope="col" className="w-[18%] py-2 font-medium">Mail goes straight to the agent</th>
+            </tr>
+          </thead>
+          <tbody className="@max-[860px]:block">
+            {people.map((p) => (
+              <tr key={p.id} className="border-b border-line align-top @[860px]:hover:bg-raised @max-[860px]:grid @max-[860px]:grid-cols-[3fr_2fr] @max-[860px]:gap-x-3 @max-[860px]:py-2">
+                <th scope="row" className="col-span-full py-2.5 font-normal @[860px]:pr-4 [overflow-wrap:anywhere]">
+                  <Link to="/people" search={{ id: p.id }} className="link font-medium @max-[860px]:text-lead">
+                    {p.name}
+                  </Link>
+                  {p.kind !== "person" ? <span className="chip ml-2">{p.kind}</span> : null}
+                  {p.page ? <span className="ml-2 text-small text-dim">has a page</span> : null}
+                  {p.identifiers.length > 0 ? <span className="block text-small text-dim">{p.identifiers.map((i) => i.value).join(" · ")}</span> : null}
+                </th>
+                <td className="pb-2.5 @[860px]:pt-2.5 @[860px]:pr-4">
+                  <span aria-hidden="true" className="cond block text-small font-medium text-dim @[860px]:hidden">Last in touch</span>
+                  <LastTouch p={p} />
+                </td>
+                <td className="pb-2.5 @[860px]:pt-2.5 @[860px]:pr-4 text-mute">
+                  <span aria-hidden="true" className="cond block text-small font-medium text-dim @[860px]:hidden">Birthday</span>
+                  <Birthday p={p} />
+                </td>
+                <td className="col-span-full @max-[860px]:flex @max-[860px]:items-center @max-[860px]:justify-between @max-[860px]:gap-2 @[860px]:py-2 @[860px]:pr-4">
+                  <span aria-hidden="true" className="cond block text-small font-medium text-dim @[860px]:hidden">Keep in touch</span>
+                  <Cadence id={p.id} name={p.name} days={p.keep_in_touch_days} act={act} />
+                </td>
+                <td className="col-span-full">
+                  <div className="flex items-center justify-between gap-2">
+                    <span aria-hidden="true" className="text-small text-mute @[860px]:hidden">Mail goes straight to the agent</span>
+                    <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
+                      <input
+                        type="checkbox"
+                        checked={p.priority}
+                        onChange={(e) => act(() => setPersonFn({ data: { id: p.id, priority: e.target.checked } }))}
+                        aria-label={`${p.name}'s mail reaches the agent at once`}
+                      />
+                    </label>
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {people.map((p) => (
-                <tr key={p.id} className="border-b border-line align-top hover:bg-raised">
-                  <td className="py-2.5 pr-4">
-                    <Link to="/people" search={{ id: p.id }} className="link font-medium">
-                      {p.name}
-                    </Link>
-                    {p.kind !== "person" ? <span className="chip ml-2">{p.kind}</span> : null}
-                    {p.page ? <span className="ml-2 text-small text-dim">has a page</span> : null}
-                    {p.identifiers.length > 0 ? <span className="block max-w-[340px] truncate text-small text-dim">{p.identifiers.map((i) => i.value).join(" · ")}</span> : null}
-                  </td>
-                  <td className="py-2.5 pr-4">
-                    <LastTouch p={p} />
-                  </td>
-                  <td className="py-2.5 pr-4 text-mute">
-                    <Birthday p={p} />
-                  </td>
-                  <td className="py-2 pr-4">
-                    <Cadence id={p.id} name={p.name} days={p.keep_in_touch_days} act={act} />
-                  </td>
-                  <td className="py-2.5">
-                    <input
-                      type="checkbox"
-                      className="size-[15px]"
-                      checked={p.priority}
-                      onChange={(e) => act(() => setPersonFn({ data: { id: p.id, priority: e.target.checked } }))}
-                      aria-label={`${p.name}'s mail reaches the agent at once`}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
       )}
     </Panel>
   );
