@@ -10,6 +10,7 @@ import { showEntity, updateEntity } from "../memory/entities.js";
 import { PEOPLE_FILTERS, type PeopleFilter, listPeople } from "../people.js";
 import { createPage, listPages, pageAuthors, pageHistory, readPage, revertPage, searchPages, setInDigest, takeBackVersion, updatePage } from "../memory/pages.js";
 import { find } from "../find.js";
+import { notebookFilesEnabled } from "../notebookFiles.js";
 import { clockNow } from "../clock.js";
 
 const ui = { via: "ui" as const };
@@ -58,7 +59,7 @@ export const getNotesFn = createServerFn({ method: "GET" })
     const layout = data.graph
       ? Object.fromEntries(wikiLayout(pages.map((p) => ({ id: p.slug, group: folderOf(p.slug) })), pages.flatMap((p) => p.links.map((l) => [p.slug, l] as [string, string]))))
       : null;
-    return { pages, page, layout };
+    return { pages, page, layout, filesEnabled: notebookFilesEnabled() };
   });
 
 /** Search's find or act (lor-uh4l): what exists, with what each can do, and what Add and Ask Agent would send. */

@@ -14,6 +14,12 @@ export function replaceWikiLinks(body: string, to: (slug: string, label: string 
   return body.replace(LINK, (_m, slug: string, label?: string) => to(slug, label));
 }
 
+/** A search headline can stop at the last word of a link, before its closing brackets. */
+export function wikiExcerpt(snippet: string, titles: ReadonlyMap<string, string>): string {
+  const text = snippet.replace(/\[\[([^\[\]]+)$/, "[[$1]]");
+  return replaceWikiLinks(text, (slug, label) => label ?? titles.get(slug) ?? titleFromSlug(slug));
+}
+
 /** The folder a page sits in: what comes before the first slash, or "" at the top. */
 export const folderOf = (slug: string) => (slug.includes("/") ? slug.slice(0, slug.indexOf("/")) : "");
 

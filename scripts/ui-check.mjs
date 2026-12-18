@@ -65,47 +65,98 @@ const flows = {
   async assistant() {
     const source = "screen-" + Date.now();
     const capture = (key, state, title, why) => JSON.parse(lor(["work", "capture", "--source", source, "--key", key,
-      "--state", state, "--title", title, "--why", why, "--project", "Cosplay Studio"]));
-    const proposal = capture("compare", "proposed", "Compare two photo workflows", "Can we make attaching a photo simpler?");
-    const question = capture("test", "needs_you", "Check the Windows release", "Which device should I test on?");
-    lor(["message", "The test build is ready for your review."]);
+      "--state", state, "--title", title, "--why", why, "--project", "Weekend plans"]));
+    const proposal = capture("compare", "proposed", "Compare two walking routes", "Check both routes for shade and water stops.");
+    const question = capture("test", "needs_you", "Plan a walk along the river", "Should I look for a shorter route home?");
+    const update = "Your last appointment ends at 3. You have 45 minutes before the train.";
+    lor(["message", update]);
+    const snapshot = () => page.evaluate(async () => (await fetch("/device/assistant")).json());
     const row = id => page.locator(`[data-work-id="${id}"]`);
     const action = (id, name) => row(id).getByRole("button", {name, exact:true}).click();
+    const composer = page.getByRole("textbox", {name:"Message the assistant"});
+    const queue = page.locator("[data-assistant-queue]");
+    const switcher = page.getByRole("group", {name:"Assistant view"});
+    const inbox = switcher.getByRole("button", { name: /^Inbox/ });
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no horizontal overflow");
+    const expectInbox = async () => {
+      await composer.waitFor();
+      expect(!await queue.isVisible(), "work stays behind the switch");
+      await page.getByText(update, {exact:true}).last().waitFor();
+      await fits();
+    };
+
+    // Work links must not acknowledge unread messages, even on desktop.
+    await page.setViewportSize({width:1500,height:950});
+    await page.goto(`${BASE}/assistant?view=proposed`);
+    await row(proposal.id).waitFor();
+    expect(!await composer.isVisible(), "legacy filter opens the work queue");
+    await page.goto(`${BASE}/assistant?item=${question.id}`);
+    await row(question.id).locator("textarea").waitFor();
+    await settle();
+    const before = await snapshot();
+    const message = before.messages.filter(m => m.text === update).at(-1);
+    expect(message && !message.read, "hidden inbox leaves the new message unread");
+    await page.goto(`${BASE}/assistant`);
+    await expectInbox();
+    await settle();
+    await shot("assistant-desktop");
+    expect((await snapshot()).unread === 0, "opening the inbox marks the new message read");
+
     await page.setViewportSize({width:390, height:844});
     await page.goto(`${BASE}/assistant`);
+    await expectInbox();
+    await composer.fill("When do I need to leave for the station?");
+    await shot("assistant-phone");
+    await page.getByRole("button", {name:/^Needs you .*Review/}).click();
+    await row(question.id).waitFor();
+    expect(!await row(proposal.id).isVisible(), "review isolates decisions from proposals");
+    await inbox.click();
+    expect(await composer.inputValue() === "When do I need to leave for the station?", "switching keeps the draft");
+    await switcher.getByRole("button", {name:"Work queue"}).click();
+    await queue.getByRole("button", {name:/^Active/}).click();
     await row(question.id).waitFor();
     const width = await row(question.id).locator("h3").evaluate(el => el.getBoundingClientRect().width);
     expect(width >= 180, "phone title to have room beside a long status and project", width);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no horizontal overflow");
-    await shot("assistant-phone");
+    await fits();
+    await shot("assistant-queue-phone");
     await action(question.id, "Answer");
-    await row(question.id).locator("textarea").fill("Use the lab machine.");
+    await row(question.id).locator("textarea").fill("Use the river path.");
     await action(question.id, "Answer & queue");
     await page.locator(`[data-work-id="${question.id}"][data-work-state="ready"]`).waitFor();
     await action(proposal.id, "Approve");
     await page.locator(`[data-work-id="${proposal.id}"][data-work-state="ready"]`).waitFor();
-    await page.setViewportSize({width:1500,height:950});
-    await page.getByText("The test build is ready for your review.").last().waitFor();
-    await settle();
-    await shot("assistant-desktop");
-    const snapshot = await page.evaluate(async () => (await fetch("/device/assistant")).json());
-    expect(snapshot.unread === 0, "opening the inbox marks the new message read");
-    expect(snapshot.work.find(w => w.id === question.id).history.some(e => e.text === "Use the lab machine."), "the worker gets the owner's answer");
-    // Hold a synthetic send open while the owner composes another reply.
-    // Never send test messages to an actual assistant thread.
-    const request = new Promise(resolve => {
-      page.route("**/device/assistant", route => {
-        if (route.request().method() === "POST" && route.request().postDataJSON().action === "send") {
-          resolve(route);
-          return;
-        }
-        return route.continue();
-      });
+    expect((await snapshot()).work.find(w => w.id === question.id).history.some(e => e.text === "Use the river path."), "the worker gets the owner's answer");
+
+    // Intercept every send. Refuse the first and hold the third while composing another reply.
+    const sends = [];
+    let hold;
+    const request = new Promise(resolve => { hold = resolve; });
+    await page.route("**/device/assistant", route => {
+      if (route.request().method() === "POST" && route.request().postDataJSON().action === "send") {
+        sends.push(route.request().postDataJSON());
+        if (sends.length === 1) return route.fulfill({json:{ok:false,error:{message:"Assistant is offline."}}});
+        if (sends.length === 3) return hold(route);
+        return route.fulfill({json:{ok:true}});
+      }
+      return route.continue();
     });
-    const composer = page.getByRole("textbox", {name:"Message the assistant"});
+    await page.goto(`${BASE}/assistant?reply=${message.id}`);
+    await page.locator("[data-reply-context]").waitFor();
+    await composer.fill("Can I walk there in time?");
+    await shot("assistant-reply-phone");
+    await page.getByRole("button", {name:"Send reply"}).click();
+    await page.getByText("Assistant is offline.", {exact:true}).waitFor();
+    expect((await page.getByText(/Assistant is offline/).count()) === 1, "one notice for the refused send");
+    expect(await composer.inputValue() === "Can I walk there in time?" && await page.locator("[data-reply-context]").isVisible(),
+      "a refused send keeps the text and reply target");
+    await page.getByRole("button", {name:"Send reply"}).click();
+    await page.getByText("Reply sent.", {exact:true}).waitFor();
+    expect(sends.slice(0, 2).every(send => send.reply_to === message.id && send.text === "Can I walk there in time?"), "reply retains its target");
+    await page.setViewportSize({width:1500,height:950});
     await composer.fill("First message");
     await composer.press("Control+Enter");
     const held = await request;
+    expect(!sends[2].reply_to, "the next message starts outside the previous reply");
     await page.getByRole("button", {name:"Reply", exact:true}).last().click();
     await composer.fill("Next draft");
     await held.fulfill({json:{ok:true}});
@@ -128,12 +179,27 @@ const flows = {
       return { hero: text.match(/\d+h( \d+m)?(?=\s*remaining)/i)?.[0], next: text.match(/next [^\n]*/)?.[0], stamp: await stamp() };
     };
     const before = await read();
+    const focus = await page.locator(".day-focus").innerText();
+    if (!/LAST SESSION · 20m/i.test(focus) || !/55m counted today/.test(focus)) throw new Error("last session and total are ambiguous");
+    if (!/No time estimate/.test(focus) || /\bfits\b/.test(focus)) throw new Error("unknown lengths must not claim a fit");
+    const lane = page.getByRole("region", { name: "Planned and actual" });
+    const labels = await lane.locator("button[title]").evaluateAll((buttons) => buttons.map((b) => b.title));
+    if (!labels.some((l) => l.includes("08:25–09:00")) || labels.some((l) => /^\d\d:\d\d–/.test(l) && l.slice(6, 11) > "09:00")) throw new Error("future time shown under Actual: " + labels);
+    console.log("Actual at 09:00", labels);
     await shot("clock-1-0900");
     await page.waitForTimeout(21_000);
     const after = await read();
     await shot("clock-2-0900-after-tick");
     console.log("09:00 before tick:", JSON.stringify(before), "after:", JSON.stringify(after));
     if (!before.hero || JSON.stringify(before) !== JSON.stringify(after) || !/09:00/.test(before.stamp) || !/in 30m/.test(before.next ?? "")) throw new Error("the clock moved, or is not 09:00");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Time", exact: true }).click();
+    const sessions = page.locator("section", { has: page.getByRole("heading", { name: "Sessions", exact: true }) }).last();
+    await sessions.waitFor();
+    const rows = await sessions.locator("li").allInnerTexts();
+    const spans = rows.map((row) => row.match(/(\d\d:\d\d) – (\d\d:\d\d)/));
+    expect(rows.length === 6 && spans.every((span) => span && span[1] <= "09:00" && span[2] <= "09:00") && rows[0].includes("08:25 – 09:00"),
+      "Time lists only the six elapsed sessions through 09:00, including the clipped stay", rows);
+    await shot("clock-time-0900");
     await page.getByRole("link", { name: "Goals" }).first().click();
     await settle();
     console.log("after a link:", page.url(), "stamp", await stamp());
@@ -202,6 +268,8 @@ const flows = {
     await shot("notes-1-index");
     await page.getByRole("searchbox", { name: "Search notebook" }).fill("vendors");
     await page.getByText("1 matching page", { exact: true }).waitFor();
+    await page.getByText(/Ask Priya Raman/).waitFor();
+    if (await page.getByText(/\[\[people/).count()) throw new Error("raw wiki link in a Notebook excerpt");
     await shot("notes-1-search");
     await page.getByRole("searchbox", { name: "Search notebook" }).fill("");
     await page.emulateMedia({ colorScheme: "light" });
@@ -220,6 +288,8 @@ const flows = {
     await page.locator(".cm-line", { hasText: "on stoneware" }).waitFor();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the editor fits a narrow window");
     expect(await page.getByText(/started by you · version/).isVisible(), "the note shows who started it");
+    expect(await page.getByRole("heading", { level: 2, name: /^Pottery class$/i }).isVisible(), "the text-only note reopens with its saved title");
+    expect(await page.getByRole("textbox", { name: /^Pottery class$/i }).isVisible(), "the note title names the editor");
     await shot("notes-read-phone");
     await page.emulateMedia({ colorScheme: "dark" });
     await page.getByRole("button", { name: "New note" }).click();
@@ -504,7 +574,7 @@ const flows = {
           .filter(after)
           .map((el) => (el.tagName === "INPUT" ? "Ask" : el.textContent.trim()));
       });
-    const briefToggle = page.locator('button[aria-controls~="brief-lead"]');
+    const briefToggle = page.locator('button[aria-controls="brief-rest"]');
     const briefOpen = async () => (await briefToggle.getAttribute("aria-expanded")) === "true" && (await page.locator("#brief-rest").isVisible());
     const actual = (text) => lanes.locator(`button[title*="${text}"]`);
     // The one timer: the control in the page head, and the picker it opens over the page.
@@ -530,8 +600,8 @@ const flows = {
     await shot("today-1-open");
     const first = await order();
     expect(
-      ["Your tasks", "Habits", "Needs you", "Goals this week", "Where today went", "This morning", "Ask"].every((h, i) => first[i] === h),
-      "Tasks and habits first, then flags, goals and where the day went, then the brief, then the Ask box",
+      ["Your tasks", "Habits", "Flagged for you", "Goals this week", "Where today went", "Ask"].every((h, i) => first[i] === h),
+      "Tasks and habits first, then flags, goals and where the day went, then the Ask box",
       first,
     );
     const dueText = await panelOf("Your tasks").innerText();
@@ -557,10 +627,10 @@ const flows = {
     // One timer on the page: Start timer in the page head, and no second set of timer buttons under the arc.
     expect((await page.locator("main").getByRole("button", { name: "Start timer", exact: true }).count()) === 1, "one Start timer button on Today");
     expect((await page.getByRole("button", { name: /Something else|^Pause$/ }).count()) === 0, "no timer card under the arc: no Something else…, no Pause");
-    const needs = page.locator("h2", { hasText: "Needs you" });
+    const needs = page.locator("h2", { hasText: "Flagged for you" });
     const firstNeed = page.locator("section", { has: needs }).locator("li").first();
     const bottom = await firstNeed.evaluate((el) => (window.scrollY === 0 ? el.getBoundingClientRect().bottom : Infinity));
-    expect(bottom <= 950, "the first Needs you item inside the 950px window without scrolling", `bottom at ${Math.round(bottom)}px`);
+    expect(bottom <= 950, "the first Flagged for you item inside the 950px window without scrolling", `bottom at ${Math.round(bottom)}px`);
     // The strip under the lanes: the legend behind its help mark, the label hint while a block has no label, one free slot.
     const legendMark = page.getByRole("button", { name: "What the lanes mean" });
     const legend = page.locator("#lanes-legend");
@@ -592,9 +662,15 @@ const flows = {
     // One next action for the free stretch after the afternoon hold (lor-4s3y): the task due soonest that fits by its
     // estimate, why, and the flagged call as the other choice. The 20-hour rewrite does not fit and is not offered.
     const nextUp = page.locator("[data-next-up]");
-    const nextText = (await nextUp.allInnerTexts()).join(" | ");
+    const priority = page.locator(".day-brief");
+    expect(/Next free · 17:00–22:00/i.test(await priority.innerText()) && (await priority.boundingBox()).y < (await lanes.boundingBox()).y,
+      "the morning priority with next free time above the lanes");
+    expect(await nextUp.getByRole("button", { name: /^Start / }).count() === 1, "one visible suggested Start");
+    await nextUp.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    const nextText = await nextUp.innerText();
     expect(
-      (await nextUp.count()) === 1 && /NEXT FREE · 17:00–22:00/i.test(nextText) && /Renew the passport/.test(nextText) && /Due tomorrow/.test(nextText)
+      (await nextUp.count()) === 1 && /Renew the passport/.test(nextText) && /Due tomorrow/.test(nextText)
         && /1h estimated, fits/.test(nextText) && /Or\s+Call the dentist back/.test(nextText) && !/Rewrite the whole spec/.test(nextText)
         && (await nextUp.getByRole("button", { name: "Start Renew the passport", exact: true }).count()) === 1,
       "one next action for 17:00–22:00: Renew the passport, due tomorrow, 1h estimated and fits, with Start, and the flagged call as the other choice",
@@ -611,6 +687,7 @@ const flows = {
     await agenda.waitFor();
     const schedule = await agenda.innerText();
     expect(/Dentist/.test(schedule) && /17:00–22:00/.test(schedule) && /5h open/.test(schedule), "Calendar includes overlapping events and the gap after both", schedule);
+    expect(/1h gap/.test(schedule) && !/1h open/.test(schedule), "past gaps are distinct from the next opening", schedule);
     await shot("calendar-today");
     await page.getByRole("link", { name: "Next day" }).click();
     await agenda.getByText("14h open").waitFor();
@@ -629,7 +706,7 @@ const flows = {
     await briefToggle.waitFor();
     // The brief: one line, closed, until opened.
     expect(!(await briefOpen()), "the brief closed on load", await briefToggle.getAttribute("aria-expanded"));
-    const lead = page.locator("section", { has: briefToggle }).locator("p").first();
+    const lead = page.locator("#brief-lead");
     const leadBox = await lead.evaluate((el) => ({ text: el.textContent, h: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight) }));
     expect(leadBox.text === "Finish the spec before the design review at 14:00." && leadBox.h <= leadBox.line * 1.5, "the brief's first sentence on one line", leadBox);
     await briefToggle.click();
@@ -808,7 +885,7 @@ const flows = {
     expect(/from the calendar/.test(await panel.innerText()), "the block panel to say it came from the calendar", await panel.innerText());
     const withPanel = await order();
     const needsAt = withPanel.indexOf("Your tasks");
-    expect(needsAt >= 1 && withPanel.slice(needsAt, needsAt + 3).join() === "Your tasks,Habits,Needs you", "the open block panel between the lanes and tasks", withPanel);
+    expect(needsAt >= 1 && withPanel.slice(needsAt, needsAt + 3).join() === "Your tasks,Habits,Flagged for you", "the open block panel between the lanes and tasks", withPanel);
     // Any block can go to a category that is no goal: the panel's picker finds Leisure.
     await page.fill("#relabel-search", "leis");
     expect((await panel.locator("button", { hasText: "Leisure" }).count()) === 1, "the block panel's picker to offer Leisure", await panel.innerText());
@@ -851,7 +928,7 @@ const flows = {
     expect(!/Calendar confirmed/.test(status) && /Time accounted for/.test(status) && /has a counted block/.test(status), "Time accounted for on /status with its sentence, and no confirm rate", status.slice(0, 600));
     await shot("today-8-status");
 
-    // A one-sentence brief cut off at phone width still opens, by touch or keyboard, to the whole sentence.
+    // The whole priority stays in view at phone width without another tap.
     // 60 characters, the longest the agent may write (a longer first sentence is refused, lor-i6wd).
     const sentence = "Finish the spec before the 14:00 review; send Lena sizes.";
     psql(`DELETE FROM page WHERE slug = 'briefs/${day}'`);
@@ -860,15 +937,9 @@ const flows = {
     await page.goto(`${BASE}/?at=${day}T16:10`);
     await settle();
     const leadEl = page.locator("#brief-lead");
-    const cut = await leadEl.evaluate((el) => el.scrollWidth > el.clientWidth);
-    expect(cut && (await briefToggle.count()) === 1, "a one-sentence brief cut off at 412px, with a control to open it", { cut, buttons: await briefToggle.count() });
-    await briefToggle.focus();
-    await page.keyboard.press("Enter");
-    const whole = await leadEl.evaluate((el) => ({ text: el.textContent, fits: el.scrollWidth <= el.clientWidth }));
-    expect((await briefToggle.getAttribute("aria-expanded")) === "true" && whole.fits && whole.text === sentence, "the whole sentence readable once opened", whole);
+    const whole = await leadEl.evaluate((el) => ({ text: el.textContent, fits: el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().bottom <= innerHeight }));
+    expect((await briefToggle.count()) === 0 && whole.fits && whole.text === sentence, "the whole one-sentence priority visible at 412px", whole);
     await shot("today-9-brief-one-sentence-412");
-    await briefToggle.click();
-    expect((await briefToggle.getAttribute("aria-expanded")) === "false", "the one-sentence brief closed again");
     // At phone width the picker's buttons take clicks, and Enter in the search still picks the first match.
     await headStart.click();
     await search.fill("health");
@@ -947,7 +1018,7 @@ const flows = {
     await page.setViewportSize({ width: 1500, height: 950 });
   },
 
-  // Goals holds the tasks too (lor-rn0a): project cards under each goal, One-offs / Admin, Needs you,
+  // Goals holds the tasks too (lor-rn0a): project cards under each goal, One-offs / Admin, Flagged for you,
   // With the agent, Reset visibility, a task open beside the list, and quick add from any screen.
   async goals() {
     psql(`DELETE FROM intent_link; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment; DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM attribution_rule; DELETE FROM page WHERE slug = 'projects/wedding-vendors'; DELETE FROM intent WHERE NOT system;`);
@@ -1024,8 +1095,8 @@ const flows = {
       "One-offs / Admin: the three tasks under no project, the dated one first, each naming what it counts toward",
       loose,
     );
-    const needs = await text(panel("Needs you"));
-    expect(/Reply to the caterer They hold the date until Friday\. Done Seen/.test(needs), "Needs you: the flagged task, why, Done and Seen", needs);
+    const needs = await text(panel("Flagged for you"));
+    expect(/Reply to the caterer They hold the date until Friday\. Done Seen/.test(needs), "Flagged for you: the flagged task, why, Done and Seen", needs);
     const agent = await text(panel("With the agent"));
     expect(/agent Find a physio near work Take back/.test(agent), "With the agent: the task given to the agent, with Take back", agent);
 
@@ -1034,7 +1105,7 @@ const flows = {
     await card("Wedding vendors").getByText("Done: Reply to the caterer").waitFor();
     const moved = await text(card("Wedding vendors"));
     expect(intent("Reply to the caterer", "status") === "done" && /Next Shortlist venues/i.test(moved) && /1 more open/.test(moved), "ticking the next action marks it done; the card's last change says so and Shortlist venues is next", moved);
-    expect((await panel("Needs you").count()) === 0, "Needs you gone once nothing is flagged");
+    expect((await panel("Flagged for you").count()) === 0, "Flagged for you gone once nothing is flagged");
 
     // + Next action, on the card.
     await card("Wedding vendors").getByRole("button", { name: "+ Next action" }).click();

@@ -12,7 +12,7 @@ What the owner's time is for, and the work under it: each goal with this week's 
 ## What it does
 
 - The page head counts open goals, projects and tasks. At rest the page has no select, no text field, no tabs and no side column.
-- "Needs you" (a panel, only when a task is flagged): the task, the reason, "Done" and "Seen".
+- "Flagged for you" (a panel, only when a task is flagged): the task, the reason, "Done" and "Seen".
 - One `section[aria-label="<goal title>"]` per top-level goal, sorted by hour target. Its header reads "<hours> / <target>h this week" with a meter, or "No data yet · <target>h a week" (no meter) when no hours are committed.
 - Under a goal, each project is a card, `section[data-project][aria-label="<title>"]`:
   - hours this week, or "No data yet";
@@ -48,7 +48,7 @@ What the owner's time is for, and the work under it: each goal with this week's 
 - `/tasks` lands on `/goals`, `/tasks?id=<title>` opens that task there, and the main rail reads Today, Calendar, Time, Goals, Notebook. Review, People, Assistant and status are secondary.
 - At rest there is no select, text field, task tab or side panel.
 - The wedding goal reads "1.5 / 6h this week". The Wedding vendors card shows the page's first paragraph and nothing after it, "1.5h this week", "Worked 1h 30m on Shortlist venues" as the last change, the flagged task as the one next action with "2 more open", and no chart, ratio or percentage. Health admin reads "No data yet", "Nothing yet", "No next action yet".
-- One-offs / Admin lists exactly the three tasks under no project; Needs you and With the agent list theirs.
+- One-offs / Admin lists exactly the three tasks under no project; Flagged for you and With the agent list theirs.
 - Ticking the card's next action marks the task done, makes it the last change and moves the card to the next task. "+ Next action" adds a task under the project.
 - `lor intent set` puts both sentences on the card; ticking the written step makes it the last change; Edit on the card saves a next step.
 - A new goal with no hours reads "No data yet · 10h a week". "Did it" logs one `habit_completion`.
@@ -63,7 +63,7 @@ What the owner's time is for, and the work under it: each goal with this week's 
 - `innerText` carries the CSS uppercase of titles and labels ("LAST", "KIND"); the flow matches those without case.
 - "This week" hours are the committed hours of the last seven local days (`weekHours` in `src/server/hours.ts`), computed on every load and stored nowhere. Only `time_spent` commitments count, for the hours and for the card's last change; an uncommitted block says nothing.
 - A written next step hides the project's first task on the card; the card then counts every open task ("3 open tasks").
-- A flagged task shows in Needs you and also in its own place (its card, or One-offs / Admin).
+- A flagged task shows in Flagged for you and also in its own place (its card, or One-offs / Admin).
 - The browser runs in America/Los_Angeles, but the server computes "today" and due dates in `LOR_TZ` (default America/New_York, possibly set in `~/.config/life-on-rails/env`). A date-only due is stored as 23:59 local in `LOR_TZ`.
 - The test server and `life_on_rails_test` are one per machine with no lock: another thread's `up` replaces the server, and its flow empties tables mid-run. A flow that fails with `ECONNRESET`, "Failed to fetch" or a missing row may have been clobbered; check `ps` for another `ui-check.mjs` before debugging.
 - The server and the flow run from a built copy of the checkout (`/tmp/lor-ui-<worktree>` by default), so a code change shows only after `verify.mjs up` again. Write evidence outside that copy, which `down` deletes.
