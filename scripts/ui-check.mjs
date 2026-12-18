@@ -1091,6 +1091,7 @@ const flows = {
     // Keep a long due task and full parent metadata readable even beside the inspector.
     const longTitle = "Shortlist venues with wheelchair access and a quiet room for the ceremony";
     const parent = "Wedding planning and travel arrangements for the extended family";
+    lor(["intent", "create", "--type", "task", "--title", "Compare train routes", "--assign", "agent"]);
     psql(`UPDATE intent SET title = '${longTitle}', due_at = now() WHERE id = '${venues}';
           UPDATE intent SET title = '${parent}', weekly_hour_target = 1 WHERE id = '${wedding}';
           UPDATE intent SET status = 'waiting', due_at = now() WHERE title = 'Book flights'`);
@@ -1106,11 +1107,22 @@ const flows = {
     const checkRows = async (where) => {
       const titleWidth = await titleButton.evaluate((el) => el.clientWidth);
       expect(titleWidth >= 140, `space for words in the next task ${where}`, titleWidth);
-      const info = await admin.getByText(parent, { exact: true }).evaluate((el) => ({
-        clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
-        fits: el.getBoundingClientRect().right <= el.closest("li").getBoundingClientRect().right + 1,
-      }));
-      expect(!info.clipped && info.fits && /waiting on someone/.test(await text(admin)), `full parent and waiting facts ${where}`, info);
+      // Compare the actual lines against their column and row. Fractional line heights
+      // can make scrollHeight differ from clientHeight even on a fully visible wrap.
+      const info = await admin.getByText(parent, { exact: true }).evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = [...range.getClientRects()];
+        const row = el.closest("li").getBoundingClientRect();
+        const column = el.parentElement.getBoundingClientRect();
+        return {
+          visible: el.checkVisibility() && getComputedStyle(el).overflow === "visible",
+          fits: lines.length > 0 && lines.every((r) => r.left >= column.left - 1 && r.right <= column.right + 1 &&
+            r.right <= row.right + 1 && r.top >= row.top && r.bottom <= row.bottom),
+          dimensions: [el.clientWidth, el.scrollWidth, el.clientHeight, el.scrollHeight],
+        };
+      });
+      expect(info.visible && info.fits && /waiting on someone/.test(await text(admin)), `full parent and waiting facts ${where}`, info);
     };
     await checkRows("at 1280px");
     await admin.evaluate((el) => el.scrollIntoView({ block: "center" }));
