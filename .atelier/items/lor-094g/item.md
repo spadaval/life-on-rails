@@ -40,3 +40,5 @@ Goals and Today count habit completions from the same query. Only Today needs th
 At 3abd65cd, after merging lor-bd21, tsc and 364 pure tests passed. The 27 focused database tests passed on the habit, history and review suites. Verify-lor ran Goals and Today on synthetic data at port 3857, with 54 and 108 checks and no browser errors. Chrome tested 1280 by 800 with and without the inspector, 1100px, 412px and a 390px emulated touch screen. No physical device or live service was used.
 
 Evidence and logs are in /home/supadava/ade-session/2026-12-18/evidence/goals/README.md.
+
+Round one found that opening the inspector at the top of the page scrolled the desktop header out of view. Fixed in 08456fd9. Only the stacked inspector now requests a scroll. The new 1280 by 800 assertion checks that scrollY stays zero when focus reaches the desktop inspector. All 55 Goals checks passed again, including the phone tap, and tsc passed. An additional 49 database tests passed across Today, project cards, device reads, demo data and next actions.
