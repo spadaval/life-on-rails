@@ -14,7 +14,15 @@ enum class ThreadState(val label: String) {
 }
 
 /** A request a thread is blocked on. 2.2 approves or answers it by [threadId] and [requestId]. */
-data class PendingRequest(val threadId: String, val requestId: String, val kind: String) {
+data class PendingRequest(
+    val threadId: String,
+    val requestId: String,
+    val kind: String,
+    /** Set when the listed conversation carries a request from a hidden child. */
+    val source: Source? = null,
+) {
+    data class Source(val title: String, val project: String, val sideChat: Boolean)
+
     val isQuestion: Boolean get() = kind == "user_input"
 }
 

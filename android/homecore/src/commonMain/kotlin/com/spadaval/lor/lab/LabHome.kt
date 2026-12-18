@@ -5,11 +5,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.spadaval.lor.agent.AgentPage
 import com.spadaval.lor.agent.InGrid
+import com.spadaval.lor.home.BackHandler
 import com.spadaval.lor.home.LauncherPages
 import com.spadaval.lor.home.SetupActions
 import com.spadaval.lor.home.cellInsetsPadding
 import com.spadaval.lor.home.listTakes
 import com.spadaval.lor.home.scrollsInGrid
+import com.spadaval.lor.lor.AssistantPanel
 import com.spadaval.lor.lor.LorBlockKind
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -213,7 +215,18 @@ class LabPlatform(fixture: Fixture, apps: List<HomeApp>, private val ink: Mutabl
     private var panelUi by mutableStateOf(LabPanels.ui(fixture))
     /** The kind the Quick Capture sheet is open on over home, from a page's capture button; null while it is closed. */
     var capturing by mutableStateOf<com.spadaval.lor.quicksend.CaptureMode?>(null)
-    private val panelOn = LabPanels.actions(fixture, { panelUi }, { panelUi = it }, capture = { capturing = it }, settings = { say("LoR settings") })
+    var inboxOpen by mutableStateOf(false)
+    private val panelOn = LabPanels.actions(
+        fixture, { panelUi }, { panelUi = it }, capture = { capturing = it },
+        settings = { say("LoR settings") }, inbox = { inboxOpen = true },
+    )
+
+    @Composable
+    fun Inbox() {
+        BackHandler { inboxOpen = false }
+        AssistantPanel(panelUi, panelOn, initialInbox = true)
+    }
+
     private val setupDone = fixture.settings.setupDone
     private val setup = LabPanels.setup(fixture)
 
@@ -292,7 +305,8 @@ fun LabHome(scene: LabScene) {
         ui.applyWhere(f.where, (layout as? LayoutState.Ready)?.file ?: (layout as? LayoutState.Broken)?.lastGood, apps)
     }
     LorTheme {
-        HomeScreen(apps, load, layout, 0, stats, search, ui, platform)
+        if (platform.inboxOpen) platform.Inbox()
+        else HomeScreen(apps, load, layout, 0, stats, search, ui, platform)
         // A page's capture button opens the sheet over home, as the phone's does in its own task.
         platform.capturing?.let { mode ->
             com.spadaval.lor.quicksend.QuickSendSheet(

@@ -68,12 +68,19 @@ import kotlin.time.Duration
  * the events, for the inner screen.
  */
 @Composable
-internal fun TodayCard(lor: LorUi, on: PanelActions, home: LorHome, wide: Boolean) {
+internal fun TodayCard(lor: LorUi, on: PanelActions, home: LorHome, wide: Boolean, showInbox: Boolean) {
     Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().panel(StateFill).padding(bottom = 10.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(LocalClock.day(home.now, home.zone).uppercase(), style = Type.title, color = Txt)
                 home.focus?.let { Text("${minutesLabel(it.counted / 60)} counted", style = SmallText) }
+            }
+            // The app already has an Assistant tab. On the launcher keep the inbox one tap away,
+            // even before Assistant has loaded, without previewing private text or queue entries.
+            if (showInbox) {
+                Box(Modifier.padding(end = 6.dp).labAnchor("my-day-assistant")) {
+                    Pill(if (lor.unreadMessages > 0) "Inbox (${lor.unreadMessages})" else "Inbox", onClick = on.openAssistant)
+                }
             }
             Box(Modifier.labAnchor("capture")) { Pill("+ Capture") { on.capture(CaptureMode.TASK) } }
         }

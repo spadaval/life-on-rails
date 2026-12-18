@@ -39,11 +39,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.spadaval.lor.agent.Gate
 import com.spadaval.lor.agent.Gates
@@ -165,8 +162,7 @@ fun LorPanel(
                 if (home.focus == null) Link("Review time") { on.openLor("/?view=time", Tap.CARD) }
                 return@ScrollColumn
             }
-            TodayCard(lor, on, home, wide)
-            AssistantSummaryCard(lor, on, navigate)
+            TodayCard(lor, on, home, wide, showInbox = navigate == null)
             // The sections in the owner's order, those hidden left out (lor-iwab). On the inner
             // screen Next runs the width; the sections between pair off into two columns in turn,
             // and one alone runs the width too.
@@ -293,56 +289,59 @@ fun AgentTasks(ui: PanelUi, on: PanelActions, max: Int? = null, more: (() -> Uni
     if (home.agentQueue.isEmpty()) Unseen("Nothing is given to the agent.")
 }
 
-/** The cover screen's Tasks card, as the web's Due soon: the first six open tasks, then "All N tasks", which opens the dashboard's Tasks. */
+/** Both task lists count only the rows they can show. The server cap applies before filtering. */
+internal data class DayTasks(val rows: LorTasks, val partial: Boolean, val hasFlags: Boolean) {
+    val count: String? get() = if (partial) null else "${rows.open} open"
+    val empty: String get() = when {
+        partial -> "No personal tasks in this part of the list."
+        hasFlags -> "See Needs you for flagged tasks."
+        else -> "No open tasks for you."
+    }
+}
+
+internal fun myDayTasks(lor: LorUi, t: LorTasks): DayTasks {
+    val flagged = lor.home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
+    val queued = lor.home?.agentQueue.orEmpty().mapTo(HashSet()) { it.id }
+    fun personal(row: LorTasks.Task) = !row.agent && row.id !in queued
+    val open = t.tasks.filter { personal(it) && it.id !in flagged }
+    val completed = t.doneToday.filter(::personal)
+    // Leave the tick in place for Undo. The header follows it before a new list arrives.
+    val count = open.count { !lor.done(it.id, false) } + completed.count { !lor.done(it.id, true) }
+    return DayTasks(
+        t.copy(open = count, tasks = open, doneToday = completed),
+        partial = t.open > t.tasks.size,
+        hasFlags = t.tasks.any { personal(it) && it.id in flagged },
+    )
+}
+
+/** My Day and Today show the first six personal tasks, then what the owner finished today. */
 @Composable
 private fun DueSoonCard(lor: LorUi, on: PanelActions, t: LorTasks) {
-    SectionCard("Tasks", "${t.open} open") {
-        val rows = LorRows.dueSoon(t.copy(tasks = myDayTasks(lor, t)))
-        if (rows.isEmpty()) Unseen(tasksEmptyCopy(lor, t))
+    val day = myDayTasks(lor, t)
+    SectionCard("Tasks", day.count) {
+        val rows = LorRows.dueSoon(day.rows)
+        if (rows.isEmpty()) Unseen(day.empty)
         rows.forEach { (task, done) -> key(task.id) { TaskRow(lor, on, task, { LorRows.dueSoonLine(task, it) }, done) } }
-        Link("All ${t.open} tasks") { on.openLor("/tasks", Tap.CARD) }
+        Link("All tasks") { on.openLor("/tasks", Tap.CARD) }
     }
 }
 
-/** The tasks My Day's Tasks card lists: excluding flagged tasks (shown in Needs you) and agent-assigned tasks (shown on Agent). */
-internal fun myDayTasks(lor: LorUi, t: LorTasks): List<LorTasks.Task> {
-    val flagged = lor.home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
-    val withAgent = lor.home?.agentQueue.orEmpty().mapTo(HashSet()) { it.id }
-    return t.tasks.filter { it.id !in flagged && !it.agent && it.id !in withAgent }
-}
-
-/** Empty-card copy for Tasks: distinguishes zero open tasks from open tasks already shown in Needs you or With the agent. */
-internal fun tasksEmptyCopy(lor: LorUi, t: LorTasks): String {
-    if (t.open == 0) return "No open tasks."
-    if (t.open > t.tasks.size) return "None of the first ${t.tasks.size} open tasks are listed here."
-    val flagged = lor.home?.needsYou.orEmpty().mapTo(HashSet()) { it.id }
-    val withAgent = lor.home?.agentQueue.orEmpty().mapTo(HashSet()) { it.id }
-    val hasFlagged = t.tasks.any { it.id in flagged }
-    val hasAgent = t.tasks.any { it.agent || it.id in withAgent }
-    return when {
-        hasFlagged && hasAgent -> "All open tasks are in Needs you or with the agent."
-        hasFlagged -> "All open tasks are in Needs you above."
-        hasAgent -> "All open tasks are with the agent."
-        else -> "No other open tasks."
-    }
-}
-
-/** The inner screen's Tasks card: every open task grouped by due date, as the web's Tasks groups them, then those done today. */
+/** Goals groups the same personal tasks by due date. */
 @Composable
 private fun TasksCard(lor: LorUi, on: PanelActions, t: LorTasks) {
-    SectionCard("Tasks", "${t.open} open") {
-        val groups = LorRows.groups(myDayTasks(lor, t), t.today)
-        if (groups.isEmpty()) Unseen(tasksEmptyCopy(lor, t))
+    val day = myDayTasks(lor, t)
+    SectionCard("Tasks", day.count) {
+        val groups = LorRows.groups(day.rows.tasks, t.today)
+        if (groups.isEmpty()) Unseen(day.empty)
         groups.forEach { g ->
             GroupHead(g.title, g.tasks.size)
             g.tasks.forEach { key(it.id) { TaskRow(lor, on, it, { _ -> LorRows.taskLine(it, t.today) }) } }
         }
-        // Done today under the open ones, struck through: a task ticked here stays in sight.
-        if (t.doneToday.isNotEmpty()) {
-            GroupHead("Done today", t.doneToday.size)
-            t.doneToday.forEach { key(it.id) { TaskRow(lor, on, it, { _ -> LorRows.taskLine(it, t.today) }, wasDone = true) } }
+        if (day.rows.doneToday.isNotEmpty()) {
+            GroupHead("Done today", day.rows.doneToday.size)
+            day.rows.doneToday.forEach { key(it.id) { TaskRow(lor, on, it, { _ -> LorRows.taskLine(it, t.today) }, wasDone = true) } }
         }
-        if (t.open > t.tasks.size) Unseen("The first ${t.tasks.size} of ${t.open} open tasks.")
+        if (day.partial && groups.isNotEmpty()) Unseen("Only part of the task list is shown.")
         Link("Open Tasks in LoR") { on.openLor("/tasks", Tap.CARD) }
     }
 }
@@ -372,23 +371,18 @@ private fun PeopleCard(lor: LorUi, on: PanelActions, p: LorPeople, max: Int?) {
 /**
  * A task in a Tasks card. Its tick marks it done or not ([TaskWrite.DONE],
  * [TaskWrite.REOPEN], as the web's `TaskCheck`), with Undo; a Google task has none, being done in
- * Google Tasks. A long press on an owner's open task offers Give to the agent, with Undo; one with
- * the agent is tagged so. [wasDone] is whether the reply has it done; a write since may have changed it.
+ * Google Tasks. A long press on an owner's open task offers Give to the agent, with Undo.
+ * [wasDone] is whether the reply has it done. A write since may have changed it.
  * [line] is the line under it, given whether it is done now.
  */
 @Composable
 private fun TaskRow(lor: LorUi, on: PanelActions, t: LorTasks.Task, line: (Boolean) -> String, wasDone: Boolean = false) {
     val done = lor.done(t.id, wasDone)
     val busy = t.id in lor.busy
-    val home = lor.home
-    val withAgent = home?.agentQueue?.any { it.id == t.id } == true
-    // Older servers send the creator in agent. Keep the full-queue guard until lor-4h34.
-    val owners = home != null && !withAgent && home.agentQueue.size < AGENT_QUEUE_CAP
     var menu by remember { mutableStateOf(false) }
     Box {
         LorRow(
             t.title, line(done).ifEmpty { null }, mark = if (t.flagged) Or else null, label = "Open in LoR", done = done,
-            tag = "with the agent".takeIf { withAgent && !done },
             failure = lor.failures[t.id], busy = busy,
             lead = {
                 if (t.google) Spacer(Modifier.size(48.dp))
@@ -397,17 +391,14 @@ private fun TaskRow(lor: LorUi, on: PanelActions, t: LorTasks.Task, line: (Boole
                     else on.task(t.id, t.title, TaskWrite.DONE, "Done: ${t.title}", TaskWrite.REOPEN, null)
                 }
             },
-            trailing = { if (!done && !withAgent) StartHere(lor, on, t.id) },
-            onLongClick = if (owners && !done) ({ menu = true }) else null,
+            trailing = { if (!done) StartHere(lor, on, t.id) },
+            onLongClick = if (!done) ({ menu = true }) else null,
         ) { on.openLor(LorRows.taskPath(t.id), Tap.CARD) }
         RowMenu(menu, { menu = false }, "Give to the agent") {
             on.task(t.id, t.title, TaskWrite.QUEUE, "Given to the agent: ${t.title}", TaskWrite.UNQUEUE, null)
         }
     }
 }
-
-/** How many tasks `/device/home`'s `agent_queue` carries at most (`AGENT_QUEUE` in `src/server/device.ts`): a full one may have left some out. */
-private const val AGENT_QUEUE_CAP = 10
 
 /** The tick's box; its touch target is 48 dp. */
 private val TICK = 18.dp
@@ -455,7 +446,7 @@ private fun PersonRow(on: PanelActions, name: String, kind: String, line: String
  * A row of a list: its title and the line under it, both opening its place, and a long press
  * ([onLongClick]) its menu. [lead] is drawn first (a task's tick); [mark] is a small dot before the
  * text (amber for a flag, cyan for the agent); a [done] task's title is dim and struck through, as
- * the web's. [tag] leads the line in cyan ("with the agent"); [failure] is why the row's last write
+ * the web's. [failure] is why the row's last write
  * failed, under it; while [busy] a write is under way and the row is dimmed.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -466,7 +457,6 @@ fun LorRow(
     mark: Color? = null,
     label: String,
     done: Boolean = false,
-    tag: String? = null,
     failure: String? = null,
     busy: Boolean = false,
     lead: (@Composable () -> Unit)? = null,
@@ -491,12 +481,7 @@ fun LorRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val text = buildAnnotatedString {
-                if (tag != null) withStyle(SpanStyle(color = Cy)) { append(tag) }
-                if (tag != null && line != null) append(" · ")
-                if (line != null) append(line)
-            }
-            if (text.isNotEmpty()) Text(text, style = SmallText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!line.isNullOrEmpty()) Text(line, style = SmallText, maxLines = 2, overflow = TextOverflow.Ellipsis)
             failure?.let { Text(it, style = SmallText.copy(color = Bad), maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
         trailing?.invoke()

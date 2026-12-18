@@ -80,6 +80,16 @@ class LorWritesTest {
     }
 
     @Test
+    fun assignmentFollowsQueueAndTakeBackBeforeTheNextRead() {
+        val queue = LorWrites.Held.tasks(tasks, mapOf(boxes.id to held(TaskAction.QUEUE, boxes.title)))
+        assertTrue(queue.tasks[2].agent)
+        val back = LorWrites.Held.tasks(queue, mapOf(boxes.id to held(TaskAction.UNQUEUE, boxes.title)))
+        assertFalse(back.tasks[2].agent)
+        assertEquals(boxes.flagged, back.tasks[2].flagged)
+        assertEquals(tasks.tasks.first(), back.tasks.first())
+    }
+
+    @Test
     fun seenUnflagsATaskInTheLists() {
         val rent = tasks.tasks[0]
         assertTrue(rent.flagged)

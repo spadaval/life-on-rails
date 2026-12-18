@@ -96,6 +96,10 @@ data class LorUi(
     /** The timer's readout moves on each second; off in the lab, whose clock stands still. */
     val ticks: Boolean = true,
 ) {
+    /** The day can point to messages, but only Assistant shows work or decisions. */
+    val unreadMessages: Int
+        get() = assistant.value?.unread?.takeIf { assistant.current && assistant.state == ServiceState.Ready && it > 0 } ?: 0
+
     /** Whether [id] is done, given whether the reply had it done. */
     fun done(id: String, wasDone: Boolean): Boolean = done[id] ?: wasDone
 

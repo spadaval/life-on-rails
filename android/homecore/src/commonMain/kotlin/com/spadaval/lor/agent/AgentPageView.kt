@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.spadaval.lor.lab.labAnchor
 import com.spadaval.lor.lor.AgentQueueRows
+import com.spadaval.lor.lor.Link
 import com.spadaval.lor.lor.LorFlagCard
 import com.spadaval.lor.lor.LorRows
 import com.spadaval.lor.quicksend.CaptureMode
@@ -82,7 +83,7 @@ import com.spadaval.lor.ui.selection
 
 /*
  * The Agent page, the left-most page of home (lor-r36x): what T3 and the agent are doing, and
- * nothing of the day. What waits on you in T3 (approvals, questions, failed turns), the turns
+ * nothing of the day. What waits on you in T3 (approvals and questions), the turns
  * running now, the tasks given to the agent, and on the inner screen the other threads with the
  * chosen one open beside them. Today, LoR's flags, tasks and people are My Day's
  * (`lor/LorPanelView.kt`), so nothing shows on both.
@@ -95,6 +96,9 @@ import com.spadaval.lor.ui.selection
 
 /** The wide form's list is at most this wide; the chosen thread takes the rest. */
 private val LIST_MAX = 420.dp
+
+/** /device/home caps the queue before the page removes tasks already shown as flags. */
+private const val QUEUE_LIMIT = 10
 
 /**
  * The Agent page. Narrow, one column of cards. Wide (600 dp and up), that column as a list with the
@@ -121,6 +125,7 @@ fun AgentPage(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
         // The thread the wide form shows beside the list (lor-iabt): the one chosen, else the first
         // card's, else the most recently updated.
         val cards = AgentQueue.cards(t3.threads, t3.answered, ui.lor.now)
+        val sections = AgentQueue.Sections(cards, t3.live && t3.loaded)
         val shown = if (wide) ThreadChoice.shown(t3.threads, cards, ui.chosen) else null
         val choose: ((T3Thread) -> Unit)? = if (wide) ({ on.choose(it.id) }) else null
         // The column ends at the keyboard (lor-sqfe: home's window doesn't pan), so a focused field,
@@ -130,17 +135,30 @@ fun AgentPage(ui: PanelUi, on: PanelActions, grid: InGrid = InGrid()) {
                 ScrollColumn(scroll, Modifier.fillMaxWidth(), bottom = 120.dp, grid) {
                     if (gate is PageGate.Stale) StaleBanner(Gates.banner(gate.since, ui.lor.now), retrying = false, on.retry)
                     Notice(ui.notice)
-                    Waiting(cards, ui, on, choose, shown?.id)
+                    SectionHeader(if (sections.count == null) "Last known requests" else "Needs you", sections.count?.toString())
+                    if (sections.requests.isEmpty()) {
+                        Unseen(if (sections.count == null) "Waiting for T3 to update." else "No approvals or questions.")
+                    }
+                    CardList(sections.requests, ui, on, choose, shown?.id)
                     val running = AgentQueue.running(t3.threads)
                     var showRunning by remember { mutableStateOf(false) }
                     if (running.isNotEmpty()) SectionCard("Running", running.size.toString()) {
                         RunningRows(running, ui, on, max = if (showRunning) null else 2, more = { showRunning = true }, choose = choose, chosen = shown?.id)
                     }
+                    if (sections.failures.isNotEmpty()) {
+                        var showFailures by remember { mutableStateOf(false) }
+                        SectionHeader("Recent failures", sections.failures.size.toString())
+                        val (shownFailures, hidden) = LorRows.cap(sections.failures, if (showFailures) null else 1)
+                        CardList(shownFailures, ui, on, choose, shown?.id)
+                        if (hidden > 0) More(hidden) { showFailures = true }
+                    }
                     // LoR's queue for the agent, while LoR has been read: with none of it, the page is no less true.
                     val queue = agentQueueForAgentPage(ui.lor.home)
                     var showQueue by remember { mutableStateOf(false) }
-                    if (queue.isNotEmpty()) SectionCard("With the agent", queue.size.toString()) {
+                    val capped = ui.lor.home?.agentQueue.orEmpty().size >= QUEUE_LIMIT
+                    if (queue.isNotEmpty() || capped) SectionCard("Delegated in LoR", queue.size.toString().takeUnless { capped }) {
                         AgentQueueRows(ui, on, queue, max = if (showQueue) null else 2, more = { showQueue = true })
+                        if (capped) Link("All tasks in LoR") { on.openLor("/tasks", Tap.CARD) }
                     }
                     // Every other thread: beside the list it shows on the right, on the cover screen it opens in T3.
                     Threads(ThreadChoice.others(t3.threads, cards), shown?.id, ui.lor, choose ?: { on.openThread(it.id, Tap.CARD) })
@@ -183,21 +201,14 @@ fun ScrollColumn(scroll: ScrollState, modifier: Modifier, bottom: Dp, grid: InGr
     Column(modifier.fillMaxHeight().then(grid.scrolls(scroll, false)).verticalScroll(scroll).padding(top = 12.dp, bottom = bottom)) { content() }
 }
 
-/**
- * What waits on you in T3: its approvals, questions and failed turns, each a card with its one
- * action. With none, and T3 connected, one card says so. In the wide form a card's text [choose]s
- * its thread, and the [chosen] one's card carries the selection.
- */
+/** A tap on the text selects the conversation on the inner screen and opens T3 on the cover. */
 @Composable
-private fun Waiting(cards: List<T3Card>, ui: PanelUi, on: PanelActions, choose: ((T3Thread) -> Unit)?, chosen: String?) {
-    SectionHeader("Needs you", cards.size.toString())
+private fun CardList(cards: List<T3Card>, ui: PanelUi, on: PanelActions, choose: ((T3Thread) -> Unit)?, chosen: String?) {
     cards.forEach { c ->
-        key(c.key) { T3QueueCard(c, ui, on, selected = c.thread.id == chosen, onText = choose?.let { f -> { f(c.thread) } }) }
-    }
-    if (cards.isEmpty()) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().panel(StateFill).padding(horizontal = 14.dp, vertical = 14.dp)) {
-            Text("All clear", style = BodyText)
-            Text("Nothing in T3 is waiting on you.", style = SmallText, modifier = Modifier.padding(top = 2.dp))
+        key(c.key) {
+            T3QueueCard(c, ui, on, selected = c.thread.id == chosen, onText = {
+                if (choose == null) on.openThread(c.thread.id, Tap.CARD) else choose(c.thread)
+            })
         }
     }
 }
@@ -315,29 +326,25 @@ private fun RunningRow(thread: T3Thread, open: () -> Unit) {
 }
 
 /**
- * A T3 card. [onText] is what a tap on its text does (the wide form chooses the thread; elsewhere
- * nothing); [selected] draws the selection; [expanded] opens a question's choices from the start
+ * A T3 card. [onText] selects the conversation on the inner screen or opens it on the cover.
+ * [selected] draws the selection. [expanded] opens a question's choices from the start
  * (the thread column, which shows what the thread waits on in full).
  */
 @Composable
 fun T3QueueCard(card: T3Card, ui: PanelUi, on: PanelActions, selected: Boolean = false, onText: (() -> Unit)? = null, expanded: Boolean = false) {
     val t3 = ui.t3
-    val live = t3.live
+    val live = t3.live && t3.loaded
     val busy = card.key in t3.busy
     val ready = live && !busy
     var open by remember(card.key) { mutableStateOf(expanded) }
     val color = if (card.kind == T3Card.Kind.FAILED) Bad else Or
-    val detail = t3.failures[card.key]
-        ?: when (card.kind) {
-            T3Card.Kind.APPROVAL -> "Asks to run a ${card.request!!.kind.replace('_', ' ')}"
-            T3Card.Kind.FAILED -> card.thread.lastError
-            T3Card.Kind.QUESTION -> null
-        }
+    val detail = t3.failures[card.key] ?: card.detail
     // Anchors for the lab's gesture scripts; the thread column's copy of a card has its own.
     val anchor = (if (expanded) "waits:" else "card:") + card.thread.id
     QueueCard(
-        tile = "T3", tileColor = Raised, tileLabel = "Open in T3", onTile = { on.openThread(card.thread.id, Tap.ICON) },
-        kind = card.kind.label, kindColor = color, where = card.thread.projectTitle, title = card.thread.title,
+        tile = "T3", tileColor = Raised, tileLabel = if (card.request?.source == null) "Open in T3" else "Open parent conversation in T3",
+        onTile = { on.openThread(card.thread.id, Tap.ICON) }, minTextWidth = 150.dp,
+        kind = card.kind.label, kindColor = color, where = card.project, title = card.title,
         detail = detail, detailColor = if (card.key in t3.failures) Bad else Mute,
         below = if (card.kind == T3Card.Kind.QUESTION && open) ({ Choices(card, on, live, busy, anchor) }) else null,
         onText = onText, textLabel = "Show the thread", selected = selected, anchor = anchor,
@@ -345,10 +352,10 @@ fun T3QueueCard(card: T3Card, ui: PanelUi, on: PanelActions, selected: Boolean =
         when (card.kind) {
             T3Card.Kind.APPROVAL -> {
                 Box(Modifier.labAnchor("$anchor/deny")) { Pill("Deny", enabled = ready) { on.approve(card, false) } }
-                Box(Modifier.labAnchor("$anchor/approve")) { Pill(if (busy) "…" else "Approve", primary = true, enabled = ready) { on.approve(card, true) } }
+                Box(Modifier.labAnchor("$anchor/approve")) { Pill(if (busy) "…" else "Approve once", primary = true, enabled = ready) { on.approve(card, true) } }
             }
             T3Card.Kind.QUESTION -> Box(Modifier.labAnchor("$anchor/answer")) { Pill(if (open) "Close" else "Answer", primary = !open) { open = !open } }
-            T3Card.Kind.FAILED -> Pill("Open", primary = true) { on.openThread(card.thread.id, Tap.CARD) }
+            T3Card.Kind.FAILED -> Pill("Open") { on.openThread(card.thread.id, Tap.CARD) }
         }
     }
 }
@@ -381,6 +388,11 @@ private fun Choices(card: T3Card, on: PanelActions, live: Boolean, busy: Boolean
                                     drafts = seeded + (q.id to UserInput.toggle(q, seeded[q.id], o.answer))
                                 }
                             }
+                        }
+                    }
+                    for (option in q.options) {
+                        if (option.description.isNotBlank() && UserInput.isSelected(q, seeded[q.id], option.answer)) {
+                            Text("${option.label} · ${option.description}", style = SmallText)
                         }
                     }
                     if (q.allowCustomAnswer) {
@@ -417,6 +429,7 @@ internal fun QueueCard(
     textLabel: String = tileLabel,
     selected: Boolean = false,
     anchor: String? = null,
+    minTextWidth: Dp = 100.dp,
     actions: @Composable () -> Unit,
 ) {
     Column(
@@ -443,7 +456,7 @@ internal fun QueueCard(
                     .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(tile, style = Type.label.copy(color = Txt), maxLines = 1, softWrap = false) }
-            BesideOrUnder(Modifier.weight(1f)) {
+            BesideOrUnder(Modifier.weight(1f), minTextWidth) {
                 Column(
                     Modifier
                         .then(if (onText != null) Modifier.clickable(onClickLabel = textLabel, onClick = onText) else Modifier)
@@ -466,13 +479,13 @@ internal fun QueueCard(
 }
 
 /**
- * A card's text and its actions: side by side while that leaves the text at least 100 dp times the
+ * A card's text and its actions: side by side while that leaves the text at least [minWidth] times the
  * font scale, else the actions under the text at its end, so a large font or a narrow cell
  * (a block in a stack) never squeezes the text into a column a word wide.
  */
 @Composable
-private fun BesideOrUnder(modifier: Modifier, content: @Composable () -> Unit) {
-    val minText = 100.dp * LocalDensity.current.fontScale
+private fun BesideOrUnder(modifier: Modifier, minWidth: Dp, content: @Composable () -> Unit) {
+    val minText = minWidth * LocalDensity.current.fontScale
     Layout(content, modifier) { measurables, constraints ->
         val (text, actions) = measurables
         val loose = constraints.copy(minWidth = 0, minHeight = 0)

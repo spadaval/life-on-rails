@@ -24,6 +24,15 @@ class ThreadChoiceTest {
     private val cards = AgentQueue.cards(threads, emptySet(), now)
 
     @Test
+    fun successfulAnswersStopSayingWaitingEvenBeforeTheNextSnapshot() {
+        assertEquals(ThreadState.WAITING_APPROVAL, ThreadChoice.status(approval, cards.single()))
+        assertNull(ThreadChoice.status(approval))
+        val question = T3Card(T3Card.Kind.QUESTION, approval, PendingRequest("side", "q", "user_input"))
+        assertEquals(ThreadState.WAITING_ANSWER, ThreadChoice.status(approval, question))
+        assertEquals(ThreadState.RUNNING, ThreadChoice.status(running))
+    }
+
+    @Test
     fun theChosenThreadIsShownWhileItIsListed() {
         assertEquals("idle-3", ThreadChoice.shown(threads, cards, chosen = "idle-3")?.id)
         // Gone from the list (archived): the default again.

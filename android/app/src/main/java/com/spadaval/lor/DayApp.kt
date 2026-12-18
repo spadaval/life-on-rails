@@ -69,7 +69,7 @@ internal fun DayApp(
         }
     }
     BackHandler(page != DayPage.TODAY) { page = DayPage.TODAY }
-    val assistantAttention = (ui.lor.assistant.value?.attentionCount ?: 0) > 0
+    val unreadMessages = ui.lor.unreadMessages > 0
     Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding()) {
         Box(Modifier.weight(1f)) {
             key(page) {
@@ -95,11 +95,11 @@ internal fun DayApp(
             )
             for ((tab, title) in tabs) {
                 val active = page == tab
-                val showDot = tab == DayPage.ASSISTANT && assistantAttention
+                val showDot = tab == DayPage.ASSISTANT && unreadMessages
                 Column(
                     Modifier.weight(1f).selectable(active, role = Role.Tab, onClick = {
                         if (tab == null) settings() else {
-                            if (tab == DayPage.ASSISTANT) assistantInbox = false
+                            if (tab == DayPage.ASSISTANT) assistantInbox = unreadMessages
                             page = tab
                         }
                     }),

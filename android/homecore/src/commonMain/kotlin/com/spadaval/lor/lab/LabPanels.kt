@@ -36,6 +36,7 @@ import com.spadaval.lor.home.SetupUi
 import com.spadaval.lor.lor.LorBlock
 import com.spadaval.lor.lor.LorBlockKind
 import com.spadaval.lor.lor.LorHome
+import com.spadaval.lor.lor.LorAssistant
 import com.spadaval.lor.lor.LorPanel
 import com.spadaval.lor.lor.LorReplies
 import com.spadaval.lor.quicksend.CaptureMode
@@ -158,6 +159,7 @@ object LabPanels {
                 state = state(home),
                 current = home.load == Load.OK,
                 tasks = kept(f.lor.tasks, LorReplies::tasks),
+                assistant = kept(f.lor.assistant, LorAssistant::parse),
                 people = kept(f.lor.people, LorReplies::people),
                 now = now,
                 zone = f.clock.zone,
@@ -256,7 +258,7 @@ object LabPanels {
     /** The demo day's suggestion, which a stop in the lab brings back. */
     private val demoSuggestion by lazy { com.spadaval.lor.lor.LorReplies.home(Parts.obj(DemoDay.home)).focus?.suggestion }
 
-    fun actions(f: Fixture, get: () -> PanelUi, set: (PanelUi) -> Unit, capture: (CaptureMode) -> Unit = {}, settings: () -> Unit = {}): PanelActions {
+    fun actions(f: Fixture, get: () -> PanelUi, set: (PanelUi) -> Unit, capture: (CaptureMode) -> Unit = {}, settings: () -> Unit = {}, inbox: () -> Unit = {}): PanelActions {
         fun lor(change: (LorUi) -> LorUi) = set(get().let { it.copy(lor = change(it.lor)) })
         fun home(change: (LorHome) -> LorHome) = lor { l -> l.copy(home = l.home?.let(change)) }
         return PanelActions(
@@ -312,6 +314,7 @@ object LabPanels {
             sendReply = { id -> set(get().let { it.copy(replies = RepliesUi(it.replies.drafts - id)) }) },
             capture = capture,
             openSettings = settings,
+            openAssistant = inbox,
         )
     }
 

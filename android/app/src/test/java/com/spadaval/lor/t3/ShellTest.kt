@@ -103,7 +103,7 @@ class ShellTest {
         assertEquals(6, shell.threads.size)
         val raised = shell.byTitle("Showcase replay")
         assertEquals(ThreadState.WAITING_APPROVAL, raised.state)
-        assertEquals(listOf(PendingRequest("grandchild", approval, "command")), raised.requests)
+        assertEquals(listOf(PendingRequest("grandchild", approval, "command", PendingRequest.Source("Supervised approval replay", "server", false))), raised.requests)
 
         // Archiving the child clears it.
         assertEquals(ThreadState.IDLE, shell.apply(updated(grandchild, "archive")).byTitle("Showcase replay").state)
@@ -127,7 +127,9 @@ class ShellTest {
         val asked = snapshot.apply(updated(question))
         assertEquals(6, asked.threads.size)
         assertEquals(ThreadState.WAITING_ANSWER, asked.byTitle("Showcase replay").state)
-        assertEquals("side", asked.byTitle("Showcase replay").requests.single().threadId)
+        val request = asked.byTitle("Showcase replay").requests.single()
+        assertEquals("side", request.threadId)
+        assertEquals(PendingRequest.Source("Question replay", "server", true), request.source)
 
         val approval = child("Supervised approval replay", "side", parent.id, subagent = false, sideChat = true)
         assertEquals(ThreadState.WAITING_APPROVAL, snapshot.apply(updated(approval)).byTitle("Showcase replay").state)
@@ -156,6 +158,9 @@ class ShellTest {
         assertEquals(ThreadState.RUNNING, stateOf("running", "running", "auth_refresh"))
         assertEquals(ThreadState.RUNNING, stateOf("idle", "preparing", null))
         assertEquals(ThreadState.IDLE, stateOf("interrupted", null, null))
+        assertEquals(ThreadState.IDLE, stateOf("interrupted", null, "command"))
+        assertEquals(ThreadState.FAILED, stateOf("failed", null, "user_input"))
+        assertEquals(ThreadState.WAITING_ANSWER, stateOf("completed", "running", "user_input"))
         assertEquals(ThreadState.FAILED, stateOf("failed", null, null))
     }
 }

@@ -197,7 +197,7 @@ object Fixtures {
 
     /** lor-4s3y: the running task's project kept close on My Day; on the inner screen its open work sits beside it. */
     val myDayProject = demo.copy(
-        name = "my-day-project", about = "My Day with a timer on a task: its project's last change, next action, open work, notes, time and T3 thread",
+        name = "my-day-project", about = "My Day with a timer on a task: its time and notes, with open work and threads under Show project details",
         lor = Parts.demoLor.copy(home = Parts.ok(Parts.homeOnProject())),
         where = Where(cell = listOf(3, 0)),
     )
@@ -334,9 +334,22 @@ object Fixtures {
 
     // ---- Disjoint Agent and My Day, their gates, and Quick Capture (lor-r36x) ----
 
+    private val busyAssistant = Parts.ok(Parts.obj("""{
+        "unread":1,
+        "messages":[{"id":"m1","direction":"out","t":"2026-11-17T19:40:00Z","text":"Your book is ready.","read":false}],
+        "work":[{"id":"w1","title":"Decide on a deployment","state":"needs_you","priority":"normal",
+                 "why":"Pick a window","updated_at":"2026-11-17T19:30:00Z","version":1}]
+    }"""))
+
     val myDay = demo.copy(
+        lor = Parts.demoLor.copy(assistant = busyAssistant),
         name = "my-day", about = "My Day on the demo day: Today, three flags, the tasks due and people, and nothing of T3",
         where = myDayCell,
+    )
+
+    val appToday = myDay.copy(
+        name = "app-today", about = "Today with an unread message and a pending work decision in Assistant",
+        where = Where(open = Opened.DAY_PAGE, target = "today"),
     )
 
     val myDayStale = demo.copy(
@@ -426,7 +439,7 @@ object Fixtures {
     )
 
     /** The State dropdown, in order; the first is what a link without a state opens. */
-    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, searchLor, searchLorOffline, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, myDayProject, myDayNothingFree, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals, myDayArranged, homePins, homePinsOffline, appGoalsChosen, appGoalsEmpty, settingsMyDay)
+    val all: List<Fixture> = listOf(demo, empty, loading, stale, failed, overfull, homeFull, drawerAllScrolled, searchMixed, searchLor, searchLorOffline, appMenu, sensorsFailed, homeSettingsTabs, homeOverview, widgetPicker, drawerCategories, firstRun, agentWaiting, agentT3Stale, threadLong, quiet, emptyDay, syncFailed, largeText, myDay, appToday, myDayStale, myDayUnconfigured, myDaySignedOut, myDayOffline, agentUnpaired, agentSignedOut, agentOffline, quickCapture, quickCaptureTask, quickCaptureUnpaired, settings, settingsFirstRun, settingsLor, settingsLorInvalid, settingsT3, settingsBackup, settingsHomeLayout, settingsIcons, sensorsFresh, sensorsMixed, timerWidget, timerWidgetIdle, myDayTimer, myDayProject, myDayNothingFree, timerSheet, timerSheetOffline, timerPicker, timerPickerSearch, timerPickerFailed, appGoals, myDayArranged, homePins, homePinsOffline, appGoalsChosen, appGoalsEmpty, settingsMyDay)
 
     fun named(name: String): Fixture? = all.firstOrNull { it.name == name }
 

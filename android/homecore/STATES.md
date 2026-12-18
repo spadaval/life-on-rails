@@ -66,6 +66,7 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `sync-failed`: The demo day with the phone's last sync failed, as home and the agent page see it.
 - `large-text`: The demo day with Android's font size at 1.3.
 - `my-day`: My Day on the demo day: Today, three flags, the tasks due and people, and nothing of T3.
+- `app-today`: Today with an unread message and a pending work decision in Assistant.
 - `my-day-stale`: My Day with LoR not answering: one banner over what it read two hours ago.
 - `my-day-unconfigured`: My Day with no usable LoR address: one card, Open Settings.
 - `my-day-signed-out`: My Day with LoR refusing this phone: one card, Open Settings.
@@ -89,7 +90,7 @@ Each is a condition of the whole app; a surface draws the part of it it reads.
 - `timer-widget`: Home with the Timer widget under the header, a timer running for 48 minutes.
 - `timer-widget-idle`: Home with the Timer widget and no timer running: Start.
 - `my-day-timer`: My Day with its timer card paused at 14:40.
-- `my-day-project`: My Day with a timer on a task: its project's last change, next action, open work, notes, time and T3 thread.
+- `my-day-project`: My Day with a timer on a task: its time and notes, with open work and threads under Show project details.
 - `my-day-nothing-free`: My Day with no free stretch left today: no suggestion, and why.
 - `timer-sheet`: The Timer tile's sheet over the wallpaper, a timer running: Pause, Switch, Stop.
 - `timer-sheet-offline`: The Timer tile's sheet with LoR not answering: why, and Retry, never a wait that doesn't end.
