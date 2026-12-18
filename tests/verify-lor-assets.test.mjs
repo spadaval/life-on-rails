@@ -17,11 +17,20 @@ test("screen fails for broken app assets, including in a popup, but permits an i
   symlinkSync(path.resolve("scripts/ui-check.mjs"), path.join(copy, "scripts/ui-check.mjs"));
   writeFileSync(path.join(copy, "scripts/serve.mjs"), `
     import { createServer } from "node:http";
+    let finishPage;
     createServer((req, res) => {
       res.setHeader("Content-Type", "text/html");
       const url = req.url.split("?")[0];
-      if (url === "/broken") return res.end('<link rel="stylesheet" href="/missing.css?key=private"><script>window.open("/second")</script>');
-      if (url === "/second") return res.end('<script src="/fallback.js?key=private"></script><script src="/disconnect.js"></script>');
+      // Keep the primary document loading until both parser-blocking scripts in the popup have settled.
+      if (url === "/broken") {
+        finishPage = () => res.end();
+        return res.write('<meta charset="utf-8"><link rel="stylesheet" href="/missing.css?key=private"><script>window.open("/second")</script>');
+      }
+      if (url === "/second") return res.end('<script src="/fallback.js?key=private"></script><script src="/disconnect.js"></script><script>fetch("/finished")</script>');
+      if (url === "/finished") {
+        finishPage();
+        return res.end();
+      }
       if (url === "/fallback.js") return res.writeHead(200, {"Content-Type":"text/html"}).end("<html></html>");
       if (url === "/disconnect.js") return res.destroy();
       if (url === "/good") return res.end('<link rel="stylesheet" href="/ok.css"><script src="/ok.js"></script>');
