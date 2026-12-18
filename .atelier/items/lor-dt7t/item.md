@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-dt7t
 title: Choose the next personal action on Today, see calendar gaps and keep a searchable Notebook
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
