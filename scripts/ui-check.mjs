@@ -445,7 +445,7 @@ const flows = {
     await shot("today-1-open");
     const first = await order();
     expect(
-      ["Your tasks", "Habits", "Needs you", "Goals this week", "Where today went", "This morning", "Ask"].every((h, i) => first[i] === h),
+      ["Your tasks", "Habits", "Needs you", "Goals", "Where today went", "This morning", "Ask"].every((h, i) => first[i] === h),
       "Tasks and habits first, then flags, goals and where the day went, then the brief, then the Ask box",
       first,
     );
@@ -453,7 +453,7 @@ const flows = {
     expect(/All 5 tasks/.test(dueText) && /Rewrite the whole spec/.test(dueText) && !/Renew the passport|Call the dentist back|Compare the two quotes|Find a physio near work/.test(dueText),
       "Your tasks to link to all five tasks and show only actionable personal tasks", dueText);
     // Honest numbers. A goal with no committed time says so; it is never 0 against its target.
-    const goalRow = () => panelOf("Goals this week").locator("[data-goal]", { hasText: "Ship Life on Rails" }).innerText();
+    const goalRow = () => panelOf("Goals").locator("[data-goal]", { hasText: "Ship Life on Rails" }).innerText();
     expect(/No data yet · 10h a week/i.test(await goalRow()) && !/0 \/ 10|last touched/i.test(await goalRow()), "the goal with no hours to read No data yet · 10h a week, with no 0 / 10h and no last touched", await goalRow());
     // The day's breakdown: nothing is counted yet, and the four categories that are no goal are listed anyway.
     const went = panelOf("Where today went");
@@ -464,9 +464,9 @@ const flows = {
     // The habits, with what the phone sensed, and no form to fill in.
     const habits = panelOf("Habits");
     const habit = (title) => habits.locator(`[data-habit="${title}"]`).innerText();
-    expect(/4,210 steps today · 4,210 this week over 1 day/i.test(await habit("Walk or work out")), "Walk or work out to show today's steps and the week's", await habit("Walk or work out"));
-    expect(/1 call this week · Amma 42m/i.test(await habit("Call home")), "Call home to show the one call that connected, with Amma, and not the missed one", await habit("Call home"));
-    expect(/1 message sent to 1 person this week · Lena/i.test(await habit("Message a friend")), "Message a friend to show the one sent message, to Lena", await habit("Message a friend"));
+    expect(/Sensed by phone · 4,210 steps today · 4,210 steps in 7 days \(1 day reported\)/i.test(await habit("Walk or work out")), "Walk or work out to show today's steps and the week's", await habit("Walk or work out"));
+    expect(/0 of 1 logged in the last 7 days\s+Sensed by phone · 1 call in the last 7 days · Amma 42m/i.test(await habit("Call home")), "Call home to show the one call that connected, with Amma, and not the missed one", await habit("Call home"));
+    expect(/1 message sent to 1 person in the last 7 days · Lena/i.test(await habit("Message a friend")), "Message a friend to show the one sent message, to Lena", await habit("Message a friend"));
     expect(/No sensor for this one/i.test(await habit("PT exercises")), "PT exercises to say no sensor sees it", await habit("PT exercises"));
     expect((await habits.locator("input, select, textarea").count()) === 0, "no check-in form on the habit rows");
     // One timer on the page: Start timer in the page head, and no second set of timer buttons under the arc.
@@ -476,6 +476,7 @@ const flows = {
     const firstNeed = page.locator("section", { has: needs }).locator("li").first();
     const bottom = await firstNeed.evaluate((el) => (window.scrollY === 0 ? el.getBoundingClientRect().bottom : Infinity));
     expect(bottom <= 950, "the first Needs you item inside the 950px window without scrolling", `bottom at ${Math.round(bottom)}px`);
+    await habits.screenshot({ path: path.join(out, "today-logged-and-sensed.png"), scale: "css" });
     // The strip under the lanes: the legend behind its help mark, the label hint while a block has no label, one free slot.
     const legendMark = page.getByRole("button", { name: "What the lanes mean" });
     const legend = page.locator("#lanes-legend");
@@ -845,7 +846,7 @@ const flows = {
     const pt = page.locator('[data-habit="PT exercises"]');
     await pt.getByRole("button", { name: "Did it" }).click();
     await pt.getByRole("button", { name: "Log again" }).waitFor();
-    expect(/1 today/.test(await pt.innerText()), "a habit can be logged on Today");
+    expect(/1 of 5 logged in the last 7 days/.test(await pt.innerText()), "a habit can be logged on Today");
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Time", exact: true }).click();
     await page.getByRole("heading", { name: "Sessions" }).waitFor();
     const selectedNav = await page.locator('nav[aria-label="Main"] a[aria-current="page"]').allTextContents();
@@ -918,18 +919,18 @@ const flows = {
 
     // The goal: its hours as a fact. The card: outcome, last change, one next action, hours. No completion ratio or chart.
     const goalHead = await text(page.locator('section[aria-label="Neha and the wedding"] > header'));
-    expect(/1\.5 \/ 6h this week/.test(goalHead), "the wedding goal at 1.5 / 6h this week", goalHead);
+    expect(/1\.5 \/ 6h in the last 7 days/.test(goalHead), "the wedding goal at 1.5 / 6h in the last 7 days", goalHead);
     const vendorsCard = await text(card("Wedding vendors"));
     console.log("project card:", vendorsCard);
     expect(/Every vendor booked and paid a deposit by March, so the summer is free\./.test(vendorsCard) && !/Shortlist Florist/i.test(vendorsCard), "the card's outcome: the page's first paragraph and no more", vendorsCard);
-    expect(/1\.5h this week/.test(vendorsCard), "the card's hours: 1.5h this week", vendorsCard);
+    expect(/1\.5h in the last 7 days/.test(vendorsCard), "the card's hours: 1.5h in the last 7 days", vendorsCard);
     expect(/Last Worked 1h 30m on Shortlist venues/i.test(vendorsCard), "the last change read from the committed time", vendorsCard);
     expect(/Next Reply to the caterer/i.test(vendorsCard) && /2 more open/.test(vendorsCard), "one next action, the flagged task, and a count of the 2 others", vendorsCard);
     const charts = await card("Wedding vendors").locator("svg circle, progress, meter, [role=progressbar]").count();
     expect(charts === 0 && !/\d+\s*\/\s*\d+\s*(tasks|done)|\d+\s*%/i.test(vendorsCard), "no completion pie, bar, ratio or percentage on the card", vendorsCard);
     const empty = await text(card("Health admin"));
     expect(/No data yet/.test(empty) && /Last Nothing yet/i.test(empty) && /Next No next action yet/i.test(empty), "a project with nothing: No data yet, Nothing yet, No next action yet", empty);
-    expect(/Habit Call Neha 1 per day Did it/i.test(await text(page.locator('section[aria-label="Neha and the wedding"]'))), "the habit as a row under the goal, 1 per day beside Did it");
+    expect(/Habit Call Neha 0 of 1 logged today Did it/i.test(await text(page.locator('section[aria-label="Neha and the wedding"]'))), "the habit as a row under the goal, daily progress beside Did it");
 
     // Every open task has one home: a project's card, or One-offs / Admin; the agent's are with the agent.
     const loose = (await panel("One-offs / Admin").locator("li[data-task]").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
@@ -999,6 +1000,8 @@ const flows = {
     await page.waitForSelector("text=Logged “Call Neha”.");
     const logged = psql("SELECT count(*) FROM commitment c JOIN intent i ON i.id = c.intent_id WHERE c.kind = 'habit_completion' AND i.title = 'Call Neha'").trim();
     expect(logged === "1", "one habit_completion for Call Neha", logged);
+
+    await page.locator('[data-habit="Call Neha"]').getByText("1 of 1 logged today").waitFor();
 
     // Select the project: the link names it, the card is marked, and it opens beside the list with its tasks.
     await card("Wedding vendors").getByRole("button", { name: "Wedding vendors", exact: true }).click();
@@ -1082,15 +1085,73 @@ const flows = {
     const peonies = psql(`SELECT p.title FROM intent_link l JOIN intent p ON p.id = l.to_id JOIN intent t ON t.id = l.from_id WHERE t.title LIKE 'Ask the florist%'`).trim();
     expect(peonies === "Wedding vendors", "the quick-added task under Wedding vendors", peonies);
 
-    // Narrower: two columns of cards at 1100px, one at phone width, and nothing wider than the page.
+    // Keep a long due task and full parent metadata readable even beside the inspector.
+    const longTitle = "Shortlist venues with wheelchair access and a quiet room for the ceremony";
+    const parent = "Wedding planning and travel arrangements for the extended family";
+    psql(`UPDATE intent SET title = '${longTitle}', due_at = now() WHERE id = '${venues}';
+          UPDATE intent SET title = '${parent}', weekly_hour_target = 1 WHERE id = '${wedding}';
+          UPDATE intent SET status = 'waiting', due_at = now() WHERE title = 'Book flights'`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${BASE}/goals`);
+    await settle();
+    const weddingHeader = page.locator(`section[aria-label="${parent}"] > header`);
+    expect(/1.5 \/ 1h in the last 7 days · Target met/.test(await text(weddingHeader)), "an over-target goal says Target met", await text(weddingHeader));
+    const fill = await weddingHeader.locator("[data-meter]").evaluate((bar) => bar.firstElementChild.offsetWidth / bar.offsetWidth);
+    expect(fill === 1, "the entire bar filled above target", fill);
+    const titleButton = card("Wedding vendors").getByRole("button", { name: longTitle, exact: true });
+    const admin = panel("One-offs / Admin").locator("li[data-task]", { hasText: "Book flights" });
+    const checkRows = async (where) => {
+      const titleWidth = await titleButton.evaluate((el) => el.clientWidth);
+      expect(titleWidth >= 140, `space for words in the next task ${where}`, titleWidth);
+      const info = await admin.getByText(parent, { exact: true }).evaluate((el) => ({
+        clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+        fits: el.getBoundingClientRect().right <= el.closest("li").getBoundingClientRect().right + 1,
+      }));
+      expect(!info.clipped && info.fits && /waiting on someone/.test(await text(admin)), `full parent and waiting facts ${where}`, info);
+    };
+    await checkRows("at 1280px");
+    await admin.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: path.join(out, "goals-1280-admin.png"), scale: "css" });
+    await card("Wedding vendors").getByRole("button", { name: "Wedding vendors", exact: true }).press("Enter");
+    await aside.getByRole("heading", { name: "Wedding vendors", exact: true }).waitFor();
+    await checkRows("with the inspector");
+    await titleButton.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: path.join(out, "goals-1280-inspector.png"), scale: "css" });
+    await titleButton.press("Enter");
+    await taskTitle.waitFor();
+    expect((await taskTitle.inputValue()) === longTitle, "Enter opens the next task");
+    await page.keyboard.press("Escape");
+    await aside.waitFor({ state: "detached" });
+    expect(await titleButton.evaluate((el) => document.activeElement === el), "Escape restores focus to the next task");
+
+    // Narrower lists must preserve the task metadata too.
     for (const width of [1100, 412]) {
       await page.setViewportSize({ width, height: 950 });
       await settle();
       const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(over <= 1, `nothing wider than the page at ${width}px`, over);
+      await checkRows(`at ${width}px`);
       await shot(`goals-8-${width}`);
     }
-    await page.setViewportSize({ width: 1500, height: 950 });
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await phone.goto(`${BASE}/goals`);
+    const next = phone.locator("[data-project]").getByRole("button", { name: longTitle, exact: true });
+    await next.tap();
+    const editor = phone.locator('main aside textarea[aria-label="Title"]');
+    await editor.waitFor();
+    expect((await editor.inputValue()) === longTitle && await editor.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight;
+    }), "a tap on the phone brings the task inspector into view");
+    await phone.screenshot({ path: path.join(out, "goals-phone-task.png") });
+    await phone.locator("main aside").getByRole("button", { name: "Close", exact: true }).tap();
+    await editor.waitFor({ state: "detached" });
+    await next.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await phone.screenshot({ path: path.join(out, "goals-phone.png") });
+    await phone.close();
+    await page.goto(`${BASE}/review`);
+    await page.getByText(/Calendar week · Mon–Sun/).waitFor();
+    await page.screenshot({ path: path.join(out, "review-week.png"), scale: "css" });
   },
 };
 

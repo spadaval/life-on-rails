@@ -4,7 +4,7 @@ import { z } from "zod";
 import { TimeThis } from "../components/TimerControl.js";
 import { DayArc } from "../components/DayArc.js";
 import { useNow } from "../components/clock.js";
-import { ago, duration, shortDate, splitBrief, weekHoursLabel } from "../components/format.js";
+import { ago, duration, habitLogLabel, shortDate, splitBrief, weekHoursLabel } from "../components/format.js";
 import { localTimeOnDay } from "../shared/localTime.js";
 import { TaskCheck } from "../components/IntentEditor.js";
 import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
@@ -941,19 +941,19 @@ function PersonalTasks({ data, busy, act }: { data: Data; busy: boolean; act: Ac
 function Goals({ goals, now }: { goals: Data["goals"]; now: number }) {
   const [all, setAll] = useState(false);
   return (
-    <Panel title="Goals this week" aside="committed hours, last 7 days">
+    <Panel title="Goals" aside="Committed hours · last 7 days">
       {goals.length === 0 ? <Empty>No goals yet. Add one in Goals.</Empty> : null}
       <ul>
         {(all ? goals : goals.slice(0, 3)).map((g) => (
           <li key={g.id} className="py-[7px]" data-goal>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-              <Link to="/goals" search={{ id: g.id }} className="wrap-anywhere hover:text-or">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
+              <Link to="/goals" search={{ id: g.id }} className="link wrap-anywhere underline-offset-4 hover:text-or">
                 {g.title}
               </Link>
-              <span className={`col-start-1 text-small whitespace-nowrap sm:col-auto ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
+              <span className={`col-start-1 text-small tabular-nums ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
                 {weekHoursLabel(g.hours, g.target)}
               </span>
-              <div className="col-start-2 row-span-2 row-start-1 sm:col-auto sm:row-auto"><TimeThis id={g.id} label={g.title} /></div>
+              <div className="col-start-2 row-span-2 row-start-1"><TimeThis id={g.id} label={g.title} /></div>
             </div>
             <div className="mt-1 grid grid-cols-[1fr_auto] items-center gap-3">
               {g.hours > 0 && g.target ? <Meter value={g.hours} target={g.target} /> : <span />}
@@ -996,10 +996,7 @@ function TimeWent({ breakdown: b, isToday }: { breakdown: Data["today"]["breakdo
   );
 }
 
-/**
- * The habits with what the phone sensed toward each in the last seven days: steps and workouts, calls, sent messages.
- * Nothing asks for a check-in; Did it is there for a habit no sensor sees.
- */
+/** Show log progress first. Phone evidence is context for deciding whether to log. */
 function Habits({ habits, busy, act }: { habits: Data["today"]["habits"]; busy: boolean; act: Act }) {
   const [all, setAll] = useState(false);
   return (
@@ -1009,12 +1006,12 @@ function Habits({ habits, busy, act }: { habits: Data["today"]["habits"]; busy: 
         {(all ? habits : habits.slice(0, 4)).map((h) => (
           <li key={h.id} className="grid grid-cols-[1fr_auto] items-start gap-3 py-[7px]" data-habit={h.title}>
             <span className="min-w-0 wrap-anywhere">
-              <Link to="/goals" search={{ id: h.id }} className="hover:text-or">
+              <Link to="/goals" search={{ id: h.id }} className="link mr-2 underline-offset-4 hover:text-or">
                 {h.title}
               </Link>
-              {h.frequency ? <span className="ml-2 text-small text-dim">{h.frequency} a {h.frequency_horizon ?? "day"}</span> : null}
-              <small className={`block text-small ${h.evidence?.seen ? "text-txt" : "text-mute"}`}>
-                {[h.evidence?.line ?? (h.logged ? null : "No sensor for this one"), h.logged_today ? `${h.logged_today} today` : null, h.logged ? `${h.logged} logged in 7 days` : null].filter(Boolean).join(" · ")}
+              <span className="inline-block text-small tabular-nums">{habitLogLabel(h)}</span>
+              <small className="block text-small text-mute">
+                {h.evidence ? <>{h.evidence.seen ? "Sensed by phone" : "Phone"} · {h.evidence.line}</> : "No sensor for this one"}
               </small>
             </span>
             <button className="btn btn-secondary" disabled={busy} onClick={() => act(() => habitFn({ data: { id: h.id } }), `Logged “${h.title}”.`)}>

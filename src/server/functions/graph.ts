@@ -10,6 +10,7 @@ import {
   deleteIntent, getIntent, linkIntents, removeHabitLog, reopenTask, resetVisibility, unflagTask, unlinkIntents, updateIntent,
 } from "../intents.js";
 import { entityNames } from "../memory/entities.js";
+import { habitLogRows } from "../habitEvidence.js";
 import { intentHistory } from "../history.js";
 import { clockNow } from "../clock.js";
 
@@ -18,8 +19,10 @@ const Id = z.object({ id: z.string().uuid() });
 const num = z.number().nullable().optional();
 
 export const getGraphFn = createServerFn({ method: "GET" }).handler(async () => {
-  const [graph, entities] = await Promise.all([getGraph(sql), entityNames(sql)]);
-  return { nodes: graph.nodes, cards: await getProjectCards(sql, graph), entities: entities.map((e) => ({ id: e.id, name: e.name })), today: localYmd(env.LOR_TZ, clockNow()) };
+  const now = clockNow();
+  const [graph, entities, habits] = await Promise.all([getGraph(sql, now), entityNames(sql), habitLogRows(sql, now, "unarchived")]);
+  const logs = Object.fromEntries(habits.map(({ id, logged, logged_today }) => [id, { logged, logged_today }]));
+  return { logs, nodes: graph.nodes, cards: await getProjectCards(sql, graph), entities: entities.map((e) => ({ id: e.id, name: e.name })), today: localYmd(env.LOR_TZ, now) };
 });
 
 /** What quick add needs from any screen: today, what a task can count toward, and who it can wait on. */

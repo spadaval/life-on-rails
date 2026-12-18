@@ -7,7 +7,7 @@ import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-r
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
 import { type GraphNode, IntentEditor, TaskCheck, numOrNull, parentChoices } from "../components/IntentEditor.js";
-import { dueLabel, shortDate, weekHoursLabel } from "../components/format.js";
+import { dueLabel, habitLogLabel, shortDate, weekHoursLabel } from "../components/format.js";
 import { byRef } from "../components/links.js";
 import { typing } from "../components/QuickAdd.js";
 import { TaskPanel } from "../components/TaskPanel.js";
@@ -57,21 +57,10 @@ type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 type IntentType = GraphNode["type"];
 
 const TYPE_NAME: Record<IntentType, string> = { goal: "Goal", project: "Project", habit: "Habit", task: "Task", metric: "Metric" };
-const round1 = (n: number) => String(Math.round(n * 10) / 10);
 const isOpen = (n: GraphNode) => n.status === "active" || n.status === "waiting";
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
-/** " · 1.2h over" when the week's hours passed the target, else nothing. */
-const overBy = (hours: number, target: number | null) => (target && hours - target >= 0.05 ? ` · ${round1(hours - target)}h over` : "");
-
-/**
- * The week's committed hours as a fact. No hours reads "No data yet", never 0 against a target:
- * an empty week is as likely a silent phone as a missed goal.
- */
-const weekHours = (hours: number, target: number | null): string =>
-  hours > 0
-    ? `${weekHoursLabel(hours, target, " this week")}${overBy(hours, target)}`
-    : weekHoursLabel(hours, target);
+const weekHours = (hours: number, target: number | null) => weekHoursLabel(hours, target, " in the last 7 days");
 
 /** Tasks by due date, undated last, then by title. */
 const byDue = (a: GraphNode, b: GraphNode) => (a.due_local ?? "9999").localeCompare(b.due_local ?? "9999") || a.title.localeCompare(b.title);
@@ -79,6 +68,7 @@ const byDue = (a: GraphNode, b: GraphNode) => (a.due_local ?? "9999").localeComp
 interface Ctx {
   byId: Map<string, GraphNode>;
   cards: Data["cards"];
+  logs: Data["logs"];
   today: string;
   selected: string | null;
   onSelect: (id: string) => void;
@@ -86,7 +76,7 @@ interface Ctx {
 }
 
 function Goals() {
-  const { nodes, cards, entities, today, history } = Route.useLoaderData();
+  const { nodes, cards, logs, entities, today, history } = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/goals" });
   const router = useRouter();
@@ -144,14 +134,34 @@ function Goals() {
   const done = tasks.filter((t) => t.status === "done").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 20);
 
   const selected = byRef(live, search.id, (n) => n.title);
-  const select = (id: string) => set({ id: selected?.id === id ? undefined : id, edit: undefined });
+  const inspector = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const select = (id: string) => {
+    if (document.activeElement instanceof HTMLElement && !inspector.current?.contains(document.activeElement)) {
+      opener.current = document.activeElement;
+    }
+    set({ id: selected?.id === id ? undefined : id, edit: undefined });
+  };
   const close = () => set({ id: undefined, edit: undefined });
   const count = (t: IntentType) => live.filter((n) => n.type === t && isOpen(n)).length;
-  const ctx: Ctx = { byId, cards, today, selected: selected?.id ?? null, onSelect: select, act };
+  const ctx: Ctx = { byId, cards, logs, today, selected: selected?.id ?? null, onSelect: select, act };
 
   const manage = !!search.manage;
   const toManage = (on: boolean) =>
     set(on ? { manage: true, id: selected?.type === "task" ? selected.id : undefined, edit: undefined } : { manage: undefined, view: undefined, for: undefined, due: undefined, from: undefined, recent: undefined, q: undefined });
+
+  // At phone widths the inspector follows the entire list. Bring its first control into
+  // reach and give focus back to the title on close. Manage tasks owns its own keyboard.
+  useEffect(() => {
+    if (manage) return;
+    if (selected?.id) {
+      inspector.current?.querySelector("button")?.focus({ preventScroll: true });
+      inspector.current?.scrollIntoView({ block: "start" });
+    } else {
+      opener.current?.focus();
+      opener.current = null;
+    }
+  }, [selected?.id, manage]);
 
   // Escape closes what is open beside the list, unless a field has the key; `m` opens Manage tasks.
   // In Manage tasks, its own keys take over.
@@ -199,7 +209,7 @@ function Goals() {
             onExit={() => toManage(false)}
           />
         ) : (
-        <div className="flex min-w-0 flex-col gap-[22px]">
+        <div className="@container flex min-w-0 flex-col gap-[22px]">
           {needsYou.length > 0 ? <NeedsYou rows={needsYou} ctx={ctx} /> : null}
 
           {goals.length === 0 && loose.length === 0 ? (
@@ -208,16 +218,16 @@ function Goals() {
             </Panel>
           ) : null}
           {goals.map((g) => (
-            <GoalSection key={g.id} goal={g} kids={under([g])} wide={!selected} ctx={ctx} />
+            <GoalSection key={g.id} goal={g} kids={under([g])} ctx={ctx} />
           ))}
           {loose.length > 0 ? (
             <section aria-label="Not under a goal" className="flex flex-col gap-3">
               <h2 className="h-sec text-mute">Not under a goal</h2>
-              <Under rows={[...loose, ...under(loose)]} wide={!selected} ctx={ctx} />
+              <Under rows={[...loose, ...under(loose)]} ctx={ctx} />
             </section>
           ) : null}
 
-          <div className={`grid items-start gap-[22px] ${withAgent.length > 0 ? "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : ""}`}>
+          <div className={`grid items-start gap-[22px] ${withAgent.length > 0 ? "@[48rem]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : ""}`}>
             <Panel title="One-offs / Admin" aside={oneOffs.length || undefined}>
               {oneOffs.length === 0 ? <Empty>Nothing loose. A task with no project lands here.</Empty> : null}
               <ul>
@@ -233,7 +243,7 @@ function Goals() {
                   {withAgent.map((t) => (
                     <li key={t.id} className={`flex items-baseline gap-2.5 border-t border-line py-[7px] first:border-t-0 ${ctx.selected === t.id ? "row-sel" : ""}`}>
                       <span className="tag-agent">agent</span>
-                      <button className="min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:text-or" onClick={() => select(t.id)}>
+                      <button className="link min-w-0 flex-1 wrap-anywhere text-left underline-offset-4 hover:text-or" onClick={() => select(t.id)}>
                         {t.title}
                       </button>
                       {t.parents[0] ? <span className="max-w-[40%] truncate text-small text-dim" title={t.parents[0].title}>{t.parents[0].title}</span> : null}
@@ -248,13 +258,13 @@ function Goals() {
           </div>
 
           {showDone ? (
-            <div className="grid items-start gap-[22px] lg:grid-cols-2">
+            <div className="grid items-start gap-[22px] @[48rem]:grid-cols-2">
               <Panel title="Later" aside={later.length || undefined}>
                 {later.length === 0 ? <Empty>Nothing put off.</Empty> : null}
                 <ul>
                   {later.map((t) => (
                     <li key={t.id} className={`flex items-baseline gap-2.5 border-t border-line py-[7px] first:border-t-0 ${ctx.selected === t.id ? "row-sel" : ""}`}>
-                      <button className="min-w-0 flex-1 text-left text-mute [overflow-wrap:anywhere] hover:text-or" onClick={() => select(t.id)}>
+                      <button className="link min-w-0 flex-1 wrap-anywhere text-left text-mute underline-offset-4 hover:text-or" onClick={() => select(t.id)}>
                         {t.title}
                       </button>
                       {t.snoozed_until ? <span className="shrink-0 text-small text-dim">back {shortDate(t.snoozed_until.slice(0, 10))}</span> : null}
@@ -304,7 +314,7 @@ function Goals() {
         )}
 
         {selected ? (
-          <aside className="xl:sticky xl:top-4">
+          <aside ref={inspector} className="min-w-0 scroll-mt-4 wrap-anywhere xl:sticky xl:top-4">
             {selected.type === "task" ? (
               <TaskPanel key={selected.id + selected.updated_at} node={selected} parents={parentChoices(live)} entities={entities} today={today} act={act} onClose={close} />
             ) : (
@@ -327,7 +337,7 @@ function NeedsYou({ rows, ctx }: { rows: GraphNode[]; ctx: Ctx }) {
             <span className="flex min-w-[14rem] flex-1 items-baseline gap-2">
               <Star size={9} className="translate-y-px text-or" />
               <span className="min-w-0">
-                <button className="text-left [overflow-wrap:anywhere] hover:text-or" onClick={() => ctx.onSelect(t.id)}>
+                <button className="link wrap-anywhere text-left underline-offset-4 hover:text-or" onClick={() => ctx.onSelect(t.id)}>
                   {t.title}
                 </button>
                 {t.flag_note ? <span className="block text-small text-mute">{t.flag_note}</span> : null}
@@ -349,20 +359,20 @@ function NeedsYou({ rows, ctx }: { rows: GraphNode[]; ctx: Ctx }) {
 }
 
 /** One goal: its week's hours, then everything under it. */
-function GoalSection({ goal: g, kids, wide, ctx }: { goal: GraphNode; kids: GraphNode[]; wide: boolean; ctx: Ctx }) {
+function GoalSection({ goal: g, kids, ctx }: { goal: GraphNode; kids: GraphNode[]; ctx: Ctx }) {
   return (
     <section aria-label={g.title} className="flex flex-col gap-3">
       <header>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="h-sec">
-            <button className={`flex items-center gap-2 text-left uppercase hover:text-or ${ctx.selected === g.id ? "text-or" : ""}`} onClick={() => ctx.onSelect(g.id)}>
+          <h2 className="h-sec min-w-0">
+            <button className={`link flex items-center gap-2 wrap-anywhere text-left uppercase underline-offset-4 hover:text-or ${ctx.selected === g.id ? "text-or" : ""}`} onClick={() => ctx.onSelect(g.id)}>
               <Star size={11} className={g.week_hours ? "text-or" : "text-dim"} />
               {g.title}
               {isOpen(g) ? null : <span className="font-sans text-small font-normal tracking-normal text-dim normal-case">{g.status}</span>}
             </button>
           </h2>
           {isOpen(g) ? <TimeThis id={g.id} label={g.title} /> : null}
-          <span className={`text-small whitespace-nowrap ${g.week_hours ? "text-mute" : "text-dim"}`}>{weekHours(g.week_hours, g.weekly_hour_target)}</span>
+          <span className={`text-small tabular-nums ${g.week_hours ? "text-mute" : "text-dim"}`}>{weekHours(g.week_hours, g.weekly_hour_target)}</span>
         </div>
         {g.weekly_hour_target && g.week_hours ? (
           <div className="mt-1.5">
@@ -372,20 +382,20 @@ function GoalSection({ goal: g, kids, wide, ctx }: { goal: GraphNode; kids: Grap
           <div className="mt-1.5 h-px bg-line" />
         )}
       </header>
-      {kids.length === 0 ? <Empty>Nothing under this goal yet.</Empty> : <Under rows={kids} wide={wide} ctx={ctx} />}
+      {kids.length === 0 ? <Empty>Nothing under this goal yet.</Empty> : <Under rows={kids} ctx={ctx} />}
     </section>
   );
 }
 
 /** Projects as cards, then habits, metrics and goals under goals as rows. */
-function Under({ rows, wide, ctx }: { rows: GraphNode[]; wide: boolean; ctx: Ctx }) {
+function Under({ rows, ctx }: { rows: GraphNode[]; ctx: Ctx }) {
   const projects = rows.filter((n) => n.type === "project").sort((a, b) => Number(!isOpen(a)) - Number(!isOpen(b)) || a.title.localeCompare(b.title));
   const rest = rows.filter((n) => n.type !== "project").sort((a, b) => a.type.localeCompare(b.type) || a.title.localeCompare(b.title));
   return (
     <>
       {projects.length > 0 ? (
         // Cards in a row stretch to the tallest, so every row starts level.
-        <div className={`grid gap-[22px] md:grid-cols-2 ${wide ? "2xl:grid-cols-3" : ""}`}>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))] gap-[22px]">
           {projects.map((p) => (
             <ProjectCard key={p.id} project={p} card={ctx.cards[p.id]} ctx={ctx} />
           ))}
@@ -416,17 +426,17 @@ function ProjectCard({ project: p, card, ctx }: { project: GraphNode; card: Card
   return (
     <section aria-label={p.title} data-project className={`panel ${ctx.selected === p.id ? "ring-1 ring-or/55 ring-inset" : ""}`}>
       <div className="face flex flex-col gap-2 px-5 py-4">
-        <header className="flex flex-wrap items-baseline justify-between gap-3">
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
           <h3 className="min-w-0">
-            <button className={`text-left font-medium [overflow-wrap:anywhere] hover:text-or ${quiet ? "text-dim" : ""}`} onClick={() => ctx.onSelect(p.id)}>
+            <button className={`link wrap-anywhere text-left font-medium underline-offset-4 hover:text-or ${quiet ? "text-dim" : ""}`} onClick={() => ctx.onSelect(p.id)}>
               {p.title}
               {quiet ? <span className="ml-2 text-small font-normal">{p.status}</span> : null}
             </button>
           </h3>
           {!quiet ? <TimeThis id={p.id} label={p.title} /> : null}
-          <span className={`shrink-0 text-small whitespace-nowrap ${p.week_hours ? "text-mute" : "text-dim"}`}>{weekHours(p.week_hours, p.weekly_hour_target)}</span>
+          <span className={`col-start-1 text-small tabular-nums ${p.week_hours ? "text-mute" : "text-dim"}`}>{weekHours(p.week_hours, p.weekly_hour_target)}</span>
         </header>
-        {card?.outcome ? <p className="line-clamp-2 text-small text-mute">{card.outcome}</p> : null}
+        {card?.outcome ? <p className="line-clamp-2 wrap-anywhere text-small text-mute">{card.outcome}</p> : null}
 
         {editing ? (
           <StepFields project={p} card={card} act={ctx.act} onDone={() => setEditing(false)} />
@@ -448,7 +458,7 @@ function ProjectCard({ project: p, card, ctx }: { project: GraphNode; card: Card
             <dt className="cond text-small font-medium text-dim">Next</dt>
             <dd className="min-w-0">
               {task ? (
-                <NextTask task={task} ctx={ctx} />
+                <TaskContent key={task.id} task={task} ctx={ctx} />
               ) : next ? (
                 <span className="flex items-baseline gap-2.5">
                   <input
@@ -487,46 +497,38 @@ function ProjectCard({ project: p, card, ctx }: { project: GraphNode; card: Card
   );
 }
 
-/** The next action when it is a task: tick it off here, or open it. */
-function NextTask({ task: t, ctx }: { task: GraphNode; ctx: Ctx }) {
+type TaskProps = { task: GraphNode; ctx: Ctx; showParent?: boolean };
+
+/** One layout for the next action, One-offs and inspector. The title owns the first line.
+ * Facts wrap below it, and the timer moves down if the text would have less than 11rem. */
+function TaskContent({ task: t, ctx, showParent }: TaskProps) {
+  const done = t.status === "done";
   return (
-    <span className="flex items-baseline gap-2.5">
-      <TaskCheck id={t.id} title={t.title} done={t.status === "done"} act={ctx.act} className="size-[15px] translate-y-[2px]" />
-      <button className="min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:text-or" onClick={() => ctx.onSelect(t.id)}>
-        {t.flagged_at ? <Star size={9} className="mr-1.5 text-or" /> : null}
-        {t.title}
-      </button>
+    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+      <div className="flex min-w-0 flex-[1_1_11rem] items-baseline gap-2.5">
+        <TaskCheck id={t.id} title={t.title} done={done} act={ctx.act} className="size-[15px] translate-y-[2px]" />
+        <div className="min-w-0 flex-1 wrap-anywhere">
+          <button className={`link block w-full text-left underline-offset-4 hover:text-or ${done ? "text-dim line-through" : ""}`} onClick={() => ctx.onSelect(t.id)}>
+            {t.flagged_at ? <Star size={9} className="mr-1.5 text-or" /> : null}
+            {t.title}
+          </button>
+          <div className="flex flex-wrap items-baseline gap-x-2 text-small text-mute empty:hidden">
+            {showParent && t.parents[0] ? <span className="text-dim">{t.parents[0].title}</span> : null}
+            {t.status === "waiting" ? <span>waiting on {t.waiting_on ?? "someone"}</span> : null}
+            {t.assignee === "agent" && !done ? <span className="tag-agent">agent</span> : null}
+            {t.due_local && !done ? <span className={t.due_local === ctx.today ? "text-or" : ""}>{dueLabel(t.due_local, ctx.today)}</span> : null}
+          </div>
+        </div>
+      </div>
       {isOpen(t) && t.assignee !== "agent" ? <TimeThis id={t.id} label={t.title} /> : null}
-      <TaskFacts task={t} today={ctx.today} />
-    </span>
+    </div>
   );
 }
 
-/** What a task row says after its title: who it waits on, whether the agent has it, when it is due. Past due is plain, never red. */
-function TaskFacts({ task: t, today }: { task: GraphNode; today: string }) {
-  const done = t.status === "done";
+function TaskLine(props: TaskProps) {
   return (
-    <span className="flex shrink-0 items-baseline gap-2 text-small">
-      {t.status === "waiting" ? <span className="text-mute">waiting on {t.waiting_on ?? "someone"}</span> : null}
-      {t.assignee === "agent" && !done ? <span className="tag-agent">agent</span> : null}
-      {t.due_local && !done ? <span className={t.due_local === today ? "text-or" : "text-mute"}>{dueLabel(t.due_local, today)}</span> : null}
-    </span>
-  );
-}
-
-/** A task as a plain row: its checkbox, its title (which opens it), and its facts. */
-function TaskLine({ task: t, ctx, showParent = false }: { task: GraphNode; ctx: Ctx; showParent?: boolean }) {
-  const done = t.status === "done";
-  return (
-    <li className={`flex items-baseline gap-2.5 border-t border-line py-[7px] first:border-t-0 ${ctx.selected === t.id ? "row-sel" : ""}`} data-task>
-      <TaskCheck id={t.id} title={t.title} done={done} act={ctx.act} className="size-[15px] translate-y-[2px]" />
-      <button className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:text-or ${done ? "text-dim line-through" : ""}`} onClick={() => ctx.onSelect(t.id)}>
-        {t.flagged_at ? <Star size={9} className="mr-1.5 text-or" /> : null}
-        {t.title}
-      </button>
-      {showParent && t.parents[0] ? <span className="hidden max-w-[35%] truncate text-small text-dim sm:block" title={t.parents[0].title}>{t.parents[0].title}</span> : null}
-      {isOpen(t) && t.assignee !== "agent" ? <TimeThis id={t.id} label={t.title} /> : null}
-      <TaskFacts task={t} today={ctx.today} />
+    <li className={`border-t border-line py-[7px] first:border-t-0 ${props.ctx.selected === props.task.id ? "row-sel" : ""}`} data-task>
+      <TaskContent {...props} />
     </li>
   );
 }
@@ -649,27 +651,23 @@ function StepFields({ project: p, card, act, onDone }: { project: GraphNode; car
 /** A habit, metric or goal under a goal: its kind, its name, and for a habit how often and Did it. */
 function Row({ n, ctx }: { n: GraphNode; ctx: Ctx }) {
   const quiet = !isOpen(n);
+  const logs = ctx.logs[n.id];
   return (
-    <li>
-      {/* The name keeps at least 11rem and wraps rather than truncating; details that do not fit beside it wrap under it. */}
-      <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 px-2 py-1.5 ${ctx.selected === n.id ? "row-sel" : "hover:bg-raised"}`}>
-        <span className="flex min-w-[11rem] flex-1 items-baseline gap-2.5">
-          <span className={`cond w-[54px] shrink-0 text-small tracking-[0.06em] uppercase ${n.type === "habit" ? "text-or-deep" : "text-dim"}`}>{TYPE_NAME[n.type]}</span>
-          <button className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] ${quiet ? "text-dim" : ""}`} onClick={() => ctx.onSelect(n.id)}>
-            {n.title}
-            {quiet ? <span className="ml-2 text-small">{n.status}</span> : null}
-          </button>
-        </span>
-        <span className="ml-auto flex shrink-0 items-center gap-2.5">
-          {n.type === "goal" ? <span className="text-small text-mute">{weekHours(n.week_hours, n.weekly_hour_target)}</span> : null}
-          {n.type === "habit" && n.frequency ? <span className="text-small text-mute">{n.frequency} per {n.frequency_horizon ?? "day"}</span> : null}
-          {n.type === "habit" ? (
-            <button className="btn btn-primary btn-sm" onClick={() => ctx.act(() => habitFn({ data: { id: n.id } }), `Logged “${n.title}”.`)}>
-              Did it
-            </button>
-          ) : null}
-        </span>
+    <li className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-2 ${ctx.selected === n.id ? "row-sel" : "hover:bg-raised"}`} data-habit={n.type === "habit" ? n.title : undefined}>
+      <span className="cond text-small font-medium text-dim">{TYPE_NAME[n.type]}</span>
+      <div className="min-w-0 flex-[1_1_10rem] wrap-anywhere">
+        <button className={`link mr-2 text-left underline-offset-4 hover:text-or ${quiet ? "text-dim" : ""}`} onClick={() => ctx.onSelect(n.id)}>
+          {n.title}
+          {quiet ? <span className="ml-2 text-small">{n.status}</span> : null}
+        </button>
+        {n.type === "habit" && logs ? <span className="inline-block text-small tabular-nums">{habitLogLabel({ ...n, ...logs })}</span> : null}
       </div>
+      {n.type === "goal" ? <span className="text-small text-mute">{weekHours(n.week_hours, n.weekly_hour_target)}</span> : null}
+      {n.type === "habit" ? (
+        <button className="btn btn-secondary ml-auto" onClick={() => ctx.act(() => habitFn({ data: { id: n.id } }), `Logged “${n.title}”.`)}>
+          {logs?.logged_today ? "Log again" : "Did it"}
+        </button>
+      ) : null}
     </li>
   );
 }
@@ -688,7 +686,7 @@ function Details({ node: n, history, edit, nodes, entities, ctx, onClose }: {
     : nodes.filter((t) => t.type === "task" && isOpen(t) && t.parents.some((p) => p.id === n.id)).sort(byDue);
   const facts: [string, ReactNode][] = [
     ["Kind", TYPE_NAME[n.type]],
-    ...(n.type === "goal" || n.type === "project" || n.weekly_hour_target ? [["This week", weekHours(n.week_hours, n.weekly_hour_target)] as [string, string]] : []),
+    ...(n.type === "goal" || n.type === "project" || n.weekly_hour_target ? [["Last 7 days", weekHoursLabel(n.week_hours, n.weekly_hour_target)] as [string, string]] : []),
     ["Status", n.status],
     ...(n.due_local ? [["Due", shortDate(n.due_local)] as [string, string]] : []),
     ...(n.parents.length

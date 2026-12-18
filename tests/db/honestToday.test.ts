@@ -4,7 +4,7 @@ import { NON_GOAL_CATEGORIES, systemIntentId } from "../../src/db/seed.js";
 import { handleApi } from "../../src/server/api/v1.js";
 import { recategorizeBlock, startManualBlock, stopRunningBlock } from "../../src/server/attribution/blocks.js";
 import { getGraph, lastTouched } from "../../src/server/graph.js";
-import { habitRows } from "../../src/server/habitEvidence.js";
+import { habitLogRows, habitRows } from "../../src/server/habitEvidence.js";
 import { commitHabit, createIntent, linkIntents, pickableIntents, recentIntents } from "../../src/server/intents.js";
 import { recordObservation } from "../../src/server/observations.js";
 import { getToday, renderToday } from "../../src/server/today.js";
@@ -150,10 +150,10 @@ dbDescribe("habits on Today", () => {
 
     const rows = await habitRows(sql, at(12));
     const line = (title: string) => rows.find((r) => r.title === title)!;
-    expect(line("Walk or work out").evidence).toEqual({ kind: "movement", line: "4,210 steps today · 10,210 this week over 2 days · 1 workout this week", seen: true });
-    expect(line("Call home").evidence).toEqual({ kind: "calls", line: "1 call this week · Amma 42m Tue", seen: true });
+    expect(line("Walk or work out").evidence).toEqual({ kind: "movement", line: "4,210 steps today · 10,210 steps in 7 days (2 days reported) · 1 workout in the last 7 days", seen: true });
+    expect(line("Call home").evidence).toEqual({ kind: "calls", line: "1 call in the last 7 days · Amma 42m Tue", seen: true });
     expect(line("Message a friend").evidence).toMatchObject({ kind: "messages", seen: true });
-    expect(line("Message a friend").evidence!.line).toMatch(/^2 messages sent to 1 person this week · /);
+    expect(line("Message a friend").evidence!.line).toMatch(/^2 messages sent to 1 person in the last 7 days · /);
     expect(line("PT exercises")).toMatchObject({ evidence: null, logged: 0, frequency: 5 });
     // Sensing wrote nothing: a habit is logged only when someone logs it.
     expect((await sql`SELECT 1 FROM commitment WHERE kind = 'habit_completion'`).length).toBe(0);
@@ -162,9 +162,21 @@ dbDescribe("habits on Today", () => {
 
     const today = await getToday(sql, "2026-10-14", at(12));
     expect(today.habits.map((h) => h.title)).toEqual(["Call home", "Message a friend", "PT exercises", "Walk or work out"]);
-    expect(renderToday(today)).toContain("- Call home: 1 call this week · Amma 42m Tue (id ");
+    expect(renderToday(today)).toContain("- Call home: 1 call in the last 7 days · Amma 42m Tue (id ");
     // Another day's page is about that day; the week's habits are on today's.
     expect((await getToday(sql, "2026-10-13", at(12))).habits).toEqual([]);
+  });
+
+  it("shares log counts across Goals and Today, including paused rows only on Goals", async () => {
+    const h = await createIntent(sql, { type: "habit", title: "Call home", frequency: 1 }, ui);
+    for (const t of [at(23, 59, 7), at(0, 0, 8), at(23, 59, 13), at(0), at(12), at(12, 1)]) {
+      await sql`INSERT INTO commitment (id, kind, intent_id, t) VALUES (gen_random_uuid(), 'habit_completion', ${h.id}, ${t})`;
+    }
+    const counts = { id: h.id, logged_today: 2, logged: 4 };
+    expect(await habitRows(sql, at(12))).toMatchObject([{ ...counts, evidence: { seen: false, line: "No calls reported" } }]);
+    await sql`UPDATE intent SET status = 'paused' WHERE id = ${h.id}`;
+    expect(await habitRows(sql, at(12))).toEqual([]);
+    expect(await habitLogRows(sql, at(12), "unarchived")).toMatchObject([counts]);
   });
 
   it("a sensor that went quiet says when it last reported", async () => {
@@ -172,8 +184,8 @@ dbDescribe("habits on Today", () => {
     await createIntent(sql, { type: "habit", title: "Call home" }, ui);
     await obs(at(0, 0, 2), { kind: "steps", count: 9999, date: "2026-10-02" }, "9999 steps", at(24, 0, 2));
     const rows = await habitRows(sql, at(12));
-    expect(rows.find((r) => r.title === "Walk or work out")!.evidence).toEqual({ kind: "movement", line: "No steps reported this week. The last count came on 2 Oct.", seen: false });
-    expect(rows.find((r) => r.title === "Call home")!.evidence).toEqual({ kind: "calls", line: "No data yet", seen: false });
+    expect(rows.find((r) => r.title === "Walk or work out")!.evidence).toEqual({ kind: "movement", line: "No steps reported in the last 7 days. The last count came on 2 Oct.", seen: false });
+    expect(rows.find((r) => r.title === "Call home")!.evidence).toEqual({ kind: "calls", line: "No calls reported", seen: false });
   });
 
   it("counts distinct unmapped WhatsApp @lid direct chats separately while still deduplicating known recipients", async () => {
@@ -181,12 +193,12 @@ dbDescribe("habits on Today", () => {
     await obs(at(9, 0, 13), { kind: "whatsapp", direction: "out", chat: "111111@lid", group: false, chat_name: null, phone: null, text: "first" }, null);
     await obs(at(9, 5, 13), { kind: "whatsapp", direction: "out", chat: "222222@lid", group: false, chat_name: null, phone: null, text: "second" }, null);
     const onlyUnnamed = await habitRows(sql, at(12));
-    expect(onlyUnnamed[0]!.evidence).toEqual({ kind: "messages", line: "2 messages sent to 2 chats this week", seen: true });
+    expect(onlyUnnamed[0]!.evidence).toEqual({ kind: "messages", line: "2 messages sent to 2 chats in the last 7 days", seen: true });
 
     // Known recipient across SMS + WhatsApp still counts as one alongside the two unnamed chats.
     await obs(at(10, 0, 13), { kind: "whatsapp", direction: "out", chat: "14155550102@s.whatsapp.net", phone: "+14155550102", group: false, chat_name: "Neha", text: "hi" }, "Neha");
     await obs(at(10, 5, 13), { kind: "sms", direction: "out", phone: "+14155550102", text: "also" }, "+14155550102");
     const mixed = await habitRows(sql, at(12));
-    expect(mixed[0]!.evidence).toEqual({ kind: "messages", line: "4 messages sent to 3 chats this week · Neha and 2 unnamed", seen: true });
+    expect(mixed[0]!.evidence).toEqual({ kind: "messages", line: "4 messages sent to 3 chats in the last 7 days · Neha and 2 unnamed", seen: true });
   });
 });
