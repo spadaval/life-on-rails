@@ -333,6 +333,9 @@ const flows = {
     await page.getByRole("button", { name: "Save note" }).click();
     await page.waitForURL(/slug=notes%2Fstargazing-on-friday/);
     expect(psql("SELECT body FROM page WHERE slug = 'notes/stargazing-on-friday'").trim() === edited, "Save note stores the edited text without a title field");
+    await page.reload();
+    await page.getByRole("textbox", { name: /^Stargazing on Friday$/i }).waitFor();
+    expect(await page.getByRole("heading", { level: 2, name: /^Stargazing on Friday$/i }).isVisible(), "the first line names the reopened note and its editor");
     await shot("search-saved-phone");
   },
 
