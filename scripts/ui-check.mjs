@@ -930,7 +930,10 @@ const flows = {
     expect(charts === 0 && !/\d+\s*\/\s*\d+\s*(tasks|done)|\d+\s*%/i.test(vendorsCard), "no completion pie, bar, ratio or percentage on the card", vendorsCard);
     const empty = await text(card("Health admin"));
     expect(/No data yet/.test(empty) && /Last Nothing yet/i.test(empty) && /Next No next action yet/i.test(empty), "a project with nothing: No data yet, Nothing yet, No next action yet", empty);
-    expect(/Habit Call Neha 0 of 1 logged today Did it/i.test(await text(page.locator('section[aria-label="Neha and the wedding"]'))), "the habit as a row under the goal, daily progress beside Did it");
+    const dailyHabit = page.locator('section[aria-label="Neha and the wedding"] [data-habit="Call Neha"]');
+    expect(await dailyHabit.getByRole("button", { name: "Call Neha" }).isVisible() &&
+      await dailyHabit.getByText("0 of 1 logged today", { exact: true }).isVisible() &&
+      await dailyHabit.getByRole("button", { name: "Did it" }).isVisible(), "the habit title, daily log count and action in one row", await text(dailyHabit));
 
     // Every open task has one home: a project's card, or One-offs / Admin; the agent's are with the agent.
     const loose = (await panel("One-offs / Admin").locator("li[data-task]").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
@@ -1001,7 +1004,7 @@ const flows = {
     const logged = psql("SELECT count(*) FROM commitment c JOIN intent i ON i.id = c.intent_id WHERE c.kind = 'habit_completion' AND i.title = 'Call Neha'").trim();
     expect(logged === "1", "one habit_completion for Call Neha", logged);
 
-    await page.locator('[data-habit="Call Neha"]').getByText("1 of 1 logged today").waitFor();
+    await dailyHabit.getByText("1 of 1 logged today").waitFor();
 
     // Select the project: the link names it, the card is marked, and it opens beside the list with its tasks.
     await card("Wedding vendors").getByRole("button", { name: "Wedding vendors", exact: true }).click();
@@ -1095,7 +1098,7 @@ const flows = {
     await page.goto(`${BASE}/goals`);
     await settle();
     const weddingHeader = page.locator(`section[aria-label="${parent}"] > header`);
-    expect(/1.5 \/ 1h in the last 7 days · Target met/.test(await text(weddingHeader)), "an over-target goal says Target met", await text(weddingHeader));
+    expect(/1\.5 \/ 1h in the last 7 days · Target met/.test(await text(weddingHeader)), "an over-target goal says Target met", await text(weddingHeader));
     const fill = await weddingHeader.locator("[data-meter]").evaluate((bar) => bar.firstElementChild.offsetWidth / bar.offsetWidth);
     expect(fill === 1, "the entire bar filled above target", fill);
     const titleButton = card("Wedding vendors").getByRole("button", { name: longTitle, exact: true });
