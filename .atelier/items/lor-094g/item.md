@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-094g
 title: Keep next tasks readable beside the inspector and distinguish logged habits from sensed activity
-status: approved
+status: in_review
 mission: null
 labels: []
 priority: medium
