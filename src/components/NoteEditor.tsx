@@ -333,7 +333,8 @@ const theme = EditorView.theme(
   { dark: true },
 );
 
-export function NoteEditor({ initial, authors, external, readOnly = false, pages, onChange, onFollow, onSave }: {
+export function NoteEditor({ labelledBy, initial, authors, external, readOnly = false, pages, onChange, onFollow, onSave }: {
+  labelledBy: string;
   /** The text the editor opens with. */
   initial: string;
   /** Per line of `initial`, the version the agent wrote it in, or 0. */
@@ -400,7 +401,7 @@ export function NoteEditor({ initial, authors, external, readOnly = false, pages
             indentWithTab,
           ]),
           theme,
-          EditorView.contentAttributes.of({ "aria-label": "Page body", spellcheck: "true" }),
+          EditorView.contentAttributes.of({ "aria-labelledby": labelledBy, spellcheck: "true" }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !u.transactions.some((t) => t.annotation(fromOutside))) cb.current.onChange(u.state.doc.toString());
           }),

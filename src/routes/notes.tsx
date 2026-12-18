@@ -351,6 +351,8 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
   const navigate = useNavigate({ from: "/notes" });
   const [showHistory, setShowHistory] = useState(historyLinked || view.version !== view.head_version);
   const isHead = view.version === view.head_version;
+  const title = view.title.trim() || titleFromSlug(view.slug);
+  const hasHeading = view.body.trimStart().split("\n", 1)[0]?.trimEnd() === `# ${title}`;
   const linksOut = (pages.find((p) => p.slug === view.slug)?.links ?? []).map((l) => pages.find((p) => p.slug === l)!).filter(Boolean);
 
   return (
@@ -358,7 +360,8 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
       <div className="min-w-0 space-y-[22px]">
         <Panel
           framed={isHead}
-          title={
+          title={<span id="note-title" className={hasHeading ? "sr-only" : undefined}>{title}</span>}
+          aside={
             <Link to="/notes" className="text-mute hover:text-txt lg:hidden">
               All pages
             </Link>
@@ -653,6 +656,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
         </p>
       ) : null}
       <NoteEditor
+        labelledBy="note-title"
         initial={view.body}
         authors={authors}
         external={external}

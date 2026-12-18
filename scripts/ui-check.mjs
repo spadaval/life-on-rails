@@ -141,6 +141,14 @@ const flows = {
     await shot("clock-2-0900-after-tick");
     console.log("09:00 before tick:", JSON.stringify(before), "after:", JSON.stringify(after));
     if (!before.hero || JSON.stringify(before) !== JSON.stringify(after) || !/09:00/.test(before.stamp) || !/in 30m/.test(before.next ?? "")) throw new Error("the clock moved, or is not 09:00");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Time", exact: true }).click();
+    const sessions = page.locator("section", { has: page.getByRole("heading", { name: "Sessions", exact: true }) }).last();
+    await sessions.waitFor();
+    const rows = await sessions.locator("li").allInnerTexts();
+    const spans = rows.map((row) => row.match(/(\d\d:\d\d) – (\d\d:\d\d)/));
+    expect(rows.length === 6 && spans.every((span) => span && span[1] <= "09:00" && span[2] <= "09:00") && rows[0].includes("08:25 – 09:00"),
+      "Time lists only the six elapsed sessions through 09:00, including the clipped stay", rows);
+    await shot("clock-time-0900");
     await page.getByRole("link", { name: "Goals" }).first().click();
     await settle();
     console.log("after a link:", page.url(), "stamp", await stamp());
@@ -229,6 +237,8 @@ const flows = {
     await page.locator(".cm-line", { hasText: "on stoneware" }).waitFor();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the editor fits a narrow window");
     expect(await page.getByText(/started by you · version/).isVisible(), "the note shows who started it");
+    expect(await page.getByRole("heading", { level: 2, name: /^Pottery class$/i }).isVisible(), "the text-only note reopens with its saved title");
+    expect(await page.getByRole("textbox", { name: /^Pottery class$/i }).isVisible(), "the note title names the editor");
     await shot("notes-read-phone");
     await page.emulateMedia({ colorScheme: "dark" });
     await page.getByRole("button", { name: "New note" }).click();

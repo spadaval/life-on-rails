@@ -150,6 +150,8 @@ function Today() {
   const actual = t.actual.filter((b) => Date.parse(b.t_start) <= now).map((b) =>
     b.t_end && Date.parse(b.t_end) > now ? { ...b, t_end: new Date(now).toISOString() } : b);
   const elapsed = t.running ? duration(Math.max(0, ((t.running.paused_at ? Date.parse(t.running.paused_at) : now) - Date.parse(t.running.t_start)) / 1000)) : null;
+  // A reconstructed group that extends past the clock is shown as its elapsed pieces until it ends.
+  const elapsedDay = { ...t, actual, sessions: t.sessions.filter((s) => Date.parse(s.t_end) <= now) };
   const nextLine = next ? ` · next ${clock(next.t_start)} ${next.title ?? ""}, in ${duration((new Date(next.t_start).getTime() - now) / 1000)}` : "";
 
   return (
@@ -248,7 +250,7 @@ function Today() {
 
       {t.is_today && !time && data.context ? <OnProject c={data.context} now={now} /> : null}
 
-      <Lanes t={{ ...t, actual }} now={now} selected={selected} onSelect={setSelected} hm={hm} clock={clock} />
+      <Lanes t={elapsedDay} now={now} selected={selected} onSelect={setSelected} hm={hm} clock={clock} />
 
       {selectedSession ? (
         <div id="block-editor"><SessionPanel key={selectedSession.id} session={selectedSession} focus={selected} data={data} busy={busy} act={act} clock={clock}
@@ -259,7 +261,7 @@ function Today() {
 
       {time || !t.is_today ? (
         <div className="grid items-start gap-5 xl:grid-cols-[1.6fr_1fr]">
-          <Sessions t={t} clock={clock} select={(id) => {
+          <Sessions t={elapsedDay} clock={clock} select={(id) => {
             setSelected(id);
             requestAnimationFrame(() => document.getElementById("block-editor")?.scrollIntoView({ block: "nearest" }));
           }} />
