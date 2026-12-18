@@ -88,7 +88,7 @@ function RootComponent() {
                 to={n.to}
                 className="cond flex min-h-11 items-center px-1 text-small font-semibold text-mute hover:text-txt sm:px-3 sm:text-body md:min-h-10 md:px-[22px]"
                 activeProps={{ className: "!bg-or !text-[#1a0d02]" }}
-                activeOptions={{ exact: n.to === "/", includeSearch: n.to === "/" }}
+                activeOptions={{ includeSearch: n.to === "/", explicitUndefined: true }}
               >
                 {n.label}
               </Link>

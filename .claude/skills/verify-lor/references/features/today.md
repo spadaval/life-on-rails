@@ -5,8 +5,8 @@ The owner's day at a glance: the waking day remaining, planned (calendar) and ac
 ## Reach it
 
 - `/` is today. Route: `src/routes/index.tsx`, data from `getTodayFn` in `src/server/functions/today.ts` (day model in `src/server/today.ts`).
-- Query params: `date=YYYY-MM-DD` shows another day (header "Day" instead of "Today"); `obs=<observation uuid>` opens the day that observation happened on and highlights it in "Recorded"; `block=<id or HH:MM>` selects a block; `brief=1` opens the brief.
-- "Earlier" (aria-label "Previous day") and "Later" (aria-label "Next day") step a day; "Today" appears on other days.
+- Query params: `date=YYYY-MM-DD` shows an earlier day under "Day" or opens a future date in Calendar; `obs=<observation uuid>` opens the day that observation happened on and highlights it in "Recorded"; `block=<id or HH:MM>` selects a block; `brief=1` opens the brief.
+- "Previous day" keeps the current view. From today, "Plan tomorrow" opens Calendar. From any earlier day, "Today" returns to the current day.
 - Keys: `r` opens relabelling for the selected block, or the running one, and focuses `#relabel-search` (ignored while a field or button has focus). `q` opens the global quick-add dialog.
 
 ## What it does
@@ -24,6 +24,8 @@ The owner's day at a glance: the waking day remaining, planned (calendar) and ac
 
 `/calendar` or `/calendar?date=YYYY-MM-DD` shows timed commitments and waking gaps. The Today flow opens Calendar, checks overlapping events and the five hours open after them, steps to an empty day and returns. At 390px it opens More and checks the secondary destinations and page width. See `calendar-today.png` and `calendar-phone.png`. The same flow completes and reopens the suggested task, logs a habit and checks Time selection.
 
+Run `node .claude/skills/verify-lor/verify.mjs screen dates <out-dir>` for day navigation. It replaces calendar sync rows and events on the test database and adds two personal tasks. It drives Plan tomorrow, both kinds of dated links, Review actual time and Time across midnight. The date picker accepts a typed year or a full date before navigation. Press Enter or choose Go to open it. It checks a gap between events, an out-of-window day, active navigation and unchanged time blocks, commitments and tasks. See `tomorrow.png`, `tomorrow-phone.png` and `outside.png`.
+
 ## Drive it
 
 - `node .claude/skills/verify-lor/verify.mjs screen today <out-dir>` runs the `today` flow in `scripts/ui-check.mjs` against the test server on port 3857, at 1500x950. It prints JSON (`ok`, `shots`, `log`, `browser_errors`) and saves the flow's console output to `<out-dir>/today.log`. `verify.mjs screen / <out-dir>` instead takes one 1500x950 screenshot of that path without touching data.
@@ -39,7 +41,7 @@ The owner's day at a glance: the waking day remaining, planned (calendar) and ac
 
 ## Proves it works
 
-- `screen today` exits 0 with every check `ok`: the timer control shows "Ship Life on Rails — Writing the spec" and reads 30m at 16:00; switching to Work closes that block at 15:30-16:00 with one `time_spent` commitment of half an hour and opens a Work block; the goal then reads "0.5 / 10h" with "last touched"; Stop at 16:10 closes and counts Work 16:00-16:10, the breakdown reads Work 10m, Ship Life on Rails 30m and "40m counted", and the goal stays at 0.5 (Work counts toward no goal); Undo brings the Work timer back running; the Dentist calendar block (14:00-15:00, Meetings) is drawn selected and its panel says "from the calendar"; relabelling moves it to Health admin, in the table and in the lane, and adds one `attribution_rule` with `match_title` `^Dentist$`; "Earlier" opens a page headed "Day".
+- `screen today` exits 0 with every check `ok`: the timer control shows "Ship Life on Rails — Writing the spec" and reads 30m at 16:00; switching to Work closes that block at 15:30-16:00 with one `time_spent` commitment of half an hour and opens a Work block; the goal then reads "0.5 / 10h" with "last touched"; Stop at 16:10 closes and counts Work 16:00-16:10, the breakdown reads Work 10m, Ship Life on Rails 30m and "40m counted", and the goal stays at 0.5 (Work counts toward no goal); Undo brings the Work timer back running; the Dentist calendar block (14:00-15:00, Meetings) is drawn selected and its panel says "from the calendar"; relabelling moves it to Health admin, in the table and in the lane, and adds one `attribution_rule` with `match_title` `^Dentist$`; "Previous day" opens a page headed "Day".
 - `screen clock <out-dir>` checks the test server's fixed clock (`?at=`, `src/server/clock.ts`): Today at `?at=09:00` keeps its remaining time, next event and sidebar clock past one 20-second tick, a link keeps `at=`, and `?at=00:05` reads "Not yet" and "The waking day starts at 08:00" with no hours remaining. It changes no rows; load the demo set first (`pnpm demo:test`) so the page has events.
 - Focus time draws dashed in Planned and makes no Actual block. Where two events overlap, the shorter keeps the overlap: the Afternoon hold's blocks go around the Dentist hour and around the timer.
 

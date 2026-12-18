@@ -518,6 +518,113 @@ const flows = {
     console.log("search kinds:", await page.locator("li .chip").allInnerTexts());
   },
 
+  // In New York it's almost midnight on the eve of the spring clock change.
+  // Chrome runs in Los Angeles. The links and deadlines use the server's local day.
+  async dates() {
+    const day = "2027-03-13";
+    const tomorrow = "2027-03-14";
+    const clock = `at=${day}T23:59`;
+    psql(`
+      DELETE FROM google_sync_state;
+      INSERT INTO google_sync_state (calendar_id, summary, last_polled_at) VALUES ('cal', 'cal', ${at(day, 23.99)});
+      INSERT INTO google_event (calendar_id, event_id, title, t_start, t_end) VALUES
+        ('cal', 'walk', 'Walk with Sam', ${at(tomorrow, 9)}, ${at(tomorrow, 10)}),
+        ('cal', 'train', 'Train to the city', ${at(tomorrow, 15)}, ${at(tomorrow, 16.5)});
+      DELETE FROM intent WHERE source_ref = 'dates-fixture';
+      INSERT INTO intent (id, type, title, due_at, source_ref) VALUES
+        (gen_random_uuid(), 'task', 'Renew the passport', ${at(tomorrow, 0)}, 'dates-fixture'),
+        (gen_random_uuid(), 'task', 'Send the revised introduction and illustrations to the reading group', ${at(tomorrow, 23.99)}, 'dates-fixture');`);
+    const records = () => psql(`
+      SELECT md5(json_agg(b ORDER BY id)::text) FROM time_block b;
+      SELECT md5(json_agg(c ORDER BY id)::text) FROM commitment c;
+      SELECT md5(json_agg(i ORDER BY id)::text) FROM intent i;`);
+    const before = records();
+    const selected = async (label) => {
+      const links = await page.locator('nav[aria-label="Main"] a[aria-current="page"]').allTextContents();
+      expect(links.length === 1 && links[0] === label, `only ${label} highlighted`, links);
+    };
+    const main = page.getByRole("main");
+    const review = main.getByRole("link", { name: "Review actual time" });
+    const pick = page.getByLabel("Calendar date");
+    const plan = async () => {
+      await main.getByRole("heading", { name: "Tomorrow’s plan" }).waitFor();
+      await main.getByRole("link", { name: "Renew the passport", exact: true }).waitFor();
+      await selected("Calendar");
+      expect(new URL(page.url()).pathname === "/calendar" && await pick.inputValue() === tomorrow, "tomorrow in Calendar");
+      expect(!await review.count() && !await page.locator("[data-session]").count(), "no actual time review in the future");
+    };
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${BASE}/?${clock}`);
+    await settle();
+    await selected("Today");
+    const next = main.getByRole("link", { name: "Plan tomorrow" });
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await plan();
+    const agenda = main.getByRole("list", { name: "Schedule" });
+    expect(/Walk with Sam[\s\S]*5h open[\s\S]*Train to the city/.test(await agenda.innerText()), "a five-hour opening between commitments");
+    await shot("tomorrow");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "date controls and long titles fit at 390px");
+    await shot("tomorrow-phone");
+    // Chrome emits even the intermediate year 0002. No segment should navigate on its own.
+    const selectedDate = () => new URL(page.url()).searchParams.get("date");
+    await pick.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("2026");
+    expect(await pick.inputValue() === "2026-03-14" && selectedDate() === tomorrow, "a four-digit year stays editable");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/date=2026-03-14/);
+    await review.waitFor();
+    await pick.focus();
+    await page.keyboard.type("04152026");
+    expect(await pick.inputValue() === "2026-04-15" && selectedDate() === "2026-03-14", "all eight digits before navigating");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/date=2026-04-15/);
+    await main.getByText("Wednesday, 15 April 2026").waitFor();
+    const go = main.getByRole("button", { name: "Go", exact: true });
+    await pick.fill("2027-03-21");
+    await go.click();
+    await main.getByText(/Outside the last sync window/).waitFor();
+    expect(!/open/i.test(await agenda.innerText()) && !await review.count(), "no invented free time outside calendar coverage");
+    await shot("outside");
+    await pick.fill(day);
+    await go.click();
+    await review.waitFor();
+    expect(/14h gap/.test(await agenda.innerText()), "at 23:59 the waking day is a past gap");
+    await review.click();
+    await next.waitFor();
+    await selected("Time");
+    await next.click();
+    await plan();
+    await page.goto(`${BASE}/?date=${tomorrow}&view=time&${clock}`);
+    await plan();
+    await page.goto(`${BASE}/?date=${tomorrow}&${clock}`);
+    await plan();
+    await page.goto(`${BASE}/?date=${tomorrow}&view=time&at=${tomorrow}T00:00`);
+    await next.waitFor();
+    await selected("Time");
+    await main.getByRole("link", { name: "Previous day" }).click();
+    await main.getByRole("link", { name: "Today", exact: true }).waitFor();
+    await selected("Time");
+    expect(new URL(page.url()).searchParams.get("date") === day, "Time steps back to yesterday after midnight");
+    await main.getByRole("link", { name: "Today", exact: true }).click();
+    await next.waitFor();
+    await selected("Time");
+    await page.goto(`${BASE}/?date=${day}&at=${tomorrow}T00:01`);
+    await page.getByRole("heading", { name: "Day", exact: true }).waitFor();
+    await selected("Today");
+    await shot("yesterday");
+    psql("UPDATE google_sync_state SET last_polled_at = NULL");
+    await page.goto(`${BASE}/calendar?date=${tomorrow}&${clock}`);
+    await plan();
+    await main.getByText(/No calendar sync recorded/).waitFor();
+    expect(!/open/i.test(await agenda.innerText()), "deadlines remain without a sync and no free time is promised");
+    await shot("missing-sync");
+    expect(records() === before, "browsing leaves timers, sessions, commitments and tasks untouched");
+  },
+
   // Today as src/routes/index.tsx draws it, on the test server's fixed clock (`?at=`, src/server/clock.ts)
   // so the timer has real minutes in it: the lists come right after the arc and lanes, the brief opens and closes
   // by mouse and keyboard and stays open across a data refresh; the goals read as facts ("No data yet", last touched),
