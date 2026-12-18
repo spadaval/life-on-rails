@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-1zgh
 title: Explain which T3 requests the phone can answer and where failures appear
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
