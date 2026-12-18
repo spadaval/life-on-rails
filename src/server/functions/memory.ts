@@ -8,7 +8,7 @@ import { env } from "../env.js";
 import { NotFound } from "../errors.js";
 import { showEntity, updateEntity } from "../memory/entities.js";
 import { PEOPLE_FILTERS, type PeopleFilter, listPeople } from "../people.js";
-import { createPage, listPages, pageAuthors, pageHistory, readPage, revertPage, setInDigest, takeBackVersion, updatePage } from "../memory/pages.js";
+import { createPage, listPages, pageAuthors, pageHistory, readPage, revertPage, searchPages, setInDigest, takeBackVersion, updatePage } from "../memory/pages.js";
 import { find } from "../find.js";
 import { clockNow } from "../clock.js";
 
@@ -16,13 +16,20 @@ const ui = { via: "ui" as const };
 
 // Notes (the wiki), People, and search. Server functions for those three screens.
 
+export const searchNotesFn = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ q: z.string().trim().min(1) }).parse(d))
+  .handler(({ data }) => searchPages(sql, data.q, 30));
+
 export const getNotesFn = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ slug: z.string().optional(), version: z.number().int().optional(), graph: z.boolean().optional() }).parse(d ?? {}))
   .handler(async ({ data }) => {
-    const [list, bodies] = await Promise.all([listPages(sql), sql<{ slug: string; body: string; entity_id: string | null }[]>`SELECT slug, body, entity_id FROM page`]);
+    const [list, bodies] = await Promise.all([listPages(sql), sql<{ slug: string; body: string; entity_id: string | null; created_via: string }[]>`
+      SELECT p.slug, p.body, p.entity_id,
+        (SELECT via FROM page_version WHERE page_id = p.id ORDER BY version LIMIT 1) AS created_via
+      FROM page p`]);
     const linksOf = new Map(bodies.map((b) => [b.slug, wikiLinks(b.body)]));
-    const entityOf = new Map(bodies.map((b) => [b.slug, b.entity_id]));
-    const pages = list.map((p) => ({ ...p, links: (linksOf.get(p.slug) ?? []).filter((l) => linksOf.has(l) && l !== p.slug), entity_id: entityOf.get(p.slug) ?? null }));
+    const bySlug = new Map(bodies.map((b) => [b.slug, b]));
+    const pages = list.map((p) => ({ ...p, links: (linksOf.get(p.slug) ?? []).filter((l) => linksOf.has(l) && l !== p.slug), entity_id: bySlug.get(p.slug)?.entity_id ?? null, created_via: bySlug.get(p.slug)?.created_via }));
 
     let page = null;
     if (data.slug) {

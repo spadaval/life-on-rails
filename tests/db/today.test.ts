@@ -1,7 +1,8 @@
+import { calendarDay } from "../../src/server/calendarDay.js";
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { handleApi } from "../../src/server/api/v1.js";
-import { recategorizeBlock, startManualBlock, stopRunningBlock, uncommitBlock } from "../../src/server/attribution/blocks.js";
+import { editBlock, recategorizeBlock, startManualBlock, stopRunningBlock, uncommitBlock } from "../../src/server/attribution/blocks.js";
 import { lockBlocks, syncCalendarFill } from "../../src/server/attribution/fill.js";
 import { systemIntentId } from "../../src/db/seed.js";
 import { createIntent } from "../../src/server/intents.js";
@@ -45,6 +46,15 @@ dbDescribe("the Today view", () => {
     t = await getToday(sql, "2026-10-14", noon);
     expect(t.actual[0]).toMatchObject({ committed: true, committed_via: "ui", intent: "Meetings" });
     expect(renderToday(t)).toContain("[calendar] Meetings — standup (counted; block ");
+  });
+
+  it("keeps an edited running timer in the header but out of yesterday’s lane", async () => {
+    const { id } = await startManualBlock(sql, {}, ui, at(9));
+    await editBlock(sql, id, { title: "Read", tStart: at(8) }, at(10));
+    const yesterday = await getToday(sql, "2026-10-13", at(10));
+    expect(yesterday.running).toMatchObject({ id, title: "Read", t_start: at(8).toISOString() });
+    expect(yesterday.actual).toEqual([]);
+    expect((await getToday(sql, "2026-10-14", at(10))).actual).toMatchObject([{ id }]);
   });
 
   it("a stopped timer is counted and drawn on both days it touches; uncommitted, it says so", async () => {
@@ -119,5 +129,42 @@ dbDescribe("time over the API", () => {
     await sql`UPDATE intent SET estimate_hours = 0.25 WHERE id = ${short.id}`;
     const t = await getToday(sql, "2026-10-14", at(12));
     expect(t.gaps.map((g) => [g.minutes, g.fits])).toEqual([[600, "Quick call"]]);
+  });
+});
+
+dbDescribe("a calendar day", () => {
+  it("shows timed commitments once and finds space around overlaps, focus time and day boundaries", async () => {
+    await event("overnight", -1, 9);
+    await event("focus", 10, 12, { event_type: "focusTime" });
+    await event("overlap", 11, 13);
+    await event("nested", 11, 12);
+    await event("free", 14, 15, { transparency: "transparent" });
+    await event("declined", 16, 17, { self_response: "declined" });
+    await event("cancelled", 17, 18, { status: "cancelled" });
+    await event("all day", 0, 24, { all_day: true });
+    await event("late", 21, 25);
+    const now = at(8);
+    await sql`UPDATE google_sync_state SET last_polled_at = ${now}`;
+    const day = await calendarDay(sql, "2026-10-14", now);
+    expect(day.source.status).toBe("current");
+    expect(day.events.map((e) => e.title)).toEqual(["all day", "overnight", "focus", "nested", "overlap", "free", "late"]);
+    expect(day.gaps).toEqual([{ t: +at(9), tEnd: +at(10) }, { t: +at(13), tEnd: +at(21) }]);
+    const today = await getToday(sql, day.date, now);
+    expect(today.gaps.map((g) => g.minutes)).toEqual([60, 480]);
+    expect(today.planned.find((e) => e.title === "focus")).toMatchObject({ busy: true, fills: false });
+    expect(await sql`SELECT id FROM time_block`).toHaveLength(0);
+  });
+
+  it("distinguishes an empty day from missing, stale, partial and out-of-window data", async () => {
+    const now = at(10);
+    const read = (day = "2026-10-15", when = now) => calendarDay(sql, day, when);
+    expect((await read()).source.status).toBe("unavailable");
+    await sql`INSERT INTO google_sync_state (calendar_id, summary, last_polled_at) VALUES ('cal', 'cal', ${now})`;
+    expect(await read()).toMatchObject({ events: [], source: { status: "current" }, gaps: [{ t: +at(8, 0, 15), tEnd: +at(22, 0, 15) }] });
+    expect((await read("2026-10-17")).source.status).toBe("outside");
+    expect((await read(undefined, at(11))).source.status).toBe("stale");
+    await sql`UPDATE google_sync_state SET last_error = 'offline'`;
+    expect((await read()).source.status).toBe("partial");
+    expect((await read("2026-11-01")).end - (await read("2026-11-01")).start).toBe(25 * 3600_000);
   });
 });

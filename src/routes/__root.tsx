@@ -39,12 +39,16 @@ export type Shell = Awaited<ReturnType<typeof getShellFn>>;
 
 const NAV = [
   { to: "/", label: "Today" },
-  { to: "/assistant", label: "Assistant" },
+  { to: "/calendar", label: "Calendar" },
   { to: "/", label: "Time" },
   { to: "/goals", label: "Goals" },
+  { to: "/notes", label: "Notebook" },
+] as const;
+
+const SECONDARY = [
   { to: "/review", label: "Review" },
   { to: "/people", label: "People" },
-  { to: "/notes", label: "Notes" },
+  { to: "/assistant", label: "Assistant" },
 ] as const;
 
 function RootComponent() {
@@ -54,7 +58,8 @@ function RootComponent() {
   const assistant = useAssistantData({ pollMs: 60_000, silent: true });
   const unread = assistant.data?.unread ?? 0;
   const needsYou = assistant.data ? partitionWork(assistant.data.work).counts.needsYou : 0;
-  const assistantActive = pathname === "/assistant";
+  const [more, setMore] = useState(false);
+  useEffect(() => setMore(false), [pathname]);
   const badgeCount = unread > 0 ? unread : needsYou;
   const badgeTitle = [
     unread > 0 ? `${unread} unread` : null,
@@ -69,63 +74,46 @@ function RootComponent() {
   return (
     <RootDocument clock={shell.clock}>
       <div className="min-h-dvh md:grid md:grid-cols-[208px_1fr]">
-        <aside className="hidden border-r border-frame md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:py-5">
-          <Link to="/" className="cond mx-[22px] text-lead font-semibold tracking-[0.1em] text-or">
+        <aside className="border-b border-frame md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:overflow-y-auto md:border-r md:border-b-0 md:py-5">
+          <Link to="/" className="cond mx-[22px] hidden text-lead font-semibold tracking-[0.1em] text-or md:block">
             Life on Rails
           </Link>
-          <p className="mx-[22px] mb-6 text-small text-mute" suppressHydrationWarning>
+          <p className="mx-[22px] mb-6 hidden text-small text-mute md:block" suppressHydrationWarning>
             <Stamp timezone={shell.timezone} />
           </p>
-          <nav className="flex flex-col gap-[3px]" aria-label="Main">
+          <nav className="flex flex-wrap items-stretch justify-evenly md:flex-col md:gap-1" aria-label="Main">
             {NAV.map((n) => (
               <Link
                 key={n.label} search={n.to === "/" ? { view: n.label === "Time" ? "time" : undefined } : {}}
                 to={n.to}
-                className="cond flex h-[34px] items-center px-[22px] text-body font-semibold text-mute hover:text-txt"
+                className="cond flex min-h-11 items-center px-1 text-small font-semibold text-mute hover:text-txt sm:px-3 sm:text-body md:min-h-10 md:px-[22px]"
                 activeProps={{ className: "!bg-or !text-[#1a0d02]" }}
                 activeOptions={{ exact: n.to === "/", includeSearch: n.to === "/" }}
               >
-                <span>{n.label}</span>
-                {n.to === "/assistant" && badgeCount > 0 ? (
-                  <span
-                    className={`ml-auto font-sans text-small font-semibold tabular-nums ${assistantActive ? "text-[#1a0d02]" : unread > 0 ? "text-or" : "text-mute"}`}
-                    title={badgeTitle}
-                    data-assistant-nav-badge
-                  >
-                    {badgeCount}
-                  </span>
-                ) : null}
+                {n.label}
               </Link>
             ))}
+            <button className="cond min-h-11 px-1 text-small font-semibold text-mute md:hidden" aria-expanded={more} aria-controls="secondary" onClick={() => setMore(!more)}>
+              More{badgeCount ? ` (${badgeCount})` : ""}
+            </button>
           </nav>
-          <Health shell={shell} className="mt-auto border-t border-line px-[22px] pt-3.5" />
+          <div id="secondary" className={`${more ? "flex" : "hidden"} flex-wrap items-center justify-around border-t border-line md:mt-5 md:flex md:flex-1 md:flex-col md:items-stretch md:justify-start md:pt-4`}>
+            <nav aria-label="More" className="flex flex-wrap md:flex-col">
+              {SECONDARY.map((n) => (
+                <Link key={n.to} to={n.to}
+                  className="cond flex min-h-11 items-center gap-2 px-3 text-body font-medium text-mute hover:text-txt md:min-h-10 md:px-[22px]"
+                  activeOptions={{ includeSearch: false }}
+                  activeProps={{ className: "!bg-or !text-[#1a0d02]" }}>
+                  {n.label}
+                  {n.to === "/assistant" && badgeCount > 0 ? (
+                    <span className="ml-auto font-sans text-small font-semibold tabular-nums" title={badgeTitle} aria-label={badgeTitle} data-assistant-nav-badge>{badgeCount}</span>
+                  ) : null}
+                </Link>
+              ))}
+            </nav>
+            <Health shell={shell} className="px-3 py-3 md:mt-auto md:border-t md:border-line md:px-[22px]" />
+          </div>
         </aside>
-
-        <header className="flex items-center gap-1 overflow-x-auto border-b border-frame px-3 md:hidden">
-          <Link to="/" className="cond mr-2 py-3 text-body font-semibold tracking-[0.1em] text-or">
-            LoR
-          </Link>
-          {NAV.map((n) => (
-            <Link
-              key={n.label} search={n.to === "/" ? { view: n.label === "Time" ? "time" : undefined } : {}}
-              to={n.to}
-              className="cond inline-flex items-center gap-1.5 px-2.5 py-3 text-body font-semibold whitespace-nowrap text-mute"
-              activeProps={{ className: "!text-or" }}
-              activeOptions={{ exact: n.to === "/", includeSearch: n.to === "/" }}
-            >
-              <span>{n.label}</span>
-              {n.to === "/assistant" && badgeCount > 0 ? (
-                <span
-                  className={`font-sans text-small font-semibold tabular-nums ${unread > 0 ? "text-or" : "text-mute"}`}
-                  title={badgeTitle}
-                >
-                  {badgeCount}
-                </span>
-              ) : null}
-            </Link>
-          ))}
-          <Health shell={shell} className="ml-auto py-3 pl-3 whitespace-nowrap" />
-        </header>
 
         <main className="min-w-0 px-4 pb-10 md:px-[30px]">
           <TimerProvider running={shell.running}><Outlet /></TimerProvider>
@@ -146,7 +134,7 @@ function Health({ shell, className }: { shell: Shell; className: string }) {
   return (
     <Link to="/status" className={`block text-small text-mute hover:text-txt ${className}`}>
       <span className={`mr-2 inline-block size-1.5 rounded-full align-[2px] ${ok ? "bg-or" : "bg-bad"}`} />
-      {text}
+      Status · {text}
     </Link>
   );
 }

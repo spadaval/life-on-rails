@@ -170,6 +170,12 @@ export async function syncCalendars(db: Sql, port: CalendarPort, now = new Date(
   // A calendar the owner unticked: its events stop counting.
   const active = calendars.map((c) => c.id);
   const dropped = await db.begin(async (tx) => {
+    // Keep the parent rows (deleting one cascades to historical events).
+    // An inactive calendar has neither a current poll nor a current error.
+    await tx`
+      UPDATE google_sync_state SET last_polled_at = NULL, last_error = NULL
+      WHERE NOT (calendar_id = ANY(${active}::text[]))
+        AND (last_polled_at IS NOT NULL OR last_error IS NOT NULL)`;
     const rows = await tx<{ t_start: Date; t_end: Date }[]>`
       UPDATE google_event SET status = 'cancelled', updated_at = ${now}
       WHERE status <> 'cancelled' AND t_end > ${from} AND NOT (calendar_id = ANY(${active}::text[]))

@@ -11,7 +11,6 @@ import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
 import { Markdown } from "../components/Markdown.js";
 import { Empty, Meter, Notice, PAGE_ACTION, PageHead, Panel, Star, announcePageAction } from "../components/ui.js";
 import { announceAssistantChanged } from "../components/assistantClient.js";
-import { TodayAssistant } from "../components/TodayAssistant.js";
 import { habitFn, resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
 import {
   askAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, releaseExclusionFn, splitBlockFn, uncommitFn, undoBlockFn,
@@ -136,8 +135,9 @@ function Today() {
   // counted: a day at home read "23h recorded" when nothing in it had a label.
   const { counted_s: counted, uncounted_s: uncounted } = t.breakdown;
   const notCounted = uncounted > 0 ? `${duration(uncounted)} not counted` : null;
-  const timed = t.planned.filter((e) => !e.all_day);
+  const timed = t.planned.filter((e) => !e.all_day && e.busy);
   const next = t.is_today ? timed.find((e) => new Date(e.t_start).getTime() > now) : undefined;
+  const fresh = data.source?.status === "current";
   const event = t.is_today ? timed.find((e) => Date.parse(e.t_end) > now) : undefined;
   const last = t.actual.filter((b) => b.committed && b.t_end && Date.parse(b.t_end) <= now).at(-1);
   const session = t.running ?? last;
@@ -186,18 +186,21 @@ function Today() {
               </p>
             </div>
           </div>
-          <div className="min-w-0">
-            <p className="cond text-small tracking-widest text-cy">{event && Date.parse(event.t_start) <= now ? "ON THE CALENDAR" : "UP NEXT"}</p>
+          <div className="min-w-0 wrap-anywhere">
+            <Link to="/calendar" className="cond text-small tracking-widest text-cy hover:underline">
+              {event && Date.parse(event.t_start) <= now ? "On the calendar" : "Next on the calendar"}
+            </Link>
             <div className="mt-1 flex items-center gap-3">
-              <span className="min-w-0 text-lead font-medium wrap-anywhere">{event ? `${clock(event.t_start)}  ${event.title ?? "Calendar event"}` : "No more events today"}</span>
+              <span className="min-w-0 text-lead font-medium wrap-anywhere">{event ? `${clock(event.t_start)}–${clock(event.t_end)}  ${event.title ?? "Calendar event"}` : fresh ? "No more timed commitments" : "No upcoming events on file"}</span>
               {event ? <TimeThis id={null} note={event.title ?? "Calendar event"} label={event.title ?? "Calendar event"} /> : null}
             </div>
             <p className="mt-2 text-small text-mute">
               {beforeWake ? `Not yet · The waking day starts at ${clock(t.wake_start)}` : remaining ? `${duration(remaining)} remaining` : "The waking day is over"}
+              {!fresh ? <Link className="link" to="/calendar">{data.source?.status === "stale" ? " · Calendar out of date" : " · Check calendar sync"}</Link> : null}
               {event === next && next ? ` · next in ${duration((Date.parse(next.t_start) - now) / 1000)}` : nextLine}
             </p>
           </div>
-          {data.suggestion ? <NextUp s={data.suggestion} clock={clock} /> : null}
+          {data.suggestion ? <NextUp s={data.suggestion} clock={clock} fresh={fresh} busy={busy} act={act} /> : null}
         </section>
       ) : <DayArc
         wakeStart={t.wake_start}
@@ -259,12 +262,12 @@ function Today() {
       ) : (
         <>
           <div className="grid items-start gap-5 xl:grid-cols-2">
-            <Goals goals={data.goals} now={now} />
+            <PersonalTasks data={data} busy={busy} act={act} />
             <Habits habits={t.habits} busy={busy} act={act} />
           </div>
-          <div className="grid items-start gap-5 xl:grid-cols-3">
-            <DueSoon data={data} busy={busy} act={act} />
-            <NeedsYou data={data} busy={busy} act={act} />
+          <div className={`grid items-start gap-5 ${data.needsYou.length ? "xl:grid-cols-3" : "xl:grid-cols-2"}`}>
+            {data.needsYou.length ? <NeedsYou data={data} busy={busy} act={act} /> : null}
+            <Goals goals={data.goals} now={now} />
             <TimeWent breakdown={t.breakdown} isToday={t.is_today} />
           </div>
         </>
@@ -275,8 +278,6 @@ function Today() {
       {data.record && t.date <= data.yesterday ? <DayRecord record={data.record} timezone={t.timezone} highlight={search.obs} /> : null}
 
       <AskAgent about={`Today, ${t.date}`} busy={busy} act={act} setNotice={setNotice} />
-
-      {!time && t.is_today ? <TodayAssistant timezone={t.timezone} onNotice={setNotice} /> : null}
 
       {/* The day's measure, time accounted for, is on /status. */}
       <footer className="flex justify-end border-t border-line pt-3">
@@ -300,19 +301,21 @@ type Suggestion = NonNullable<Data["suggestion"]>;
 type Pick = NonNullable<Suggestion["pick"]>;
 
 /** A length as known: an estimate (said to fit only when it does), a guess marked as one, or unknown. Never "fits" for a guess. */
-function lengthLine(p: Pick): string {
+function lengthLine(p: Pick, fresh: boolean): string {
   if (!p.length) return "Length unknown";
   if (p.length.source === "guess") return `About ${duration(p.length.minutes * 60)}, a guess from past sessions`;
-  return `${duration(p.length.minutes * 60)} estimated${p.fits ? ", fits" : ""}`;
+  return `${duration(p.length.minutes * 60)} estimated${fresh && p.fits ? ", fits" : ""}`;
 }
 
 /** Where a pick opens on Goals: the task, or the project whose written next step it is. */
 const pickId = (p: Pick) => p.task_id ?? p.project?.id ?? p.intent_id;
 
 /** One thing for the next free stretch, why, and another or a break (lor-4s3y), across the foot of the day band. Shown only while no timer runs; two lines, so the lists stay in view. */
-function NextUp({ s, clock }: { s: Suggestion; clock: (iso: string) => string }) {
+function NextUp({ s, clock, fresh, busy, act }: { s: Suggestion; fresh: boolean; busy: boolean; act: Act; clock: (iso: string) => string }) {
   const st = s.stretch;
-  const kicker = !st ? "NO FREE STRETCH" : st.starts_now ? `FREE NOW · ${duration(st.minutes * 60)}, until ${clock(st.t_end)}` : `NEXT FREE · ${clock(st.t_start)}–${clock(st.t_end)}`;
+  if (!fresh && !s.pick) return null;
+  const kicker = !fresh ? "SUGGESTION" : !st ? "NO FREE STRETCH" : st.starts_now ? `FREE NOW · ${duration(st.minutes * 60)}, until ${clock(st.t_end)}` : `NEXT FREE · ${clock(st.t_start)}–${clock(st.t_end)}`;
+  const taskId = s.pick?.task_id;
   const where = (p: Pick) => (p.kind === "project" ? `Next step on ${p.project?.title}` : p.project?.title ?? null);
   return (
     <section className="day-next space-y-1" aria-label="What to do next" data-next-up>
@@ -323,7 +326,10 @@ function NextUp({ s, clock }: { s: Suggestion; clock: (iso: string) => string })
             <>
               <Link to="/goals" search={{ id: pickId(s.pick) }} className="text-lead font-medium wrap-anywhere hover:underline">{s.pick.title}</Link>
               <TimeThis id={s.pick.intent_id} label={s.pick.title} />
-              <span className="text-small text-mute">{[s.pick.reason, where(s.pick), `${lengthLine(s.pick)}.`].filter(Boolean).join(" ")}</span>
+              {taskId ? (
+                <button className="btn btn-secondary" disabled={busy} onClick={() => act(() => taskDoneFn({ data: { id: taskId, done: true } }))}>Done</button>
+              ) : null}
+              <span className="text-small text-mute">{[s.pick.reason, where(s.pick), `${lengthLine(s.pick, fresh)}.`].filter(Boolean).join(" ")}</span>
             </>
           ) : (
             <span className="text-body text-mute">{s.note}</span>
@@ -335,11 +341,11 @@ function NextUp({ s, clock }: { s: Suggestion; clock: (iso: string) => string })
               <span className="inline-flex flex-wrap items-center gap-x-2">
                 <span className="text-dim">Or</span>
                 <Link to="/goals" search={{ id: pickId(s.alternative) }} className="font-medium wrap-anywhere hover:underline">{s.alternative.title}</Link>
-                <span className="text-mute">{s.alternative.reason} {lengthLine(s.alternative)}.</span>
+                <span className="text-mute">{s.alternative.reason} {lengthLine(s.alternative, fresh)}.</span>
                 <TimeThis id={s.alternative.intent_id} label={s.alternative.title} />
               </span>
             ) : null}
-            {s.rest ? (
+            {s.rest && fresh ? (
               <span><span className="text-dim">Or</span> <span className="font-medium">take a {duration(s.rest.minutes * 60)} break</span> <span className="text-mute">· {s.rest.reason}.</span></span>
             ) : null}
           </div>
@@ -357,7 +363,9 @@ function OnProject({ c, now }: { c: Context; now: number }) {
   const more = c.open_count - c.open.length;
   return (
     <section className="panel" aria-label={`Working on ${name}`} data-on-project>
-      <div className="face grid gap-x-8 gap-y-3 px-5 py-4 md:grid-cols-2">
+      <details className="face wrap-anywhere px-5">
+        <summary className="cursor-pointer py-3 text-mute hover:text-txt">Session details · {name}</summary>
+        <div className="grid gap-x-8 gap-y-3 pb-4 md:grid-cols-2">
         <div className="min-w-0 space-y-2">
           <p className="cond text-small tracking-widest text-or">ON THIS {c.project ? "PROJECT" : "TASK"}</p>
           <Link to="/goals" search={{ id: c.project?.id ?? c.intent_id }} className="block text-lead font-medium wrap-anywhere hover:underline">{name}</Link>
@@ -408,7 +416,8 @@ function OnProject({ c, now }: { c: Context; now: number }) {
             </>
           ) : null}
         </div>
-      </div>
+        </div>
+      </details>
     </section>
   );
 }
@@ -865,25 +874,12 @@ function TaskDetails({ task }: { task?: Data["tasks"][number] }) {
 }
 
 function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
-  const agents = data.tasks.filter((t) => !t.done && t.agent && !t.flagged);
   const byId = new Map(data.tasks.map((t) => [t.id, t]));
   return (
-    <Panel
-      title="Needs you"
-      aside={
-        data.needsYou.length > 0 ? (
-          `${data.needsYou.length} flagged by the agent`
-        ) : (
-          <Link to="/assistant" className="hover:text-txt">
-            Assistant
-          </Link>
-        )
-      }
-    >
-      {data.needsYou.length === 0 ? <Empty>Nothing flagged. The agent will put things here when it needs you.</Empty> : null}
+    <Panel title="Needs you" aside={`${data.needsYou.length} flagged by the agent`}>
       <ul>
         {data.needsYou.map((n) => (
-          <li key={n.id} className="py-2.5">
+          <li key={n.id} className="py-2.5 wrap-anywhere">
             <p className="flex items-baseline gap-2.5 font-medium">
               <Star size={9} className="translate-y-[-1px] text-or" />
               <Link to="/goals" search={{ id: n.id }} className="hover:text-or">{n.title}</Link>
@@ -901,46 +897,34 @@ function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) 
           </li>
         ))}
       </ul>
-      {agents.length > 0 ? (
-        <div className="mt-auto border-t border-line pt-2">
-          <span className="tag-agent">with the agent</span>
-          <ul className="mt-1 text-small">
-            {agents.map((a) => (
-              <li key={a.id} className="py-0.5">
-                <Link to="/goals" search={{ id: a.id }} className="text-mute hover:text-or">
-                  {a.title}
-                </Link>
-                <TaskDetails task={a} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
     </Panel>
   );
 }
 
-function DueSoon({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
+function PersonalTasks({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
   const open = data.tasks.filter((x) => !x.done);
-  const shown = [...open.filter((t) => !t.agent && !t.flagged).slice(0, 6), ...data.tasks.filter((x) => x.done)];
+  const suggested = data.suggestion?.pick?.task_id;
+  const shown = [...open.filter((t) => t.id !== suggested && !t.agent && !t.flagged && !t.waiting_on).slice(0, 6), ...data.tasks.filter((x) => x.done && !x.agent)];
   return (
     <Panel
-      title="Due soon"
+      title="Your tasks"
       aside={
         <Link to="/goals" className="hover:text-txt">
           All {open.length} tasks
         </Link>
       }
     >
-      {shown.length === 0 ? <Empty>{open.length ? "All open tasks are listed in Needs you." : "No open tasks."}</Empty> : null}
+      {shown.length === 0 ? <Empty>{open.length ? "No other tasks ready to start." : "No open tasks."}</Empty> : null}
       <ul>
         {shown.map((task) => (
           <li key={task.id} className="flex items-start gap-3 py-2">
-            <TaskCheck id={task.id} title={task.title} done={task.done} act={act} />
-            <span className="min-w-0">
-              <span className={task.done ? "text-dim line-through" : ""}>{task.title}</span>
-              <TaskDetails task={task} />
-            </span>
+            <label className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-start gap-3 wrap-anywhere">
+              <TaskCheck id={task.id} title={task.title} done={task.done} act={act} className="mt-1 size-5" />
+              <span>
+                <span className={task.done ? "text-dim line-through" : ""}>{task.title}</span>
+                <TaskDetails task={task} />
+              </span>
+            </label>
             {!task.done ? <span className="ml-auto"><TimeThis id={task.id} label={task.title} /></span> : null}
           </li>
         ))}
@@ -963,7 +947,7 @@ function Goals({ goals, now }: { goals: Data["goals"]; now: number }) {
         {(all ? goals : goals.slice(0, 3)).map((g) => (
           <li key={g.id} className="py-[7px]" data-goal>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-              <Link to="/goals" search={{ id: g.id }} className="hover:text-or">
+              <Link to="/goals" search={{ id: g.id }} className="wrap-anywhere hover:text-or">
                 {g.title}
               </Link>
               <span className={`col-start-1 text-small whitespace-nowrap sm:col-auto ${g.hours > 0 ? "text-txt" : "text-mute"}`}>
@@ -1024,7 +1008,7 @@ function Habits({ habits, busy, act }: { habits: Data["today"]["habits"]; busy: 
       <ul>
         {(all ? habits : habits.slice(0, 4)).map((h) => (
           <li key={h.id} className="grid grid-cols-[1fr_auto] items-start gap-3 py-[7px]" data-habit={h.title}>
-            <span className="min-w-0">
+            <span className="min-w-0 wrap-anywhere">
               <Link to="/goals" search={{ id: h.id }} className="hover:text-or">
                 {h.title}
               </Link>
@@ -1033,7 +1017,7 @@ function Habits({ habits, busy, act }: { habits: Data["today"]["habits"]; busy: 
                 {[h.evidence?.line ?? (h.logged ? null : "No sensor for this one"), h.logged_today ? `${h.logged_today} today` : null, h.logged ? `${h.logged} logged in 7 days` : null].filter(Boolean).join(" · ")}
               </small>
             </span>
-            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => habitFn({ data: { id: h.id } }), `Logged “${h.title}”.`)}>
+            <button className="btn btn-secondary" disabled={busy} onClick={() => act(() => habitFn({ data: { id: h.id } }), `Logged “${h.title}”.`)}>
               {h.logged_today ? "Log again" : "Did it"}
             </button>
           </li>
@@ -1057,7 +1041,7 @@ function DayRecord({ record, timezone, highlight }: { record: NonNullable<Data["
         aside={
           record.page ? (
             <Link to="/notes" search={{ slug: record.page.slug }} className="btn btn-secondary btn-sm">
-              Open in Notes
+              Open in Notebook
             </Link>
           ) : undefined
         }
