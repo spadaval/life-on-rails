@@ -482,6 +482,8 @@ const flows = {
     expect(!/open/i.test(await agenda.innerText()) && !await review.count(), "no invented free time outside calendar coverage");
     await shot("outside");
     await pick.fill(day);
+    await review.waitFor();
+    expect(/14h gap/.test(await agenda.innerText()), "at 23:59 the waking day is a past gap");
     await review.click();
     await next.waitFor();
     await selected("Time");
