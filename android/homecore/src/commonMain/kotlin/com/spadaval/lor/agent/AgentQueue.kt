@@ -23,7 +23,10 @@ data class T3Card(
         val origin = request?.source?.let { if (it.sideChat) "Side chat" else "Subagent" }
         val operation = request?.takeUnless { it.isQuestion }?.kind?.replace('_', ' ')
         return listOfNotNull(
-            operation?.replaceFirstChar { it.uppercaseChar() },
+            when (operation) {
+                "command", "command execution" -> "Check command and target in T3"
+                else -> operation?.replaceFirstChar { it.uppercaseChar() }
+            },
             origin?.let { "$it in ${thread.title}" },
             "$pending requests".takeIf { pending > 1 },
         ).joinToString(" · ").ifEmpty { null }

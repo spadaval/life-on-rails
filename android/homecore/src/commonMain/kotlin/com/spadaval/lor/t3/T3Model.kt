@@ -13,7 +13,7 @@ enum class ThreadState(val label: String) {
     IDLE("Idle"),
 }
 
-/** A request a thread is blocked on. 2.2 approves or answers it by [threadId] and [requestId]. */
+/** A request a thread is blocked on. The owner can review, deny or answer it by [threadId] and [requestId]. */
 data class PendingRequest(
     val threadId: String,
     val requestId: String,

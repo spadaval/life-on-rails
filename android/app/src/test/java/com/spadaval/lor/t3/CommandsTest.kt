@@ -49,11 +49,11 @@ class CommandsTest {
     private fun request(payload: JSONObject) = PendingRequest(payload.getString("threadId"), payload.getString("requestId"), "any")
 
     @Test
-    fun approvingAndDenyingMatchWhatTheServerTook() {
+    fun aDenialUsesTheRecordedRequestAndCanOnlyDecline() {
         val (sent, reply) = dispatch[0]
-        assertSameShape(sent, Commands.respond(request(sent), approve = true))
+        val deny = Commands.deny(request(sent))
+        assertSameShape(JSONObject(sent.toString()).put("decision", "decline"), deny)
         assertEquals(588L, Commands.sequence(reply.value))
-        val deny = Commands.respond(request(sent), approve = false)
         assertEquals("decline", deny.getString("decision"))
         assertEquals("runtime-request.respond", deny.getString("type"))
     }

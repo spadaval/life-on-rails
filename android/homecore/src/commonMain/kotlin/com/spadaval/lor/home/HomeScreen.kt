@@ -1029,8 +1029,12 @@ private fun RowDots(grid: LauncherPages, of: Cell, ink: WallInk, heightPx: () ->
     val row = grid.panels.filterNot { it is Panel.Drawer }
     if (of == grid.drawerCell || row.size < 2) return
     val lit = grid.move?.takeIf { it.way.horizontal && grid.follow.position >= 0.5f }?.to ?: of
-    val mark = if (grid.panel(lit).let { it is Panel.T3 || it is Panel.Lor }) SurfaceInk.mark else ink.mark
-    Row(modifier.offset { IntOffset(0, grid.offsetOf(of, 0, heightPx())?.y ?: 0) }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // The scrollable pages have no reserved dock. Show orientation while moving, then
+    // get the dots out of the way of habit rows and thread controls.
+    val overPanel = grid.panel(lit).let { it is Panel.T3 || it is Panel.Lor }
+    if (overPanel && grid.move == null) return
+    val mark = if (overPanel) SurfaceInk.mark else ink.mark
+    Row(modifier.labAnchor("page-dots").offset { IntOffset(0, grid.offsetOf(of, 0, heightPx())?.y ?: 0) }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         row.forEach { s ->
             val color = if (s.at == lit) mark.copy(alpha = 0.8f) else mark.copy(alpha = 0.5f)
             Box(Modifier.size(DotSize).background(color, if (s is Panel.T3) RectangleShape else CircleShape))

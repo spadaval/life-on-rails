@@ -107,8 +107,10 @@ class LiveUpdates private constructor(private val context: Context) {
             b.setRequestPromotedOngoing(true)
             turn.chip?.let { b.setShortCriticalText(it) }
         }
-        env?.let { open(turn.threadId, it) }?.let { b.setContentIntent(it) }
-        ApprovalReceiver.addActions(context, b, turn.approval)
+        // Keep the notification keyed by the visible parent. Review opens the requesting thread.
+        val thread = env?.let { open(turn.approval?.threadId ?: turn.threadId, it) }
+        if (thread != null) b.setContentIntent(thread)
+        ApprovalReceiver.addActions(context, b, turn.approval, thread)
         return b.build()
     }
 

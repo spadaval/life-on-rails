@@ -197,7 +197,7 @@ class PanelActions(
     val assistant: AssistantActions = AssistantActions(),
     /** Opens the T3 app at a thread. */
     val openThread: (threadId: String, from: Tap) -> Unit = { _, _ -> },
-    val approve: (card: T3Card, approve: Boolean) -> Unit = { _, _ -> },
+    val deny: (card: T3Card) -> Unit = {},
     val answer: (card: T3Card, answers: Map<String, Any>) -> Unit = { _, _ -> },
     /** A question's questions, read while its choices are open and again when T3 comes back. */
     val questions: @Composable (request: PendingRequest, live: Boolean) -> Loaded<List<Question>>? = { _, _ -> null },

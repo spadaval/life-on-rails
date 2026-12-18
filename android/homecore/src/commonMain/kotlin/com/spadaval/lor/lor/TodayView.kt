@@ -106,13 +106,15 @@ private fun Agenda(lor: LorUi, on: PanelActions, home: LorHome) {
         return
     }
     val minutes = (event.start - home.now).inWholeMinutes
-    val whenText = if (event.start <= home.now) "ON NOW" else "NEXT · IN " + minutesLabel(minutes.toInt()).uppercase()
+    val whenText = if (event.start <= home.now) "CALENDAR · NOW" else "CALENDAR · IN " + minutesLabel(minutes.toInt()).uppercase()
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text("$whenText  ·  ${LocalClock.time(event.start, home.zone)}", style = Type.label, color = Or)
             Text(event.title, style = BodyText, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        StartHere(lor, on, null, event.title.take(200))
+        Box(Modifier.labAnchor("start-event")) {
+            StartHere(lor, on, null, event.title.take(200), shortcutTitle = event.title)
+        }
     }
     if (home.day.events.size > 1) {
         val next = home.day.events[1]
