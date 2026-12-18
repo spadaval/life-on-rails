@@ -1,0 +1,16 @@
+import { createCsrfMiddleware, createServerFn } from "@tanstack/react-start";
+import { setResponseHeader } from "@tanstack/react-start/server";
+import { z } from "zod";
+import { createNotebookFile, getNotebookFiles } from "../notebookFiles.js";
+
+export const getNotebookFilesFn = createServerFn({ method: "GET" })
+  .validator(z.object({ id: z.string().optional() }))
+  .handler(({ data }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    return getNotebookFiles(data.id);
+  });
+
+export const createNotebookFileFn = createServerFn({ method: "POST" })
+  .middleware(import.meta.env.SSR ? [createCsrfMiddleware()] : [])
+  .validator(z.object({ name: z.string(), body: z.string() }))
+  .handler(({ data }) => createNotebookFile(data));

@@ -24,6 +24,7 @@ const Env = z.object({
   LOR_PORT: z.coerce.number().int().default(3847),
   LOR_SERVE_PORT: z.coerce.number().int().default(3848),
   LOR_OWNER_LOGIN: z.string().default(""),
+  LOR_NOTEBOOK_DIR: z.string().default(""),
   // cloudflared's listener (scripts/serve.mjs, src/server/access.ts), on when the team and the audience are both set:
   // the Zero Trust team name, the Access application's audience tag, and the client id of the phone's Service Token (empty: none accepted).
   LOR_CF_PORT: z.coerce.number().int().default(3851),
