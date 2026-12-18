@@ -6,7 +6,6 @@ import {
   type AssistantMessage,
   formatMessageTime,
   latestUnreadMessageId,
-  shortThreadLabel,
   threadHref,
 } from "./assistantClient.js";
 import { Empty, Panel } from "./ui.js";
@@ -87,9 +86,10 @@ export function AssistantInbox({
     [messages, replyToId],
   );
 
+  const missingReply = !!replyToId && !replyTarget;
   const submit = async () => {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || missingReply) return;
     const ok = await onSend(trimmed, replyTarget?.id);
     if (ok) {
       // A handoff can take long enough to start writing the next reply.
@@ -98,43 +98,34 @@ export function AssistantInbox({
     }
   };
 
-  const aside = (
-    <span className="inline-flex items-center gap-2">
-      {unread > 0 ? (
-        <>
-          <span className="font-medium text-or tabular-nums">{unread} unread</span>
-          {unreadTargetId ? (
-            <button
-              type="button"
-              className="btn btn-quiet btn-sm"
-              disabled={busy}
-              onClick={() => {
-                markedRef.current = unreadTargetId;
-                void onMarkRead(unreadTargetId);
-              }}
-            >
-              Mark read
-            </button>
-          ) : null}
-        </>
-      ) : (
-        <span className="text-dim">{messages.length > 0 ? "Caught up" : "In-app primary"}</span>
-      )}
-    </span>
-  );
-
   return (
-    <Panel title="Inbox" aside={aside} className="min-w-0" bodyClass="gap-3">
+    <Panel className="min-w-0" bodyClass="gap-3">
+      {unreadTargetId && (
+        <div className="flex items-center justify-between text-small text-or">
+          {unread} unread
+          <button
+            type="button"
+            className="btn btn-quiet min-h-11"
+            disabled={busy}
+            onClick={() => {
+              markedRef.current = unreadTargetId;
+              void onMarkRead(unreadTargetId);
+            }}
+          >
+            Mark read
+          </button>
+        </div>
+      )}
       {messages.length === 0 ? (
         <Empty>
-          No messages yet. Your morning brief and replies will appear here.
+          No messages yet. Ask a question to start the conversation.
         </Empty>
       ) : (
         <ol
           ref={listRef}
           aria-label="Assistant messages"
           data-assistant-messages
-          className="max-h-[58vh] space-y-2.5 overflow-y-auto pr-1"
+          className="max-h-[clamp(10rem,calc(100dvh-29rem),42rem)] divide-y divide-line overflow-y-auto pr-1 lg:max-h-[clamp(12rem,calc(100dvh-26rem),44rem)]"
         >
           {messages.map((m) => {
             const isOut = m.direction === "out";
@@ -151,17 +142,9 @@ export function AssistantInbox({
                     <span className="h-px flex-1 bg-or/45" />
                   </div>
                 ) : null}
-                <div
-                  className={`rounded-sm border-l-2 px-3 py-2.5 ${
-                    selectedReply
-                      ? "row-sel border-or"
-                      : isOut
-                        ? "border-cy/65 bg-well"
-                        : "border-or/55 bg-raised/70"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-small">
-                    <span className={`font-medium ${isOut ? "text-cy/85" : "text-or"}`}>
+                <div className={`rounded-sm px-2 pb-3 ${selectedReply ? "row-sel" : ""}`}>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-small">
+                    <span className={`font-medium ${isOut ? "text-cy" : "text-or"}`}>
                       {isOut ? "Assistant" : "You"}
                     </span>
                     <time className="text-dim tabular-nums" dateTime={m.t} suppressHydrationWarning>
@@ -178,24 +161,24 @@ export function AssistantInbox({
                         href={tLink.href}
                         target={tLink.external ? "_blank" : undefined}
                         rel={tLink.external ? "noreferrer" : undefined}
-                        className="text-cy hover:underline"
+                        className="inline-flex min-h-11 items-center text-mute hover:underline"
                         title={m.thread ?? undefined}
                       >
-                        Thread {shortThreadLabel(m.thread!)}
+                        Open thread
                       </a>
                     ) : null}
                     <button
                       type="button"
-                      className="btn btn-quiet btn-sm ml-auto"
+                      className="btn btn-quiet ml-auto min-h-11"
                       onClick={() => {
                         setReplyToId(m.id);
-                        setTimeout(() => inputRef.current?.focus(), 0);
+                        inputRef.current?.focus();
                       }}
                     >
                       Reply
                     </button>
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap text-body text-txt [overflow-wrap:anywhere]">{m.text}</p>
+                  <p className="max-w-[72ch] whitespace-pre-wrap text-body text-txt [overflow-wrap:anywhere]">{m.text}</p>
                 </div>
               </li>
             );
@@ -212,20 +195,24 @@ export function AssistantInbox({
           void submit();
         }}
       >
-        {replyTarget ? (
+        {replyToId ? (
           <div
             data-reply-context
             className="row-sel flex items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-small"
           >
-            <span className="min-w-0 truncate text-mute">
-              <span className="font-medium text-txt">
-                Replying to {replyTarget.direction === "out" ? "Assistant" : "You"}:
-              </span>{" "}
-              {replyTarget.text}
-            </span>
+            {replyTarget ? (
+              <span className="line-clamp-2 min-w-0 text-mute [overflow-wrap:anywhere]">
+                <span className="font-medium text-txt">
+                  Replying to {replyTarget.direction === "out" ? "Assistant" : "You"}:
+                </span>{" "}
+                {replyTarget.text}
+              </span>
+            ) : (
+              <span role="alert">That message is no longer in the inbox. Cancel the reply to start a new message.</span>
+            )}
             <button
               type="button"
-              className="btn btn-quiet btn-sm shrink-0"
+              className="btn btn-quiet min-h-11 shrink-0"
               onClick={() => setReplyToId(null)}
             >
               Cancel
@@ -237,9 +224,9 @@ export function AssistantInbox({
           ref={inputRef}
           className="input min-h-[72px] resize-y"
           placeholder={
-            replyTarget
+            replyToId
               ? "Write your reply…"
-              : "Message the assistant, or reply to an update…"
+              : "Ask about your day or send a message…"
           }
           aria-label="Message the assistant"
           value={text}
@@ -257,10 +244,10 @@ export function AssistantInbox({
           </span>
           <button
             type="submit"
-            className="btn btn-primary"
-            disabled={busy || !text.trim()}
+            className="btn btn-primary min-h-11"
+            disabled={busy || missingReply || !text.trim()}
           >
-            {replyTarget ? "Send reply" : "Send"}
+            {replyToId ? "Send reply" : "Send"}
           </button>
         </div>
       </form>

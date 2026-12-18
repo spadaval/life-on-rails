@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { folderOf, linkChoices, replaceWikiLinks, slugFromText, titleFromSlug, wikiLayout, wikiLinks } from "../../src/shared/wiki.js";
+import { folderOf, linkChoices, replaceWikiLinks, slugFromText, titleFromSlug, wikiExcerpt, wikiLayout, wikiLinks } from "../../src/shared/wiki.js";
 
 describe("wiki links", () => {
   it("reads each linked page once, with or without a label", () => {
@@ -8,6 +8,13 @@ describe("wiki links", () => {
 
   it("rewrites links", () => {
     expect(replaceWikiLinks("[[a/b]] or [[c|see c]]", (s, l) => `<${l ?? s}>`)).toBe("<a/b> or <see c>");
+  });
+
+  it("reads labels, page titles and links cut off by a search headline", () => {
+    const titles = new Map([["people/a", "Ari"]]);
+    expect(wikiExcerpt("See [[people/a|A]] and [[topic/road-map]]. Ask [[people/a", titles)).toBe("See A and Road map. Ask Ari");
+    expect(wikiExcerpt("Ask [[people/a|Alex", titles)).toBe("Ask Alex");
+    expect(wikiExcerpt("A plain [list]", titles)).toBe("A plain [list]");
   });
 
   it("names the folder", () => {

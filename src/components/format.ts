@@ -13,6 +13,14 @@ export function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+/** Only a live timer is visible at its exact start. Clip elapsed fill without changing the editor's bounds. */
+export function elapsedBlocks<T extends { t_start: string; t_end: string | null }>(blocks: T[], now: number) {
+  return blocks.filter((b) => {
+    const start = Date.parse(b.t_start);
+    return start < now || (start === now && b.t_end === null);
+  }).map((b) => b.t_end && Date.parse(b.t_end) > now ? { ...b, t_end: new Date(now).toISOString() } : b);
+}
+
 export function duration(seconds: number): string {
   const m = Math.round(seconds / 60);
   if (m < 60) return `${m}m`;

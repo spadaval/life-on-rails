@@ -1,5 +1,4 @@
-// Assistant: prioritized work queue for nightly T3 follow-through and two-way in-app inbox (lor-112k).
-// Keeps owner decisions (needs_you), proposals (not runnable yet), and runnable/running work distinct.
+// Personal messages first. Queue links still open the requested work directly.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
@@ -7,6 +6,7 @@ import { AssistantInbox } from "../components/AssistantInbox.js";
 import {
   type AssistantAction,
   announceAssistantChanged,
+  assistantTab,
   partitionWork,
   postAssistant,
   useAssistantData,
@@ -29,25 +29,13 @@ export const Route = createFileRoute("/assistant")({
   component: AssistantPage,
 });
 
-function useIsDesktop(): boolean {
-  const [desktop, setDesktop] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
-    setDesktop(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setDesktop(e.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-  return desktop;
-}
-
 function AssistantPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/assistant" });
   const shell = RootRoute.useLoaderData();
   const { data, loading, error, busy, refresh, act } = useAssistantData({ pollMs: 60_000 });
   const [notice, setNotice] = useState<string | null>(null);
-  const isDesktop = useIsDesktop();
+  const activeTab = assistantTab(search);
 
   const partitioned = useMemo(() => partitionWork(data?.work ?? []), [data]);
   const counts = partitioned.counts;
@@ -63,9 +51,6 @@ function AssistantPage() {
     }
     return "active";
   }, [search.view, search.item, data]);
-
-  const activeTab: "queue" | "inbox" = search.tab ?? (search.reply ? "inbox" : "queue");
-  const inboxViewed = isDesktop || activeTab === "inbox";
 
   const setSearch = (patch: Partial<z.infer<typeof Search>>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -113,18 +98,6 @@ function AssistantPage() {
     [refresh],
   );
 
-  const subParts = useMemo(() => {
-    if (loading && !data) return ["Loading…"];
-    const parts = [
-      counts.needsYou > 0 ? `${counts.needsYou} waiting on you` : null,
-      counts.proposed > 0 ? `${counts.proposed} proposed` : null,
-      counts.running > 0 ? `${counts.running} running` : null,
-      counts.ready > 0 ? `${counts.ready} ready` : null,
-      unread > 0 ? `${unread} unread` : null,
-    ].filter(Boolean) as string[];
-    return parts.length > 0 ? parts : ["All caught up"];
-  }, [loading, data, counts, unread]);
-
   const filters: { id: QueueView; label: string; count: number }[] = [
     { id: "active", label: "Active", count: counts.active },
     { id: "needs_you", label: "Needs you", count: counts.needsYou },
@@ -138,13 +111,13 @@ function AssistantPage() {
     <div className="min-w-0 space-y-5" data-assistant-queue>
       {/* Queue filter bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="seg" role="group" aria-label="Filter work queue">
+        <div className="seg [&>button]:min-h-11" role="group" aria-label="Filter work queue">
           {filters.map((f) => (
             <button
               key={f.id}
               type="button"
               aria-pressed={effectiveView === f.id}
-              onClick={() => setSearch({ view: f.id === "active" ? undefined : f.id })}
+              onClick={() => setSearch({ tab: "queue", view: f.id, item: undefined })}
             >
               {f.label}
               <span className="ml-1.5 text-small text-dim tabular-nums">{f.count}</span>
@@ -153,23 +126,7 @@ function AssistantPage() {
         </div>
       </div>
 
-      {error && !data ? (
-        <Panel title="Could not load Assistant">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="flex items-center gap-2 text-body text-bad">
-              <span className="inline-block size-1.5 shrink-0 rounded-full bg-bad" aria-hidden="true" />
-              {error}
-            </p>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refresh()}>
-              Retry
-            </button>
-          </div>
-        </Panel>
-      ) : loading && !data ? (
-        <Panel title="Work queue">
-          <p className="py-3 text-dim">Loading work queue…</p>
-        </Panel>
-      ) : effectiveView === "active" ? (
+      {effectiveView === "active" ? (
         <>
           {counts.active === 0 ? (
             <Panel title="Work queue" aside="clear">
@@ -405,72 +362,74 @@ function AssistantPage() {
     </div>
   );
 
-  const inboxContent = (
-    <div className="min-w-0 lg:sticky lg:top-5">
-      <AssistantInbox
-        messages={data?.messages ?? []}
-        unread={unread}
-        busy={busy}
-        viewed={inboxViewed}
-        initialReplyTo={search.reply ?? null}
-        timezone={shell.timezone}
-        onSend={handleSendMessage}
-        onMarkRead={handleMarkRead}
-      />
-    </div>
-  );
+  // Linked items can be below the fold even in their own group.
+  const target = activeTab === "queue" && data?.work.find((work) => work.id === search.item);
+  const targetId = target ? target.id : null;
+  useEffect(() => {
+    if (!targetId) return;
+    document.querySelector(`[data-work-id="${CSS.escape(targetId)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [targetId, effectiveView]);
 
+  const question = partitioned.needsYou[0];
   return (
-    <div className="space-y-5 pb-4" data-assistant-page>
-      <PageHead title="Assistant" sub={subParts.join(" · ")}>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          disabled={loading || busy}
-          onClick={() => void refresh()}
-        >
-          Refresh
-        </button>
+    <div className="space-y-4 pb-4" data-assistant-page>
+      <PageHead title="Assistant">
         <GlobalActions />
       </PageHead>
-
-      <Notice text={notice ?? (data ? error : null)} onClose={() => setNotice(null)} />
-
-      {/* Mobile/tablet destination switcher: desktop shows Queue and Inbox side by side */}
-      <div className="lg:hidden">
-        <div className="seg" role="group" aria-label="Assistant view">
-          <button
-            type="button"
-            aria-pressed={activeTab === "queue"}
-            onClick={() => setSearch({ tab: undefined })}
-          >
-            Queue
-            <span className="ml-1.5 text-small text-dim tabular-nums">{counts.active}</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={activeTab === "inbox"}
-            onClick={() => setSearch({ tab: "inbox" })}
-          >
+      <div className="flex max-w-4xl flex-wrap items-center justify-between gap-2">
+        <div className="seg [&>button]:min-h-11" role="group" aria-label="Assistant view">
+          <button type="button" aria-pressed={activeTab === "inbox"} onClick={() => setSearch({ tab: "inbox" })}>
             Inbox
-            {unread > 0 ? (
-              <span className="ml-1.5 text-small font-semibold text-or tabular-nums">{unread}</span>
-            ) : (
-              <span className="ml-1.5 text-small text-dim tabular-nums">{data?.messages.length ?? 0}</span>
-            )}
+            {unread > 0 && <span className="ml-2 text-or">{unread} unread</span>}
+          </button>
+          <button type="button" aria-pressed={activeTab === "queue"} onClick={() => setSearch({ tab: "queue" })}>
+            Work queue
           </button>
         </div>
+        <button type="button" className="btn btn-quiet min-h-11" disabled={loading || busy} onClick={() => void refresh()}>
+          Refresh
+        </button>
       </div>
 
-      {/* Responsive cockpit grid: two columns on lg+, tabbed single column below lg */}
-      <div className="grid items-start gap-[22px] lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)]">
-        <div className={activeTab === "queue" ? "min-w-0" : "hidden min-w-0 lg:block"}>
-          {queueContent}
-        </div>
-        <div className={activeTab === "inbox" ? "min-w-0" : "hidden min-w-0 lg:block"}>
-          {inboxContent}
-        </div>
-      </div>
+      <Notice text={notice} onClose={() => setNotice(null)} />
+      {error && (
+        <p role="alert" className="text-bad [overflow-wrap:anywhere]">
+          {data ? "Showing the last available messages and work." : "Could not load Assistant."} {error}
+          <button className="btn btn-secondary ml-3 min-h-11" onClick={() => void refresh()}>Retry</button>
+        </p>
+      )}
+      {!data && loading && <p role="status" className="text-mute">Loading Assistant…</p>}
+      {data && (
+        <>
+          {/* Keep both drafts mounted. Only the visible inbox can acknowledge messages. */}
+          <div hidden={activeTab !== "inbox"} className="max-w-4xl space-y-3">
+            {question && (
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center gap-3 border-y border-line py-2 text-left hover:bg-raised"
+                onClick={() => setSearch({ tab: "queue", view: "needs_you", item: undefined })}
+              >
+                <span className="shrink-0 font-medium text-or">Needs you ({counts.needsYou})</span>
+                <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{question.result || question.why || question.title}</span>
+                <span className="ml-auto shrink-0 text-small text-mute">Review</span>
+              </button>
+            )}
+            <AssistantInbox
+              messages={data.messages}
+              unread={unread}
+              busy={busy}
+              viewed={activeTab === "inbox"}
+              initialReplyTo={search.reply ?? null}
+              timezone={shell.timezone}
+              onSend={handleSendMessage}
+              onMarkRead={handleMarkRead}
+            />
+          </div>
+          <div hidden={activeTab !== "queue"} className="max-w-4xl">
+            {queueContent}
+          </div>
+        </>
+      )}
     </div>
   );
 }

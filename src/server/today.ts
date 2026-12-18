@@ -316,10 +316,11 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
   const running = rows.find((b) => b.t_end === null);
   const blockRows = rows.filter((b) => b.t_start < end);
   const blocks = blockRows.map(toBlockView);
+  const elapsedEnd = new Date(Math.min(end.getTime(), now.getTime()));
   const breakdown = dayBreakdown(
     blockRows.map((b) => ({ t: b.t_start.getTime(), tEnd: b.t_end?.getTime() ?? null, committed: b.committed, intent_id: b.intent_id, intent: b.intent, system: b.intent_system === true })),
     start.getTime(),
-    Math.min(end.getTime(), now.getTime()),
+    elapsedEnd.getTime(),
   );
   // How the day has gone so far, over the waking time that has passed.
   const upTo = new Date(Math.min(now.getTime(), wake.end.getTime()));
@@ -335,9 +336,9 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
 
   const sessions = await db<{ id: string; t_start: Date; t_end: Date; app: string | null; title: string | null; device: string }[]>`
     SELECT id, t_start, t_end, app, title, device FROM observation
-    WHERE kind = 'app' AND t_end IS NOT NULL AND t_start < ${end} AND t_end > ${start}`;
+    WHERE kind = 'app' AND t_end IS NOT NULL AND t_start < ${elapsedEnd} AND t_end > ${start}`;
   const phone = sessions.length > 0
-    ? phoneStats(sessions.map((s) => ({ id: s.id, t: s.t_start.getTime(), tEnd: s.t_end.getTime(), app: s.app ?? "", name: s.title ?? s.app ?? "app", device: s.device })), start.getTime(), end.getTime())
+    ? phoneStats(sessions.map((s) => ({ id: s.id, t: s.t_start.getTime(), tEnd: s.t_end.getTime(), app: s.app ?? "", name: s.title ?? s.app ?? "app", device: s.device })), start.getTime(), elapsedEnd.getTime())
     : null;
 
   const reconstruction = await reconstructionOf(db, date, start, end);

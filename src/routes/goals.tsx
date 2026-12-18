@@ -330,7 +330,7 @@ function Goals() {
 /** What the agent flagged for the owner. Calm: a star, the reason, and two ways to answer. */
 function NeedsYou({ rows, ctx }: { rows: GraphNode[]; ctx: Ctx }) {
   return (
-    <Panel title="Needs you" aside={rows.length}>
+    <Panel title="Flagged for you" aside={rows.length}>
       <ul>
         {rows.map((t) => (
           <li key={t.id} className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line py-2 first:border-t-0 ${ctx.selected === t.id ? "row-sel" : ""}`}>

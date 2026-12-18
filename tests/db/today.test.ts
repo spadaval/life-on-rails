@@ -48,6 +48,15 @@ dbDescribe("the Today view", () => {
     expect(renderToday(t)).toContain("[calendar] Meetings — standup (counted; block ");
   });
 
+  it("uses the same clock for screen time as the counted breakdown", async () => {
+    await sql`INSERT INTO observation (id, t_start, t_end, source, device, payload) VALUES
+      (gen_random_uuid(), ${at(8, 45)}, ${at(9, 10)}, 'android', 'phone', ${sql.json({ kind: "app", app: "Maps" })}),
+      (gen_random_uuid(), ${at(10)}, ${at(11)}, 'android', 'phone', ${sql.json({ kind: "app", app: "Reader" })})`;
+    expect((await getToday(sql, "2026-10-14", at(8))).phone).toBeNull();
+    expect((await getToday(sql, "2026-10-14", at(9))).phone).toMatchObject({ screen_s: 900, pickups: 1 });
+    expect((await getToday(sql, "2026-10-14", at(12))).phone).toMatchObject({ screen_s: 5100, pickups: 2 });
+  });
+
   it("keeps an edited running timer in the header but out of yesterday’s lane", async () => {
     const { id } = await startManualBlock(sql, {}, ui, at(9));
     await editBlock(sql, id, { title: "Read", tStart: at(8) }, at(10));
