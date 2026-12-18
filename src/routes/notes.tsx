@@ -10,7 +10,7 @@ import { Empty, Notice, PageHead, Panel, Star } from "../components/ui.js";
 import { createPageFn, getNotesFn, pageHeadFn, revertPageFn, savePageFn, searchNotesFn, setInDigestFn, takeBackFn } from "../server/functions/memory.js";
 import { type Merge, carry, join, merge3 } from "../shared/merge.js";
 import { NoteEditor } from "../components/NoteEditor.js";
-import { folderOf, titleFromSlug } from "../shared/wiki.js";
+import { folderOf, titleFromSlug, wikiExcerpt } from "../shared/wiki.js";
 import { GlobalActions } from "./__root.js";
 
 const Search = z.object({
@@ -87,6 +87,7 @@ function Notes() {
           </Link>
         </nav>
         {!creating ? <button className="btn btn-secondary" onClick={() => setCreating(true)}>New note</button> : null}
+        {data.filesEnabled ? <Link to="/notebook-files" preload={false} className="btn btn-quiet">Markdown files</Link> : null}
       </div>
 
       {creating ? (
@@ -189,7 +190,8 @@ function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (s
     return () => { current = false; window.clearTimeout(id); };
   }, [f, data.pages]);
   const hits = result?.query === f ? result.hits : undefined;
-  const snippets = new Map(hits?.map((hit) => [hit.slug, hit.snippet]));
+  const titles = new Map(data.pages.map((p) => [p.slug, p.title]));
+  const snippets = new Map(hits?.map((hit) => [hit.slug, wikiExcerpt(hit.snippet, titles)]));
   const match = (p: Page) => !f || p.title.toLowerCase().includes(f) || p.slug.includes(f);
   const matching = data.pages.filter((p) => match(p) || snippets.has(p.slug));
   const pinned = matching.filter((p) => p.in_digest);
