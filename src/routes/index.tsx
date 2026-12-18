@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, createFileRoute, useRouter, useRouterState } from "@tanstack/react-router";
+import { Link, createFileRoute, redirect, useRouter, useRouterState } from "@tanstack/react-router";
 import { z } from "zod";
 import { TimeThis } from "../components/TimerControl.js";
 import { DayArc } from "../components/DayArc.js";
@@ -24,12 +24,21 @@ export const Route = createFileRoute("/")({
     z
       .object({ view: z.literal("time").optional(), date: z.string().optional(), obs: z.string().uuid().optional(), block: z.coerce.string().optional(), brief: z.coerce.boolean().optional() })
       .parse(search),
-  loaderDeps: ({ search }) => ({ date: search.date, obs: search.obs, block: search.date || !search.block || /^\d{2}:\d{2}$/.test(search.block) ? undefined : search.block }),
-  loader: ({ deps }) => getTodayFn({ data: { date: deps.date, obs: deps.obs, block: deps.block } }),
+  loaderDeps: ({ search }) => ({
+    date: search.date, obs: search.obs, at: search.at, data: search.data,
+    block: search.date || !search.block || /^\d{2}:\d{2}$/.test(search.block) ? undefined : search.block,
+  }),
+  loader: async ({ deps: { at, data, ...deps } }) => {
+    const result = await getTodayFn({ data: deps });
+    if ("plan" in result) {
+      throw redirect({ to: "/calendar", search: { date: result.plan, at, data }, replace: true });
+    }
+    return result;
+  },
   component: Today,
 });
 
-type Data = Awaited<ReturnType<typeof getTodayFn>>;
+type Data = typeof Route.types.loaderData;
 type Block = Data["today"]["actual"][number];
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
 /** What a change hands back so the page can offer Undo: one block's snapshot, or one per piece of a session. */
@@ -147,17 +156,25 @@ function Today() {
   return (
     <div className="space-y-5 pb-4">
       <PageHead title={time ? "Time" : t.is_today ? "Today" : "Day"} sub={dateLabel}>
-        <Link to="/" search={{ date: t.prev, view: search.view }} className="btn btn-secondary btn-sm" aria-label="Previous day">
-          Earlier
+        <Link to="/" search={{ date: t.prev, view: search.view }} className="btn btn-secondary">
+          Previous day
         </Link>
-        {!t.is_today ? (
-          <Link to="/" search={{ view: search.view }} className="btn btn-secondary btn-sm">
-            Today
+        {t.is_today ? (
+          <Link to="/calendar" search={{ date: t.next }} className="btn btn-secondary">
+            Plan tomorrow
           </Link>
-        ) : null}
-        <Link to="/" search={{ date: t.next, view: search.view }} className="btn btn-secondary btn-sm" aria-label="Next day">
-          Later
-        </Link>
+        ) : (
+          <>
+            <Link to="/" search={{ view: search.view }} className="btn btn-secondary">
+              Today
+            </Link>
+            {t.date !== data.yesterday ? (
+              <Link to="/" search={{ date: t.next, view: search.view }} className="btn btn-secondary">
+                Next day
+              </Link>
+            ) : null}
+          </>
+        )}
         <GlobalActions />
       </PageHead>
 

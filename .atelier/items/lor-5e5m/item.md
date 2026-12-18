@@ -18,6 +18,14 @@ created_at: 2026-12-18T03:37:01.929Z
 
 ## Goal
 
+Let the owner see tomorrow’s commitments, available stretches and personal deadlines from Today, Time or a dated link. Keep past days available for review.
+
 ## Ready for review
 
+- [ ] Future steps and dated links open Calendar with the right navigation highlight. Past review, current Time and a direct Calendar date picker work.
+- [ ] Calendar shows personal tasks due that day alongside events and available stretches, handles incomplete data honestly and offers actual time only through today.
+- [ ] Automated tests and test-server captures cover day boundaries, DST, missing data, narrow screens and read-only browsing.
+
 ## Scope
+
+Web day navigation, Calendar reads and presentation, related tests and docs. No timer, session or task mutations, live data or deployment.

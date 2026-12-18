@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { useNow } from "../components/clock.js";
-import { ago, duration } from "../components/format.js";
+import { ago, duration, shortDate } from "../components/format.js";
 import { PageHead, Panel } from "../components/ui.js";
 import { getCalendarFn } from "../server/functions/today.js";
 import { GlobalActions } from "./__root.js";
@@ -18,6 +18,12 @@ function Calendar() {
   const day = Route.useLoaderData();
   const now = useNow(20_000, day.now);
   const router = useRouter();
+  const navigate = Route.useNavigate();
+  const future = day.date > day.today;
+  const today = day.date === day.today;
+  const tomorrow = day.prev === day.today;
+  const title = future ? (tomorrow ? "Tomorrow’s plan" : "Plan")
+    : today ? "Today" : day.next === day.today ? "Yesterday" : "Schedule";
   useEffect(() => {
     const id = setInterval(() => void router.invalidate(), 60_000);
     return () => clearInterval(id);
@@ -45,16 +51,25 @@ function Calendar() {
         <GlobalActions />
       </PageHead>
       <div className="flex flex-wrap items-center gap-2">
-        <Link to="/calendar" search={{ date: day.prev }} className="btn btn-secondary" aria-label="Previous day">Earlier</Link>
-        <Link to="/calendar" className={`btn ${day.isToday ? "btn-quiet text-or" : "btn-secondary"}`}>Today</Link>
-        <Link to="/calendar" search={{ date: day.next }} className="btn btn-secondary" aria-label="Next day">Later</Link>
+        <Link to="/calendar" search={{ date: day.prev }} className="btn btn-secondary">Previous day</Link>
+        <Link to="/calendar" className={`btn ${today ? "btn-quiet text-or" : "btn-secondary"}`}>Today</Link>
+        <Link to="/calendar" search={{ date: day.next }} className="btn btn-secondary">Next day</Link>
+        <input
+          type="date" aria-label="Calendar date" className="input w-auto" value={day.date}
+          min="1000-01-01" max="9999-12-31" required
+          onChange={(e) => {
+            const { value, validity } = e.currentTarget;
+            if (validity.valid && value !== day.date) void navigate({ search: { date: value } });
+          }}
+        />
         <span className="ml-auto text-small text-mute">{day.timezone}</span>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-small text-mute">
         <span>Google Calendar{last ? ` · last sync ${ago(last, now)}` : ""}</span>
         {warning ? <span role="status">{warning} <Link className="link" to="/status">Check status</Link></span> : null}
       </div>
-      <Panel title={day.isToday ? "Today" : date} aside={<Link className="link" to="/" search={{ view: "time", date: day.date }}>Review actual time</Link>}>
+      <div className={`grid items-start gap-5 ${today || future ? "xl:grid-cols-[minmax(0,1fr)_minmax(16rem,28%)]" : ""}`}>
+      <Panel title={title} aside={!future ? <Link className="link" to="/" search={{ view: "time", date: day.date }}>Review actual time</Link> : null}>
         {allDay.length ? (
           <div className="flex flex-wrap gap-x-5 gap-y-2 border-b border-line py-3">
             <span className="text-small text-mute">All day</span>
@@ -77,10 +92,10 @@ function Calendar() {
         {!timed.length ? <p className="py-3 text-mute">{warning ? "No timed events on file." : "No timed events."}</p> : null}
         <ol aria-label="Schedule">
           {rows.map(({ start, end, event }) => {
-            const active = start <= now && now < end;
+            const active = !future && start <= now && now < end;
             const length = duration((end - start) / 1000);
             return (
-              <li key={event?.id ?? start} className={`grid items-baseline gap-x-6 gap-y-1 border-t border-line px-2 py-3 sm:grid-cols-[12rem_1fr_auto] ${active ? "row-sel" : ""}`}>
+              <li key={event?.id ?? start} className={`grid grid-cols-[6rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 border-t border-line px-2 py-3 sm:grid-cols-[12rem_1fr_auto] sm:gap-x-6 ${active ? "row-sel" : ""}`}>
                 <span className={`tabular-nums ${active ? "text-or" : event ? "text-cy" : "text-mute"}`}>
                   {time(start)}–{time(end)}
                 </span>
@@ -92,12 +107,29 @@ function Calendar() {
                     </>
                   ) : <span className="text-mute">{length} open{status === "stale" ? " at last sync" : ""}</span>}
                 </span>
-                <span className={`text-small ${active ? "text-or" : "text-mute"}`}>{active ? `Now · ${duration((end - now) / 1000)} left` : event ? length : ""}</span>
+                <span className={`text-small empty:hidden max-sm:col-start-2 ${active ? "text-or" : "text-mute"}`}>{active ? `Now · ${duration((end - now) / 1000)} left` : event ? length : ""}</span>
               </li>
             );
           })}
         </ol>
       </Panel>
+      {today || future ? (
+        <Panel title={today ? "Due today" : tomorrow ? "Due tomorrow" : `Due ${shortDate(day.date)}`}>
+          {day.tasks.length ? (
+            <ul className="divide-y divide-line">
+              {day.tasks.map((task) => (
+                <li key={task.id}>
+                  <Link to="/goals" search={{ id: task.id }} className="block py-3 wrap-anywhere hover:underline">
+                    {task.title}
+                    {task.waiting ? <span className="ml-3 text-small text-mute">Waiting</span> : null}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-mute">No open tasks due.</p>}
+        </Panel>
+      ) : null}
+      </div>
     </div>
   );
 }

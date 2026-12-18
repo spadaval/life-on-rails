@@ -155,6 +155,35 @@ dbDescribe("a calendar day", () => {
     expect(await sql`SELECT id FROM time_block`).toHaveLength(0);
   });
 
+  it.each([
+    ["2027-03-14", "2027-03-14T08:00Z", "2027-03-15T07:00Z"],
+    ["2026-11-01", "2026-11-01T07:00Z", "2026-11-02T08:00Z"],
+  ])("keeps personal deadlines on the local day %s even without calendar data", async (date, midnight, next) => {
+    const start = new Date(midnight);
+    const end = new Date(next);
+    const before = new Date(+start - 1);
+    await sql`INSERT INTO intent (id, type, title, due_at, status, assignee) VALUES
+      (gen_random_uuid(), 'task', 'Yesterday', ${before}, 'active', 'owner'),
+      (gen_random_uuid(), 'task', 'First', ${start}, 'active', 'owner'),
+      (gen_random_uuid(), 'task', 'Last', ${new Date(+end - 1)}, 'waiting', 'owner'),
+      (gen_random_uuid(), 'task', 'Tomorrow', ${end}, 'active', 'owner'),
+      (gen_random_uuid(), 'task', 'Delegated', ${start}, 'active', 'agent'),
+      (gen_random_uuid(), 'task', 'Finished', ${start}, 'done', 'owner'),
+      (gen_random_uuid(), 'task', 'Hidden', ${start}, 'later', 'owner')`;
+    const { id } = await startManualBlock(sql, { title: "Reading" }, ui, before);
+    const plan = await calendarDay(sql, date, before);
+    expect(plan).toMatchObject({
+      today: plan.prev, start: +start, end: +end, source: { status: "unavailable" },
+      tasks: [{ title: "First", waiting: false }, { title: "Last", waiting: true }],
+    });
+    expect((await calendarDay(sql, date, start)).today).toBe(date);
+    expect((await calendarDay(sql, date, end)).tasks).toEqual([]);
+    expect(await sql`SELECT id, t_start, t_end, paused_at FROM time_block`).toEqual([
+      { id, t_start: before, t_end: null, paused_at: null },
+    ]);
+    expect(await sql`SELECT id FROM commitment`).toHaveLength(0);
+  });
+
   it("distinguishes an empty day from missing, stale, partial and out-of-window data", async () => {
     const now = at(10);
     const read = (day = "2026-10-15", when = now) => calendarDay(sql, day, when);

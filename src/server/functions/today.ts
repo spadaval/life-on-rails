@@ -52,6 +52,8 @@ export const getTodayFn = createServerFn({ method: "GET" })
       : block ? (await sql<{ t_start: Date }[]>`SELECT t_start FROM time_block WHERE id = ${block}`)[0]?.t_start
       : undefined;
     const date = at ? localYmd(env.LOR_TZ, at) : resolveDate(data.date, now);
+    // A future link needs only the plan. Skip the time log, graph and day record.
+    if (date > localYmd(env.LOR_TZ, now)) return { plan: date };
     const [today, graph] = await Promise.all([getToday(sql, date, now), getGraph(sql, now)]);
     const doneToday = await doneTodayTasks(sql, graph.nodes, date);
     const goals = activeGoals(graph.nodes);
