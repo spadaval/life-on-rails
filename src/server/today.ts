@@ -1,12 +1,13 @@
 // The view model behind Today (and `lor day`): one local day's planned lane,
 // actual lane, what is running, and what is left of the day.
 import type { Tx } from "../db/client.js";
-import { type Ymd, addDays, localDayBounds, localTimeOnDay, localYmd } from "../shared/localTime.js";
+import { type Ymd, addDays, localDayBounds, localYmd } from "../shared/localTime.js";
 import { type PhoneStats, phoneStats } from "./attribution/activity.js";
-import { FILLS_ACTUAL_SQL } from "./attribution/fill.js";
+import { calendarGaps, plannedEvents, wakeWindow } from "./calendarDay.js";
+export { wakeWindow } from "./calendarDay.js";
 import { type Evidence, UNTOUCHED_SQL, dayRevision } from "./attribution/reconstruct.js";
 import { evidenceTouches, groupSessions } from "./attribution/sessions.js";
-import { type Span, attributionCoverage, subtractSpans } from "./attribution/intervals.js";
+import { type Span, attributionCoverage } from "./attribution/intervals.js";
 import { NON_GOAL_CATEGORIES } from "../db/seed.js";
 import { env } from "./env.js";
 import { clockNow } from "./clock.js";
@@ -21,6 +22,7 @@ export interface PlannedEvent {
   all_day: boolean;
   /** False for free, focus-time, and similar entries: shown, but they do not fill the actual lane. */
   fills: boolean;
+  busy: boolean;
   html_link: string | null;
 }
 
@@ -235,7 +237,7 @@ interface BlockRow {
   inf_owned: boolean | null;
 }
 
-async function loadBlocks(db: Tx, start: Date, end: Date): Promise<BlockRow[]> {
+async function dayAndRunningBlocks(db: Tx, start: Date, end: Date): Promise<BlockRow[]> {
   return db<BlockRow[]>`
     SELECT b.id, b.t_start, b.t_end, b.paused_at, b.origin, b.title, b.intent_id, i.title AS intent, i.system AS intent_system, b.committed,
            b.commitment_id, c.via AS committed_via, b.calendar_event_id,
@@ -247,7 +249,7 @@ async function loadBlocks(db: Tx, start: Date, end: Date): Promise<BlockRow[]> {
     LEFT JOIN commitment c ON c.id = b.commitment_id
     LEFT JOIN google_event e ON e.calendar_id = b.calendar_id AND e.event_id = b.calendar_event_id
     LEFT JOIN time_inference ti ON ti.block_id = b.id
-    WHERE b.t_start < ${end} AND coalesce(b.t_end, 'infinity') > ${start}
+    WHERE b.t_end IS NULL OR (b.t_start < ${end} AND b.t_end > ${start})
     ORDER BY b.t_start`;
 }
 
@@ -292,13 +294,6 @@ async function coverageOf(db: Tx, from: Date, to: Date): Promise<number | null> 
   return attributionCoverage(blocks.map((b) => clip({ t: b.t_start.getTime(), tEnd: b.t_end.getTime() }, lo, hi)), lo, hi) ?? null;
 }
 
-export function wakeWindow(date: Ymd): { start: Date; end: Date } {
-  const start = localTimeOnDay(env.LOR_TZ, date, env.LOR_WAKE_START);
-  let end = localTimeOnDay(env.LOR_TZ, date, env.LOR_WAKE_END);
-  if (end.getTime() <= start.getTime()) end = localTimeOnDay(env.LOR_TZ, addDays(date, 1), env.LOR_WAKE_END);
-  return { start, end };
-}
-
 /** How much of today's waking time gone by is committed, for the status page. */
 export async function todayMeasures(db: Tx, now = clockNow()): Promise<{ coverage: number | null }> {
   const wake = wakeWindow(localYmd(env.LOR_TZ, now));
@@ -313,23 +308,19 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
   const wake = wakeWindow(date);
   const isToday = localYmd(tz, now) === date;
 
-  const events = await db<{ calendar_id: string; event_id: string; title: string | null; t_start: Date; t_end: Date; all_day: boolean; fills: boolean; html_link: string | null }[]>`
-    SELECT e.calendar_id, e.event_id, e.title, e.t_start, e.t_end, e.all_day, e.html_link,
-           (${db.unsafe(FILLS_ACTUAL_SQL)}) AS fills
-    FROM google_event e
-    WHERE e.t_start < ${end} AND e.t_end > ${start} AND e.status <> 'cancelled'
-      AND coalesce(e.self_response, '') <> 'declined'
-    ORDER BY e.all_day DESC, e.t_start`;
-  const blockRows = await loadBlocks(db, start, end);
+  const calendar = await plannedEvents(db, start, wake.end > end ? wake.end : end);
+  const events = calendar.filter((e) => e.t_start < end);
+  // The global timer also appears when looking back. Keep it out of a
+  // different day's lane, without loading the entire block history.
+  const rows = await dayAndRunningBlocks(db, start, end);
+  const running = rows.find((b) => b.t_end === null);
+  const blockRows = rows.filter((b) => b.t_start < end);
   const blocks = blockRows.map(toBlockView);
   const breakdown = dayBreakdown(
     blockRows.map((b) => ({ t: b.t_start.getTime(), tEnd: b.t_end?.getTime() ?? null, committed: b.committed, intent_id: b.intent_id, intent: b.intent, system: b.intent_system === true })),
     start.getTime(),
     Math.min(end.getTime(), now.getTime()),
   );
-  const running = (await db<{ id: string }[]>`SELECT id FROM time_block WHERE t_end IS NULL`)[0];
-  const runningView = running ? (blocks.find((b) => b.id === running.id) ?? (await loadBlocks(db, new Date(0), new Date(8.64e15))).map(toBlockView).find((b) => b.id === running.id) ?? null) : null;
-
   // How the day has gone so far, over the waking time that has passed.
   const upTo = new Date(Math.min(now.getTime(), wake.end.getTime()));
   const coverage = await coverageOf(db, wake.start, upTo);
@@ -338,8 +329,7 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
   const gaps: Gap[] = [];
   if (isToday && now.getTime() < wake.end.getTime()) {
     const from = Math.max(now.getTime(), wake.start.getTime());
-    const busy = events.filter((e) => e.fills).map((e) => ({ t: e.t_start.getTime(), tEnd: e.t_end.getTime() }));
-    const free = subtractSpans([{ t: from, tEnd: wake.end.getTime() }], busy);
+    const free = calendarGaps(calendar, from, wake.end.getTime());
     gaps.push(...assignGapTasks(free, free.length > 0 ? await gapTasks(db) : []));
   }
 
@@ -364,10 +354,10 @@ export async function getToday(db: Tx, date: Ymd, now = clockNow()): Promise<Tod
     wake_end: wake.end.toISOString(),
     remaining_s: Math.round(remaining),
     remaining_fraction: wakeSeconds > 0 ? remaining / wakeSeconds : 0,
-    running: runningView,
+    running: running ? toBlockView(running) : null,
     planned: events.map((e) => ({
       calendar_id: e.calendar_id, event_id: e.event_id, title: e.title, t_start: e.t_start.toISOString(),
-      t_end: e.t_end.toISOString(), all_day: e.all_day, fills: e.fills, html_link: e.html_link,
+      t_end: e.t_end.toISOString(), all_day: e.all_day, fills: e.fills, busy: e.busy, html_link: e.html_link,
     })),
     actual: blocks,
     gaps,

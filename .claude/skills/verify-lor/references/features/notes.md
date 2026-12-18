@@ -1,4 +1,4 @@
-# Notes
+# Notebook
 
 The wiki the owner and the agent both write: an index by folder, each page in a live-preview editor that saves itself and merges with the agent's edits, and a star-map graph of every page.
 
@@ -10,9 +10,9 @@ The wiki the owner and the agent both write: an index by folder, each page in a 
 
 ## What it does
 
-- "Pages" / "Graph" toggle (`nav[aria-label="Show"]`) and a "New page" form (Title, Slug, Create, Cancel).
-- Index panel with a "Filter pages" box, a "Loaded into every agent run" section for digest pages, and one `<details>` per folder. The dated folder `days` is folded unless open and sorted newest first.
-- The page editor (`.cm-content`, lines `.cm-line`) saves 1.2 s after typing stops. The status line reads "Saving…", "Not saved yet", "Saved", "Not saved" or "Not saved: <error>".
+- "Pages" / "Graph" toggle (`nav[aria-label="Show"]`) and a "New note" form (optional title, Note text, Page path, Save note, Cancel). Text alone gives the page a title from its first line.
+- Index panel with a "Search notebook" box for titles, paths and text, a "Loaded into every agent run" section for digest pages, and one `<details>` per folder. Dated folders are folded unless open and sorted newest first.
+- The page editor (`.cm-content`, lines `.cm-line`) saves 1.2 s after typing stops. Leaving through an app link waits for pending edits. A save error or clash keeps the editor mounted. The status line reads "Saving…", "Not saved yet", "Saved", "Not saved" or "Not saved. <error>".
 - `[[` opens page suggestions (`.cm-tooltip-autocomplete`), including "New page". Links render as the page title (`.cm-wikilink`); links to missing pages get `.cm-wikilink-missing`, and clicking one creates the page ("Started “<title>”.").
 - Footnote sources such as `mail:<id>` become links carrying `data-url` (mail goes to `mail.google.com`). Lines the agent last wrote carry `.cm-by-agent`.
 - When the agent writes while the page is open: with nothing unsaved the new text just appears (on window focus or reload); with unsaved typing the two are merged and a status reads "Merged with the agent's edit."; when both changed the same words, `section[aria-label="Settle the clash"]` offers "Keep yours", "Keep the agent's", "Keep both", then "Done".
@@ -24,7 +24,8 @@ The wiki the owner and the agent both write: an index by folder, each page in a 
 
 - `node .claude/skills/verify-lor/verify.mjs screen notes <out-dir>` runs the `notes` flow in `scripts/ui-check.mjs` against the test server on port 3857. It prints JSON (`ok`, `shots`, `log`, `browser_errors`) and saves the flow's console output to `<out-dir>/notes.log`. `verify.mjs screen /notes <out-dir>` instead takes one 1500x950 screenshot of that path without touching data.
 - The flow first runs psql on `life_on_rails_test`: DELETE FROM `page` (except `agent`, `me`, `inbox`), clears `intent.waiting_on_entity_id`, DELETE FROM `entity_identifier`, `entity`, and every `observation` row. It seeds `people/priya-raman` (then an agent edit "HATES phone calls"), `topics/austin`, `topics/travel`, `projects/wedding`, and yesterday's `days/<date>`.
-- Screenshots: `notes-1-index`, `notes-2-page`, `notes-2b-suggest`, `notes-2c-links`, `notes-2d-clash`, `notes-2e-history`, `notes-3-graph`, `notes-4-graph-selected`, `notes-5-day-record` (Today at `/?date=<yesterday>`), `notes-6-search` (`/search?q=austin`), all `.png`.
+- The flow also finds “vendors” in a page body, captures a note at 390px, leaves immediately after editing, finds it under Started by me and checks the edit. It opens a long title and attempts navigation during a clash.
+- Screenshots: `notes-1-search`, `notes-capture-phone`, `notes-read-phone`, `notes-long-phone`, `notes-1-index`, `notes-2-page`, `notes-2b-suggest`, `notes-2c-links`, `notes-2d-clash`, `notes-2e-history`, `notes-3-graph`, `notes-4-graph-selected`, `notes-5-day-record` (Today at `/?date=<yesterday>`), `notes-6-search` (`/search?q=austin`), all `.png`.
 - Console lines: `gmail link:`, `links here:`, `versions after typing:`, `body now:`, `agent edit picked up:`, `agent lines marked:`, `merged:`, `word-level merge:`, `clash settled as mine:`, `took back:`, `versions:`, `started:`, `followed to:`, `opened from graph:`, `search kinds:`.
 - Set data up through the API instead (the API refuses writes without a `thread` field; `verify.mjs api` adds `"thread":"verify-lor"` when the body has none):
   - `verify.mjs api POST /pages --body '{"slug":"topics/x","title":"X","body":"# X\n"}'` (optional `entity_id`, `intent_id`, `note`).

@@ -1,13 +1,13 @@
 // Notes: the wiki the agent and the owner both write. An index by folder, the
 // reader with what links here, and the whole wiki as a star map.
 import { useEffect, useRef, useState } from "react";
-import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, createFileRoute, useBlocker, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
 import { Markdown } from "../components/Markdown.js";
 import { StarMap } from "../components/StarMap.js";
 import { Empty, Notice, PageHead, Panel, Star } from "../components/ui.js";
-import { createPageFn, getNotesFn, pageHeadFn, revertPageFn, savePageFn, setInDigestFn, takeBackFn } from "../server/functions/memory.js";
+import { createPageFn, getNotesFn, pageHeadFn, revertPageFn, savePageFn, searchNotesFn, setInDigestFn, takeBackFn } from "../server/functions/memory.js";
 import { type Merge, carry, join, merge3 } from "../shared/merge.js";
 import { NoteEditor } from "../components/NoteEditor.js";
 import { folderOf, titleFromSlug } from "../shared/wiki.js";
@@ -33,7 +33,11 @@ type Page = Data["pages"][number];
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
 /** Folders whose pages are dated: newest first, and folded away unless open. */
-const DATED = new Set(["days"]);
+const DATED = new Set(["days", "weeks", "briefs"]);
+
+function writer(via?: string) {
+  return via === "ui" ? "you" : via === "agent" ? "the agent" : via === "seed" ? "LoR setup" : "unknown";
+}
 
 function Notes() {
   const data = Route.useLoaderData();
@@ -69,7 +73,7 @@ function Notes() {
 
   return (
     <div className="space-y-5 pb-4">
-      <PageHead title="Notes" sub={`${data.pages.length} pages`}>
+      <PageHead title="Notebook" sub={`${data.pages.length} pages in LoR`}>
         <GlobalActions />
       </PageHead>
 
@@ -82,19 +86,18 @@ function Notes() {
             Graph
           </Link>
         </nav>
-        <button className="btn btn-secondary" onClick={() => setCreating((v) => !v)}>
-          {creating ? "Close" : "New page"}
-        </button>
+        {!creating ? <button className="btn btn-secondary" onClick={() => setCreating(true)}>New note</button> : null}
       </div>
 
       {creating ? (
         <NewPage
+          pages={data.pages}
           onCancel={() => setCreating(false)}
           onCreate={(input) =>
             act(() => createPageFn({ data: input })).then((ok) => {
-              if (!ok) return;
+              if (!ok) return false;
               setCreating(false);
-              void navigate({ search: { slug: input.slug } });
+              return true;
             })
           }
         />
@@ -129,7 +132,7 @@ function GraphView({ data, selected }: { data: Data; selected: string | null }) 
         {page ? (
           <Panel framed title={page.title} aside={<Link to="/notes" search={{ slug: page.slug }} className="btn btn-primary btn-sm">Read</Link>}>
             <p className="text-small text-dim">
-              {page.slug} · last changed by {page.last_via} <Ago iso={page.updated_at} />
+              {page.slug} · last changed by {writer(page.last_via)} <Ago iso={page.updated_at} />
             </p>
             <LinkList title="Links here" pages={linksIn} graph />
             <LinkList title="Links to" pages={linksOut} graph />
@@ -167,33 +170,57 @@ function LinkList({ title, pages, graph = false }: { title: string; pages: { slu
 }
 
 function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (slug: string, label: string | null) => void }) {
-  const history = !!Route.useSearch().history;
+  const { history, slug, version } = Route.useSearch();
   const current = data.page?.view.slug ?? null;
   const [filter, setFilter] = useState("");
+  const [mine, setMine] = useState(false);
+  const [browse, setBrowse] = useState(false);
   const f = filter.trim().toLowerCase();
+  const [result, setResult] = useState<{ query: string; hits: Awaited<ReturnType<typeof searchNotesFn>> | null }>();
+  useEffect(() => {
+    if (!f) return;
+    let current = true;
+    const id = window.setTimeout(() => {
+      void searchNotesFn({ data: { q: f } }).then(
+        (hits) => { if (current) setResult({ query: f, hits }); },
+        () => { if (current) setResult({ query: f, hits: null }); },
+      );
+    }, 200);
+    return () => { current = false; window.clearTimeout(id); };
+  }, [f, data.pages]);
+  const hits = result?.query === f ? result.hits : undefined;
+  const snippets = new Map(hits?.map((hit) => [hit.slug, hit.snippet]));
   const match = (p: Page) => !f || p.title.toLowerCase().includes(f) || p.slug.includes(f);
-  const pinned = data.pages.filter((p) => p.in_digest && match(p));
+  const matching = data.pages.filter((p) => match(p) || snippets.has(p.slug));
+  const pinned = matching.filter((p) => p.in_digest);
   const folders = new Map<string, Page[]>();
-  for (const p of data.pages.filter((p) => !p.in_digest && match(p))) {
+  for (const p of matching.filter((p) => !p.in_digest)) {
     const k = folderOf(p.slug);
-    folders.set(k, [...(folders.get(k) ?? []), p]);
+    if (!folders.has(k)) folders.set(k, []);
+    folders.get(k)!.push(p);
   }
   const order = [...folders.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : Number(DATED.has(a)) - Number(DATED.has(b)) || a.localeCompare(b)));
-  const recent = [...data.pages].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 12);
+  const recent = data.pages.filter((p) => !mine || p.created_via === "ui").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 12);
 
-  const item = (p: Page, sub?: string) => (
+  const item = (p: Page) => (
     <li key={p.slug}>
-      <Link to="/notes" search={{ slug: p.slug }} className={`flex items-baseline justify-between gap-3 px-2 py-1 ${current === p.slug ? "row-sel" : "hover:bg-raised"}`}>
-        <span className="min-w-0 truncate">{p.title}</span>
-        {sub ? <span className="shrink-0 text-small text-dim">{sub}</span> : null}
+      <Link to="/notes" search={{ slug: p.slug }} className={`block px-2 py-2 ${current === p.slug ? "row-sel" : "hover:bg-raised"}`}>
+        <span className="block wrap-anywhere">{p.title}</span>
+        {f ? <span className="block text-small wrap-anywhere text-mute">{p.slug} · by {writer(p.created_via)}</span> : null}
+        {snippets.get(p.slug) ? <span className="mt-1 block text-small wrap-anywhere text-mute">{snippets.get(p.slug)}</span> : null}
       </Link>
     </li>
   );
 
   return (
-    <div className="grid items-start gap-[22px] lg:grid-cols-[300px_minmax(0,1fr)]">
-      <Panel className={`lg:sticky lg:top-4 ${data.page ? "hidden lg:block" : ""}`} bodyClass="max-h-[calc(100dvh-140px)] overflow-y-auto">
-        <input className="input mb-3" placeholder="Filter pages" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter pages" />
+    <div className="grid items-start gap-[22px] lg:grid-cols-[minmax(280px,26%)_minmax(0,1fr)]">
+      <Panel className={`lg:sticky lg:top-4 ${data.page ? "hidden lg:block" : ""}`} bodyClass="lg:max-h-[calc(100dvh-48px)] lg:overflow-y-auto">
+        <input type="search" className="input mb-3" placeholder="Find a title, path or phrase" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Search notebook" />
+        {f ? <p role="status" className="mb-3 text-small text-mute">
+          {hits === undefined ? "Searching text…" : hits === null ? "Text search unavailable. Showing title and path matches." : hits.length === 30 ? "Top 30 text results plus title and path matches" : matching.length ? `${matching.length} matching ${matching.length === 1 ? "page" : "pages"}` : "No matches. Try another phrase."}
+        </p> : null}
+        {!f ? <button className="btn btn-secondary lg:hidden" aria-expanded={browse} onClick={() => setBrowse(!browse)}>{browse ? "Hide folders" : "Browse folders"}</button> : null}
+        <div className={f || browse ? "mt-2" : "hidden lg:block"}>
         {pinned.length > 0 ? (
           <section className="mb-3">
             <h3 className="cond mb-1 flex items-center gap-1.5 text-small font-medium text-dim">
@@ -220,7 +247,7 @@ function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (s
             </details>
           );
         })}
-        {pinned.length === 0 && order.length === 0 ? <Empty>No page matches.</Empty> : null}
+        </div>
       </Panel>
 
       {data.page ? (
@@ -228,73 +255,91 @@ function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (s
           key={`${data.page.view.slug}@${data.page.view.version === data.page.view.head_version ? "head" : data.page.view.version}`}
           page={data.page}
           pages={data.pages}
-          history={history}
+          history={!!history}
           act={act}
           onFollow={onFollow}
         />
       ) : (
-        <Panel title="Recently changed">
+        <div className={`min-w-0 space-y-4 ${f ? "hidden lg:block" : ""}`}>
+          {slug ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
+          <Panel title="Recently changed" aside={
+            <label className="flex cursor-pointer items-center gap-2 py-1">
+              <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Started by me
+            </label>
+          }>
+          {!recent.length ? <Empty>{mine ? "No pages started by you yet." : "Your first note will appear here."}</Empty> : null}
           <ul>
             {recent.map((p) => (
-              <li key={p.slug} className="flex flex-wrap items-baseline justify-between gap-2 border-t border-line py-2 first:border-t-0">
-                <span>
-                  <Link to="/notes" search={{ slug: p.slug }} className="link text-body font-medium">
-                    {p.title}
-                  </Link>
-                  <span className="ml-2 text-small text-dim">{p.slug}</span>
-                </span>
-                <span className="text-small text-mute">
-                  {p.last_via} · <Ago iso={p.updated_at} />
-                </span>
+              <li key={p.slug} className="border-t border-line first:border-t-0">
+                <Link to="/notes" search={{ slug: p.slug }} className="flex flex-wrap items-baseline justify-between gap-x-4 py-3 hover:bg-raised">
+                  <span className="min-w-0 wrap-anywhere">
+                    <span className="font-medium">{p.title}</span>
+                    <span className="block text-small text-mute">{p.slug} · started by {writer(p.created_via)}</span>
+                  </span>
+                  <span className="text-small text-mute">Edited by {writer(p.last_via)} · <Ago iso={p.updated_at} /></span>
+                </Link>
               </li>
             ))}
           </ul>
-        </Panel>
+          </Panel>
+        </div>
       )}
     </div>
   );
 }
 
-function NewPage({ onCreate, onCancel }: { onCreate: (input: { slug: string; title: string; body: string }) => void; onCancel: () => void }) {
-  const [slug, setSlug] = useState("topics/");
+function NewPage({ pages, onCreate, onCancel }: {
+  pages: Page[];
+  onCreate: (input: { slug: string; title: string; body: string }) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const navigate = useNavigate({ from: "/notes" });
+  const [path, setPath] = useState<string>();
   const [title, setTitle] = useState("");
-  const [touched, setTouched] = useState(false);
-  const derived = (t: string) => `${slug.includes("/") ? slug.slice(0, slug.lastIndexOf("/") + 1) : ""}${t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+  const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false);
+  const saved = useRef(false);
+  const heading = title.trim() || body.trim().split("\n")[0]!.slice(0, 80);
+  const stem = "notes/" + (heading.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "note");
+  const used = new Set(pages.map((p) => p.slug));
+  let suggestion = stem;
+  for (let i = 2; used.has(suggestion); i++) suggestion = `${stem}-${i}`;
+  const slug = path?.trim() ?? suggestion;
+  const duplicate = used.has(slug);
+  const dirty = () => !saved.current && !!(title || body || path);
+  const discard = () => !saving && (!dirty() || window.confirm("Discard this unsaved note?"));
+  useBlocker({
+    shouldBlockFn: () => {
+      if (saved.current) return false;
+      if (!discard()) return true;
+      onCancel();
+      return false;
+    },
+    enableBeforeUnload: dirty,
+  });
+
   return (
-    <form
-      className="flex flex-wrap items-center gap-2 rounded-sm bg-panel p-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (title.trim()) onCreate({ slug: slug.trim(), title: title.trim(), body: `# ${title.trim()}\n` });
-      }}
-    >
-      <input
-        className="input min-w-[240px] flex-1"
-        placeholder="Title"
-        value={title}
-        onChange={(e) => {
-          setTitle(e.target.value);
-          if (!touched) setSlug(derived(e.target.value));
-        }}
-        aria-label="Title"
-        autoFocus
-      />
-      <input
-        className="input w-[280px]"
-        placeholder="slug, e.g. topics/home-network"
-        value={slug}
-        onChange={(e) => {
-          setTouched(true);
-          setSlug(e.target.value);
-        }}
-        aria-label="Slug"
-      />
-      <button className="btn btn-primary" type="submit" disabled={!title.trim()}>
-        Create
-      </button>
-      <button className="btn btn-quiet" type="button" onClick={onCancel}>
-        Cancel
-      </button>
+    <form className="space-y-3 bg-panel p-4" onSubmit={async (e) => {
+      e.preventDefault();
+      if (!heading || !slug || duplicate || saving) return;
+      setSaving(true);
+      const text = title.trim() ? `# ${heading}\n\n${body}` : body;
+      if (await onCreate({ slug, title: heading, body: text })) {
+        saved.current = true;
+        void navigate({ search: { slug } });
+      } else setSaving(false);
+    }}>
+      <input className="input" placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" disabled={saving} />
+      <textarea className="input min-h-32 resize-y py-3" autoFocus value={body} onChange={(e) => setBody(e.target.value)}
+        placeholder="Write a note…" aria-label="Note text" disabled={saving} />
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex w-full min-w-0 items-center gap-2 text-small text-mute sm:w-auto sm:flex-1">
+          LoR <input className="input min-w-0" aria-label="Page path" value={path ?? suggestion} onChange={(e) => setPath(e.target.value)} disabled={saving} />
+        </label>
+        <button className="btn btn-secondary" type="submit" disabled={!heading || !slug || duplicate || saving}>{saving ? "Saving…" : "Save note"}</button>
+        <button className="btn btn-quiet" type="button" onClick={() => { if (discard()) onCancel(); }} disabled={saving}>Cancel</button>
+      </div>
+      {duplicate ? <p role="status">That path already exists. Choose a different path.</p> : null}
     </form>
   );
 }
@@ -307,7 +352,7 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
   const linksOut = (pages.find((p) => p.slug === view.slug)?.links ?? []).map((l) => pages.find((p) => p.slug === l)!).filter(Boolean);
 
   return (
-    <div className="grid items-start gap-[22px] 2xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="grid min-w-0 items-start gap-[22px] wrap-anywhere 2xl:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-[22px]">
         <Panel
           framed={isHead}
@@ -316,16 +361,28 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
               All pages
             </Link>
           }
-          bodyClass="px-7 py-5"
+          bodyClass="sm:px-7 sm:py-5"
         >
+          <p className="mb-4 border-b border-line pb-3 text-small wrap-anywhere text-mute">
+            LoR / {view.slug} · started by {writer(history.at(-1)?.via)} · version {view.version} of {view.head_version} by {writer(view.via)}
+            {view.source_ref && view.via === "agent" ? ` · thread ${view.source_ref.slice(0, 8)}` : ""} · <Ago iso={view.written_at} />
+            {view.entity_id ? (
+              <>
+                {" · "}
+                <Link to="/people" search={{ id: view.entity_id }} className="link">
+                  their page in People
+                </Link>
+              </>
+            ) : null}
+          </p>
           {!isHead ? (
             <div className="row-sel mb-4 flex flex-wrap items-center justify-between gap-2 rounded-sm px-3 py-2 text-body">
               <span>You are looking at an old version.</span>
-              <span className="flex gap-2">
+              <span className="flex flex-wrap gap-2">
                 <button
                   className="btn btn-primary btn-sm"
                   onClick={() =>
-                    act(() => revertPageFn({ data: { slug: view.slug, version: view.version } }), `Reverted to version ${view.version}.`).then(() => navigate({ search: { slug: view.slug } }))
+                    act(() => revertPageFn({ data: { slug: view.slug, version: view.version } }), `Reverted to version ${view.version}.`).then((ok) => { if (ok) void navigate({ search: { slug: view.slug } }); })
                   }
                 >
                   Revert to this version
@@ -343,18 +400,6 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
             <Markdown source={view.body} />
           )}
 
-          <p className="mt-6 text-small text-dim">
-            {view.slug} · version {view.version} of {view.head_version} · last written by {view.via}
-            {view.source_ref ? ` · thread ${view.source_ref.slice(0, 8)}` : ""} · <Ago iso={view.written_at} />
-            {view.entity_id ? (
-              <>
-                {" · "}
-                <Link to="/people" search={{ id: view.entity_id }} className="link">
-                  their page in People
-                </Link>
-              </>
-            ) : null}
-          </p>
           {isHead ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-3">
               <button className="btn btn-secondary" onClick={() => setShowHistory((v) => !v)}>
@@ -383,7 +428,7 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
                   </Link>
                   <span className="flex items-baseline gap-3 text-small text-mute">
                     <span>
-                      {h.via}
+                      {writer(h.via)}
                       {h.note ? ` · ${h.note}` : ""} · <Ago iso={h.created_at} />
                     </span>
                     {h.version !== history[history.length - 1]!.version ? (
@@ -464,7 +509,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
   const current = useRef(view.body);
   const marks = useRef(authors);
   const timer = useRef<number | undefined>(undefined);
-  const inflight = useRef(false);
+  const inflight = useRef<Promise<void> | null>(null);
   const [state, setState] = useState<SaveState>("saved");
   const [problem, setProblem] = useState<string | null>(null);
   const [merged, setMerged] = useState<string | null>(null);
@@ -509,13 +554,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
     }
   };
 
-  const save = async () => {
-    window.clearTimeout(timer.current);
-    if (inflight.current) return schedule();
-    const body = current.current;
-    // Nothing is saved while a clash is open; settling it saves.
-    if (body === saved.current || clashOpen.current) return;
-    inflight.current = true;
+  const write = async (body: string) => {
     setState("saving");
     try {
       const r = await savePageFn({ data: { slug: view.slug, base: base.current, body } });
@@ -529,18 +568,42 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
       }
       void router.invalidate();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/is at version/.test(msg)) {
-        inflight.current = false;
-        mergeWith(await pageHeadFn({ data: { slug: view.slug } }));
-      } else {
-        setState("error");
-        setProblem(msg);
+      if (err instanceof Error && /is at version/.test(err.message)) {
+        try {
+          mergeWith(await pageHeadFn({ data: { slug: view.slug } }));
+          return;
+        } catch (readError) {
+          err = readError;
+        }
       }
-    } finally {
-      inflight.current = false;
+      setState("error");
+      setProblem(err instanceof Error ? err.message : String(err));
     }
   };
+
+  const save = async () => {
+    window.clearTimeout(timer.current);
+    if (inflight.current) return inflight.current;
+    if (clashOpen.current) return;
+    if (current.current === saved.current) {
+      setState("saved");
+      return;
+    }
+    inflight.current = write(current.current).finally(() => { inflight.current = null; });
+    return inflight.current;
+  };
+
+  // Keep the editor and its merge base mounted through navigation. A failed
+  // save, a conflict or typing during the write must stay here for resolution.
+  const pending = () => !!inflight.current || clashOpen.current || current.current !== saved.current;
+  useBlocker({
+    enableBeforeUnload: pending,
+    shouldBlockFn: async () => {
+      if (!pending()) return false;
+      await save();
+      return pending();
+    },
+  });
 
   const settle = () => {
     if (!clash || clash.picks.some((p) => p === null)) return;
@@ -557,30 +620,27 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
 
   // A newer version arrived with the page (the agent, a take-back, another window).
   useEffect(() => {
-    if (!inflight.current) mergeWith({ version: view.head_version, body: view.body, via: view.via, authors });
+    if (!inflight.current && !clashOpen.current) mergeWith({ version: view.head_version, body: view.body, via: view.via, authors });
   }, [view.head_version]);
 
   // Coming back to the tab is when an agent edit is most likely waiting.
   useEffect(() => {
     const onFocus = () => void router.invalidate();
-    const onLeave = (e: BeforeUnloadEvent) => {
-      if (current.current !== saved.current) e.preventDefault();
-    };
     window.addEventListener("focus", onFocus);
-    window.addEventListener("beforeunload", onLeave);
     return () => {
       window.removeEventListener("focus", onFocus);
-      window.removeEventListener("beforeunload", onLeave);
       window.clearTimeout(timer.current);
-      // Leaving the page with typing not yet saved: save it on the way out.
-      if (current.current !== saved.current && !inflight.current) {
-        void savePageFn({ data: { slug: view.slug, base: base.current, body: current.current } }).catch(() => undefined);
-      }
     };
   }, []);
 
   return (
     <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-small text-mute" aria-live="polite">
+        <span>{state === "saving" ? "Saving…" : state === "unsaved" ? "Not saved yet" : state === "error" ? `Not saved. ${problem}` : state === "clash" ? "Not saved" : "Saved"}</span>
+        {state === "error" || state === "unsaved" ?
+          <button className="btn btn-secondary btn-sm" onClick={() => void save()}>{state === "error" ? "Try saving again" : "Save now"}</button>
+          : state === "saved" ? <span>Edit in place · autosave on</span> : null}
+      </div>
       {clash ? <Clash clash={clash} onPick={(i, p) => setClash({ ...clash, picks: clash.picks.map((x, n) => (n === i ? p : x)) })} onDone={settle} /> : null}
       {merged && !clash ? (
         <p role="status" className="row-sel mb-3 flex items-center justify-between rounded-sm px-3 py-1.5 text-small">
@@ -604,12 +664,9 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
         onFollow={onFollow}
         onSave={() => void save()}
       />
-      <p className="mt-2 text-small text-dim" aria-live="polite">
-        {state === "saving" ? "Saving…" : state === "unsaved" ? "Not saved yet" : state === "error" ? `Not saved: ${problem}` : state === "clash" ? "Not saved" : "Saved"}
-        <span className="ml-3">
-          <code>[[</code> links a page · a link opens on a click, or Ctrl-click while you type it ·{" "}
-          <span className="border-l-2 border-cy/55 pl-1.5">the agent wrote this</span>
-        </span>
+      <p className="mt-3 text-small text-mute">
+        Type <code>[[</code> to link a page.
+        {authors.some(Boolean) ? <span className="ml-3 border-l-2 border-cy/55 pl-1.5">Lines edited by the agent</span> : null}
       </p>
     </div>
   );

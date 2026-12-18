@@ -200,6 +200,38 @@ const flows = {
     await page.goto(`${BASE}/notes`);
     await settle();
     await shot("notes-1-index");
+    await page.getByRole("searchbox", { name: "Search notebook" }).fill("vendors");
+    await page.getByText("1 matching page", { exact: true }).waitFor();
+    await shot("notes-1-search");
+    await page.getByRole("searchbox", { name: "Search notebook" }).fill("");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "New note" }).click();
+    await page.getByLabel("Note text").fill("Pottery class\nTry a cobalt glaze");
+    await shot("notes-capture-phone");
+    await page.getByRole("button", { name: "Save note" }).click();
+    await page.waitForURL(/slug=notes%2Fpottery-class/);
+    await page.locator(".cm-line", { hasText: "cobalt" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" on stoneware");
+    await page.getByRole("link", { name: "All pages" }).click();
+    await page.getByLabel("Started by me").check();
+    await page.getByRole("link", { name: /Pottery class/ }).click();
+    await page.locator(".cm-line", { hasText: "on stoneware" }).waitFor();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the editor fits a narrow window");
+    expect(await page.getByText(/started by you · version/).isVisible(), "the note shows who started it");
+    await shot("notes-read-phone");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.getByRole("button", { name: "New note" }).click();
+    await page.getByLabel("Title", { exact: true }).fill("Word".repeat(40));
+    await page.getByLabel("Note text").fill("A narrow screen still works.");
+    await page.getByRole("button", { name: "Save note" }).click();
+    await page.locator(".cm-line", { hasText: "A narrow screen" }).waitFor();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "long unbroken titles and paths wrap");
+    await shot("notes-long-phone");
+    await page.goto(`${BASE}/notes`);
+    await page.setViewportSize({ width: 1500, height: 950 });
+    await settle();
     await page.click('a:has-text("Priya Raman")');
     await page.waitForSelector("text=HATES phone calls");
     await settle();
@@ -276,6 +308,8 @@ const flows = {
     lor(["page", "update", "people/priya-raman", "--base", head, "--find", "at seven", "--replace", "at six"]);
     await page.waitForSelector('section[aria-label="Settle the clash"]');
     await shot("notes-2d-clash");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Goals" }).click();
+    expect(await page.getByRole("region", { name: "Settle the clash" }).isVisible(), "leaving a clash keeps both edits on screen");
     await page.click('button:has-text("Keep yours")');
     await page.click('section[aria-label="Settle the clash"] button:has-text("Done")');
     await page.waitForFunction(() => document.body.innerText.includes("Saved") && !document.body.innerText.includes("Saving"));
@@ -336,7 +370,8 @@ const flows = {
     psql(`
       DELETE FROM intent_link; UPDATE time_block SET commitment_id = NULL; DELETE FROM commitment;
       DELETE FROM time_block_observation; DELETE FROM time_block; DELETE FROM google_event; DELETE FROM attribution_rule; DELETE FROM intent WHERE NOT system;
-      INSERT INTO google_sync_state (calendar_id, summary) VALUES ('cal', 'cal') ON CONFLICT DO NOTHING;
+      DELETE FROM google_sync_state;
+      INSERT INTO google_sync_state (calendar_id, summary, last_polled_at) VALUES ('cal', 'cal', ${at(day, 15.5)});
       INSERT INTO google_event (calendar_id, event_id, title, t_start, t_end, all_day) VALUES
         ('cal', 'standup', 'Standup', ${at(day, 9)}, ${at(day, 9.5)}, false),
         ('cal', 'hold', 'Afternoon hold', ${at(day, 13)}, ${at(day, 17)}, false),
@@ -365,7 +400,7 @@ const flows = {
       DELETE FROM page WHERE slug = 'briefs/${day}';
     `);
     lor(["intent", "create", "--type", "task", "--title", "Call the dentist back", "--flag", "They need an answer about Thursday."]);
-    const agentTask = JSON.parse(lor(["intent", "create", "--type", "task", "--title", "Find a physio near work", "--assign", "agent"])).id;
+    lor(["intent", "create", "--type", "task", "--title", "Find a physio near work", "--assign", "agent"]);
     lor(["intent", "create", "--type", "task", "--title", "Compare the two quotes", "--assign", "agent"]);
     lor(["page", "create", `briefs/${day}`, "--title", `Brief ${day}`], "Finish the spec before the design review at 14:00. Lena is waiting on the icon sizes.\n\n- 09:30 standup, 14:00 dentist.\n- One flag: the dentist.\n");
     const local = (col) => `to_char(${col} AT TIME ZONE '${SERVER_TZ}', 'HH24:MI')`;
@@ -410,13 +445,13 @@ const flows = {
     await shot("today-1-open");
     const first = await order();
     expect(
-      ["Goals this week", "Habits", "Due soon", "Needs you", "Where today went", "This morning", "Ask"].every((h, i) => first[i] === h),
-      "Goals and habits first, then tasks, flags and where the day went, then the brief, then the Ask box",
+      ["Your tasks", "Habits", "Needs you", "Goals this week", "Where today went", "This morning", "Ask"].every((h, i) => first[i] === h),
+      "Tasks and habits first, then flags, goals and where the day went, then the brief, then the Ask box",
       first,
     );
-    const dueText = await panelOf("Due soon").innerText();
-    expect(/All 5 tasks/.test(dueText) && /Renew the passport/.test(dueText) && !/Call the dentist back|Compare the two quotes|Find a physio near work/.test(dueText),
-      "Due soon to count all five tasks but leave flags and delegated work to Needs you", dueText);
+    const dueText = await panelOf("Your tasks").innerText();
+    expect(/All 5 tasks/.test(dueText) && /Rewrite the whole spec/.test(dueText) && !/Renew the passport|Call the dentist back|Compare the two quotes|Find a physio near work/.test(dueText),
+      "Your tasks to link to all five tasks and show only actionable personal tasks", dueText);
     // Honest numbers. A goal with no committed time says so; it is never 0 against its target.
     const goalRow = () => panelOf("Goals this week").locator("[data-goal]", { hasText: "Ship Life on Rails" }).innerText();
     expect(/No data yet · 10h a week/i.test(await goalRow()) && !/0 \/ 10|last touched/i.test(await goalRow()), "the goal with no hours to read No data yet · 10h a week, with no 0 / 10h and no last touched", await goalRow());
@@ -484,14 +519,29 @@ const flows = {
     const main = await page.locator("main").textContent();
     expect(!/Calendar confirmed|time accounted for/i.test(main) && /Too much\? Reset visibility/.test(main), "the footer without a percentage, with Reset visibility", main.slice(-200));
     expect(!/starving|behind on its hours|under target/i.test(main), "no goal called starving, behind or under target on Today", main.slice(0, 400));
-    // With the agent: one task a line, each a link that opens it on Goals.
-    const withAgent = page.locator("div", { has: page.locator(".tag-agent") }).last().locator("li a");
-    const agentLinks = await withAgent.evaluateAll((as) => as.map((a) => `${a.textContent} ${a.getAttribute("href")}`));
-    expect(
-      agentLinks.length === 2 && agentLinks.some((l) => l.startsWith("Find a physio near work ") && l.includes("/goals?") && l.includes(`id=${agentTask}`)),
-      "\"with the agent\" as a list of two task links, each opening its task",
-      agentLinks,
-    );
+    expect(!/Compare the two quotes|Find a physio near work|Work queue/.test(main) && !(await page.locator("[data-today-assistant], [data-work-id]").count()),
+      "delegated work and assistant queues stay off Today");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Calendar" }).click();
+    const agenda = page.getByRole("list", { name: "Schedule" });
+    await agenda.waitFor();
+    const schedule = await agenda.innerText();
+    expect(/Dentist/.test(schedule) && /17:00–22:00/.test(schedule) && /5h open/.test(schedule), "Calendar includes overlapping events and the gap after both", schedule);
+    await shot("calendar-today");
+    await page.getByRole("link", { name: "Next day" }).click();
+    await agenda.getByText("14h open").waitFor();
+    expect(await agenda.getByText("Dentist").count() === 0, "tomorrow has a separate agenda");
+    await page.getByRole("main").getByRole("link", { name: "Today", exact: true }).click();
+    await agenda.getByText("Dentist").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: /^More/ }).click();
+    for (const path of ["/review", "/people", "/assistant", "/status"]) {
+      expect(await page.locator(`#secondary a[href^="${path}"]`).isVisible(), `mobile More includes ${path}`);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Calendar fits a narrow window");
+    await shot("calendar-phone");
+    await page.setViewportSize({ width: 1500, height: 950 });
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Today", exact: true }).click();
+    await briefToggle.waitFor();
     // The brief: one line, closed, until opened.
     expect(!(await briefOpen()), "the brief closed on load", await briefToggle.getAttribute("aria-expanded"));
     const lead = page.locator("section", { has: briefToggle }).locator("p").first();
@@ -672,8 +722,8 @@ const flows = {
     const panel = page.locator("section", { has: page.locator("#relabel-search") }).last();
     expect(/from the calendar/.test(await panel.innerText()), "the block panel to say it came from the calendar", await panel.innerText());
     const withPanel = await order();
-    const needsAt = withPanel.indexOf("Goals this week");
-    expect(needsAt >= 1 && withPanel.slice(needsAt, needsAt + 3).join() === "Goals this week,Habits,Due soon", "the open block panel between the lanes and goals", withPanel);
+    const needsAt = withPanel.indexOf("Your tasks");
+    expect(needsAt >= 1 && withPanel.slice(needsAt, needsAt + 3).join() === "Your tasks,Habits,Needs you", "the open block panel between the lanes and tasks", withPanel);
     // Any block can go to a category that is no goal: the panel's picker finds Leisure.
     await page.fill("#relabel-search", "leis");
     expect((await panel.locator("button", { hasText: "Leisure" }).count()) === 1, "the block panel's picker to offer Leisure", await panel.innerText());
@@ -777,7 +827,7 @@ const flows = {
     await page.getByRole("button", { name: "Switch to Renew the passport", exact: true }).click();
     await card.getByText("Renew the passport").waitFor();
     const onTask = page.locator("[data-on-project]");
-    await onTask.waitFor();
+    await onTask.locator("summary").click();
     const onText = await onTask.innerText();
     expect(/ON THIS TASK/i.test(onText) && /Renew the passport/.test(onText) && /OPEN WORK · 1/i.test(onText) && /running/.test(onText) && /Last change/.test(onText) && /in the last 7 days/.test(onText),
       "the running task's context: its open work with it marked running, the last change and its time", onText);
@@ -785,8 +835,21 @@ const flows = {
     await stop.click();
     await headStart.waitFor();
     await page.locator("[data-next-up]").waitFor();
+    const complete = page.locator("[data-next-up]").getByRole("button", { name: "Done", exact: true });
+    await complete.click();
+    const doneTask = page.getByRole("checkbox", { name: "Renew the passport" });
+    await doneTask.waitFor();
+    expect(await doneTask.isChecked(), "the suggested task is done and can be taken back");
+    await doneTask.uncheck();
+    await page.locator("[data-next-up]").getByText("Renew the passport").waitFor();
+    const pt = page.locator('[data-habit="PT exercises"]');
+    await pt.getByRole("button", { name: "Did it" }).click();
+    await pt.getByRole("button", { name: "Log again" }).waitFor();
+    expect(/1 today/.test(await pt.innerText()), "a habit can be logged on Today");
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Time", exact: true }).click();
     await page.getByRole("heading", { name: "Sessions" }).waitFor();
+    const selectedNav = await page.locator('nav[aria-label="Main"] a[aria-current="page"]').allTextContents();
+    expect(selectedNav.join() === "Time", "only Time is selected while reviewing sessions", selectedNav);
     const sessions = panelOf("Sessions");
     await sessions.getByRole("button", { name: /Writing the spec/ }).first().click();
     await page.locator("#block-editor #relabel-search").waitFor();
@@ -838,7 +901,7 @@ const flows = {
     await settle();
     expect(new URL(page.url()).pathname === "/goals" && (await page.getByRole("textbox", { name: "Title" }).inputValue()) === "Renew the passport", "/tasks?id= to open that task beside Goals", page.url());
     const nav = await page.locator('nav[aria-label="Main"] a').allInnerTexts();
-    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "assistant", "time", "goals", "review", "people", "notes"]), "the rail to read Today, Assistant, Time, Goals, Review, People, Notes, with no Tasks", nav);
+    expect(JSON.stringify(nav.map((n) => n.trim().toLowerCase())) === JSON.stringify(["today", "calendar", "time", "goals", "notebook"]), "the rail to read Today, Calendar, Time, Goals, Notebook", nav);
 
     await page.goto(`${BASE}/goals`);
     await settle();

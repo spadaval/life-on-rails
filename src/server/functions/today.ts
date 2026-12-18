@@ -15,6 +15,7 @@ import { activeGoals, doneTodayTasks, getGraph, lastTouched, openTasks } from ".
 import { needsOwner, pickableIntents, recentIntents } from "../intents.js";
 import { resolveDate } from "../memory/day.js";
 import { dayTimeline } from "../memory/timeline.js";
+import { calendarDay, calendarSource } from "../calendarDay.js";
 import { getToday } from "../today.js";
 import { dayNext } from "../nextAction.js";
 import { clockNow } from "../clock.js";
@@ -32,6 +33,13 @@ async function dayRecord(date: Ymd) {
 function onDay(date: Ymd, hm: string): Date {
   return localTimeOnDay(env.LOR_TZ, date, hm);
 }
+
+export const getCalendarFn = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ date: z.string().optional() }).parse(d))
+  .handler(({ data }) => {
+    const now = clockNow();
+    return calendarDay(sql, resolveDate(data.date, now), now);
+  });
 
 export const getTodayFn = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ date: z.string().optional(), obs: z.string().uuid().optional(), block: z.string().optional() }).parse(d ?? {}))
@@ -51,6 +59,7 @@ export const getTodayFn = createServerFn({ method: "GET" })
     const next = await dayNext(sql, today, graph, now);
     return {
       today,
+      source: today.is_today ? await calendarSource(sql, new Date(today.day_start), new Date(today.wake_end), now) : null,
       // One thing for the next free stretch, or what to keep beside the running project (lor-4s3y).
       suggestion: next.suggestion,
       context: next.running,

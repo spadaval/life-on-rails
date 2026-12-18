@@ -329,11 +329,11 @@ export async function uncommitBlocks(db: Sql, blockIds: string[], now = clockNow
 
 // ---- fixing a block ----
 
-async function refuseOverlap(tx: Tx, blockId: string, start: Date, end: Date): Promise<void> {
+async function refuseOverlap(tx: Tx, blockId: string, start: Date, end: Date | null): Promise<void> {
   const clash = await tx<{ id: string; title: string | null }[]>`
     SELECT id, title FROM time_block
     WHERE id <> ${blockId} AND (origin IN ('manual', 'merged', 'inferred') OR committed)
-      AND t_start < ${end} AND coalesce(t_end, 'infinity') > ${start} LIMIT 1`;
+      AND t_start < coalesce(${end}::timestamptz, 'infinity') AND coalesce(t_end, 'infinity') > ${start} LIMIT 1`;
   if (clash[0]) throw new Refused("overlaps", "that would overlap another block", { block_id: clash[0].id });
 }
 
@@ -348,7 +348,7 @@ export async function editBlock(db: Sql, blockId: string, patch: { tStart?: Date
     if (start.getTime() > now.getTime()) throw new BadInput("a block cannot start in the future");
     if (end && !(end.getTime() > start.getTime())) throw new BadInput("a block must end after it starts");
     if (end && end.getTime() > now.getTime()) throw new BadInput("a block cannot end in the future");
-    await refuseOverlap(tx, blockId, start, end ?? new Date(8.64e15));
+    await refuseOverlap(tx, blockId, start, end);
     await tx`UPDATE time_block SET t_start = ${start}, t_end = ${end},
         title = ${patch.title !== undefined ? patch.title : block.title}, updated_at = ${clockNow()} WHERE id = ${blockId}`;
     if (block.commitment_id && end) {
