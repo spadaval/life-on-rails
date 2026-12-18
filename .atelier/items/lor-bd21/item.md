@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-bd21
 title: Put the morning priority first and keep personal notes distinct from shared files
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
