@@ -259,7 +259,7 @@ object Parts {
         threads = listOf(
             Thread("t-approve", "Run the migration on the test database", state = ThreadState.IDLE, updatedAt = "2026-11-17T19:55:00Z"),
         ) + listOf(
-            Thread("t-tiles", "Benchmark tile cache sizes", project = "field-guide", state = ThreadState.RUNNING, updatedAt = "2026-11-17T19:58:00Z", runStartedAt = "2026-11-17T19:31:00Z"),
+            Thread("t-tiles", "Measure map startup time", project = "field-guide", state = ThreadState.RUNNING, updatedAt = "2026-11-17T19:58:00Z", runStartedAt = "2026-11-17T19:31:00Z"),
             Thread("t-spec", "Offline maps spec, first draft", project = "field-guide", updatedAt = "2026-11-17T18:20:00Z"),
             Thread("t-brief", "Morning brief", project = "assistant", updatedAt = "2026-11-17T12:05:00Z"),
         ),
@@ -327,7 +327,7 @@ object Parts {
 
     val demoThreads = listOf(
         Thread("t-approve", "Run the migration on the test database", state = ThreadState.WAITING_APPROVAL, updatedAt = "2026-11-17T19:52:00Z", requests = listOf(Request("r-approve", "command"))),
-        Thread("t-tiles", "Benchmark tile cache sizes", project = "field-guide", state = ThreadState.RUNNING, updatedAt = "2026-11-17T19:58:00Z", runStartedAt = "2026-11-17T19:31:00Z"),
+        Thread("t-tiles", "Measure map startup time", project = "field-guide", state = ThreadState.RUNNING, updatedAt = "2026-11-17T19:58:00Z", runStartedAt = "2026-11-17T19:31:00Z"),
         Thread("t-spec", "Offline maps spec, first draft", project = "field-guide", updatedAt = "2026-11-17T18:20:00Z"),
         Thread("t-brief", "Morning brief", project = "assistant", updatedAt = "2026-11-17T12:05:00Z"),
     )

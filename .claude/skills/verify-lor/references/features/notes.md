@@ -48,3 +48,9 @@ The wiki the owner and the agent both write: an index by folder, each page in a 
 - Yesterday is computed in the flow as now minus 31 hours (UTC), close to yesterday in Los Angeles. The server decides "yesterday" in `LOR_TZ` (default America/New_York), and Today shows the day record only for dates up to that yesterday.
 - The flow deletes every observation, which also empties the Today screen's record for other days.
 - The server and the flow run from a built copy of the checkout (`/tmp/lor-ui-<worktree>` by default), so a code change shows only after `verify.mjs up` again. Write evidence outside that copy, which `down` deletes.
+
+## Capture from Search
+
+Run `node .claude/skills/verify-lor/verify.mjs screen search <out-dir>` on the test server. The flow replaces only the fixture pages `topics/stargazing` and `notes/stargazing-on-friday`. It checks the single search field, a full-width result and the create actions, then uses New note by keyboard at 390×844. The search words appear in Note text, including dates. The draft stays out of the Notebook URL.
+
+The flow cancels and reloads, checks a long unbroken query, then edits another draft. No POST or change in page or task counts should occur before Save note. The saved body must match the edit. Screenshots are `search-wide`, `search-phone`, `search-draft-phone` and `search-saved-phone`.

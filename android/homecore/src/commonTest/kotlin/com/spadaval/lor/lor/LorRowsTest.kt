@@ -119,6 +119,7 @@ class LorRowsTest {
     fun theAgentsQueueSaysWhereEachTaskIs() {
         assertEquals("queued for the next run", LorRows.agentLine(LorHome.AgentTask("a", "a", Instant.fromEpochSeconds(0), null)))
         assertEquals("in a T3 thread", LorRows.agentLine(LorHome.AgentTask("a", "a", null, "thread-42")))
+        assertEquals("in a T3 thread", LorRows.agentLine(LorHome.AgentTask("a", "a", Instant.fromEpochSeconds(0), "thread-42")))
         assertEquals("given to the agent", LorRows.agentLine(LorHome.AgentTask("a", "a", null, null)))
     }
 

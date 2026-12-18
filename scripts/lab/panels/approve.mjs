@@ -1,11 +1,15 @@
-// approve: on the Agent page, Approve on the migration's card clears it from Needs you.
+// The shell can't prove the exact command or target. Review opens T3 and leaves the request pending.
 // node scripts/lab/run.mjs scripts/lab/panels/approve.mjs --version current --state agent-waiting --out <dir>
-import { anchors, tap, wait } from "../gesture.mjs";
+import { anchors, expect, tap } from "../gesture.mjs";
 
 export const link = { screen: "cover" };
 
 export default async function () {
-  await tap("card:t-approve/approve");
-  await wait(400);
-  if ("card:t-approve" in (await anchors())) throw new Error("approve: the card is still there");
+  const card = "card:t-approve";
+  if (card + "/approve" in (await anchors())) throw new Error("An unverified command offers approval");
+  await tap(card + "/review");
+  await expect("review opened T3 without clearing the request", a =>
+    a["agent-notice"] && a[card + "/deny"] && a[card + "/review"]);
+  await tap(card + "/deny");
+  await expect("denying the request clears it", a => !(card in a));
 }

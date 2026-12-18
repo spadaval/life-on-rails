@@ -1,5 +1,6 @@
 package com.spadaval.lor.lor
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -7,6 +8,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.spadaval.lor.agent.LorUi
@@ -28,7 +35,7 @@ internal fun minutesLabel(minutes: Int): String = when {
 }
 
 @Composable
-internal fun StartHere(lor: LorUi, on: PanelActions, id: String?, note: String? = null, again: Boolean = false) {
+internal fun StartHere(lor: LorUi, on: PanelActions, id: String?, note: String? = null, again: Boolean = false, shortcutTitle: String? = null) {
     val running = lor.home?.day?.running
     if (running != null && running.matches(id, note)) {
         Text(if (running.paused) "Paused" else "Running", style = Type.bodySmall, color = Or)
@@ -36,12 +43,36 @@ internal fun StartHere(lor: LorUi, on: PanelActions, id: String?, note: String? 
     }
     var failure by remember(id, note) { mutableStateOf<String?>(null) }
     Column(Modifier.widthIn(max = 106.dp)) {
-        val label = if (lor.home?.day?.running != null) "Switch" else if (again) "Restart" else "Start"
-        Pill(label, enabled = LorUi.TIMER !in lor.busy) {
+        val enabled = LorUi.TIMER !in lor.busy
+        val start = {
             failure = null
             on.timer("start", id, note?.take(200)) { failure = it }
         }
+        // The timer picker owns the primary Start. Never abbreviate a switch away from a live timer.
+        if (running == null && shortcutTitle != null) TimerShortcut(shortcutTitle, enabled, start)
+        else Pill(if (running != null) "Switch" else if (again) "Restart" else "Start", enabled = enabled, onClick = start)
         failure?.let { Text(it, style = Type.bodySmall, color = Bad) }
+    }
+}
+
+/** A quiet play button. Its full 48 dp target is separate from the row that opens the item. */
+@Composable
+private fun TimerShortcut(title: String, enabled: Boolean, start: () -> Unit) {
+    val color = if (enabled) Mute else Dim
+    Canvas(
+        Modifier.size(48.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = start)
+            .semantics { contentDescription = "Start timer for $title" }
+            .padding(14.dp),
+    ) {
+        val w = size.width
+        val play = Path().apply {
+            moveTo(w * 0.23f, w * 0.1f)
+            lineTo(w * 0.89f, w * 0.5f)
+            lineTo(w * 0.23f, w * 0.9f)
+            close()
+        }
+        drawPath(play, color, style = Stroke(1.8.dp.toPx(), join = StrokeJoin.Round))
     }
 }
 
@@ -93,10 +124,10 @@ internal fun goalDetail(g: DayFocus.Goal): String {
 
 /** A goal's row: [goalDetail], its bar when it has a target and time, and Start, Switch or Running. */
 @Composable
-internal fun GoalRow(lor: LorUi, on: PanelActions, g: DayFocus.Goal, pinned: Boolean = false, selected: Boolean = false, extra: String = "", open: () -> Unit = { on.openLor("/goals?id=${g.id}", Tap.CARD) }) {
+internal fun GoalRow(lor: LorUi, on: PanelActions, g: DayFocus.Goal, pinned: Boolean = false, shortcut: Boolean = false, selected: Boolean = false, extra: String = "", open: () -> Unit = { on.openLor("/goals?id=${g.id}", Tap.CARD) }) {
     val target = g.target?.takeIf { it > 0 }
     FocusRow(g.title, (if (pinned) "Pinned · " else "") + goalDetail(g) + extra, open, target?.takeIf { g.hours > 0 }?.let { (g.hours / it).toFloat() }, anchor = "goal:${g.id}", selected = selected) {
-        StartHere(lor, on, g.id)
+        StartHere(lor, on, g.id, shortcutTitle = g.title.takeIf { shortcut })
     }
 }
 
@@ -134,7 +165,7 @@ internal fun GoalCard(lor: LorUi, on: PanelActions, focus: DayFocus, full: Boole
             val open = chosen.key == key
             val weeks = g.history?.weeks?.takeIf { full && !beside }?.joinToString(" · ", prefix = "\n4 weeks: ") { hoursLabel(it.hours) } ?: ""
             key(g.id) {
-                GoalRow(lor, on, g, pinned = g.id in pins, selected = beside && open, extra = weeks, open = {
+                GoalRow(lor, on, g, pinned = g.id in pins, shortcut = !full, selected = beside && open, extra = weeks, open = {
                     if (full && g.history != null) chosen.toggle(key) else on.openLor("/goals?id=${g.id}", Tap.CARD)
                 })
                 if (open && full && !beside) GoalDetail(on, g, day)

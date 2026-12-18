@@ -27,9 +27,9 @@ class LiveTurnsTest {
             ),
         )
         assertEquals(listOf("running", "approval", "question"), turns.map { it.threadId })
-        assertEquals(listOf("launcher · Running", "launcher · Waiting for your approval", "launcher · Waiting for your answer"), turns.map { it.text })
+        assertEquals(listOf("launcher · Running", "launcher · Review in T3", "launcher · Waiting for your answer"), turns.map { it.text })
         // The chip names only what needs Sumeet, in a word short enough for the 96 dp chip.
-        assertEquals(listOf(null, "Approve", "Answer"), turns.map { it.chip })
+        assertEquals(listOf(null, "Review", "Answer"), turns.map { it.chip })
         assertEquals(listOf(null, PendingRequest("approval", "a1", "command"), null), turns.map { it.approval })
         assertTrue(turns.mapNotNull { it.chip }.all { it.length <= 7 })
         assertEquals(1793908800000L, turns.first().startedAtMs)
@@ -44,7 +44,18 @@ class LiveTurnsTest {
     @Test
     fun aSideChatsRequestOnAnIdleParentShows() {
         val parent = thread("parent", ThreadState.WAITING_APPROVAL, null, PendingRequest("side", "a1", "command"), live = false)
-        assertEquals("Approve", LiveTurns.of(listOf(parent)).single().chip)
+        assertEquals("Review", LiveTurns.of(listOf(parent)).single().chip)
+    }
+
+    @Test
+    fun childApprovalKeepsTheParentTagButIdentifiesTheOrigin() {
+        val request = PendingRequest("child", "a1", "command", PendingRequest.Source("Import notes", "Journal", false))
+        val parent = thread("parent", ThreadState.WAITING_APPROVAL, null, request, live = false)
+        val turn = LiveTurns.of(listOf(parent)).single()
+        assertEquals("parent", turn.threadId)
+        assertEquals("child", turn.approval?.threadId)
+        assertEquals("Journal · Review in T3", turn.text)
+        assertEquals("Import notes", turn.title)
     }
 
     @Test
