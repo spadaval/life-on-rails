@@ -1,7 +1,7 @@
 // Notes: the wiki the agent and the owner both write. An index by folder, the
 // reader with what links here, and the whole wiki as a star map.
 import { useEffect, useRef, useState } from "react";
-import { Link, createFileRoute, useBlocker, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, createFileRoute, useBlocker, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
 import { Markdown } from "../components/Markdown.js";
@@ -12,6 +12,12 @@ import { type Merge, carry, join, merge3 } from "../shared/merge.js";
 import { NoteEditor } from "../components/NoteEditor.js";
 import { folderOf, titleFromSlug } from "../shared/wiki.js";
 import { GlobalActions } from "./__root.js";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    noteDraft?: string;
+  }
+}
 
 const Search = z.object({
   slug: z.string().optional(),
@@ -45,7 +51,14 @@ function Notes() {
   const router = useRouter();
   const navigate = useNavigate({ from: "/notes" });
   const [notice, setNotice] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const noteDraft = useLocation({ select: (location) => location.state.noteDraft });
+  // Consume Search's handoff once. Back or reload after Cancel or Save must not reopen it.
+  useEffect(() => {
+    if (noteDraft === undefined) return;
+    void navigate({ replace: true, state: {} });
+    setDraft(noteDraft);
+  }, [navigate, noteDraft]);
 
   const act: Act = async (fn, done) => {
     let ok = true;
@@ -86,17 +99,18 @@ function Notes() {
             Graph
           </Link>
         </nav>
-        {!creating ? <button className="btn btn-secondary" onClick={() => setCreating(true)}>New note</button> : null}
+        {draft === null ? <button className="btn btn-secondary" onClick={() => setDraft("")}>New note</button> : null}
       </div>
 
-      {creating ? (
+      {draft !== null ? (
         <NewPage
+          initialBody={draft}
           pages={data.pages}
-          onCancel={() => setCreating(false)}
+          onCancel={() => setDraft(null)}
           onCreate={(input) =>
             act(() => createPageFn({ data: input })).then((ok) => {
               if (!ok) return false;
-              setCreating(false);
+              setDraft(null);
               return true;
             })
           }
@@ -288,7 +302,8 @@ function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (s
   );
 }
 
-function NewPage({ pages, onCreate, onCancel }: {
+function NewPage({ pages, initialBody, onCreate, onCancel }: {
+  initialBody: string;
   pages: Page[];
   onCreate: (input: { slug: string; title: string; body: string }) => Promise<boolean>;
   onCancel: () => void;
@@ -296,7 +311,7 @@ function NewPage({ pages, onCreate, onCancel }: {
   const navigate = useNavigate({ from: "/notes" });
   const [path, setPath] = useState<string>();
   const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(initialBody);
   const [saving, setSaving] = useState(false);
   const saved = useRef(false);
   const heading = title.trim() || body.trim().split("\n")[0]!.slice(0, 80);
