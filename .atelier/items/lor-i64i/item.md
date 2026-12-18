@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-i64i
 title: Find and capture Markdown notes in one private folder without changing LoR pages
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
