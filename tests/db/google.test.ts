@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
+import { calendarDay } from "../../src/server/calendarDay.js";
 import { syncCalendars } from "../../src/server/google/calendarSync.js";
 import { type CalendarPort, GCalendar, GEvent } from "../../src/server/google/client.js";
 import { dbDescribe } from "./helpers.js";
@@ -76,5 +77,14 @@ dbDescribe("calendar poll", () => {
     const withoutPrimary = fixture("calendarList").items.filter((c) => c.id !== "owner@example.com");
     const stats = await syncCalendars(sql, calendarPort(items, withoutPrimary), NOW);
     expect(stats.cancelled).toBe(9);
+    const later = new Date("2026-10-18T18:00:00Z");
+    await syncCalendars(sql, calendarPort(items, withoutPrimary), later);
+    expect((await calendarDay(sql, "2026-10-18", later)).source.status).toBe("current");
+    expect(await sql`SELECT event_id FROM google_event`).toHaveLength(9);
+
+    await syncCalendars(sql, calendarPort([], []), later);
+    expect((await calendarDay(sql, "2026-10-18", later)).source.status).toBe("unavailable");
+    await syncCalendars(sql, calendarPort([]), later);
+    expect((await calendarDay(sql, "2026-10-18", later)).source.status).toBe("current");
   });
 });

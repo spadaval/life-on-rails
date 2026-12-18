@@ -43,7 +43,8 @@ export function calendarGaps(events: EventRow[], start: number, end: number) {
 
 export async function calendarSource(db: Tx, start: Date, end: Date, now: Date) {
   const rows = await db<{ polled: Date | null; failed: boolean }[]>`
-    SELECT last_polled_at AS polled, last_error IS NOT NULL AS failed FROM google_sync_state`;
+    SELECT last_polled_at AS polled, last_error IS NOT NULL AS failed FROM google_sync_state
+    WHERE last_polled_at IS NOT NULL OR last_error IS NOT NULL`;
   const polls = rows.flatMap((r) => r.polled ? [r.polled] : []).sort((a, b) => +b - +a);
   const latest = polls[0];
   const outside = polls.some((poll) => {
