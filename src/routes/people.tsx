@@ -66,6 +66,7 @@ const bday = (b: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", m
 
 function People() {
   const { person, list } = Route.useLoaderData();
+  const count = list && (list.total > list.people.length ? `${list.people.length} of ${list.total} shown` : `${list.total} shown`);
   const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
   const act: Act = async (fn, done) => {
@@ -80,7 +81,7 @@ function People() {
 
   return (
     <div className="space-y-5 pb-4">
-      <PageHead title="People" sub={person?.entity.name}>
+      <PageHead title="People" sub={person?.entity.name ?? count}>
         <GlobalActions />
       </PageHead>
       <Notice text={notice} onClose={() => setNotice(null)} />
@@ -92,7 +93,7 @@ function People() {
 function Cadence({ id, name, days, act }: { id: string; name: string; days: number | null; act: Act }) {
   return (
     <select
-      className="input w-[150px] max-w-full py-1"
+      className="input w-[150px] max-w-full py-1 @max-[860px]:min-h-11"
       aria-label={`Keep in touch with ${name}`}
       value={days ?? ""}
       onChange={(e) => act(() => setPersonFn({ data: { id, keepInTouchDays: e.target.value ? Number(e.target.value) : null } }))}
@@ -115,11 +116,7 @@ function PeopleList({ list, act }: { list: List; act: Act }) {
   const { people, total } = list;
 
   return (
-    <Panel
-      bodyClass="@container"
-      title={filter === "groups" ? "Groups" : "People"}
-      aside={total === 0 ? undefined : `${total} ${filter === "groups" ? (total === 1 ? "group" : "groups") : total === 1 ? "person" : "people"}${total > people.length ? `, showing ${people.length}` : ""}`}
-    >
+    <Panel bodyClass="@container">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <nav aria-label="People filters" className="grid w-full grid-cols-2 gap-px overflow-hidden rounded-sm border border-edge bg-edge @[360px]:grid-cols-3 @[660px]:w-auto @[660px]:grid-cols-6">
           {FILTERS.map((f) => (
@@ -181,7 +178,7 @@ function PeopleList({ list, act }: { list: List; act: Act }) {
                   <span aria-hidden="true" className="cond block text-small font-medium text-dim @[860px]:hidden">Birthday</span>
                   <Birthday p={p} />
                 </td>
-                <td className="col-span-full @max-[860px]:flex @max-[860px]:items-center @max-[860px]:justify-between @max-[860px]:gap-2 @max-[860px]:[&_select]:min-h-11 @[860px]:py-2 @[860px]:pr-4">
+                <td className="col-span-full @max-[860px]:flex @max-[860px]:items-center @max-[860px]:justify-between @max-[860px]:gap-2 @[860px]:py-2 @[860px]:pr-4">
                   <span aria-hidden="true" className="cond block text-small font-medium text-dim @[860px]:hidden">Keep in touch</span>
                   <Cadence id={p.id} name={p.name} days={p.keep_in_touch_days} act={act} />
                 </td>

@@ -155,7 +155,7 @@ const flows = {
     lor(["entity", "upsert", "--kind", "person", "--name", "Jo Bloggs", "--email", "jo@example.com"]);
     lor(["entity", "upsert", "--kind", "org", "--name", "Acme", "--id", "domain:acme.com"]);
     const soon = psql(`SELECT to_char('${DAY()}'::date + 2, 'MM-DD')`).trim();
-    lor(["entity", "set", priya.id, "--keep-in-touch", "30", "--birthday", soon]);
+    lor(["entity", "set", priya.id, "--keep-in-touch", "30", "--birthday", soon, "--priority", "on"]);
     lor(["entity", "set", "jo@example.com", "--keep-in-touch", "14"]);
     lor(["page", "create", "people/priya-raman", "--title", "Priya Raman", "--entity", priya.id], "# Priya Raman\n\nMoved to Austin in March. Prefers calls to email. Old friend from [[me]].\n");
     lor(["intent", "create", "--type", "task", "--title", "Get the deposit back from Priya", "--waiting-on", priya.id, "--due", new Date(Date.now() + 86400000).toISOString()]);
@@ -186,6 +186,7 @@ const flows = {
       return box.left >= 0 && box.right <= innerWidth && box.height > 0;
     })), "all five phone fields visible without panning");
     expect(/they emailed/.test(await row.innerText()) && /in 2 days/.test(await row.innerText()), "contact source and birthday on the phone", await row.innerText());
+    expect(await row.getByRole("checkbox").isChecked(), "Priya's existing priority stays on");
     await shot("people-phone");
     const acme = page.getByRole("link", { name: "Acme", exact: true });
     await acme.focus();
@@ -199,6 +200,7 @@ const flows = {
     expect(await mail.evaluate(el => el === document.activeElement && !el.checked), "Tab reaches the unchanged mail checkbox");
     const settings = psql("SELECT keep_in_touch_days, priority FROM entity WHERE name = 'Acme'").trim();
     expect(settings === "90|f", "cadence saved without enabling priority mail", settings);
+    expect(await row.getByRole("checkbox").isChecked(), "changing Acme's cadence leaves Priya's priority on");
     await page.setViewportSize({ width: 1500, height: 950 });
     await page.click('a:has-text("Priya Raman")');
     await page.waitForSelector("text=Waiting on them");
