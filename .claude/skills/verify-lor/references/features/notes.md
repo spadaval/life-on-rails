@@ -10,8 +10,8 @@ The wiki the owner and the agent both write: an index by folder, each page in a 
 
 ## What it does
 
-- "Pages" / "Graph" toggle (`nav[aria-label="Show"]`) and a "New note" form (optional title, Note text, Page path, Save note, Cancel). Text alone gives the page a title from its first line.
-- Index panel with a "Search notebook" box for titles, paths and text, a "Loaded into every agent run" section for digest pages, and one `<details>` per folder. Dated folders are folded unless open and sorted newest first.
+- "Pages" / "Graph" toggle (`nav[aria-label="Show"]`) and a "New note" form (optional title, Note text, Page path, Save note, Cancel). Text alone gives the page a title from its first line. This always saves in LoR. Only an opted-in folder adds the Markdown files link. Do not use a private directory in verification.
+- Index panel with a "Search notebook" box for titles, paths and text (excerpts show link labels or page titles), a "Loaded into every agent run" section for digest pages, and one `<details>` per folder. Dated folders are folded unless open and sorted newest first.
 - The page editor (`.cm-content`, lines `.cm-line`) saves 1.2 s after typing stops. Leaving through an app link waits for pending edits. A save error or clash keeps the editor mounted. The status line reads "Saving…", "Not saved yet", "Saved", "Not saved" or "Not saved. <error>".
 - `[[` opens page suggestions (`.cm-tooltip-autocomplete`), including "New page". Links render as the page title (`.cm-wikilink`); links to missing pages get `.cm-wikilink-missing`, and clicking one creates the page ("Started “<title>”.").
 - Footnote sources such as `mail:<id>` become links carrying `data-url` (mail goes to `mail.google.com`). Lines the agent last wrote carry `.cm-by-agent`.

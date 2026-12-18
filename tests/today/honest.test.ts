@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { weekHoursLabel } from "../../src/components/format.js";
+import { elapsedBlocks, weekHoursLabel } from "../../src/components/format.js";
 import { callsLine, evidenceKindFor, messagesLine, movementLine } from "../../src/server/habitEvidence.js";
 import { type BreakdownBlock, type TodayView, dayBreakdown, renderToday } from "../../src/server/today.js";
 
 const H = 3_600_000;
 const block = (from: number, to: number | null, over: Partial<BreakdownBlock> = {}): BreakdownBlock => ({
   t: from * H, tEnd: to === null ? null : to * H, committed: true, intent_id: "i", intent: "Ship it", system: false, ...over,
+});
+
+it("at the clock boundary shows a newly started timer but no zero-minute calendar fill", () => {
+  const at = (hour: number) => new Date(hour * H).toISOString();
+  const stay = { t_start: at(8), t_end: at(10) };
+  const meeting = { t_start: at(9), t_end: at(10) };
+  const timer = { t_start: at(9), t_end: null };
+  expect(elapsedBlocks([stay, meeting], 9 * H)).toEqual([{ ...stay, t_end: at(9) }]);
+  expect(stay.t_end).toBe(at(10));
+  expect(elapsedBlocks([timer], 9 * H)).toEqual([timer]);
 });
 
 describe("where a day's time went", () => {

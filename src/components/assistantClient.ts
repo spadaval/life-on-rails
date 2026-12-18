@@ -5,6 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export const ASSISTANT_ENDPOINT = "/device/assistant";
 export const ASSISTANT_CHANGED = "lor:assistant-changed";
 
+/** Old links often specify only an item or filter. A reply opens the conversation. */
+export function assistantTab(search: { tab?: "inbox" | "queue"; view?: string; item?: string; reply?: string }) {
+  return search.tab ?? (search.reply || !(search.view || search.item) ? "inbox" : "queue");
+}
+
 export type WorkState =
   | "proposed"
   | "ready"
@@ -310,7 +315,7 @@ export interface UseAssistantResult {
   loading: boolean;
   error: string | null;
   busy: boolean;
-  refresh: (opts?: { keepError?: boolean }) => Promise<AssistantSnapshot | null>;
+  refresh: () => Promise<AssistantSnapshot | null>;
   act: (payload: AssistantAction) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
@@ -328,12 +333,12 @@ export function useAssistantData(options?: { pollMs?: number; silent?: boolean }
   const mounted = useRef(true);
 
   const refresh = useCallback(
-    async (opts?: { keepError?: boolean }): Promise<AssistantSnapshot | null> => {
+    async (): Promise<AssistantSnapshot | null> => {
       try {
         const next = await fetchAssistant();
         if (!mounted.current) return null;
         setData(next);
-        if (!opts?.keepError) setError(null);
+        setError(null);
         setLoading(false);
         return next;
       } catch (err) {
@@ -372,9 +377,8 @@ export function useAssistantData(options?: { pollMs?: number; silent?: boolean }
         return { ok: true };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (mounted.current) setError(msg);
-        // Reload fresh snapshot (and versions) without wiping the error message just shown.
-        await refresh({ keepError: true });
+        // The caller shows the action failure. Only a failed refresh makes the snapshot stale.
+        await refresh();
         return { ok: false, error: msg };
       } finally {
         if (mounted.current) setBusy(false);

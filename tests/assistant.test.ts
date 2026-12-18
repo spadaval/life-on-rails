@@ -12,6 +12,7 @@ import {
   type AssistantMessage,
   type Work,
   type WorkState,
+  assistantTab,
   canAnswer,
   canApprove,
   canDefer,
@@ -291,7 +292,28 @@ describe("AssistantWorkCard markup", () => {
   });
 });
 
+describe("Assistant destinations", () => {
+  it("opens personal messages by default and preserves explicit switches and legacy links", () => {
+    expect(assistantTab({})).toBe("inbox");
+    expect(assistantTab({ reply: "m1" })).toBe("inbox");
+    expect(assistantTab({ view: "active" })).toBe("queue");
+    expect(assistantTab({ item: "w1" })).toBe("queue");
+    expect(assistantTab({ tab: "queue", reply: "m1" })).toBe("queue");
+    expect(assistantTab({ tab: "inbox", view: "later", item: "w1" })).toBe("inbox");
+  });
+});
+
 describe("AssistantInbox markup & dashboard copy", () => {
+  it("keeps a missing reply distinct from sending a new question", () => {
+    const html = renderWithClock(createElement(AssistantInbox, {
+      messages: [], unread: 0, busy: false, viewed: true, initialReplyTo: "missing",
+      onSend: async () => true, onMarkRead: async () => {},
+    }));
+    expect(html).toContain("no longer in the inbox");
+    expect(html).toContain("Cancel");
+    expect(html).toContain("Send reply");
+  });
+
   it("renders messages oldest first with unread state, reply target, and primary-vs-backup copy", () => {
     const html = renderWithClock(
       createElement(AssistantInbox, {

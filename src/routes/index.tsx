@@ -4,7 +4,7 @@ import { z } from "zod";
 import { TimeThis } from "../components/TimerControl.js";
 import { DayArc } from "../components/DayArc.js";
 import { useNow } from "../components/clock.js";
-import { ago, duration, shortDate, splitBrief, weekHoursLabel } from "../components/format.js";
+import { ago, duration, elapsedBlocks, shortDate, splitBrief, weekHoursLabel } from "../components/format.js";
 import { localTimeOnDay } from "../shared/localTime.js";
 import { TaskCheck } from "../components/IntentEditor.js";
 import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
@@ -141,7 +141,15 @@ function Today() {
   const event = t.is_today ? timed.find((e) => Date.parse(e.t_end) > now) : undefined;
   const last = t.actual.filter((b) => b.committed && b.t_end && Date.parse(b.t_end) <= now).at(-1);
   const session = t.running ?? last;
+  const lastLength = last?.t_end ? duration((Date.parse(last.t_end) - Date.parse(last.t_start)) / 1000) : null;
+  const stretch = data.suggestion?.stretch;
+  const available = fresh && stretch
+    ? stretch.starts_now ? `Free now · ${duration(stretch.minutes * 60)}, until ${clock(stretch.t_end)}` : `Next free · ${clock(stretch.t_start)}–${clock(stretch.t_end)}`
+    : null;
+  const actual = elapsedBlocks(t.actual, now);
   const elapsed = t.running ? duration(Math.max(0, ((t.running.paused_at ? Date.parse(t.running.paused_at) : now) - Date.parse(t.running.t_start)) / 1000)) : null;
+  // A reconstructed group that extends past the clock is shown as its elapsed pieces until it ends.
+  const elapsedDay = { ...t, actual, sessions: t.sessions.filter((s) => Date.parse(s.t_end) <= now) };
   const nextLine = next ? ` · next ${clock(next.t_start)} ${next.title ?? ""}, in ${duration((new Date(next.t_start).getTime() - now) / 1000)}` : "";
 
   return (
@@ -169,10 +177,11 @@ function Today() {
 
       {t.is_today && !time ? (
         <section className="day-focus" aria-label="The waking day">
+          {data.brief ? <Brief body={data.brief} opened={!!search.brief} available={available} /> : null}
           <div className="flex min-w-0 items-center gap-4">
             <DayDial fraction={(now - wakeStart) / (wakeEnd - wakeStart)} label={elapsed ?? hm(now)} />
             <div className="min-w-0">
-              <p className="cond text-small tracking-widest text-or">{t.running ? t.running.paused_at ? "PAUSED" : "NOW" : last ? "LAST SESSION" : "NOW"}</p>
+              <p className="cond text-small tracking-widest text-or">{t.running ? t.running.paused_at ? "PAUSED" : "NOW" : last ? `LAST SESSION · ${lastLength}` : "NOW"}</p>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
                 <strong className="cond text-title leading-tight font-semibold wrap-anywhere">
                   {session ? session.intent === "Uncategorized" && session.title ? session.title : blockName(session) : "Ready to start"}
@@ -181,7 +190,7 @@ function Today() {
               </div>
               <p className="mt-2 text-small text-mute">
                 {t.running ? `Since ${clock(t.running.t_start)} · ` : ""}
-                {counted ? `${duration(counted)} counted` : "No time counted yet"}
+                {counted ? `${duration(counted)} counted today` : "No time counted yet"}
                 {" · "}<Link className="text-cy hover:underline" to="/" search={{ view: "time" }}>Review time</Link>
               </p>
             </div>
@@ -200,14 +209,14 @@ function Today() {
               {event === next && next ? ` · next in ${duration((Date.parse(next.t_start) - now) / 1000)}` : nextLine}
             </p>
           </div>
-          {data.suggestion ? <NextUp s={data.suggestion} clock={clock} fresh={fresh} busy={busy} act={act} /> : null}
+          {data.suggestion ? <NextUp s={data.suggestion} available={data.brief ? null : available} fresh={fresh} busy={busy} act={act} /> : null}
         </section>
       ) : <DayArc
         wakeStart={t.wake_start}
         wakeEnd={t.wake_end}
         now={now}
         isToday={t.is_today}
-        blocks={t.actual.map((b) => ({ t_start: b.t_start, t_end: b.t_end, committed: b.committed, bare: isBare(b) }))}
+        blocks={actual.map((b) => ({ t_start: b.t_start, t_end: b.t_end, committed: b.committed, bare: isBare(b) }))}
         events={timed.map((e) => ({ key: `${e.calendar_id}/${e.event_id}`, title: e.title ?? "(no title)", t_start: e.t_start }))}
         hm={hm}
       >
@@ -239,7 +248,7 @@ function Today() {
 
       {t.is_today && !time && data.context ? <OnProject c={data.context} now={now} /> : null}
 
-      <Lanes t={t} now={now} selected={selected} onSelect={setSelected} hm={hm} clock={clock} />
+      <Lanes t={elapsedDay} now={now} selected={selected} onSelect={setSelected} hm={hm} clock={clock} />
 
       {selectedSession ? (
         <div id="block-editor"><SessionPanel key={selectedSession.id} session={selectedSession} focus={selected} data={data} busy={busy} act={act} clock={clock}
@@ -250,7 +259,7 @@ function Today() {
 
       {time || !t.is_today ? (
         <div className="grid items-start gap-5 xl:grid-cols-[1.6fr_1fr]">
-          <Sessions t={t} clock={clock} select={(id) => {
+          <Sessions t={elapsedDay} clock={clock} select={(id) => {
             setSelected(id);
             requestAnimationFrame(() => document.getElementById("block-editor")?.scrollIntoView({ block: "nearest" }));
           }} />
@@ -273,7 +282,9 @@ function Today() {
         </>
       )}
 
-      {!time && data.brief ? <Brief body={data.brief} opened={!!search.brief} /> : null}
+      {!time && !t.is_today && data.brief ? (
+        <Panel bodyClass="py-3"><Brief body={data.brief} opened={!!search.brief} /></Panel>
+      ) : null}
 
       {data.record && t.date <= data.yesterday ? <DayRecord record={data.record} timezone={t.timezone} highlight={search.obs} /> : null}
 
@@ -302,7 +313,7 @@ type Pick = NonNullable<Suggestion["pick"]>;
 
 /** A length as known: an estimate (said to fit only when it does), a guess marked as one, or unknown. Never "fits" for a guess. */
 function lengthLine(p: Pick, fresh: boolean): string {
-  if (!p.length) return "Length unknown";
+  if (!p.length) return "No time estimate";
   if (p.length.source === "guess") return `About ${duration(p.length.minutes * 60)}, a guess from past sessions`;
   return `${duration(p.length.minutes * 60)} estimated${fresh && p.fits ? ", fits" : ""}`;
 }
@@ -310,47 +321,41 @@ function lengthLine(p: Pick, fresh: boolean): string {
 /** Where a pick opens on Goals: the task, or the project whose written next step it is. */
 const pickId = (p: Pick) => p.task_id ?? p.project?.id ?? p.intent_id;
 
-/** One thing for the next free stretch, why, and another or a break (lor-4s3y), across the foot of the day band. Shown only while no timer runs; two lines, so the lists stay in view. */
-function NextUp({ s, clock, fresh, busy, act }: { s: Suggestion; fresh: boolean; busy: boolean; act: Act; clock: (iso: string) => string }) {
-  const st = s.stretch;
-  if (!fresh && !s.pick) return null;
-  const kicker = !fresh ? "SUGGESTION" : !st ? "NO FREE STRETCH" : st.starts_now ? `FREE NOW · ${duration(st.minutes * 60)}, until ${clock(st.t_end)}` : `NEXT FREE · ${clock(st.t_start)}–${clock(st.t_end)}`;
-  const taskId = s.pick?.task_id;
-  const where = (p: Pick) => (p.kind === "project" ? `Next step on ${p.project?.title}` : p.project?.title ?? null);
+/** One start, with its estimate beside it. The other choice and the ranking reasons are secondary. */
+function NextUp({ s, available, fresh, busy, act }: { s: Suggestion; available: string | null; fresh: boolean; busy: boolean; act: Act }) {
+  const { pick, alternative, rest } = s;
+  if (!fresh && !pick) return null;
+  const taskId = pick?.task_id;
+  const where = pick?.kind === "project" ? `Next step on ${pick.project?.title}` : pick?.project?.title;
   return (
-    <section className="day-next space-y-1" aria-label="What to do next" data-next-up>
-      <div className="contents">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="cond text-small tracking-widest text-or">{kicker}</span>
-          {s.pick ? (
-            <>
-              <Link to="/goals" search={{ id: pickId(s.pick) }} className="text-lead font-medium wrap-anywhere hover:underline">{s.pick.title}</Link>
-              <TimeThis id={s.pick.intent_id} label={s.pick.title} />
-              {taskId ? (
-                <button className="btn btn-secondary" disabled={busy} onClick={() => act(() => taskDoneFn({ data: { id: taskId, done: true } }))}>Done</button>
-              ) : null}
-              <span className="text-small text-mute">{[s.pick.reason, where(s.pick), `${lengthLine(s.pick, fresh)}.`].filter(Boolean).join(" ")}</span>
-            </>
-          ) : (
-            <span className="text-body text-mute">{s.note}</span>
-          )}
-        </div>
-        {s.alternative || s.rest ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-small">
-            {s.alternative ? (
-              <span className="inline-flex flex-wrap items-center gap-x-2">
+    <section className="day-next flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="What to do next" data-next-up>
+      {available ? <span className="h-sec text-cy">{available}</span> : null}
+      {pick ? (
+        <>
+          <span className="h-sec text-or">Suggestion</span>
+          <Link to="/goals" search={{ id: pickId(pick) }} className="text-lead font-medium wrap-anywhere hover:underline">{pick.title}</Link>
+          <span className="text-small text-mute">{lengthLine(pick, fresh)}</span>
+          <TimeThis id={pick.intent_id} label={pick.title} />
+          {taskId ? (
+            <button className="btn btn-secondary" disabled={busy} onClick={() => act(() => taskDoneFn({ data: { id: taskId, done: true } }))}>Done</button>
+          ) : null}
+          <details className="min-w-0 text-small">
+            <summary className="cursor-pointer py-2 text-mute hover:text-txt">{alternative || (rest && fresh) ? "Why and alternatives" : "Why this"}</summary>
+            <p className="wrap-anywhere text-mute">{[pick.reason, where].filter(Boolean).join(" ")}</p>
+            {alternative ? (
+              <div className="mt-2 flex flex-wrap items-center gap-x-2">
                 <span className="text-dim">Or</span>
-                <Link to="/goals" search={{ id: pickId(s.alternative) }} className="font-medium wrap-anywhere hover:underline">{s.alternative.title}</Link>
-                <span className="text-mute">{s.alternative.reason} {lengthLine(s.alternative, fresh)}.</span>
-                <TimeThis id={s.alternative.intent_id} label={s.alternative.title} />
-              </span>
+                <Link to="/goals" search={{ id: pickId(alternative) }} className="font-medium wrap-anywhere hover:underline">{alternative.title}</Link>
+                <span className="text-mute">{alternative.reason} {lengthLine(alternative, fresh)}.</span>
+                <TimeThis id={alternative.intent_id} label={alternative.title} />
+              </div>
             ) : null}
-            {s.rest && fresh ? (
-              <span><span className="text-dim">Or</span> <span className="font-medium">take a {duration(s.rest.minutes * 60)} break</span> <span className="text-mute">· {s.rest.reason}.</span></span>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+            {rest && fresh ? <p className="mt-2">Or take a {duration(rest.minutes * 60)} break · {rest.reason}.</p> : null}
+          </details>
+        </>
+      ) : (
+        <span className="text-body text-mute">{s.note}{rest ? ` Take a ${duration(rest.minutes * 60)} break.` : ""}</span>
+      )}
     </section>
   );
 }
@@ -791,42 +796,21 @@ function Track({ children, showNow, nowX }: { children: React.ReactNode; showNow
   );
 }
 
-/**
- * The brief's first sentence on one line; the rest opens below it. The button also shows when the sentence alone
- * is cut off at this width, so a one-sentence brief can still be read in full by touch or keyboard.
- */
-function Brief({ body, opened }: { body: string; opened: boolean }) {
+/** The brief's first sentence is the morning priority. Let it wrap, even on the narrowest screen. */
+function Brief({ body, opened, available }: { body: string; opened: boolean; available?: string | null }) {
   const [open, setOpen] = useState(opened);
   const { lead, rest } = splitBrief(body);
-  const leadRef = useRef<HTMLParagraphElement>(null);
-  const [clipped, setClipped] = useState(false);
-  // Measured only while closed: open, the sentence wraps and never overflows.
-  useEffect(() => {
-    const el = leadRef.current;
-    if (!el || open) return;
-    const check = () => setClipped(el.scrollWidth > el.clientWidth);
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [open, lead]);
   return (
-    <Panel bodyClass="py-3">
-      <div className="flex items-baseline gap-3">
-        <h2 className="h-sec shrink-0">This morning</h2>
-        <p id="brief-lead" ref={leadRef} className={`min-w-0 flex-1 text-body ${open ? "" : "truncate"}`} title={open ? undefined : lead}>
-          {lead}
-        </p>
-        {rest || clipped ? (
-          <button
-            className="btn btn-quiet btn-sm shrink-0"
-            aria-expanded={open}
-            aria-controls={rest ? "brief-lead brief-rest" : "brief-lead"}
-            onClick={() => setOpen((v) => !v)}
-          >
-            {open ? "Less" : rest ? "The rest" : "More"}
+    <section className="day-brief">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <h2 className="h-sec text-or">This morning</h2>
+        <p id="brief-lead" className="text-lead font-medium wrap-anywhere">{lead}</p>
+        {rest ? (
+          <button className="btn btn-quiet btn-sm" aria-expanded={open} aria-controls="brief-rest" onClick={() => setOpen((v) => !v)}>
+            {open ? "Less" : "The rest"}
           </button>
         ) : null}
+        {available ? <span className="h-sec text-cy sm:ml-auto">{available}</span> : null}
       </div>
       {rest ? (
         <div id="brief-rest" hidden={!open} className="mt-2 whitespace-pre-wrap text-body leading-relaxed">
@@ -834,7 +818,7 @@ function Brief({ body, opened }: { body: string; opened: boolean }) {
           <p className="mt-2 text-small text-mute">From the agent's morning run.</p>
         </div>
       ) : null}
-    </Panel>
+    </section>
   );
 }
 
@@ -876,7 +860,7 @@ function TaskDetails({ task }: { task?: Data["tasks"][number] }) {
 function NeedsYou({ data, busy, act }: { data: Data; busy: boolean; act: Act }) {
   const byId = new Map(data.tasks.map((t) => [t.id, t]));
   return (
-    <Panel title="Needs you" aside={`${data.needsYou.length} flagged by the agent`}>
+    <Panel title="Flagged for you" aside={`${data.needsYou.length} flagged by the agent`}>
       <ul>
         {data.needsYou.map((n) => (
           <li key={n.id} className="py-2.5 wrap-anywhere">
