@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-uj4g
 title: Open Assistant on personal messages and keep work behind a switch
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
