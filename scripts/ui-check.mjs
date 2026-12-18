@@ -154,8 +154,8 @@ const flows = {
     const priya = JSON.parse(lor(["entity", "upsert", "--kind", "person", "--name", "Priya Raman", "--email", "priya@example.com"]));
     lor(["entity", "upsert", "--kind", "person", "--name", "Jo Bloggs", "--email", "jo@example.com"]);
     lor(["entity", "upsert", "--kind", "org", "--name", "Acme", "--id", "domain:acme.com"]);
-    const soon = new Date(Date.now() + 2 * 86400000);
-    lor(["entity", "set", priya.id, "--keep-in-touch", "30", "--birthday", `${String(soon.getMonth() + 1).padStart(2, "0")}-${String(soon.getDate()).padStart(2, "0")}`]);
+    const soon = psql(`SELECT to_char('${DAY()}'::date + 2, 'MM-DD')`).trim();
+    lor(["entity", "set", priya.id, "--keep-in-touch", "30", "--birthday", soon]);
     lor(["entity", "set", "jo@example.com", "--keep-in-touch", "14"]);
     lor(["page", "create", "people/priya-raman", "--title", "Priya Raman", "--entity", priya.id], "# Priya Raman\n\nMoved to Austin in March. Prefers calls to email. Old friend from [[me]].\n");
     lor(["intent", "create", "--type", "task", "--title", "Get the deposit back from Priya", "--waiting-on", priya.id, "--due", new Date(Date.now() + 86400000).toISOString()]);
@@ -166,6 +166,8 @@ const flows = {
     await page.setViewportSize({ width: 1500, height: 950 });
     await page.goto(`${BASE}/people`);
     await settle();
+    const table = page.getByRole("table", { name: "People" });
+    expect(await table.getByRole("columnheader").count() === 5 && await table.evaluate(el => getComputedStyle(el).display === "table"), "five wide table columns");
     await shot("people-1-who-matters");
     await page.click('a:has-text("Due a hello")');
     await page.waitForURL(/filter=overdue/);
@@ -173,15 +175,97 @@ const flows = {
     await shot("people-2-overdue");
     await page.goto(`${BASE}/people?filter=all`);
     await settle();
-    await page.selectOption('select[aria-label="Keep in touch with Acme"]', { label: "Every 3 months" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const filters = page.getByRole("navigation", { name: "People filters" });
+    const positions = await filters.getByRole("link").evaluateAll(links => links.map(a => [a.offsetLeft, a.offsetTop]));
+    expect(positions.length === 6 && new Set(positions.map(p => p[0])).size === 2 && new Set(positions.map(p => p[1])).size === 3, "six aligned phone filters", positions);
+    expect(await filters.locator('[aria-current="page"]').allTextContents().then(t => t.join() === "Everyone"), "only Everyone selected");
+    const row = table.getByRole("row").filter({ hasText: "Priya Raman" });
+    expect(await row.locator("th, td").evaluateAll(cells => cells.length === 5 && cells.every(el => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.height > 0;
+    })), "all five phone fields visible without panning");
+    expect(/they emailed/.test(await row.innerText()) && /in 2 days/.test(await row.innerText()), "contact source and birthday on the phone", await row.innerText());
+    await shot("people-phone");
+    const acme = page.getByRole("link", { name: "Acme", exact: true });
+    await acme.focus();
+    await page.keyboard.press("Tab");
+    const cadence = page.getByRole("combobox", { name: "Keep in touch with Acme" });
+    expect(await cadence.evaluate(el => el === document.activeElement), "Tab from Acme reaches cadence");
+    await cadence.selectOption({ label: "Every 3 months" });
     await page.waitForFunction(() => document.querySelector('select[aria-label="Keep in touch with Acme"]')?.value === "90");
-    console.log("acme cadence:", psql("SELECT keep_in_touch_days FROM entity WHERE name = 'Acme'").trim());
+    await page.keyboard.press("Tab");
+    const mail = page.getByRole("checkbox", { name: "Acme's mail reaches the agent at once" });
+    expect(await mail.evaluate(el => el === document.activeElement && !el.checked), "Tab reaches the unchanged mail checkbox");
+    const settings = psql("SELECT keep_in_touch_days, priority FROM entity WHERE name = 'Acme'").trim();
+    expect(settings === "90|f", "cadence saved without enabling priority mail", settings);
+    await page.setViewportSize({ width: 1500, height: 950 });
     await page.click('a:has-text("Priya Raman")');
     await page.waitForSelector("text=Waiting on them");
     await settle();
     await shot("people-3-hub");
     console.log("hub waiting:", await page.locator('section:has-text("Waiting on them") li').allInnerTexts());
     console.log("hub mail:", await page.locator('section:has(h2:text("Mail")) li').allInnerTexts());
+  },
+
+  async search() {
+    psql("DELETE FROM page WHERE slug IN ('topics/stargazing', 'notes/stargazing-on-friday')");
+    lor(["page", "create", "topics/stargazing", "--title", "Stargazing on the coast with a long list of places to visit when the sky is clear"], "Pack the binoculars.");
+    const counts = () => psql("SELECT count(*), (SELECT count(*) FROM intent) FROM page").trim();
+    const before = counts();
+    await page.setViewportSize({ width: 1500, height: 950 });
+    await page.goto(`${BASE}/search`);
+    await settle();
+    const field = page.getByRole("searchbox", { name: "Search", exact: true });
+    expect(await field.isVisible() && await page.getByLabel("Search everything").count() === 0, "only the page search field");
+    const writes = [];
+    page.on("request", req => { if (req.method() === "POST") writes.push(new URL(req.url()).pathname); });
+    await field.fill("Stargazing");
+    await field.press("Enter");
+    const results = page.getByRole("list", { name: "Found" });
+    await results.getByRole("link", { name: /^Open Stargazing/ }).waitFor();
+    expect(await results.evaluate(el => el.children.length === 1 && el.firstElementChild.offsetWidth === el.offsetWidth), "a single result spans the full list");
+    await shot("search-wide");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await shot("search-phone");
+    const create = page.locator("section").filter({ has: page.getByRole("button", { name: "New note" }) });
+    for (const name of ["Add task", "New note", "Ask Agent"]) {
+      expect(await create.getByRole("button", { name, exact: true }).isVisible(), name + " available");
+    }
+    const newNote = create.getByRole("button", { name: "New note" });
+    const body = page.getByRole("textbox", { name: "Note text" });
+    await newNote.press("Enter");
+    await body.waitFor();
+    expect(await body.inputValue() === "Stargazing" && new URL(page.url()).pathname === "/notes" && !page.url().includes("Stargazing"), "unsaved words in the Notebook editor only");
+    await shot("search-draft-phone");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await body.waitFor({ state: "detached" });
+    await page.reload();
+    await settle();
+    expect(await body.count() === 0, "cancelled note stays closed after reload");
+    await page.goBack();
+    await field.waitFor();
+    const long = "Stargazing" + "x".repeat(85);
+    await field.fill(long);
+    await field.press("Enter");
+    await create.getByText(long, { exact: true }).first().waitFor();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "unbroken search text fits on the phone");
+    await field.fill("Stargazing on Friday");
+    await field.press("Enter");
+    await create.getByText("Stargazing on Friday", { exact: true }).first().waitFor();
+    await newNote.click();
+    await body.waitFor();
+    expect(await body.inputValue() === "Stargazing on Friday", "draft retains the date in the submitted words");
+    const edited = "Stargazing on Friday\nTake the telescope.";
+    await body.fill(edited);
+    await settle();
+    expect(counts() === before && !writes.length, "search, prefill, cancel and editing make no writes", writes);
+    await page.getByRole("button", { name: "Save note" }).click();
+    await page.waitForURL(/slug=notes%2Fstargazing-on-friday/);
+    expect(psql("SELECT body FROM page WHERE slug = 'notes/stargazing-on-friday'").trim() === edited, "Save note stores the edited text without a title field");
+    await shot("search-saved-phone");
   },
 
   async notes() {
