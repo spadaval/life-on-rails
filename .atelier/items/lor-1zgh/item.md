@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-1zgh
 title: Explain which T3 requests the phone can answer and where failures appear
-status: open
+status: building
 mission: null
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- mcp:launch:e4720080f71aa90b7ce647c390c19f0f247c4b09aabfe05488f5d11aa6452c30
 ready: null
 trivial: null
 caused_by: null
