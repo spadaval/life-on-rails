@@ -22,10 +22,18 @@ Let the owner see tomorrow’s commitments, available stretches and personal dea
 
 ## Ready for review
 
-- [ ] Future steps and dated links open Calendar with the right navigation highlight. Past review, current Time and a direct Calendar date picker work.
-- [ ] Calendar shows personal tasks due that day alongside events and available stretches, handles incomplete data honestly and offers actual time only through today.
-- [ ] Automated tests and test-server captures cover day boundaries, DST, missing data, narrow screens and read-only browsing.
+- [x] Future steps and dated links open Calendar with the right navigation highlight. Past review, current Time and a direct Calendar date picker work.
+- [x] Calendar shows personal tasks due that day alongside events and available stretches, handles incomplete data honestly and offers actual time only through today.
+- [x] Automated tests and test-server captures cover day boundaries, DST, missing data, narrow screens and read-only browsing.
 
 ## Scope
 
 Web day navigation, Calendar reads and presentation, related tests and docs. No timer, session or task mutations, live data or deployment.
+
+## Report
+
+Plan tomorrow and future links from Today or Time open Calendar. The server resolves the date in LoR’s time zone before loading any time log. The Calendar date picker changes the plan without editing it. Actual time stays available through today. Calendar keeps the elapsed-gap labels from lor-bd21. The rail distinguishes Today and Time while following a dated link.
+
+Deadlines are active or waiting personal tasks due on the selected civil day. Each opens in Goals. They remain available when calendar coverage is missing. Events and open stretches use the existing calendar mirror and waking window.
+
+After merging lor-bd21, pnpm typecheck, 362 unit tests and 12 Today database tests passed. The database tests covered both DST changes with an open timer. The verify-lor dates flow drove keyboard and link navigation, both future URLs, the date picker, missing and out-of-window data, earlier review and the switch to current Time at midnight. One rail item was active at each check. The browser logged no errors and time blocks, commitments and tasks matched before and after browsing. Synthetic captures and dates.log are in the session evidence folder under dates. No live data, deployment or device changes.
