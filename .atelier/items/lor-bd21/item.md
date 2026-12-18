@@ -45,3 +45,5 @@ verify-lor ran the Today, Calendar, Notebook, Goals and clock checks without bro
 The 253 database tests passed after the phone time change. The last commit changes only presentation, the browser checks and documentation. The shared test database and the review server are in use by other lanes. The browser logs and screenshots above can be reviewed without resetting either.
 
 Typecheck passed at 7b31ed03. All 359 unit tests passed before that browser-only follow-up. The final single-worker repeat is queued under the shared resource lock.
+
+Gemini 4 Neon approved round 1. Both deferred findings were reproducible. Commit 240a7f68 keeps a live timer visible at its exact start but omits closed fill with no elapsed time. It restores the standalone Panel around earlier briefs. After the fixes, typecheck and all 360 unit tests passed with one worker, including the new boundary regression. The last browser pass predates those two fixes. Port 3857 was released to the People lane at the coordinator’s request, with the screenshots and logs preserved.
