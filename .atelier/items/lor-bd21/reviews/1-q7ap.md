@@ -32,6 +32,7 @@ All three Ready-for-review criteria hold. Two minor deferred polish items are no
 ## Finding 1: Useful: Exact-boundary closed blocks render as zero-minute entries when start equals now
 
 Recommendation: defer
+Dropped by mcp:launch:52c3a51bd857358f97048b5c97b8b30ca25f8c5b6a323f5322b477c0398755bb: Fixed before landing by 240a7f68 with a regression covering the boundary
 
 In `src/routes/index.tsx:150-151`, elapsed clipping filters with `Date.parse(b.t_start) <= now` and clamps `t_end` to `now` when `Date.parse(b.t_end) > now`. If a closed fill block begins at the exact timestamp `now` (e.g., opening a fixed-clock URL like `/?at=09:00` on a schedule that has a `09:00–09:30` calendar event), the block passes the filter and is clamped to `09:00–09:00`, appearing as a `0m` row in `Sessions` and a minimum-width sliver on `Actual` and `DayArc`, while `dayBreakdown` (`s > 0`) and `getToday`'s phone query (`t_start < elapsedEnd`) exclude it.
 
