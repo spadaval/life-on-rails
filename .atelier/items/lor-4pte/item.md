@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4pte
 title: Fail web verification when a local stylesheet or script fails to load
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
