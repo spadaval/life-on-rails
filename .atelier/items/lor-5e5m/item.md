@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-5e5m
 title: Open tomorrow’s plan from Today and future time links
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
