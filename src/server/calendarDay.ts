@@ -62,10 +62,20 @@ export async function calendarDay(db: Tx, date: Ymd, now: Date) {
   const { start, end } = localDayBounds(timezone, date);
   const wake = wakeWindow(date);
   const until = wake.end > end ? wake.end : end;
-  const [events, source] = await Promise.all([plannedEvents(db, start, until), calendarSource(db, start, until, now)]);
+  const today = localYmd(timezone, now);
+  // Deadlines belong to the civil day, even when the waking window runs past midnight.
+  const [events, source, tasks] = await Promise.all([
+    plannedEvents(db, start, until),
+    calendarSource(db, start, until, now),
+    date < today ? [] : db<{ id: string; title: string; waiting: boolean }[]>`
+      SELECT id, title, status = 'waiting' AS waiting FROM intent
+      WHERE type = 'task' AND assignee = 'owner' AND status IN ('active', 'waiting')
+        AND due_at >= ${start} AND due_at < ${end}
+      ORDER BY due_at, title, id`,
+  ]);
   const gaps = calendarGaps(events, +wake.start, +wake.end);
   return {
-    date, timezone, source, now: now.toISOString(), isToday: localYmd(timezone, now) === date,
+    date, timezone, source, tasks, now: now.toISOString(), today,
     prev: addDays(date, -1), next: addDays(date, 1), start: +start, end: +end,
     wakeStart: +wake.start, wakeEnd: +wake.end,
     events: events.filter((e) => !e.all_day || e.t_start < end).map((e) => ({
