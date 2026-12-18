@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4j6q
 title: Keep My Day and Today personal and put live T3 requests first on Agent
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
