@@ -1287,8 +1287,12 @@ const flows = {
     await checkRows("at 1280px");
     await admin.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await page.screenshot({ path: path.join(out, "goals-1280-admin.png"), scale: "css" });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await card("Wedding vendors").getByRole("button", { name: "Wedding vendors", exact: true }).press("Enter");
     await aside.getByRole("heading", { name: "Wedding vendors", exact: true }).waitFor();
+    await aside.locator("button:focus").waitFor();
+    const top = await page.evaluate(() => window.scrollY);
+    expect(top === 0, "opening the visible desktop inspector keeps the page header in view", top);
     await checkRows("with the inspector");
     await titleButton.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await page.screenshot({ path: path.join(out, "goals-1280-inspector.png"), scale: "css" });

@@ -151,14 +151,15 @@ function Goals() {
   const toManage = (on: boolean) =>
     set(on ? { manage: true, id: selected?.type === "task" ? selected.id : undefined, edit: undefined } : { manage: undefined, view: undefined, for: undefined, due: undefined, from: undefined, recent: undefined, q: undefined });
 
-  // The inspector follows the entire list on phones. Keep router scroll resets off for
-  // selection changes so the inspector can bring its first control into
-  // reach and give focus back to the title on close. Manage tasks owns its own keyboard.
+  // The stacked inspector follows the entire list. Bring it into view on selection.
+  // A sticky inspector already sits beside the list, so focus alone keeps the header in place.
   useEffect(() => {
     if (manage) return;
     if (selected?.id) {
-      inspector.current?.querySelector("button")?.focus({ preventScroll: true });
-      inspector.current?.scrollIntoView({ block: "start" });
+      const panel = inspector.current;
+      if (!panel) return;
+      if (getComputedStyle(panel).position !== "sticky") panel.scrollIntoView({ block: "start" });
+      panel.querySelector("button")?.focus();
     } else {
       opener.current?.focus();
       opener.current = null;
