@@ -56,7 +56,7 @@ internal fun NextCard(lor: LorUi, on: PanelActions, home: LorHome) {
         st.startsNow -> "Free now · ${minutesLabel(st.minutes)}, until ${clock(st.end, home.zone)}"
         else -> "Free ${clock(st.start, home.zone)}–${clock(st.end, home.zone)}"
     }
-    SectionCard("Next", right, Modifier.labAnchor("next-up")) {
+    SectionCard("Suggestion", right, Modifier.labAnchor("next-up")) {
         val pick = s.pick
         if (pick == null) Unseen(s.note ?: "Nothing to suggest.")
         else PickRow(lor, on, pick, primary = true)
@@ -78,7 +78,9 @@ private fun PickRow(lor: LorUi, on: PanelActions, p: DayFocus.Suggestion.Pick, p
             Text(p.reason, style = Type.bodySmall, color = if (primary) Txt else Mute)
         }
         Spacer(Modifier.width(12.dp))
-        StartHere(lor, on, p.intentId)
+        Box(Modifier.labAnchor("start-pick:${p.intentId}")) {
+            StartHere(lor, on, p.intentId, shortcutTitle = p.title)
+        }
     }
 }
 

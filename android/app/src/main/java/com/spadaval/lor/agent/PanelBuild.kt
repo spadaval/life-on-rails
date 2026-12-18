@@ -111,7 +111,7 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
                 markRead = { latestId -> model.assistantWrites.markRead(latestId) },
             ),
             openThread = { id, from -> model.openThread(id, from.launch()) },
-            approve = { card, approve -> model.approve(card, approve) },
+            deny = model::deny,
             answer = { card, answers -> model.answer(card, answers) },
             questions = { request, live -> questions(model, request, live) },
             choose = { ChosenThread.id = it },

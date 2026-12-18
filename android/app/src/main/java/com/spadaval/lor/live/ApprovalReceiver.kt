@@ -16,10 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentHashMap
 
-internal enum class ApprovalDecision(val label: String, val action: String) {
-    APPROVE("Approve", "com.spadaval.lor.live.APPROVE"),
-    DENY("Deny", "com.spadaval.lor.live.DENY"),
-}
+private const val DENY = "com.spadaval.lor.live.DENY"
 
 /** Ensures at most one in-flight or completed response is sent per `(threadId, requestId)`. */
 internal class ApprovalDeduplicator {
@@ -34,10 +31,10 @@ internal class ApprovalDeduplicator {
     }
 }
 
-internal data class ApprovalTap(val threadId: String, val requestId: String, val decision: ApprovalDecision) {
+internal data class ApprovalTap(val threadId: String, val requestId: String) {
     suspend fun dispatch(
         turns: List<LiveTurn>,
-        respond: suspend (PendingRequest, Boolean) -> Long,
+        deny: suspend (PendingRequest) -> Long,
         dedup: ApprovalDeduplicator? = null,
     ): Boolean {
         // The notification may have been replaced, or the request answered on another client.
@@ -46,7 +43,7 @@ internal data class ApprovalTap(val threadId: String, val requestId: String, val
         } ?: return false
         if (dedup != null && !dedup.tryClaim(threadId, requestId)) return false
         try {
-            respond(request, decision == ApprovalDecision.APPROVE)
+            deny(request)
             return true
         } catch (e: Exception) {
             dedup?.release(threadId, requestId)
@@ -66,7 +63,7 @@ class ApprovalReceiver : BroadcastReceiver() {
                 withTimeout(8_000) {
                     val connection = T3Connection.get(context)
                     connection.status.first { it == T3Connection.Status.Live }
-                    val sent = tap.dispatch(LiveTurns.of(connection.shell.value.threads), connection::respond)
+                    val sent = tap.dispatch(LiveTurns.of(connection.shell.value.threads), connection::deny)
                     if (!sent) dedup.release(tap.threadId, tap.requestId)
                     // The authoritative shell update changes the actions, or ends the Live Update.
                 }
@@ -81,26 +78,26 @@ class ApprovalReceiver : BroadcastReceiver() {
 
     companion object {
         private val dedup = ApprovalDeduplicator()
-        internal fun addActions(context: Context, builder: Notification.Builder, request: PendingRequest?) {
+        internal fun addActions(context: Context, builder: Notification.Builder, request: PendingRequest?, review: PendingIntent?) {
             if (request == null) return
-            for (decision in ApprovalDecision.entries) {
-                val data = Uri.Builder().scheme("lor").authority("t3-approval")
-                    .appendPath(request.threadId).appendPath(request.requestId).build()
-                val intent = Intent(context, ApprovalReceiver::class.java).setAction(decision.action).setData(data)
-                // The data and action also distinguish PendingIntents if two request codes hash alike.
-                val code = 31 * data.hashCode() + decision.ordinal
-                val pending = PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_IMMUTABLE)
-                builder.addAction(Notification.Action.Builder(null, decision.label, pending).setAuthenticationRequired(true).build())
+            val data = Uri.Builder().scheme("lor").authority("t3-approval")
+                .appendPath(request.threadId).appendPath(request.requestId).build()
+            val intent = Intent(context, ApprovalReceiver::class.java).setAction(DENY).setData(data)
+            val pending = PendingIntent.getBroadcast(context, data.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(Notification.Action.Builder(null, "Deny", pending).setAuthenticationRequired(true).build())
+            if (review != null) {
+                builder.addAction(Notification.Action.Builder(null, "Review in T3", review).setAuthenticationRequired(true).build())
             }
         }
 
         internal fun parse(intent: Intent): ApprovalTap? {
-            val decision = ApprovalDecision.entries.firstOrNull { it.action == intent.action } ?: return null
+            // Older notifications may still hold an APPROVE broadcast. Never honor one.
+            if (intent.action != DENY) return null
             val data = intent.data ?: return null
             if (data.scheme != "lor" || data.authority != "t3-approval") return null
             val ids = data.pathSegments
             if (ids.size != 2 || ids.any { it.isBlank() }) return null
-            return ApprovalTap(ids[0], ids[1], decision)
+            return ApprovalTap(ids[0], ids[1])
         }
     }
 }

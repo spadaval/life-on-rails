@@ -44,7 +44,7 @@ class AgentQueueTest {
         val card = live.requests.single()
         assertEquals("Write report", card.title)
         assertEquals("Research", card.project)
-        assertEquals("Command · Subagent in title t · 2 requests", card.detail)
+        assertEquals("Check command and target in T3 · Subagent in title t · 2 requests", card.detail)
         assertEquals("child", card.request!!.threadId)
         assertEquals("t", card.thread.id)
         assertEquals(null, AgentQueue.Sections(cards, current = false).count)

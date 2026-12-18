@@ -147,9 +147,9 @@ class T3Connection(private val store: T3Store) {
             ?: T3Auth.environmentId(base).also { environment = base to it }
     }
 
-    /** Approves or denies a pending approval. Returns the command's sequence. */
-    suspend fun respond(request: PendingRequest, approve: Boolean): Long =
-        Commands.sequence(call(Commands.DISPATCH, Commands.respond(request, approve)))
+    /** Denies a pending approval. Returns the command's sequence. */
+    suspend fun deny(request: PendingRequest): Long =
+        Commands.sequence(call(Commands.DISPATCH, Commands.deny(request)))
 
     /** The questions of a pending `user_input` request, read from its thread's projection. */
     suspend fun questions(request: PendingRequest): List<Question> =

@@ -305,7 +305,8 @@ object LabPanels {
                     TaskWrite.QUEUE -> {}
                 }
             },
-            approve = { card, _ -> card.request?.let { r -> set(get().let { it.copy(t3 = it.t3.copy(answered = it.t3.answered + r.requestId)) }) } },
+            openThread = { id, _ -> set(get().copy(notice = "Lab · Open T3 thread $id")) },
+            deny = { card -> card.request?.let { r -> set(get().let { it.copy(t3 = it.t3.copy(answered = it.t3.answered + r.requestId)) }) } },
             answer = { card, _ -> card.request?.let { r -> set(get().let { it.copy(t3 = it.t3.copy(answered = it.t3.answered + r.requestId)) }) } },
             questions = { request, live -> if (live) Loaded(questions(f.t3, request.requestId)) else null },
             choose = { id -> set(get().copy(chosen = id)) },

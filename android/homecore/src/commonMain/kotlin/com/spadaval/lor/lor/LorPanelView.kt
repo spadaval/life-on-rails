@@ -321,7 +321,7 @@ private fun DueSoonCard(lor: LorUi, on: PanelActions, t: LorTasks) {
     SectionCard("Tasks", day.count) {
         val rows = LorRows.dueSoon(day.rows)
         if (rows.isEmpty()) Unseen(day.empty)
-        rows.forEach { (task, done) -> key(task.id) { TaskRow(lor, on, task, { LorRows.dueSoonLine(task, it) }, done) } }
+        rows.forEach { (task, done) -> key(task.id) { TaskRow(lor, on, task, { LorRows.dueSoonLine(task, it) }, done, shortcut = true) } }
         Link("All tasks") { on.openLor("/tasks", Tap.CARD) }
     }
 }
@@ -376,7 +376,7 @@ private fun PeopleCard(lor: LorUi, on: PanelActions, p: LorPeople, max: Int?) {
  * [line] is the line under it, given whether it is done now.
  */
 @Composable
-private fun TaskRow(lor: LorUi, on: PanelActions, t: LorTasks.Task, line: (Boolean) -> String, wasDone: Boolean = false) {
+private fun TaskRow(lor: LorUi, on: PanelActions, t: LorTasks.Task, line: (Boolean) -> String, wasDone: Boolean = false, shortcut: Boolean = false) {
     val done = lor.done(t.id, wasDone)
     val busy = t.id in lor.busy
     var menu by remember { mutableStateOf(false) }
@@ -391,7 +391,7 @@ private fun TaskRow(lor: LorUi, on: PanelActions, t: LorTasks.Task, line: (Boole
                     else on.task(t.id, t.title, TaskWrite.DONE, "Done: ${t.title}", TaskWrite.REOPEN, null)
                 }
             },
-            trailing = { if (!done) StartHere(lor, on, t.id) },
+            trailing = { if (!done) StartHere(lor, on, t.id, shortcutTitle = t.title.takeIf { shortcut }) },
             onLongClick = if (!done) ({ menu = true }) else null,
         ) { on.openLor(LorRows.taskPath(t.id), Tap.CARD) }
         RowMenu(menu, { menu = false }, "Give to the agent") {
