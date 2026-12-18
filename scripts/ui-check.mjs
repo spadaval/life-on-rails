@@ -547,7 +547,8 @@ const flows = {
     const review = main.getByRole("link", { name: "Review actual time" });
     const pick = page.getByLabel("Calendar date");
     const plan = async () => {
-      await main.getByText("Renew the passport", { exact: true }).waitFor();
+      await main.getByRole("heading", { name: "Tomorrow’s plan" }).waitFor();
+      await main.getByRole("link", { name: "Renew the passport", exact: true }).waitFor();
       await selected("Calendar");
       expect(new URL(page.url()).pathname === "/calendar" && await pick.inputValue() === tomorrow, "tomorrow in Calendar");
       expect(!await review.count() && !await page.locator("[data-session]").count(), "no actual time review in the future");
@@ -566,11 +567,30 @@ const flows = {
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "date controls and long titles fit at 390px");
     await shot("tomorrow-phone");
+    // Chrome emits even the intermediate year 0002. No segment should navigate on its own.
+    const selectedDate = () => new URL(page.url()).searchParams.get("date");
+    await pick.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("2026");
+    expect(await pick.inputValue() === "2026-03-14" && selectedDate() === tomorrow, "a four-digit year stays editable");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/date=2026-03-14/);
+    await review.waitFor();
+    await pick.focus();
+    await page.keyboard.type("04152026");
+    expect(await pick.inputValue() === "2026-04-15" && selectedDate() === "2026-03-14", "all eight digits before navigating");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/date=2026-04-15/);
+    await main.getByText("Wednesday, 15 April 2026").waitFor();
+    const go = main.getByRole("button", { name: "Go", exact: true });
     await pick.fill("2027-03-21");
+    await go.click();
     await main.getByText(/Outside the last sync window/).waitFor();
     expect(!/open/i.test(await agenda.innerText()) && !await review.count(), "no invented free time outside calendar coverage");
     await shot("outside");
     await pick.fill(day);
+    await go.click();
     await review.waitFor();
     expect(/14h gap/.test(await agenda.innerText()), "at 23:59 the waking day is a past gap");
     await review.click();

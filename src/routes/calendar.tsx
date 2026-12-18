@@ -54,14 +54,18 @@ function Calendar() {
         <Link to="/calendar" search={{ date: day.prev }} className="btn btn-secondary">Previous day</Link>
         <Link to="/calendar" className={`btn ${today ? "btn-quiet text-or" : "btn-secondary"}`}>Today</Link>
         <Link to="/calendar" search={{ date: day.next }} className="btn btn-secondary">Next day</Link>
-        <input
-          type="date" aria-label="Calendar date" className="input w-auto" value={day.date}
-          min="1000-01-01" max="9999-12-31" required
-          onChange={(e) => {
-            const { value, validity } = e.currentTarget;
-            if (validity.valid && value !== day.date) void navigate({ search: { date: value } });
-          }}
-        />
+        {/* A native date input emits intermediate dates as each segment is typed. */}
+        <form className="flex items-center gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          const date = new FormData(e.currentTarget).get("date");
+          if (typeof date === "string" && date !== day.date) void navigate({ search: { date } });
+        }}>
+          <input
+            key={day.date} type="date" name="date" aria-label="Calendar date" className="input w-auto"
+            defaultValue={day.date} min="1000-01-01" max="9999-12-31" required
+          />
+          <button type="submit" className="btn btn-secondary">Go</button>
+        </form>
         <span className="ml-auto text-small text-mute">{day.timezone}</span>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-small text-mute">

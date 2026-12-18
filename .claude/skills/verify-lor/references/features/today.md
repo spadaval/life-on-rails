@@ -24,7 +24,7 @@ The owner's day at a glance: the waking day remaining, planned (calendar) and ac
 
 `/calendar` or `/calendar?date=YYYY-MM-DD` shows timed commitments and waking gaps. The Today flow opens Calendar, checks overlapping events and the five hours open after them, steps to an empty day and returns. At 390px it opens More and checks the secondary destinations and page width. See `calendar-today.png` and `calendar-phone.png`. The same flow completes and reopens the suggested task, logs a habit and checks Time selection.
 
-Run `node .claude/skills/verify-lor/verify.mjs screen dates <out-dir>` for day navigation. It replaces calendar sync rows and events on the test database and adds two personal tasks. It drives Plan tomorrow, both kinds of dated links, the date picker, Review actual time, and Time across midnight. It checks a gap between events, an out-of-window day, active navigation and unchanged time blocks, commitments and tasks. See `tomorrow.png`, `tomorrow-phone.png` and `outside.png`.
+Run `node .claude/skills/verify-lor/verify.mjs screen dates <out-dir>` for day navigation. It replaces calendar sync rows and events on the test database and adds two personal tasks. It drives Plan tomorrow, both kinds of dated links, Review actual time and Time across midnight. The date picker accepts a typed year or a full date before navigation. Press Enter or choose Go to open it. It checks a gap between events, an out-of-window day, active navigation and unchanged time blocks, commitments and tasks. See `tomorrow.png`, `tomorrow-phone.png` and `outside.png`.
 
 ## Drive it
 
