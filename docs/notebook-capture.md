@@ -32,8 +32,10 @@ The directory and repository must have canonical absolute paths without
 symlinks. The Notebook must be below the selected root and outside `.git`.
 Bare repositories, linked worktrees, submodules with a `.git` file, alternate
 object stores, shallow repositories, grafts and symbolic capture refs are
-refused. Git must be installed at `/usr/bin/git`; directory pinning uses
-Linux `/proc`. The operator owns this repository and its Git metadata.
+refused. The capture root must not contain the server checkout, its
+working directory or the loaded server bundle. Install Git with
+`show-ref --exists` at `/usr/bin/git`. Directory pinning uses Linux
+`/proc`. The operator owns this repository and its Git metadata.
 The check does not defend against another process deliberately rewriting
 Git's internal directories while Git is using them.
 

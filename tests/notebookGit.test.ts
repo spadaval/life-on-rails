@@ -205,6 +205,37 @@ test("refuses unsafe roots and linked or ambiguous repositories without undoing 
   expect(snapshot()).toEqual(before);
 });
 
+test.each(["checkout", "compiled chunk", "cwd"])("rejects the application root with a real nested Notebook (%s)", async (kind) => {
+  const nested = path.join(root, "dist/server/assets");
+  await mkdir(nested, { recursive: true });
+  if (kind === "cwd") vi.spyOn(process, "cwd").mockReturnValue(nested);
+  else vi.stubEnv("LOR_ROOT", kind === "checkout" ? root : nested);
+  try {
+    expect(await createNotebookFile(draft)).toMatchObject({ id: expect.any(String), git: "unavailable" });
+    expect(await checkNotebookFile(draft)).toMatchObject({ match: "match", git: "unavailable" });
+    expect(interception.calls).toEqual([]);
+    expect(await readFile(path.join(notebook, draft.name), "utf8")).toBe(draft.body);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+test.each(["dangling", "broken", "bare"])("refuses a %s repository state before writing any Git object", async (kind) => {
+  if (kind === "dangling") git("symbolic-ref", ref, "refs/heads/unborn");
+  if (kind === "broken") {
+    await mkdir(path.join(root, ".git/refs/lor"), { recursive: true });
+    await writeFile(path.join(root, ".git", ref), "broken reference\n");
+  }
+  if (kind === "bare") git("config", "core.bare", "true");
+  const result = await createNotebookFile(draft);
+  const check = await checkNotebookFile(draft);
+  expect(check).toMatchObject({ match: "match", git: "unavailable" });
+  expect(result).toMatchObject({ id: expect.any(String), git: "unavailable" });
+  expect(interception.calls.flat()).not.toContain("-w");
+  expect(interception.calls.flat()).not.toContain("update-ref");
+  expect(await readFile(path.join(notebook, draft.name), "utf8")).toBe(draft.body);
+});
+
 function winnerCommit(name: string, body: string) {
   const run = (args: string[], input: string) => execFileSync("/usr/bin/git", ["-C", root, ...args], { env: cleanEnv, input }).toString().trim();
   const blob = run(["hash-object", "-w", "--stdin"], body);

@@ -8,7 +8,6 @@ import { env } from "./env.js";
 
 export type NotebookGitOutcome = "off" | "recorded" | "missing" | "conflict" | "unavailable";
 const captureRef = "refs/lor/notebook-captures";
-const applicationRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 // No shell, inherited Git variables, user config, hooks, filters, signing,
 // replacement objects, auto maintenance, index or working-tree commands.
@@ -52,9 +51,13 @@ async function entries(run: Git, tree?: string): Promise<Entry[]> {
   });
 }
 
-async function tip(run: Git) {
+async function tip(run: Git, directory: string) {
+  // for-each-ref can silently omit a corrupt or dangling ref. Only a
+  // confirmed absence permits the first commit or a "missing" result.
+  const probe = await git(directory, ["show-ref", "--exists", captureRef]);
+  if (probe.code === 2) return undefined;
+  if (probe.code !== 0) throw Error("Unreadable ref");
   const refs = (await run(["for-each-ref", "--format=%(refname) %(objectname) %(symref)", captureRef])).toString("utf8").trim();
-  if (!refs) return undefined;
   const [ref, oid, symbolic] = refs.split(" ");
   if (symbolic || ref !== captureRef || !/^[0-9a-f]{40,64}$/.test(oid!)) throw Error("Ambiguous ref");
   if ((await run(["cat-file", "-t", oid!])).toString().trim() !== "commit") throw Error("Invalid ref");
@@ -92,10 +95,17 @@ async function absentOrPlain(filename: string) {
 // directories too; child processes address our descriptors, not a reopened path.
 // Linked worktrees, submodules, alternate object stores and bare repos are refused.
 async function inRepository<T>(notebook: string, action: (run: Git, parts: string[], directory: string) => Promise<T>) {
-  const root = env.LOR_NOTEBOOK_GIT_ROOT;
-  if (!path.isAbsolute(root) || root.split("/").includes("..") || root === "/"
-      || path.resolve(root) !== await realpath(root)
-      || path.resolve(root) === await realpath(applicationRoot)) throw Error("Unsafe root");
+  const configured = env.LOR_NOTEBOOK_GIT_ROOT;
+  const root = path.resolve(configured);
+  if (!path.isAbsolute(configured) || configured.split("/").includes("..") || root === "/"
+      || root !== await realpath(configured)) throw Error("Unsafe root");
+  // Vite moves this module into dist/server/assets. Do not assume a
+  // fixed number of parents between the loaded module and the checkout.
+  for (const location of [process.env.LOR_ROOT, process.cwd(), fileURLToPath(import.meta.url)]) {
+    if (!location) continue;
+    const relative = path.relative(root, await realpath(location));
+    if (relative !== ".." && !relative.startsWith(".." + path.sep)) throw Error("Application checkout");
+  }
   const relative = path.relative(root, await readlink(notebook));
   const parts = relative.split(path.sep);
   if (!relative || parts.some((part) => !part || part === ".." || part === ".git" || /[\p{Cc}\p{Cs}]/u.test(part))) throw Error("Unsafe path");
@@ -125,6 +135,7 @@ async function inRepository<T>(notebook: string, action: (run: Git, parts: strin
         if (result.code) throw Error("Git unavailable");
         return result.out;
       };
+      if ((await run(["rev-parse", "--is-bare-repository"])).toString().trim() !== "false") throw Error("Bare repository");
       return await action(run, parts, directory);
     } finally {
       await gitHandle.close();
@@ -141,11 +152,11 @@ export async function notebookGit(notebook: string, name: string, body: string, 
   try {
     return await inRepository(notebook, async (run, folder, directory) => {
       const parts = [...folder, name];
+      let previous = await tip(run, directory);
       const blob = (await run(["hash-object", "--stdin", ...(record ? ["-w"] : [])], Buffer.from(body, "utf8"))).toString().trim();
       // CAS contention is the only retry: rebuild against the winning capture,
       // never retry file creation or overwrite an entry at the same path.
       for (let attempt = 0; attempt < (record ? 4 : 1); attempt++) {
-        const previous = await tip(run);
         const existing = await lookup(run, previous, parts);
         if (existing) {
           if (existing.mode !== "100644" || existing.type !== "blob" || existing.oid !== blob) return "conflict";
@@ -157,7 +168,9 @@ export async function notebookGit(notebook: string, name: string, body: string, 
         const result = await git(directory, ["update-ref", "--no-deref", captureRef, commit, previous ?? "0".repeat(blob.length)]);
         if (!result.code) return "recorded";
         // A lock failure, interrupt or IO failure is not evidence of contention.
-        if (await tip(run) === previous) return "unavailable";
+        const winner = await tip(run, directory);
+        if (winner === previous || !winner) return "unavailable";
+        previous = winner;
       }
       return "unavailable";
     });
