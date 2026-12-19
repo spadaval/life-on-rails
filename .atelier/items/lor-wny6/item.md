@@ -115,3 +115,7 @@ rejection or missing server receipts require authoritative inspection.
 No automatic release or credential refresh is provided. A reset server at the
 same URL cannot be distinguished locally. Live enablement is an operator step
 after independent review and synthetic real-server verification.
+
+### Responses
+
+- 1-dyn3.1: fixed in e8b4a3ad54f9245c3f417814889ae06a251f1b53
