@@ -120,3 +120,7 @@ only the isolated database's repository field. No physical power-cut test,
 network filesystem, client/browser activation or live-system change was
 performed. Client wiring remains lor-sknk. Independent review is pending;
 this item is submitted without merge or push.
+
+### Responses
+
+- 1-fkup.1: fixed in 50c54b5b09391592bd0fb481e4ab67ad290cee9c
