@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-qk2q
 title: Keep the Notes editor on the latest save when a reread arrives late
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
