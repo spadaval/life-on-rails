@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-31i5
 title: Prove a mail receipt stays hidden across adjacent change-feed windows
-status: in_review
+status: changes_requested
 mission: null
 labels: []
 priority: medium
