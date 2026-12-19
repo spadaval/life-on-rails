@@ -1,0 +1,78 @@
+// Explicit offline operator controls. No app configuration or default database connection.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdir, open } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { createHash } from "node:crypto";
+import { userInfo } from "node:os";
+import path from "node:path";
+import postgres from "postgres";
+import { captureDatedVault, createDatedFiles, type VaultOptions } from "./dated-files.js";
+import { archiveGit as git, checkConnection, localDatabase, readSnapshot } from "./page-archive.js";
+import { fingerprint } from "./dated-contract.js";
+import { Refused } from "../src/server/errors.js";
+const exec = promisify(execFile);
+export interface BackupOptions extends VaultOptions { databaseUrl: string }
+function check(ok: unknown, message: string): asserts ok { if (!ok) throw new Refused("file-backup-refused", message); }
+async function connection<T>(options: BackupOptions, fn: (db: postgres.Sql) => Promise<T>) {
+  const target = localDatabase(options.databaseUrl), db = postgres({ ...target, username: userInfo().username, password: () => "", ssl: false,
+    max: 1, prepare: false, fetch_types: false, connect_timeout: 5, onnotice: () => {} });
+  try { await db.begin(tx => checkConnection(tx, target)); return await fn(db); } finally { await db.end(); }
+}
+/** Approval only: completion still runs through DatedWriter.open and the ordinary publisher lock. */
+export async function resolveDatedFiles(options: BackupOptions, observed: string, confirmation: string) {
+  return connection(options, db => db.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
+    const [c] = await tx`SELECT * FROM lor_dated_writer.control`;
+    check(c?.active && c.repository === options.repository && c.prefix === options.prefix, "active matching installation required");
+    await createDatedFiles(options).resolve(observed, confirmation);
+  }));
+}
+/** Drain writers first. Partial captures are deliberately retained, with no COMPLETE.json. */
+export async function backupDatedVault(options: BackupOptions, destination: string, boundary?: () => Promise<void>) {
+  check(path.isAbsolute(destination) && path.normalize(destination) === destination &&
+    !destination.startsWith(options.repository + "/") && destination !== options.repository, "new absolute backup outside vault required");
+  await mkdir(destination, { mode: 0o700 });
+  const root = await open(destination, "r");
+  const base = `/proc/${process.pid}/fd/${root.fd}`;
+  async function write(name: string, bytes: Buffer | string) {
+    const h = await open(`${base}/${name}`, "wx", 0o600);
+    try { await h.writeFile(bytes); await h.sync(); } finally { await h.close(); }
+  }
+  try { return await connection(options, async db => {
+    const state = async () => ({ control: await db`SELECT * FROM lor_dated_writer.control`,
+      pages: await db.begin(tx => readSnapshot(tx)) });
+    const beforeSql = await state(), before = await captureDatedVault(options);
+    const signature = (c: typeof before) => fingerprint({ revision: c.revision,
+      files: [...c.files].map(([file, bytes]) => [file, bytes.toString("base64")]) });
+    check(beforeSql.control[0]?.repository === options.repository && beforeSql.control[0]?.prefix === options.prefix, "backup installation differs");
+    // SQL first. pg_dump is internally consistent; the before/after checks reject a moving capture.
+    await exec("pg_dump", ["--dbname", options.databaseUrl, "--format=custom", "--no-owner", "--no-acl", "--file", `${base}/database.dump`]);
+    const dump = await open(`${base}/database.dump`, "r+");
+    try { await dump.chmod(0o600); await dump.sync(); } finally { await dump.close(); }
+    const marker = JSON.parse(before.files.get(".git/lor-dated-writer.json")!.toString("utf8"));
+    check(marker.id === beforeSql.control[0]?.marker && marker.prefix === options.prefix && marker.baseline === beforeSql.control[0]?.baseline,
+      "backup marker differs from SQL installation");
+    check(Array.isArray(marker.heads) && marker.heads.length >= 1 && marker.heads.length <= 2 && marker.heads.includes(before.revision), "backup ref differs from publication journal");
+    check(Array.isArray(marker.heads) && marker.heads.every((head: unknown) => typeof head === "string" && /^[a-f0-9]{40}$/.test(head)), "invalid publication journal");
+    await git(path.join(options.repository, ".git"), ["merge-base", "--is-ancestor", marker.baseline, before.revision]);
+    // A prepared candidate can precede the ref CAS. Bundle it too, without making another ref.
+    await git(path.join(options.repository, ".git"), ["bundle", "create", `${base}/dated.bundle`, "refs/lor/dated-pages", ...marker.heads]);
+    const bundle = await open(`${base}/dated.bundle`, "r+");
+    try { await bundle.chmod(0o600); await bundle.sync(); } finally { await bundle.close(); }
+    // Encode relative names in a single private container. Restore never executes vault text.
+    await write("files.json", JSON.stringify([...before.files].map(([file, bytes]) => [file, bytes.toString("base64")])));
+    await boundary?.();
+    const after = await captureDatedVault(options), afterSql = await state();
+    check(signature(before) === signature(after) && fingerprint(beforeSql) === fingerprint(afterSql), "backup changed during capture; retain partial copy and drain writers again");
+    const artifacts: Record<string, string> = {};
+    for (const name of ["database.dump", "dated.bundle", "files.json"]) {
+      const hash = createHash("sha256");
+      for await (const chunk of createReadStream(`${base}/${name}`)) hash.update(chunk);
+      artifacts[name] = hash.digest("hex");
+    }
+    await write("COMPLETE.json", JSON.stringify({ format: 1, prefix: options.prefix, revision: before.revision,
+      artifacts, baseline: beforeSql.control[0]?.baseline, projected: beforeSql.control[0]?.projected, capture: signature(before) }));
+    await root.sync(); return { revision: before.revision, complete: true };
+  }); } finally { await root.close(); }
+}

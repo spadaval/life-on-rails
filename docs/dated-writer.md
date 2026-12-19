@@ -7,8 +7,8 @@ and publishes to `refs/lor/dated-pages`. Normal installs load none of this.
 There are no serving routes, startup DDL, settings defaults or automatic
 enrollment on boot. The topic interface remains at `scripts/topic-writer.ts`.
 
-The file step is mandatory. `lor-dwp5` must supply and verify the real vault
-adapter before serving integration in `lor-sknk`. The durable disposable
+The file step is mandatory. `scripts/dated-files.ts` supplies the real vault
+adapter; serving integration remains in `lor-sknk`. The durable disposable
 adapter in `tests/dated-writer/disposable-files.ts` exercises the ordering;
 it does not install ordinary vault files and is refused outside `*_test`.
 The operator path accepts an existing ordinary Git vault, including other
@@ -196,8 +196,8 @@ this is a one-way handback, not an automatic mode toggle.
 Set explicit, distinct `LOR_DATED_SOURCE_URL` / `LOR_DATED_TARGET_URL` local
 `*_test` URLs for dedicated empty schema-ready databases. Set `DATABASE_URL`
 and `LOR_TEST_DATABASE_URL` to the source, `PGHOST` to its socket directory,
-`LOR_ENV_FILE=/dev/null` and `LOR_NO_JOBS=1`. Run `pnpm test:dated-writer`.
-No migrations run; the suite clears page rows and its dedicated schemas.
+`LOR_ENV_FILE=/dev/null` and `LOR_NO_JOBS=1`. Run `pnpm test:dated-writer` after also setting the third restore URL
+described below. No migrations run; the suite clears page rows and its dedicated schemas.
 Use `LOR_TOPIC_SOURCE_URL` / `LOR_TOPIC_TARGET_URL` with the same dedicated
 copies for the separate topic and unchanged memory regression suites.
 Run those suites sequentially because they clear the same fixture databases.
@@ -214,9 +214,212 @@ remain identical after the saves. Reads batch missing Git blobs; immutable
 object/state caches avoid rereading every body per ancestor. Saves reuse
 unchanged blob/tree objects.
 
-Power-loss durability of the eventual real file adapter, preservation of raced
-ordinary editor files, backup bundles/files and client/browser activation remain
-for `lor-dwp5` and `lor-sknk`. These measurements cover process loss, not a
-power-cut filesystem test or an unbounded history. Cached manifests/snapshots
+The real adapter and its race/backup evidence are described below.
+Client/browser activation remains for `lor-sknk`. These measurements cover
+process loss, not a power-cut filesystem test or an unbounded history. Cached manifests/snapshots
 consume memory proportional to retained Git history. No live vault, settings,
 service, database, deployment or outbound send was used in this rehearsal.
+
+## Ordinary vault files (`lor-dwp5`)
+
+The production adapter is `scripts/dated-files.ts`. Supply its absolute
+module path as `--adapter`; it exports
+`createDatedFiles({repository, prefix}): DatedFiles`. The existing
+`DatedOptions`, `FileContext` and writer methods are unchanged. For the next
+client implementer:
+
+```ts
+import { createDatedFiles } from "./dated-files.js";
+import { DatedWriter } from "./dated-writer.js";
+const files = createDatedFiles({ repository, prefix });
+const writer = await DatedWriter.open({ databaseUrl, repository, prefix, files });
+// writer.read, create, update, beginSession, endSession and importFile
+// retain the interface and errors described above. Close on shutdown.
+```
+
+Configuration must explicitly select this adapter and installation. There
+is still no startup enrollment, environment default, serving registration
+or change to the ordinary clients in this item. `lor-sknk` owns those.
+
+The adapter requires Linux `/proc`, local filesystems supporting directory
+fsync, and a `.git` directory on the same filesystem as the selected files.
+It creates only selected bodies, missing parent directories and private
+`.git/lor-dated-files/` state (0700, files 0600). It does not open the index,
+advance HEAD or any unrelated ref, initialize Git, run hooks or contact a
+remote. Existing ordinary files with equal bytes are adopted. Symlinks,
+unrelated hardlinks, non-regular files, unsafe prefixes, different destination
+bytes and directories moved during an operation refuse. CRLF, a UTF-8 BOM and a
+missing final newline survive. A normal editor rename is accepted; an
+inode change by itself is not a draft.
+
+Every replacement prepares and fsyncs the new bytes and journal first.
+It then moves the actual destination to a uniquely named private `.draft`
+and verifies those displaced bytes. An exclusive hardlink installs the
+new file without replacing a new arrival; its temporary second link is
+removed before acknowledgment, only while both paths still identify that
+inode. Restart, read-only status and backup recognize only the two links
+named by the pending journal, with matching device/inode and a link count
+of two. A third link, an unrelated pair or a symlink still refuses. The two
+directory entries and the state file are fsynced.
+The adapter retains displaced files and unused prepared `.next` files;
+there is no automatic cleanup or retention limit. These files are recovery
+copies, not editable originals. A conflict stops SQL advancement while
+both the Git publication and editor bytes remain available.
+
+### Editing and returning ownership
+
+Use the existing CLI with these common explicit arguments (shell variables
+below are operator-selected values, not configuration defaults):
+
+```sh
+export LOR_ENV_FILE=/dev/null LOR_NO_JOBS=1
+OP=(pnpm exec tsx scripts/dated-pages.ts)
+FLAGS=(--database-url "$DB" --repository "$VAULT" --prefix "$PREFIX" --adapter "$ADAPTER")
+"${OP[@]}" edit "${FLAGS[@]}" --slug days/2026-12-01 --version 4 --session editor-01
+"${OP[@]}" files-status "${FLAGS[@]}"
+```
+
+`edit` returns the relative file path and ownership identifiers. Open that
+file normally. Save and close the editor before returning ownership.
+`files-status` is read-only and works even if writer opening refuses a
+pending conflict. It reports each published version, session, file path,
+clean/draft/missing/invalid-UTF-8 state, digest and the complete published/draft difference.
+It lists recovery paths and untracked files in the `days` and `weeks`
+directories under the prefix. It skips their siblings. This command reads
+Git and saved files. It can print private text. Keep it local. Ordinary `status`
+continues to report the verified SQL/Git state and may reconcile first.
+
+Compare the difference before importing. Use the reported version, digest
+and the visible file itself; the CLI and adapter both verify its exact bytes.
+The same command imports a saved draft made without a session:
+
+```sh
+"${OP[@]}" import "${FLAGS[@]}" --slug days/2026-12-01 --version 4 \
+  --file "$VAULT/$PREFIX/days/2026-12-01.md" --digest "$DIGEST" --operation-id file-edit-01
+"${OP[@]}" release "${FLAGS[@]}" --slug days/2026-12-01 --session editor-01
+```
+
+An import releases ownership. Use `release` only to abandon a saved clean
+session, without a page version. A clean import is also a no-op. Changed
+imports create a retained version attributed to `via=file`, never amend a
+UI save. Reuse the same operation ID and original request after a missed
+reply. Do not replay an append with a new ID. `stale-base` returns the new
+published version/body; retain the external draft and compare again.
+
+A changed or missing unowned file blocks app writes to that note. Other
+notes remain writable. Restore a missing file from a verified saved copy
+or the published Git body before returning it; never erase it to clear a
+refusal. A new external date cannot create a page by import. Keep its bytes
+in a separate private file, create the date through LoR, then deliberately
+save/import that draft against the created version. No watcher or automatic
+merge guesses which side wins. Unsaved buffers remain outside this protocol.
+
+### Resolving a published file conflict
+
+Drain all writers. Read `files-status`, compare `difference`, `recovery` and
+`state.pending`, and retain the private recovery copies. If the Git body
+should finish publishing, use its exact `observed` fingerprint:
+
+```sh
+"${OP[@]}" resolve-files "${FLAGS[@]}" --observed "$OBSERVED" \
+  --confirmation 'retain all drafts and finish the published file'
+"${OP[@]}" reconcile "${FLAGS[@]}"
+```
+
+`resolve-files` records approval only; it does not reconcile or advance SQL.
+Resolution authorizes the observed visible, displaced and current candidate
+digests under the publisher lock. If the pending note is missing, it also
+records explicit permission to recreate that destination. This is the
+recovery path for a file removed before displacement: inspect its missing
+status, resolve that fingerprint, then reconcile. A missing file outside a
+pending publication still needs the verified copy described above.
+
+A rename or in-place editor save after link creation, including just after
+the staging link is removed, stops publication without acknowledging SQL.
+Inspect and resolve it with the same two commands. An altered candidate
+requires approval too. Reconciliation retains surviving drafts and re-stages
+a missing or changed candidate from the verified immutable Git body under
+a fresh UUID. It fsyncs the new candidate and journals its name before
+linking it; it never overwrites a surviving `.next` file. If interrupted
+again, resume with `files-status` and `reconcile`.
+
+Reconciliation keeps every displaced file; a further unknown arrival
+refuses again. An intervening failed reconcile can add a recovery copy,
+so inspect again before resolution. To use an
+editor draft instead, first finish the Git publication, copy the selected
+recovery draft to the visible file, inspect its difference against the new
+base, then import with that version/digest and a new operation ID. Never
+edit `state.json` or delete a recovery file to force progress.
+
+### Private backup and isolated restore
+
+Drain app, agent and file writers and close saved editor buffers. Run:
+
+```sh
+"${OP[@]}" backup "${FLAGS[@]}" --destination "$NEW_PRIVATE_BACKUP"
+```
+
+The destination must be a new absolute directory outside the vault. The
+command makes it 0700, dumps the complete selected database first (custom
+PostgreSQL format), bundles the dated ref with all reachable pinned
+history and any journaled candidate prepared before the ref advance. It
+copies the two dated directories under the prefix (`days/` and `weeks/`),
+the marker and adapter state to `files.json`. This file holds relative
+names and base64 bytes. It preserves pending
+and displaced drafts and open sessions, including a Git head newer than
+SQL. Before/after comparisons cover the ref, marker, selected files,
+recovery state, SQL control and every page/history field. A changed capture
+refuses and has no `COMPLETE.json`; retain that partial capture. Completion
+records the baseline, projected revision and SHA-256 of all three artifacts.
+Verify those hashes before restoring. This is a dated installation backup;
+unrelated vault directories and refs need the vault's own backup.
+
+Restore only into a clean, independent database and new vault. Never use
+`--clean` against a database containing data to keep. With writers still
+drained:
+
+1. Check `COMPLETE.json` and artifact hashes. Use `pg_restore --no-owner
+   --no-acl --exit-on-error --dbname "$RESTORE_DB" database.dump` into an
+   empty database. A disposable schema-ready target may use `--clean
+   --if-exists`. The full dump restores public guards and their schema.
+   Do not rerun migrations over it.
+2. Initialize the new ordinary vault. Run `git --git-dir "$RESTORED/.git"
+   bundle unbundle dated.bundle`, then `update-ref refs/lor/dated-pages`
+   to the exact recorded revision. Never fetch from a remote.
+3. Decode `files.json` into the new vault, preserving missing files. Validate
+   every name is relative, has no traversal and is in a dated directory
+   (`days/` or `weeks/` under the recorded prefix), `.git/lor-dated-files/`, or the exact marker path. Create directories
+   0700 and files exclusively with 0600; refuse symlink components and existing
+   destinations. The two entries of a pending staging pair restore as
+   independent regular files with identical bytes; recreating the hardlink
+   is unnecessary. Do not apply backup paths to an existing owner's vault.
+4. Compare the restored SQL rows, revision, baseline, sessions, file and
+   recovery digests. For this deliberate offline relocation only, update
+   `lor_dated_writer.control.repository` to the new canonical vault path in
+   the independent restored database. No source database or settings change.
+5. Inspect `files-status`. If the backup captured an unresolved race, use its
+   restored fingerprint and the resolution command above. Open/reconcile the
+   restored writer. Import any owned saved draft, then compare exact retained
+   rows and unrelated control pages. Never run source and restored databases
+   as publishers against the same vault.
+
+Reversal remains `reverse`, followed by optional `remove-guards` from the
+existing interface. It refuses pending drafts/sessions, preserves files and
+Git, and leaves an inactive marker. Verify a later ordinary SQL write changes
+neither frozen Git nor the retained files.
+
+The real-adapter suite uses fictional vaults and three explicit, distinct,
+pre-migrated local `*_test` databases. In addition to the source and target
+environment above, set `LOR_DATED_BACKUP_URL` to the third disposable restore
+copy. `pnpm test:dated-writer` covers editor renames with/without ownership,
+new-file refusal, missing files, attribution, dirty-index interruption at
+eight file/Git/SQL boundaries plus the pre-ref journal, rename and in-place
+saves after linking and unlinking, explicit missing-destination recovery,
+refusal of competing edits after approval, another kill during candidate
+re-staging, and rejection of unrelated hardlinks and symlinks. It also covers
+directory moves, a changing backup, and full isolated restore of both a
+displaced draft and an attached staging pair, each alongside another note's
+owned saved draft. Topic suites remain
+sequential regressions. These are process-loss tests; no power-cut hardware
+test, network filesystem, live data, deployment or client/browser activation
+was exercised.
