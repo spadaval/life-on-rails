@@ -173,6 +173,8 @@ export async function exportArchive(source: string, destination: string, afterPa
   files.set("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
   // The operator owns the parent. Claim the name once. Never remove it
   // on failure: it may already belong to someone else.
+  // A trailing slash makes even lstat follow a final symlink.
+  destination = destination.replace(/\/+$/, "") || "/";
   await mkdir(destination, { mode: 0o700 });
   const dir = await open(destination, constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {

@@ -338,7 +338,7 @@ describe("offline page archive commands", () => {
     await ok(["compare", "--source", sourceUrl, "--repo", repo, "--baseline", baseline]);
   });
 
-  it.each(["fail init", "continue init", "move before commit"])("preserves a replacement directory at a Git boundary (%s)", async (mode) => {
+  it.each(["fail init", "continue init", "move before commit", "symlink with trailing slash"])("preserves a replacement directory at a Git boundary (%s)", async (mode) => {
     const bin = await mkdtemp(path.join(temp, "bin-"));
     const repo = path.join(temp, "archive.git"), moved = path.join(temp, "moved.git");
     const gitBin = (await exec("which", ["git"])).stdout.trim();
@@ -349,17 +349,26 @@ const fs = require("node:fs"), cp = require("node:child_process");
 const args = process.argv.slice(2), dest = ${JSON.stringify(repo)};
 if (args.includes(${JSON.stringify(mode === "move before commit" ? "commit-tree" : "init")})) {
   fs.renameSync(dest, ${JSON.stringify(moved)});
-  fs.mkdirSync(dest);
-  fs.writeFileSync(dest + "/keep", "another operation");
+  if (${JSON.stringify(mode)} === "symlink with trailing slash") {
+    fs.symlinkSync(${JSON.stringify(moved)}, dest);
+  } else {
+    fs.mkdirSync(dest);
+    fs.writeFileSync(dest + "/keep", "another operation");
+  }
   if (${JSON.stringify(mode)} === "fail init") process.exit(1);
 }
 process.exit(cp.spawnSync(${JSON.stringify(gitBin)}, args, { stdio: "inherit" }).status ?? 1);
 `, { mode: 0o755 });
-    const args = ["export", "--source", sourceUrl, "--out", repo];
+    const args = ["export", "--source", sourceUrl, "--out", mode === "symlink with trailing slash" ? repo + "/" : repo];
     const result = await cli(args, { PATH: `${bin}:${process.env.PATH}` });
     expect(result.code).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).not.toContain(temp);
+    if (mode === "symlink with trailing slash") {
+      expect(await (await import("node:fs/promises")).readlink(repo)).toBe(moved);
+      await expect(access(path.join(moved, "refs/heads/pages"))).rejects.toThrow();
+      return;
+    }
     expect(await readdir(repo)).toEqual(["keep"]);
     expect(await readFile(path.join(repo, "keep"), "utf8")).toBe("another operation");
     await access(moved);
