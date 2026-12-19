@@ -147,3 +147,4 @@ branch is left checked out for independent review.
 ### Responses
 
 - 1-3dl5.1: fixed in 50ebf9d5080e5df04c722d43bf1e81c758933247
+- 1-3dl5.2: fixed in 50ebf9d5080e5df04c722d43bf1e81c758933247
