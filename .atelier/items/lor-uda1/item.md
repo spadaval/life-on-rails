@@ -110,3 +110,18 @@ Submitted for independent review; no child agent, push or merge was performed.
 - 1-9eks.1: fixed in 610c833c0496f17428cd0a57edd2245ee517b026
 - 1-9eks.2: fixed in 610c833c0496f17428cd0a57edd2245ee517b026
 - 1-9eks.3: fixed in 610c833c0496f17428cd0a57edd2245ee517b026
+
+### After the first review
+
+The extra date and the renamed membership row both reproduced. A restore
+now compares all dated IDs and slugs with the recorded projection before
+installing protections. The operator refuses malformed commands and
+checks saved draft bytes before loading an adapter. An active session,
+a stale import and a repeated create give distinct reasons to keep a
+draft. The two parts of 1-9eks.4 also have regression tests in 610c833c.
+
+Merging the existing clients exposed four failures. The shared trigger
+had changed the message that old topic clients translate into a refusal.
+The topic trigger now retains that contract. With both sets of clients,
+32 dated, 25 topic, 21 memory and API, and 425 unit tests passed along
+with typecheck and repository checks. These are isolated rehearsals.
