@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-uzm7
 title: Enter the assistant directory before reserving a job so a failed cd leaves it queued
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
