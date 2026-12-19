@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-r2pv
 title: Exercise topic editing and existing readers through a writer change and reversal
-status: open
+status: building
 mission: lor-c4tz
 labels: []
 priority: medium
 blocked_by:
 - lor-a27b
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3Af3c70810-6d89-4f00-9c1d-e8b12d9cc7b2
 ready: null
 trivial: null
 caused_by: null
