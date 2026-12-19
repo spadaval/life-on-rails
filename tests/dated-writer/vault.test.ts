@@ -116,8 +116,9 @@ it("shows unowned drafts and missing files, refuses new external dates, and neve
   await editor("Unowned editor rename.\r\n");
   await expect(w.update({ slug, base: 2, body: "Blocked app", ...agent }, "blocked")).rejects.toMatchObject({ code: "file-draft" });
   await writeFile(path.join(repository, "Journal/unrelated.bin"), Buffer.from([0xff, 0x00]));
+  await writeFile(path.join(repository, "Journal/days/2026-12-02.md"), "An unclaimed day.");
   const status = await datedFileStatus(options()), note = status.notes.find(n => n.slug === slug)!;
-  expect(status.untracked).toMatchObject([{ file: "Journal/unrelated.bin" }]);
+  expect(status.untracked).toMatchObject([{ file: "Journal/days/2026-12-02.md" }]);
   expect(note).toMatchObject({ status: "draft", version: 2, published: "UI edit.", draft: "Unowned editor rename.\r\n" });
   const flags = ["--repository", repository, "--prefix", "Journal", "--database-url", sourceUrl, "--adapter", path.resolve("scripts/dated-files.ts")];
   const result = await datedPages(["import", ...flags, "--slug", slug, "--version", "2", "--file", file(), "--digest", note.digest!, "--operation-id", "unowned-import"]);
@@ -154,7 +155,12 @@ it.each(["before-displace", "before-link"])("retains both drafts when an editor 
   await expect(DatedWriter.open(options())).rejects.toThrow();
   const observed = await datedFileStatus(options());
   await expect(resolveDatedFiles(options(), "0".repeat(64), FILE_RESOLUTION)).rejects.toThrow("changed");
-  await resolveDatedFiles(options(), observed.observed, FILE_RESOLUTION);
+  const approval = await datedPages(["resolve-files", "--repository", repository, "--prefix", "Journal",
+    "--database-url", sourceUrl, "--adapter", path.resolve("scripts/dated-files.ts"),
+    "--observed", observed.observed, "--confirmation", FILE_RESOLUTION]);
+  expect(approval).toBeUndefined();
+  expect((await datedFileStatus(options())).state?.pending?.slug).toBe(slug);
+  expect(await pageHistory(db, slug)).toHaveLength(1);
   await track(DatedWriter.open(options())); expect(await readFile(file(), "utf8")).toBe("Published app original.");
   expect((await datedFileStatus(options())).recovery.map(r => r.body)).toContain("Raced editor original.");
 });
@@ -176,12 +182,15 @@ it("restores a private backup containing a displaced race, files, SQL and pinned
   await w.beginSession(week, 2, "backup-session"); await editor("Saved owned week draft.", week);
   await killAt("after-displace", true);
   const savedStatus = await datedFileStatus(options()), sqlBefore = await snap(db), destination = path.join(temp, "private-backup");
+  await writeFile(path.join(repository, "Journal/other.md"), "Unrelated original");
+  await symlink("other.md", path.join(repository, "Journal/shortcut.md"));
   await backupDatedVault(options(), destination); expect((await stat(destination)).mode & 0o077).toBe(0);
   await exec("pg_restore", ["--dbname", backupUrl, "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", path.join(destination, "database.dump")]);
   const restored = path.join(temp, "restored-vault"); await mkdir(restored);
   await git(null, ["init", "--template=", "--initial-branch=restored", restored]);
   await git(path.join(restored, ".git"), ["-c", "protocol.file.allow=always", "fetch", path.join(destination, "dated.bundle"), "refs/lor/dated-pages:refs/lor/dated-pages"]);
   const entries: [string, string][] = JSON.parse(await readFile(path.join(destination, "files.json"), "utf8"));
+  expect(entries.some(([name]) => name === "Journal/other.md" || name === "Journal/shortcut.md")).toBe(false);
   for (const [name, bytes] of entries) { const dest = path.join(restored, name); await mkdir(path.dirname(dest), { recursive: true, mode: 0o700 }); await writeFile(dest, Buffer.from(bytes, "base64"), { mode: 0o600 }); }
   expect(await snap(backup)).toEqual(sqlBefore);
   // Explicit offline relocation binds this independent database copy to its restored vault only.

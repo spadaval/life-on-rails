@@ -214,7 +214,11 @@ export async function captureDatedVault({ repository, prefix }: VaultOptions) {
     }
   }
   try {
-    await walk(prefix); await walk(".git/lor-dated-files");
+    // The prefix can be a shared folder. Only the two dated directories
+    // and our own recovery state belong to this writer.
+    await walk(`${prefix}/days`);
+    await walk(`${prefix}/weeks`);
+    await walk(".git/lor-dated-files");
     const gitDir = await directory(".git"); check(gitDir, "ordinary vault required");
     const marker = await regular(`${fdPath(gitDir)}/lor-dated-writer.json`); check(marker, "dated marker missing");
     files.set(".git/lor-dated-writer.json", marker);

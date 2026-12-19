@@ -281,9 +281,9 @@ file normally. Save and close the editor before returning ownership.
 `files-status` is read-only and works even if writer opening refuses a
 pending conflict. It reports each published version, session, file path,
 clean/draft/missing/invalid-UTF-8 state, digest and the complete published/draft difference.
-It lists recovery paths relative to the vault and untracked files under the
-prefix. `files-status` describes Git and saved files; it does not attest SQL
-freshness, which remains the writer gate's job. Its output contains private text; keep it local. Ordinary `status`
+It lists recovery paths and untracked files in the `days` and `weeks`
+directories under the prefix. It skips their siblings. This command reads
+Git and saved files. It can print private text. Keep it local. Ordinary `status`
 continues to report the verified SQL/Git state and may reconcile first.
 
 Compare the difference before importing. Use the reported version, digest
@@ -343,8 +343,10 @@ Drain app, agent and file writers and close saved editor buffers. Run:
 The destination must be a new absolute directory outside the vault. The
 command makes it 0700, dumps the complete selected database first (custom
 PostgreSQL format), bundles the dated ref with all reachable pinned
-history and any journaled candidate prepared before the ref advance, and copies the selected prefix, marker and entire adapter state
-into `files.json` as relative names and base64 bytes. It preserves pending
+history and any journaled candidate prepared before the ref advance. It
+copies the two dated directories under the prefix (`days/` and `weeks/`),
+the marker and adapter state to `files.json`. This file holds relative
+names and base64 bytes. It preserves pending
 and displaced drafts and open sessions, including a Git head newer than
 SQL. Before/after comparisons cover the ref, marker, selected files,
 recovery state, SQL control and every page/history field. A changed capture
@@ -366,8 +368,8 @@ drained:
    bundle unbundle dated.bundle`, then `update-ref refs/lor/dated-pages`
    to the exact recorded revision. Never fetch from a remote.
 3. Decode `files.json` into the new vault, preserving missing files. Validate
-   every name is relative, has no traversal and is either under the recorded
-   prefix, `.git/lor-dated-files/`, or the exact marker path. Create directories
+   every name is relative, has no traversal and is in a dated directory
+   (`days/` or `weeks/` under the recorded prefix), `.git/lor-dated-files/`, or the exact marker path. Create directories
    0700 and files exclusively with 0600; refuse symlink components and existing
    destinations. Do not apply backup paths to an existing owner's vault.
 4. Compare the restored SQL rows, revision, baseline, sessions, file and

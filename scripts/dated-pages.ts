@@ -69,7 +69,7 @@ export async function datedPages(argv: string[]) {
   const options = { repository, prefix, databaseUrl, files: await adapter.createDatedFiles({ repository, prefix }) };
   if (command === "files-status") return datedFileStatus(options);
   if (command === "backup") return backupDatedVault(options, get("destination"));
-  if (command === "resolve-files") await resolveDatedFiles(options, get("observed"), get("confirmation"));
+  if (command === "resolve-files") return resolveDatedFiles(options, get("observed"), get("confirmation"));
   if (command === "inspect") return DatedWriter.inspect(options);
   if (command === "restore-guards") return DatedWriter.restoreGuards(options, get("confirmation"));
   if (command === "remove-guards") return DatedWriter.removeGuards(options, get("confirmation"));
