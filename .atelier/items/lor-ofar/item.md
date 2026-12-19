@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ofar
 title: Check the draft key’s POST protection alongside all three Notebook file operations
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
