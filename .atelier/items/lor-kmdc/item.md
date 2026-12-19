@@ -7,7 +7,8 @@ status: open
 mission: lor-kq8r
 labels: []
 priority: medium
-blocked_by: []
+blocked_by:
+- lor-f4wz
 implementers: []
 ready: null
 trivial: null
