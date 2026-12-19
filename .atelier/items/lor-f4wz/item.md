@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-f4wz
 title: Keep a local Git copy of a captured note without staging any other file
-status: changes_requested
+status: in_review
 mission: lor-kq8r
 labels: []
 priority: medium
