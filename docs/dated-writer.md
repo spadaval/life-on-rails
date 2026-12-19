@@ -50,6 +50,12 @@ The exact confirmation text is exported as `DATED_CONFIRMATION`:
 action; it is not a password or a request for interactive approval.
 
 `scripts/dated-pages.ts` exposes the same operations through `pnpm exec tsx`.
+Supply only the options listed for the chosen command, once each.
+The CLI checks required arguments and reads any import file before it
+loads the adapter or opens the writer. Opening can reconcile a pending
+commit. Use a positive decimal version and the SHA-256 of the saved UTF-8
+bytes, including any BOM and final newline.
+
 Every command requires `--repository` and `--prefix`. Except `mark`, each
 requires `--database-url` and an absolute `--adapter` module. That trusted
 module exports `createDatedFiles({repository,prefix})`. There is no default
@@ -75,7 +81,10 @@ code, never a module named by a page or an untrusted note.
   reversal. It keeps the versioned schema, ownership rows and inactive marker.
 - `restore-guards --confirmation <text>` explicitly restores those triggers
   after a compatible schema/state restore. It checks the installation, pinned
-  baseline and exact recorded projection before doing DDL. It preserves the
+  baseline, every dated ID and slug, and the exact recorded projection
+  before changing triggers. If an extra day or week appeared while the
+  guards were absent, preserve the copy and compare it against the backup
+  before proceeding. Do not delete a page to force restore. It preserves the
   active/inactive state. It is never a startup repair or an activation command.
 
 ## Writer and file-adapter contract
@@ -97,6 +106,11 @@ Legacy creates without IDs serialize on slug uniqueness and return
 no-ops consume no receipt. File imports use `via=file`, `source_ref` equal to
 the operation ID, `note=file-edit` and a new retained version, never a UI amend.
 A clean import may release its session without creating a page version.
+The publisher still verifies the new Git head before advancing SQL.
+An app save to an owned note returns `file-session`. A stale import returns
+`stale-base` with the current body and version so the operator can compare
+and retain both drafts. A repeat create without an ID still reports
+`page-exists` even if that page now has an open session.
 The draft digest is `fileDigest(body)`, exported from `dated-contract.ts`: SHA-256
 of the exact UTF-8 file bytes, including CRLF and any final newline. The real
 adapter must show the published/draft difference before an operator imports it.

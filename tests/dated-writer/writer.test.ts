@@ -150,6 +150,91 @@ describe("dated enrollment and reusable publisher", () => {
     expect(results.find(r => r.status === "rejected")).toMatchObject({ reason: { code: "page-exists" } });
     expect(await pageHistory(source, input.slug)).toHaveLength(1);
   });
+  it.each(["unclaimed date", "changed member slug"])("refuses to reinstall guards with %s", async fault => {
+    const writer = await activate(), head = (await writer.status()).projected;
+    await source`ALTER TABLE public.page DISABLE TRIGGER lor_dated_guard`;
+    if (fault === "unclaimed date") {
+      await source`ALTER TABLE public.page_version DISABLE TRIGGER lor_dated_guard`;
+      await createPage(source, { slug: "days/2027-02-02", title: "Later day", body: "Keep this draft", ...agent });
+      await source`ALTER TABLE public.page_version ENABLE TRIGGER lor_dated_guard`;
+    } else {
+      await source`UPDATE lor_dated_writer.member SET slug = 'days/2027-02-02' WHERE id = ${a}`;
+    }
+    await expect(DatedWriter.restoreGuards(opts(), DATED_CONFIRMATION)).rejects.toThrow(/membership/);
+    const [guard] = await source`SELECT tgenabled FROM pg_trigger WHERE tgname = 'lor_dated_guard' AND tgrelid = 'public.page'::regclass`;
+    expect(guard!.tgenabled).toBe("D");
+    await source`ALTER TABLE public.page ENABLE TRIGGER lor_dated_guard`;
+    await expect(DatedWriter.open(opts())).rejects.toThrow(/membership/);
+    expect((await git(path.join(repository, ".git"), ["rev-parse", DATED_REF])).toString().trim()).toBe(head);
+  });
+  it("leaves files alone if the destination already contains writer control data", async () => {
+    const calls: string[] = [];
+    const files = { ...adapter, async preflight() { calls.push("preflight"); }, async install() { calls.push("install"); } };
+    const plan = await DatedWriter.inspect(opts());
+    await source`CREATE SCHEMA lor_dated_writer`;
+    await expect(DatedWriter.inspect(opts({ files }))).rejects.toThrow(/ownership/);
+    await expect(DatedWriter.activate(opts({ files }), plan.members, plan.pin, DATED_CONFIRMATION)).rejects.toThrow(/ownership/);
+    await source`DROP SCHEMA lor_dated_writer`;
+    const writer = await activate();
+    await target`CREATE SCHEMA lor_dated_writer`;
+    await expect(DatedWriter.rebuild(opts({ databaseUrl: targetUrl, files }), (await writer.status()).baseline!, DATED_CONFIRMATION)).rejects.toThrow(/ownership/);
+    expect(calls).toEqual([]);
+  });
+  it("distinguishes a file session, a competing first save and a stale file import", async () => {
+    const writer = await activate(), slug = "days/2026-12-01";
+    await writer.beginSession(slug, 4, "session");
+    const draft = "Draft on disk.";
+    await adapter.draft(slug, draft);
+    await expect(writer.update({ slug, base: 4, body: "Keep app text", ...agent })).rejects.toMatchObject({ code: "file-session" });
+    await expect(writer.create({ slug, title: "Already there", body, ...agent })).rejects.toMatchObject({ code: "page-exists", detail: { existing: slug } });
+    await expect(writer.importFile(slug, 1, draft, fileDigest(draft), "file")).rejects.toMatchObject({
+      code: "stale-base", detail: { head_version: 4, head_body: body },
+    });
+    expect((await writer.status()).sessions).toHaveLength(1);
+    expect((await writer.importFile(slug, 4, draft, fileDigest(draft), "file")).page.version).toBe(5);
+  });
+  it("rechecks the published head before recording a clean import that closes a session", async () => {
+    let race = false, saved = "";
+    const repo = path.join(repository, ".git");
+    const writer = await activate({ boundary: async point => {
+      if (race && point === "after-projection") {
+        race = false;
+        saved = (await git(repo, ["rev-parse", DATED_REF])).toString().trim();
+        await git(repo, ["update-ref", DATED_REF, saved + "^", saved]);
+      }
+    } });
+    const slug = "days/2026-12-01";
+    await writer.beginSession(slug, 4, "session");
+    const projected = (await writer.status()).projected;
+    await adapter.draft(slug, body);
+    race = true;
+    await expect(writer.importFile(slug, 4, body, fileDigest(body), "unchanged")).rejects.toMatchObject({ code: "publication-pending" });
+    expect((await source`SELECT projected FROM lor_dated_writer.control`)[0]!.projected).toBe(projected);
+    await git(repo, ["update-ref", DATED_REF, saved, projected!]);
+    expect((await writer.status()).sessions).toEqual([]);
+    expect((await pageHistory(source, slug)).map(v => v.version)).toEqual([4, 1]);
+  });
+  it("checks commands, per-command options and exact import bytes before loading the adapter", async () => {
+    const { datedPages } = await import("../../scripts/dated-pages.js");
+    const adapterPath = path.join(temp, "tripwire.mjs");
+    await writeFile(adapterPath, "throw new Error('unexpected adapter invocation')");
+    const flags = ["--repository", repository, "--prefix", "Journal", "--adapter", adapterPath, "--database-url", sourceUrl];
+    const file = path.join(temp, "draft.md"), slug = "days/2026-12-01";
+    await writeFile(file, body);
+    const args = ["--slug", slug, "--version", "4", "--digest", fileDigest(body), "--operation-id", "import"];
+    for (const [command, ...bad] of [
+      ["unknown"], ["status", "--file", file], ["edit"], ["release", "--slug", slug],
+      ...["0", "2.5", "1e3", "-1", "NaN", "9007199254740992"].map(version => ["edit", "--slug", slug, "--version", version, "--session", "trial"]),
+      ["import", ...args], ["import", ...args, "--file", file + ".missing"],
+      ["import", ...args, "--file", file, "--extra", "value"],
+    ]) {
+      await expect(datedPages([command!, ...flags, ...bad])).rejects.toThrow(/command|--|ENOENT/);
+    }
+    await writeFile(file, body + " changed");
+    await expect(datedPages(["import", ...flags, ...args, "--file", file])).rejects.toThrow(/digest/);
+    await writeFile(file, Buffer.from([0xff]));
+    await expect(datedPages(["import", ...flags, ...args, "--file", file])).rejects.toThrow(/UTF-8|utf-8|encoded data/);
+  });
   it("restores the versioned guard schema from a SQL dump and explicitly reinstalls its public-table triggers", async () => {
     const writer = await activate(), baseline = (await writer.status()).baseline!;
     await writer.update({ slug: "days/2026-12-01", base: 4, body: "Fictional backed-up edit.\r\n", ...agent }, "backup-edit");

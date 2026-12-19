@@ -18,7 +18,7 @@ import { DATED_REF, DATED_CONFIRMATION, validDatedSlug, fingerprint, type DatedM
 export const TOPIC_REF = "refs/lor/topic-pages";
 const ZERO = "0".repeat(40), MARKER = "lor-topic-rehearsal-1\n";
 const oid = z.string().regex(/^[a-f0-9]{40}$/);
-const Operation = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/);
+export const WriterOperation = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/);
 const Request = z.object({
   slug: z.string(), via: z.enum(["ui", "agent", "seed"]), sourceRef: z.string().nullable(), note: z.string().nullable(),
   base: z.number().int().positive().optional(), body: z.string().optional(), find: z.string().optional(),
@@ -26,8 +26,8 @@ const Request = z.object({
 }).strict();
 const CreateRequest = z.object({ kind: z.literal("create"), slug: z.string(), title: z.string(), body: z.string(), via: z.enum(["ui", "agent", "seed"]), sourceRef: z.string().nullable(), note: z.string().nullable() }).strict();
 const FileRequest = Request.extend({ via: z.literal("file") });
-const Session = z.object({ id: Operation, slug: z.string(), version: z.number().int().positive(), base: oid }).strict();
-const Receipt = z.object({ id: Operation, request: z.union([Request, CreateRequest, FileRequest]), page_id: ArchivePage.shape.id, version: ArchivePage.shape.head_version }).strict();
+const Session = z.object({ id: WriterOperation, slug: z.string(), version: z.number().int().positive(), base: oid }).strict();
+const Receipt = z.object({ id: WriterOperation, request: z.union([Request, CreateRequest, FileRequest]), page_id: ArchivePage.shape.id, version: ArchivePage.shape.head_version }).strict();
 const Manifest = z.object({
   format: z.enum(["lor-topic-writer-1", "lor-dated-writer-1"]), parent: oid.nullable(),
   prefix: z.string().optional(), sessions: z.array(Session).optional(),
@@ -118,7 +118,7 @@ BEGIN
     affected := EXISTS (SELECT 1 FROM ${schema}.member m WHERE m.id IN (OLD.page_id, NEW.page_id));
   END IF;
   IF affected AND current_setting('${schema}.writing', true) IS DISTINCT FROM txid_current()::text THEN
-    RAISE EXCEPTION 'enrolled page requires the Git writer' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'enrolled ${dated ? "page" : "topic"} requires the Git writer' USING ERRCODE = '55000';
   END IF;
   IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
 END $$;
@@ -322,7 +322,20 @@ export class PageWriter {
   }
   private async group(tx: postgres.TransactionSql): Promise<Member[]> {
     const rows = await tx<Member[]>`SELECT id, slug FROM ${tx.unsafe(this.schema + ".member")} ORDER BY slug`;
-    return rows.map(({ id, slug }) => ({ id, slug }));
+    const group = rows.map(({ id, slug }) => ({ id, slug }));
+    if (this.opts.dated) {
+      // A restored member table can omit a date created while the guards
+      // were absent. Looking up the listed IDs alone cannot detect that.
+      const dates = await tx<Member[]>`SELECT id, slug FROM public.page
+        WHERE slug LIKE 'days/%' OR slug LIKE 'weeks/%' ORDER BY slug`;
+      requireThat(isDeepStrictEqual(group, dates.map(({ id, slug }) => ({ id, slug }))),
+        "dated membership differs from the complete set of days and weeks");
+    }
+    return group;
+  }
+  private async requireNoOwner(tx: postgres.TransactionSql) {
+    const [row] = await tx`SELECT to_regnamespace(${this.schema}) IS NULL AS free`;
+    requireThat(row?.free, "existing page ownership must be reconciled before enrollment or rebuild");
   }
   private async publish(state: State, previous: string | null, published?: (revision: string) => void): Promise<string> {
     const files = new Map<string, string>();
@@ -463,6 +476,7 @@ export class PageWriter {
       VALUES (${p.id}, ${p.slug}) ON CONFLICT (id) DO NOTHING`;
   }
   private async preflight(tx: postgres.TransactionSql) {
+    await this.requireNoOwner(tx);
     const candidates = this.opts.dated
       ? await tx<Member[]>`SELECT id, slug FROM public.page WHERE slug LIKE 'days/%' OR slug LIKE 'weeks/%'`
       : await tx<Member[]>`SELECT id, slug FROM public.page WHERE slug LIKE 'topics/%' AND NOT in_digest AND entity_id IS NULL AND intent_id IS NULL`;
@@ -551,6 +565,7 @@ export class PageWriter {
     try {
       await writer.lock(async (tx) => {
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
+        await writer.requireNoOwner(tx);
         const head = await writer.ref(), chain = await writer.chain(head, baseline), state = chain.get(head)!;
         const [collision] = await tx`SELECT 1 FROM public.page
           WHERE ${state.snapshot.pages.length ? tx`id IN ${tx(state.snapshot.pages.map(p => p.id))}
@@ -585,7 +600,9 @@ export class PageWriter {
           "restored control does not identify this installation");
         requireThat((await writer.marker()).baseline === c.baseline && c.baseline, "restore needs the matching pinned Git baseline");
         const head = await writer.ref(), chain = await writer.chain(head, c.baseline), prior = chain.get(c.projected);
-        requireThat(prior && isDeepStrictEqual(await readGroup(tx, await writer.group(tx)), prior.snapshot), "restored SQL differs from its recorded Git projection");
+        const group = await writer.group(tx);
+        requireThat(prior && isDeepStrictEqual(members(prior.snapshot), group), "restored membership differs from the published projection");
+        requireThat(isDeepStrictEqual(await readGroup(tx, group), prior.snapshot), "restored SQL differs from its recorded Git projection");
         await tx`DROP TRIGGER IF EXISTS lor_dated_guard ON public.page`;
         await tx`DROP TRIGGER IF EXISTS lor_dated_guard ON public.page_version`;
         await tx`DROP TRIGGER IF EXISTS lor_dated_truncate ON public.page`;
@@ -620,7 +637,7 @@ export class PageWriter {
     return this.mutate(input, operationId);
   }
   private async mutate(input: UpdatePageInput, operationId?: string, draftDigest?: string): Promise<UpdateResult> {
-    if (operationId !== undefined) Operation.parse(operationId);
+    if (operationId !== undefined) WriterOperation.parse(operationId);
     const request = canonical(input, draftDigest !== undefined);
     input = { ...request, dryRun: input.dryRun };
     let publication: { page_id: string; version: number; revision: string } | undefined;
@@ -639,11 +656,14 @@ export class PageWriter {
         if (this.opts.dated) {
           if (draftDigest !== undefined) {
             requireThat(operationId && input.via === "file" && this.opts.dated.files.importDraft, "file imports need an ID and draft verifier");
-            requireThat(input.base === page.head_version, "file draft has a stale base");
+            if (input.base !== page.head_version) throw new Refused("stale-base",
+              `page ${page.slug} is at version ${page.head_version}, not ${input.base}: reread before importing`,
+              { head_version: page.head_version, head_body: page.body });
             const body = await this.opts.dated.files.importDraft(this.context(state, head, state.snapshot), input.slug, draftDigest);
             requireThat(body === input.body, "file draft changed during import");
           } else {
-            requireThat(!state.sessions?.some(s => s.slug === input.slug), "page belongs to a file session");
+            if (state.sessions?.some(s => s.slug === input.slug)) throw new Refused("file-session",
+              "this page has an active file session. Keep the draft until the session closes.");
             await this.opts.dated.files.writable(this.context(state, head, state.snapshot), input.slug);
           }
         }
@@ -657,6 +677,8 @@ export class PageWriter {
             const revision = await this.publish(next, head, revision => { publication = { page_id: page.id, version: page.head_version, revision }; }).catch(unavailable);
             await this.files(next, revision, state.snapshot);
             await tx`UPDATE ${tx.unsafe(this.schema + ".control")} SET projected = ${revision}`;
+            await this.opts.boundary?.("after-projection", tx);
+            requireThat(await this.ref() === revision, "ref raced file session release");
           }
           return result;
         }
@@ -684,7 +706,7 @@ export class PageWriter {
   /** First creates use the real create transaction; membership expands only after publication. */
   async create(input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }> {
     requireThat(this.opts.dated && validDatedSlug(input.slug), "only a valid new date uses this writer");
-    if (operationId !== undefined) Operation.parse(operationId);
+    if (operationId !== undefined) WriterOperation.parse(operationId);
     const schema = CreateRequest.omit({ kind: true }).extend({ sourceRef: z.string().nullable().optional(), note: z.string().nullable().optional(),
       entityId: z.null().optional(), intentId: z.null().optional() });
     schema.parse(input);
@@ -700,6 +722,9 @@ export class PageWriter {
         if (prior) {
           if (!isDeepStrictEqual(prior.request, request)) throw new Refused("operation-id-reused", "operation ID belongs to a different edit");
           throw new Refused("already-published", "this create was published; reread", { page_id: prior.page_id, version: prior.version });
+        }
+        if (state.snapshot.pages.some(p => p.slug === input.slug)) {
+          throw new Refused("page-exists", `slug already exists: update ${input.slug} instead`, { existing: input.slug });
         }
         await this.opts.dated!.files.writable(this.context(state, head, state.snapshot), input.slug);
         await this.authorize(tx);
@@ -726,7 +751,7 @@ export class PageWriter {
   }
   /** Persist file ownership in Git before an editor writes. Repeating the same open is harmless. */
   async beginSession(slug: string, version: number, id: string): Promise<void> {
-    Operation.parse(id);
+    WriterOperation.parse(id);
     await this.sessionChange(slug, async (state, head) => {
       const p = state.snapshot.pages.find(p => p.slug === slug);
       requireThat(p && p.head_version === version, "file session requires the current published version");

@@ -4,40 +4,74 @@ import { pathToFileURL } from "node:url";
 import { readFile } from "node:fs/promises";
 import { DatedWriter, prepareDatedRepository, type DatedFiles } from "./dated-writer.js";
 
+import { DATED_CONFIRMATION, fileDigest, validDatedSlug } from "./dated-contract.js";
+import { WriterOperation } from "./page-writer-core.js";
+import { localDatabase } from "./page-archive.js";
+
+// Validate everything before importing an adapter. Even opening a writer
+// may finish publishing a previously saved edit.
+const commands = new Map<string, string[]>([
+  ["mark", ["confirmation"]], ["inspect", []], ["status", []], ["reconcile", []], ["reverse", []],
+  ["activate", ["inventory", "pin", "confirmation"]], ["rebuild", ["baseline", "confirmation"]],
+  ["restore-guards", ["confirmation"]], ["remove-guards", ["confirmation"]],
+  ["edit", ["slug", "version", "session"]], ["release", ["slug", "session"]],
+  ["import", ["slug", "version", "file", "digest", "operation-id"]],
+]);
+
 export async function datedPages(argv: string[]) {
-  const [command, ...args] = argv;
-  const values = new Map<string, string>();
+  const [command = "", ...args] = argv;
+  const required = commands.get(command);
+  if (!required) throw new Error("unknown dated-pages command");
+  const fields = ["repository", "prefix", ...required];
+  if (command !== "mark") fields.push("adapter", "database-url");
+  const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i]!, value = args[i + 1];
-    if (!key.startsWith("--") || !value || value.startsWith("--") || values.has(key)) throw new Error("use explicit --name value pairs once each");
-    values.set(key, value);
+    if (!key.startsWith("--") || !fields.includes(key.slice(2))) throw new Error(`unexpected option ${key}`);
+    if (!value || value.startsWith("--") || flags.has(key)) throw new Error("use explicit --name value pairs once each");
+    flags.set(key, value);
   }
-  const get = (key: string) => { const value = values.get("--" + key); if (value === undefined) throw new Error(`--${key} is required`); return value; };
-  const allowed = ["repository", "prefix", "confirmation", "database-url", "adapter", "inventory", "pin", "baseline", "slug", "version", "session", "file", "digest", "operation-id"];
-  for (const key of values.keys()) if (!allowed.includes(key.slice(2))) throw new Error(`unknown option ${key}`);
+  const get = (key: string) => {
+    const value = flags.get("--" + key);
+    if (value === undefined) throw new Error(`--${key} is required`);
+    return value;
+  };
+  for (const key of fields) get(key);
   const repository = get("repository"), prefix = get("prefix");
+  if (required.includes("confirmation") && get("confirmation") !== DATED_CONFIRMATION) throw new Error("invalid --confirmation");
   if (command === "mark") return prepareDatedRepository(repository, prefix, get("confirmation"));
-  const adapterPath = get("adapter");
+  const databaseUrl = get("database-url"), adapterPath = get("adapter");
+  localDatabase(databaseUrl);
   if (!path.isAbsolute(adapterPath)) throw new Error("--adapter must name an explicit absolute trusted module");
+  if (required.includes("slug") && !validDatedSlug(get("slug"))) throw new Error("invalid --slug");
+  const version = flags.has("--version") ? Number(get("version")) : undefined;
+  if (version !== undefined && (!/^[1-9][0-9]*$/.test(get("version")) || !Number.isSafeInteger(version))) {
+    throw new Error("--version must be a positive integer");
+  }
+  for (const key of ["session", "operation-id"]) {
+    if (required.includes(key) && !WriterOperation.safeParse(get(key)).success) throw new Error(`invalid --${key}`);
+  }
+  const inventory = command === "activate" ? JSON.parse(await readFile(get("inventory"), "utf8")) : undefined;
+  if (command === "activate" && (!Array.isArray(inventory) || !/^[0-9a-f]{64}$/.test(get("pin")))) throw new Error("invalid --inventory or --pin");
+  if (command === "rebuild" && !/^[0-9a-f]{40}$/.test(get("baseline"))) throw new Error("invalid --baseline");
+  let draft: string | undefined;
+  if (command === "import") {
+    draft = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(get("file")));
+    if (fileDigest(draft) !== get("digest")) throw new Error("--digest does not match the saved file");
+  }
   const adapter = await import(pathToFileURL(adapterPath).href) as { createDatedFiles?: (options: { repository: string; prefix: string }) => DatedFiles | Promise<DatedFiles> };
   if (!adapter.createDatedFiles) throw new Error("adapter must export createDatedFiles({repository,prefix})");
-  const options = { repository, prefix, databaseUrl: get("database-url"), files: await adapter.createDatedFiles({ repository, prefix }) };
+  const options = { repository, prefix, databaseUrl, files: await adapter.createDatedFiles({ repository, prefix }) };
   if (command === "inspect") return DatedWriter.inspect(options);
   if (command === "restore-guards") return DatedWriter.restoreGuards(options, get("confirmation"));
   if (command === "remove-guards") return DatedWriter.removeGuards(options, get("confirmation"));
-  if (!["activate", "rebuild", "status", "reconcile", "reverse", "remove-guards", "edit", "release", "import"].includes(command ?? "")) throw new Error("unknown dated-pages command");
-  // Evaluate required mutation inputs before opening (open may reconcile a durable publication).
-  const inventory = command === "activate" ? JSON.parse(await readFile(get("inventory"), "utf8")) : undefined;
-  const pin = command === "activate" ? get("pin") : undefined;
-  const baseline = command === "rebuild" ? get("baseline") : undefined;
-  const confirmation = ["activate", "rebuild"].includes(command!) ? get("confirmation") : undefined;
-  const writer = command === "activate" ? await DatedWriter.activate(options, inventory, pin!, confirmation!)
-    : command === "rebuild" ? await DatedWriter.rebuild(options, baseline!, confirmation!) : await DatedWriter.open(options);
+  const writer = command === "activate" ? await DatedWriter.activate(options, inventory, get("pin"), get("confirmation"))
+    : command === "rebuild" ? await DatedWriter.rebuild(options, get("baseline"), get("confirmation")) : await DatedWriter.open(options);
   try {
     if (command === "reverse") return await writer.reverse();
-    if (command === "edit") return await writer.beginSession(get("slug"), Number(get("version")), get("session"));
+    if (command === "edit") return await writer.beginSession(get("slug"), version!, get("session"));
     if (command === "release") return await writer.endSession(get("slug"), get("session"));
-    if (command === "import") return await writer.importFile(get("slug"), Number(get("version")), await readFile(get("file"), "utf8"), get("digest"), get("operation-id"));
+    if (command === "import") return await writer.importFile(get("slug"), version!, draft!, get("digest"), get("operation-id"));
     if (command === "reconcile") return await writer.ensureFresh();
     return await writer.status();
   } finally { await writer.close(); }
