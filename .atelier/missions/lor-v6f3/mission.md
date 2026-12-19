@@ -75,3 +75,7 @@ from an imported file.
 - 1-sd2e.1: fixed in 107204f985deac36416d289040e8e13ace7db0f8
 - 1-sd2e.2: fixed in 107204f985deac36416d289040e8e13ace7db0f8
 - 1-sd2e.3: fixed in 107204f985deac36416d289040e8e13ace7db0f8
+
+## Authorization
+
+- Go-ahead from human for the plan at be055ff4608b3a291ed3d7bbcbe472646fb5f344, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-19T17:56:23.321Z: just implement the thing.
