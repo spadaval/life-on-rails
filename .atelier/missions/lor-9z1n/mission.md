@@ -14,12 +14,50 @@ created_at: 2026-12-19T17:30:07.329Z
 
 ## Why
 
+On 19 December 2026 the owner asked to start assistant sessions in a
+different workspace. Four runners pick a fixed directory, the server has
+its own setting and inbox replies target an existing thread. Changing
+only one launch path could split the assistant across two workspaces.
+
 ## Outcome
+
+An operator can rehearse switching and restoring the launch directory
+with one setting. Each new assistant session knows to consult the current
+agent page. Ordinary sessions in the same directory remain independent.
+The existing inbox, reservation checks and delivery acknowledgements
+survive the rehearsal. The default stays where it is.
 
 ## Success criteria
 
+- Run the real brief, nightly, queued work and headless mail scripts with
+  synthetic inputs and recording substitutes for external commands.
+  Test the default, a configured directory and restoration. Verify the
+  selected role, one launch per accepted job, no launch on refusal and
+  no secret from unrelated configuration in the recorded environment.
+- Exercise a busy inbox thread, a refused reservation, mail and a restart
+  with outbound delivery disabled. Check stable routing, acknowledgements
+  and no replay of completed work after restoration. Distinguish a fully
+  recorded delivery from a crash before acknowledgement.
+- Run focused Vitest and isolated database tests, plus `pnpm typecheck`.
+  Document the readers, writers, drain and rollback checks. This does
+  not prove exactly-once external effects across an ambiguous crash or
+  change a running service.
+
 ## Scope
 
+Extend the existing runner and channel fixtures first. Deliver one opt-in
+workspace selection for the four jobs and the server launch helper, with
+explicit role instructions at launch. Keep the existing channel thread
+separate. Account for consumers of the agent page and job outputs.
+Separate work owns retrying partially handled mail (lor-doyc), changes to
+the message transport, migrating page storage and a live switch.
+
 ## Authority
+
+Use an isolated checkout, temporary homes, fictional requests and a test
+database. The owner retains product decisions, access changes, credentials,
+spend, deletion and any switch of live services, routing or writers. Do not
+contact a provider, send messages, install units, edit the live agent page
+or retire the previous workspace.
 
 ## Result
