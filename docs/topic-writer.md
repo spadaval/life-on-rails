@@ -273,7 +273,17 @@ those commands. Nothing below prepares a database schema.
    a refused focus reread keep the exact draft mounted. Restore the directory
    and choose Try saving again; the same draft must then save. Never move a
    serving or ordinary Git repository for this check.
-6. Close the tab and stop the server. With the same explicit environment and
+6. Before cleanup, run
+   `await (await import('/tests/notes-reread.browser.mjs')).runNotesRereadTrial()`
+   and save its returned JSON outside the checkout. It must report
+   `passed: true`. Delivery barriers hold completed real head/save responses;
+   obsolete successes and errors must not replace a newer autosave, pending
+   write, manual read, lost reply or real stale-base clash. The trial checks
+   exact CodeMirror drafts, undo while an older read is pending, a lost
+   save reply during typing, focus without an uncertain write retry, nonconflicting concurrent edits, owner conflict choices and
+   clean/dirty/refused navigation. Only response delivery is controlled;
+   every read and write reaches the real server and topic writer.
+7. Close the tab and stop the server. With the same explicit environment and
    `LOR_TOPIC_REPOSITORY`, run
    `pnpm exec tsx scripts/topic-client-trial.ts reverse`. It reconciles and
    returns the **latest** pages to ordinary writes, removes trial guards,
