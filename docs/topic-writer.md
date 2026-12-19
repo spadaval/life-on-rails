@@ -1,6 +1,6 @@
 # Rehearse a topic edit that survives losing its database view
 
-The opt-in `TopicWriter` in `scripts/topic-writer.ts` publishes a complete
+The opt-in `TopicWriter` exported from `scripts/topic-writer.ts` publishes a complete
 immutable revision to `refs/lor/topic-pages` before acknowledging the matching
 PostgreSQL page view. The normal application never installs or selects it.
 The opt-in client adapters exercise the existing API, CLI, editor and readers.
@@ -180,13 +180,13 @@ unchanged page/memory/API tests (21), focused wiki/merge tests (17), typecheck,
 `git diff --check` and `atelier check` passed for the writer work. That work
 ran no browser or build; the client trial below adds browser evidence.
 
-This is a bounded local rehearsal, not a production writer. Validating the
-full published chain on each request trades speed for small, inspectable
-recovery logic. Filesystem durability against power loss, untrusted Git
-rewrites, remote publication, normal app activation, subject changes and
-additional groups are outside this trial. Normal app activation, live backup and migration remain outside this rehearsal.
-No live backup or migration has been rehearsed here.
-
+The shared [writer core](../scripts/page-writer-core.ts) validates the
+published chain and caches immutable objects by Git ID. It reads missing
+blobs in batches and reuses unchanged trees and bodies on each save.
+The [dated writer](dated-writer.md) uses the same core with a separate
+file adapter. This local topic rehearsal covers neither power loss nor
+untrusted Git rewrites, remote publication, production activation,
+subject changes, live backups or migration.
 
 ## Rehearse through existing clients
 

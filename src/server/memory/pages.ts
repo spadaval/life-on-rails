@@ -12,7 +12,7 @@ import { pageWriter, requireOperationWriter, withPageRead } from "./client.js";
 
 const SLUG = /^[a-z0-9][a-z0-9/-]*$/;
 
-export type Via = "ui" | "agent" | "seed";
+export type Via = "ui" | "agent" | "seed" | "file";
 
 const BRIEF_SLUG = /^briefs\/\d{4}-\d\d-\d\d$/;
 
@@ -136,15 +136,9 @@ export async function createPage(db: Sql, input: CreatePageInput): Promise<PageV
 }
 
 async function createPageRow(db: Sql, input: CreatePageInput): Promise<PageView> {
-  if (!SLUG.test(input.slug)) {
-    throw new BadInput(`bad slug ${JSON.stringify(input.slug)}: lowercase letters, digits, "-" and "/" only`);
-  }
-  if (!input.title.trim()) throw new BadInput("a page needs a title");
-  if (input.entityId && input.intentId) throw new BadInput("a page is about an entity or an intent, not both");
-  checkBriefLead(input.slug, input.body, input.via);
-
+  validateCreateInput(input);
   return db
-    .begin(async (tx) => createInTx(tx, input))
+    .begin(async (tx) => createPageInTransaction(tx, input))
     .catch((err: unknown) => {
       // Two creates racing past the check: the unique index decides.
       if ((err as { code?: string }).code === "23505") {
@@ -152,6 +146,22 @@ async function createPageRow(db: Sql, input: CreatePageInput): Promise<PageView>
       }
       throw err;
     }) as Promise<PageView>;
+}
+
+function validateCreateInput(input: CreatePageInput): void {
+  if (!SLUG.test(input.slug)) {
+    throw new BadInput(`bad slug ${JSON.stringify(input.slug)}: lowercase letters, digits, "-" and "/" only`);
+  }
+  if (!input.title.trim()) throw new BadInput("a page needs a title");
+  if (input.entityId && input.intentId) throw new BadInput("a page is about an entity or an intent, not both");
+  checkBriefLead(input.slug, input.body, input.via);
+}
+
+/** Same validation and mutation inside a Git publisher's transaction. */
+export async function createPageInTransaction(tx: Tx, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
+  validateCreateInput(input);
+  const page = await createInTx(tx, input);
+  return { ...page, warnings: footnoteWarnings(page.body) };
 }
 
 async function createInTx(tx: Tx, input: CreatePageInput): Promise<PageView> {
