@@ -1,3 +1,4 @@
+import { withPageRead } from "./client.js";
 // One lexical search over everything the agent can look up. Returns ids and
 // snippets, never full bodies; the caller follows up with a read.
 import type { Tx } from "../../db/client.js";
@@ -48,6 +49,10 @@ function recency(t: Date, now: number): number {
 }
 
 export async function search(db: Tx, input: SearchInput): Promise<SearchHit[]> {
+  return withPageRead(db, (tx) => searchRows(tx, input));
+}
+
+async function searchRows(db: Tx, input: SearchInput): Promise<SearchHit[]> {
   const q = input.q.trim();
   if (!q) return [];
   const kinds = input.in?.length ? input.in : [...SEARCH_KINDS];

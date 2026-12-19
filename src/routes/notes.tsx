@@ -574,6 +574,20 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
     }
   };
 
+  const reread = async () => {
+    try {
+      const head = await pageHeadFn({ data: { slug: view.slug } });
+      mergeWith(head);
+      if (head.version <= base.current && !clashOpen.current) {
+        setState(current.current === saved.current ? "saved" : "unsaved");
+      }
+      setProblem(null);
+    } catch (err) {
+      setState("error");
+      setProblem(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const write = async (body: string) => {
     setState("saving");
     try {
@@ -581,12 +595,13 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
       base.current = r.version;
       saved.current = body;
       setProblem(null);
-      if (current.current === body) setState("saved");
-      else {
+      if (current.current === body) {
+        setState("saved");
+        void router.invalidate();
+      } else {
         setState("unsaved");
         schedule();
       }
-      void router.invalidate();
     } catch (err) {
       if (err instanceof Error && /is at version/.test(err.message)) {
         try {
@@ -645,7 +660,13 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
 
   // Coming back to the tab is when an agent edit is most likely waiting.
   useEffect(() => {
-    const onFocus = () => void router.invalidate();
+    const onFocus = () => {
+      // A failed loader replaces the route, which would discard this draft. Read
+      // the head in place while dirty; a refused read leaves the editor mounted.
+      if (inflight.current || clashOpen.current) return;
+      if (pending()) void reread();
+      else void router.invalidate();
+    };
     window.addEventListener("focus", onFocus);
     return () => {
       window.removeEventListener("focus", onFocus);
@@ -658,7 +679,10 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-small text-mute" aria-live="polite">
         <span>{state === "saving" ? "Saving…" : state === "unsaved" ? "Not saved yet" : state === "error" ? `Not saved. ${problem}` : state === "clash" ? "Not saved" : "Saved"}</span>
         {state === "error" || state === "unsaved" ?
-          <button className="btn btn-secondary btn-sm" onClick={() => void save()}>{state === "error" ? "Try saving again" : "Save now"}</button>
+          <span className="flex gap-2">
+            {state === "error" ? <button className="btn btn-secondary btn-sm" onClick={() => void reread()}>Reread current page</button> : null}
+            <button className="btn btn-secondary btn-sm" onClick={() => void save()}>{state === "error" ? "Try saving again" : "Save now"}</button>
+          </span>
           : state === "saved" ? <span>Edit in place · autosave on</span> : null}
       </div>
       {clash ? <Clash clash={clash} onPick={(i, p) => setClash({ ...clash, picks: clash.picks.map((x, n) => (n === i ? p : x)) })} onDone={settle} /> : null}
