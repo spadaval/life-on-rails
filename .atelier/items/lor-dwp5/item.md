@@ -18,6 +18,30 @@ created_at: 2026-12-19T20:08:54.558Z
 
 ## Goal
 
+A daily or weekly original opens as ordinary Markdown. An editor can
+work on a note, close it and return control without losing another edit.
+
 ## Ready for review
 
+- [ ] Materialize the committed bodies under the chosen prefix. Check
+      exact bytes including a missing final newline. Cover symlink and
+      hardlink refusal, traversal and moved directories. Refuse an
+      unrelated destination and preserve the index, staged and unstaged
+      edits, HEAD and other refs.
+- [ ] Add per-note edit, status and import controls per decisions.md.
+      Keep another note writable. Refuse app edits during ownership,
+      survive a restart and reject a stale return. Include a no-op, an
+      edit made without a session, a missing file and a later edit.
+- [ ] Interrupt file publication and race an external replacement. Verify
+      both versions remain recoverable. Demonstrate safe recovery after
+      a published commit and test with a dirty index. Do not retry on
+      unexplained divergence or erase a work file to fix it.
+- [ ] Include files, pinned history and pending drafts in a private,
+      restorable backup. Restore in isolation. Exercise reversal and
+      test unrelated vault and database data. Document the operator
+      sequence and remaining limits. Run writer checks and typecheck.
+
 ## Scope
+
+Use lor-uda1 for publication and receipt handling. No general file
+sync, remote access, editor plugin or live deployment.
