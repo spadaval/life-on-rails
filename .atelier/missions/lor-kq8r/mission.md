@@ -62,3 +62,7 @@ or change to a standing role. Keep both options off without an explicit
 operator setting. Do not place a key in a repository or browser storage.
 
 ## Result
+
+## Plan responses
+
+- 1-u47o.1: fixed in 880d55782d121021afbb6f99b6042c6f5fe0ecbc
