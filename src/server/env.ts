@@ -60,6 +60,10 @@ const Env = z.object({
   // The assistant thread serves the app even without the optional WhatsApp key and attachments.
   LOR_CHANNEL_KEY: z.string().default(""),
   LOR_CHANNEL_THREAD: z.string().default(""),
+  // Inbound WhatsApp only. Both explicit values opt into authenticated MCP;
+  // either alone refuses delivery. Never discover a server or borrow CLI auth.
+  LOR_CHANNEL_T3_MCP_URL: z.string().default(""),
+  LOR_CHANNEL_T3_MCP_TOKEN_FILE: z.string().default(""),
   LOR_CHANNEL_DIR: z.string().default(path.join(homedir(), ".local/share/life-on-rails/channel")),
   LOR_T3_BIN: z.string().default(path.join(homedir(), ".local/bin/t3")),
   // New launches only; empty restores the default. Validate at launch, never at boot.

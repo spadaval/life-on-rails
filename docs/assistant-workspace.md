@@ -45,7 +45,7 @@ choosing a destination. The directory is not a new authority for the role.
 | Record or configuration | Readers | Writers and continuity |
 | --- | --- | --- |
 | `LOR_ASSISTANT_DIR` | Brief, nightly, work, mail via `runner/launch.mjs`; `t3StartThread` in the server (no current caller) | Operator sets one env-file value. Timer process overrides and the server's startup environment can still mask it. |
-| `LOR_CHANNEL_THREAD` | `t3Handoff` for app/dashboard replies and the optional external bridge | Operator configures the existing conversation. A busy thread queues its next turn. No reply creates a thread or follows the launch directory. |
+| `LOR_CHANNEL_THREAD` | `t3Handoff` for app/dashboard replies; the optional WhatsApp bridge uses the CLI by default or the explicitly configured [local MCP transport](whatsapp-mcp.md) | Operator configures the existing conversation. Inbound MCP calls use `mode: queue` and a stable retry key. No reply creates a thread or follows the launch directory. |
 | `agent`, `me`, `messaging-rules` pages | `lor context` through `src/server/memory/context.ts`, explicit page reads, each job's role instructions | LoR page API and Notebook keep versions; `src/db/seed.ts` seeds once. Unattended runs must not edit standing instructions. Changing their source is separate work. |
 | `briefs/YYYY-MM-DD` | Today and the wall through LoR's stored brief, the inbox through `lor message` | Brief writes the page before delivery. This setting changes no readers or page storage. |
 | `assistant_work`, task state/history | Work reservation, workers, Assistant screen and nightly sweep | Reservation/versioned begin binds one worker; finish/ask records the outcome. An interrupted reservation needs inspection, never blind replay. |

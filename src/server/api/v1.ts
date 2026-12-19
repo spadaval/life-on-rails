@@ -42,6 +42,7 @@ import { wallOne } from "../trmnl/device.js";
 import { clearPin, getPin, setPin } from "../trmnl/pin.js";
 import { localTimeOnDay, localYmd } from "../../shared/localTime.js";
 import { clockNow } from "../clock.js";
+import { pageWriter } from "../memory/client.js";
 
 export interface ApiRequest {
   query: URLSearchParams;
@@ -189,6 +190,7 @@ route("POST", /^\/pages$/, async ({ body }) => {
 });
 
 const UpdatePage = z.object({
+  operation_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/).optional(),
   base: z.number().int().optional(),
   body: z.string().optional(),
   find: z.string().optional(),
@@ -201,7 +203,7 @@ const UpdatePage = z.object({
 });
 
 route("PUT", /^\/pages\/(.+)$/, async ({ params, body }) => {
-  const d = UpdatePage.parse(body);
+  const d = (pageWriter(sql, slugOf(params)) ? UpdatePage.strict() : UpdatePage).parse(body);
   return updatePage(sql, {
     slug: slugOf(params),
     base: d.base,
@@ -214,7 +216,7 @@ route("PUT", /^\/pages\/(.+)$/, async ({ params, body }) => {
     via: "agent",
     sourceRef: d.thread,
     note: d.note,
-  });
+  }, d.operation_id);
 });
 
 // ---- entities ----

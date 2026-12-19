@@ -3,8 +3,8 @@
 The opt-in `TopicWriter` exported from `scripts/topic-writer.ts` publishes a complete
 immutable revision to `refs/lor/topic-pages` before acknowledging the matching
 PostgreSQL page view. The normal application never installs or selects it.
-API, CLI and editor adapters are the separate `lor-r2pv` item. The existing
-page archive and file Notebook remain independent.
+The opt-in client adapters exercise the existing API, CLI, editor and readers.
+The existing page archive and file Notebook remain independent.
 
 Run this only with fictional content, two dedicated pre-migrated local
 `*_test` databases, and a fresh disposable Git directory. No service,
@@ -166,7 +166,7 @@ client adapters must omit it.
 
 ## Evidence and limits
 
-The 17-test isolated suite compares complete snapshots with sparse versions 1 and 4,
+The isolated writer suite compares complete snapshots with sparse versions 1 and 4,
 original microseconds, historical titles/provenance, CRLF, Unicode and links
 across the group boundary. It exercises replacements, find, append, dry run,
 no-op, UI amend, stale competing editors, receipt retries after later edits
@@ -177,15 +177,128 @@ processes are killed before/after ref publication and after database commit;
 an interrupted UI amend also rebuilds both exact retained rows and receipts.
 Fresh-process interruption during initial enrollment is covered too. The
 unchanged page/memory/API tests (21), focused wiki/merge tests (17), typecheck,
-`git diff --check` and `atelier check` passed. No browser or build ran here.
+`git diff --check` and `atelier check` passed for the writer work. That work
+ran no browser or build; the client trial below adds browser evidence.
 
-This is a bounded local rehearsal, not a production writer. The shared
-`scripts/page-writer-core.ts` validates the published chain and caches immutable objects by Git ID. Missing blobs are read in a batch and unchanged
-blob/tree objects are reused on publication. The explicit dated operator mode
-and required file-adapter contract are in [dated-writer.md](dated-writer.md).
-Filesystem durability against power loss, untrusted Git rewrites, remote publication, normal app activation, subject changes and
-additional groups are outside this trial. Client routing, API/CLI operation
-options, revert/take-back wiring and the browser editor trial remain for
-`lor-r2pv`. Do not deploy until those clients all hold the freshness gate,
-keep drafts on failure and pass the mission's comparisons. No live backup
-or migration has been rehearsed here.
+The shared [writer core](../scripts/page-writer-core.ts) validates the
+published chain and caches immutable objects by Git ID. It reads missing
+blobs in batches and reuses unchanged trees and bodies on each save.
+The [dated writer](dated-writer.md) uses the same core with a separate
+file adapter. This local topic rehearsal covers neither power loss nor
+untrusted Git rewrites, remote publication, production activation,
+subject changes, live backups or migration.
+
+## Rehearse through existing clients
+
+`src/server/memory/client.ts` supplies explicit routing by database pool and
+fixed slug membership. Its `PageWriter` interface accepts a read callback and
+an update, so another writer can register a disjoint group later. Nothing in
+normal startup selects a writer. `scripts/topic-clients.ts` opens the topic
+writer, checks the actual database/socket of **both** the pool and writer,
+loads frozen membership, and registers it. It refuses fault instrumentation
+in the server bootstrap. Integration tests bind an instrumented writer directly.
+
+`updatePage` routes enrolled saves through that writer. Revert and take-back
+prepare their change under the freshness gate, then save with the head version
+they read; a competing write produces the ordinary stale-base refusal.
+Unconfigured clients meet the database write guard. New client code translates
+that guard to `topic-writer-unavailable`; genuinely old binaries may report a
+PostgreSQL error, but still cannot publish a database-only edit. Raw SQL still
+receives SQLSTATE 55000.
+
+Page/history/authorship, the complete Notes index/graph/diff/backlinks handler,
+local and global search, changes and context hold freshness through their
+queries, even with jobs disabled. A collection including the enrolled group
+refuses if that group cannot be verified. A direct read or write of an
+unrelated page remains available. A raw SQL caller or an unregistered pool
+cannot attest freshness; drain those readers before a switch. The existing
+archive, file Notebook, generated pages, guidance and operational writes do
+not enroll themselves. Digest membership on an enrolled topic refuses.
+
+The API accepts optional `operation_id` on `PUT /api/v1/pages/<slug>`.
+`node cli/lor.mjs page update` accepts `--operation-id`. A selected writer
+refuses unknown PUT fields before publication. Without a selected writer,
+requesting operation-ID guarantees refuses with `operation-id-unsupported`
+(HTTP 409, CLI exit 6); calls without the option retain their old behavior.
+Append callers retain the exact original text and ID after a lost reply.
+They may retry that request deliberately; no adapter retries it automatically.
+
+### Repeat the browser trial without a build
+
+First run the writer/client and unchanged memory suites above, sequentially:
+they clear their fictional page fixtures. Stop any earlier rehearsal server.
+Keep the explicit source URL, test URL, empty env file and disabled jobs from
+those commands. Nothing below prepares a database schema.
+
+1. Run `pnpm exec tsx scripts/topic-client-trial.ts`. It checks the actual
+   local test database before clearing its page fixture, creates a fresh
+   disposable Git directory, and prints its `repository` and trusted
+   `baseline`. Retain both; set `LOR_TOPIC_REPOSITORY` to that repository.
+2. Start Vite using `pnpm exec vite --config scripts/topic-vite.config.ts`.
+   This configuration refuses builds and implicit databases. It serves only
+   loopback port 3983, disables Vite env-file loading and HMR, and injects
+   registration into its server-side database module before any route runs.
+   Use a clean process environment, a disposable `HOME`,
+   `LOR_VITE_CACHE_DIR` outside the checkout, `LOR_PORT=3983`, and
+   `LOR_AGENT_TOKEN=fictional-client-token`. Pass only the explicitly selected
+   trial/database variables and PATH; do not inherit optional service keys,
+   Notebook roots, channel settings or owner configuration.
+3. Open `http://127.0.0.1:3983/notes?slug=topics%2Fairship` in an isolated
+   browser profile. In that page run
+   `await (await import('/tests/topic-client.browser.mjs')).runTopicBrowserTrial()`.
+   Save its returned JSON outside the checkout and capture the final screen.
+   The module uses the existing CodeMirror editor, server functions and real
+   API. Its fetch guard refuses outside origins. The deliberate lost reply
+   rejects only after the real save response arrives; persistence is never
+   mocked. The only short observation delay checks that no automatic retry
+   occurs. Condition waits handle editor/React updates.
+4. The result must report `passed: true`, exact drafts after both failure
+   paths, UI-amended history `[6, 4, 1]`, final history `[9, 8, 7, 4, 1]`,
+   and a page change item naming v9. Reread acknowledges the lost save
+   without another edit. The competing agent edit produces a stale-base
+   refusal, the exact draft stays in CodeMirror, and the owner deliberately
+   chooses it in the existing clash controls before saving. There is no
+   textarea on this screen; inspect the CodeMirror document bytes.
+5. Also check the disconnected draft regression before closing the tab.
+   Temporarily move only the returned disposable Git directory aside and run
+   `await (await import('/tests/topic-client.browser.mjs')).runDisconnectedDraftTrial()`
+   in the open topic. It must report `passed: true`: both a refused save and
+   a refused focus reread keep the exact draft mounted. Restore the directory
+   and choose Try saving again; the same draft must then save. Never move a
+   serving or ordinary Git repository for this check.
+6. Close the tab and stop the server. With the same explicit environment and
+   `LOR_TOPIC_REPOSITORY`, run
+   `pnpm exec tsx scripts/topic-client-trial.ts reverse`. It reconciles and
+   returns the **latest** pages to ordinary writes, removes trial guards,
+   and retains the Git ref and objects. Never clear or reverse a serving DB.
+
+Do not run the ordinary verify-lor `seed`, `up` or full Notes flow for this
+rehearsal: their fixed database/port and broad fixture reset differ from these
+explicit disposable destinations. This trial follows its editor, evidence and
+network-isolation guidance through the real Vite routes, without a build.
+
+### What the client comparison establishes
+
+The client integration suite compares complete public reader results before
+enrollment, after enrollment, after an agent replacement, after reopen, in a
+rebuilt database beside the cross-linked unrelated page, and after reversal.
+It compares title, body, version, provenance, authored-line marks, links,
+backlinks, history, diff, both searches, page changes and recent context.
+Clock-only `now`/`until` fields and unrelated change providers are excluded.
+Version/body, edit timestamps, authorship, search excerpts/rank and change or
+recent-context entries legitimately change on an edit; enrollment, reopen,
+rebuild and reversal must change none of them. The writer suite separately
+compares exact retained SQL fields, including microseconds and CRLF bytes,
+and kills fresh processes at publication boundaries.
+
+The tests cover API receipts, CLI requests over real loopback HTTP, dry runs,
+missing/reused IDs, stale bases, find, UI amend, append, revert, take-back,
+unsupported fields, digest refusal, disconnected Git, same-process SQL failure,
+unconfigured clients and unrelated writes. Keep those comparisons, the trusted
+baseline, exact fixture enrollment and client draining as prerequisites for
+any later real switch. The browser trial also reproduced and protects against a failed focus refresh
+unmounting the dirty editor. Pending drafts reread the head in place on focus;
+a successful save defers route refresh while newer typing remains. A reread
+failure never replaces the editor. The browser trial covers the existing editor; no Android
+or production build, live migration, filesystem power-loss claim, out-of-band
+Git editing or normal application activation is included.

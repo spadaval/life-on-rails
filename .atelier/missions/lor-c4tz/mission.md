@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-c4tz
 title: Keep an authored Markdown edit in local Git and serve it through existing page readers
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
@@ -56,6 +56,26 @@ No serving database or host configuration, live migration, remote writes
 of captured content, external delivery or deletion of originals.
 
 ## Result
+
+A committed topic edit survived an interrupted save, a rebuild and a
+return to the database writer. The rehearsal in lor-a27b (70761b34)
+and lor-r2pv (ffc9002a) used disposable copies only. No existing
+installation selects a topic writer.
+
+The browser kept the exact draft through a lost reply, a competing edit
+and a focus refresh with the repository disconnected. Reconnecting
+saved version 10. The owner could read the topic, follow links and
+inspect its sparse history through the existing clients. Replaying the
+same identified append produced one change. Reversal kept the latest
+edit. See [the reproducible trial](../../../docs/topic-writer.md)
+and [independent client review](../../items/lor-r2pv/reviews/1-ntqd.md).
+
+An independent check at ffc9002a passed all 25 writer and client cases,
+21 existing memory and API tests, 425 unit tests, typecheck and record
+checks. This was one group on a local test database. Before combining
+groups, address lor-r2pv/1-ntqd.1. The focus race and unnecessary gate
+on non-page searches are tracked as 1-ntqd.2 and 1-ntqd.3. Keep the
+daily and weekly file trial in lor-wogz separate.
 
 ## Plan responses
 

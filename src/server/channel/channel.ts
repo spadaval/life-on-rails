@@ -16,6 +16,7 @@ import { recordObservation, stableId } from "../observations.js";
 import { type ChannelPort, type InboundMessage, type Outbound, whatsappChannel } from "./client.js";
 import { clockNow } from "../clock.js";
 import { assistantDirectory, assistantEnvironment, assistantRole } from "../../../runner/launch.mjs";
+import { localMcp, type LocalMcp, type McpBinding, type QueueCall } from "./t3-mcp.js";
 
 const OFFSET = "channel_offset";
 const RECIPIENT = "channel_recipient";
@@ -75,12 +76,12 @@ export async function t3StartThread(title: string, prompt: string): Promise<stri
   });
 }
 
-async function cursor(db: Sql, name: string): Promise<string | null> {
+async function cursor(db: Tx, name: string): Promise<string | null> {
   const rows = await db<{ token: string | null }[]>`SELECT token FROM sync_cursor WHERE name = ${name}`;
   return rows[0]?.token ?? null;
 }
 
-async function setCursor(db: Sql, name: string, token: string): Promise<void> {
+async function setCursor(db: Tx, name: string, token: string): Promise<void> {
   await db`INSERT INTO sync_cursor (name, token, updated_at) VALUES (${name}, ${token}, now())
     ON CONFLICT (name) DO UPDATE SET token = EXCLUDED.token, updated_at = now()`;
 }
@@ -90,7 +91,7 @@ function stamp(at: Date): string {
 }
 
 /** What other runs sent him since he last spoke. The thread never saw these, and "yes" means nothing without them. */
-async function sentSinceHisLast(db: Sql): Promise<SentEarlier[]> {
+async function sentSinceHisLast(db: Tx): Promise<SentEarlier[]> {
   const rows = await db<{ t_start: Date; text: string; thread: string | null; intent_id: string | null }[]>`
     SELECT t_start, coalesce(payload->>'text', '') AS text, payload->>'thread' AS thread, payload->>'intent_id' AS intent_id
     FROM observation
@@ -124,32 +125,109 @@ function bodyOf(m: InboundMessage): string {
 }
 
 /**
- * One message from him, at least once: hand over, then record. A crash in
- * between can hand it over twice, including repeating effects in the thread.
- * A durable receipt suppresses later replays; the acceptance gap is lor-wny6.
+ * Default CLI delivery remains at least once across the acceptance/record gap.
+ * Opt-in authenticated MCP persists an exact queue call before sending. Replays
+ * use the same OAuth identity and key to recover T3's acceptance, then atomically
+ * record the observation and clear the attempt. Changed identity/destination or
+ * disabling MCP holds the attempt, never falls back to the CLI. App replies do
+ * not use this path. Completed legacy observations keep their existing IDs.
  */
 export async function receive(db: Sql, port: ChannelPort, handoff: Handoff, m: InboundMessage): Promise<boolean> {
   const id = stableId("channel", m.id);
   await setCursor(db, RECIPIENT, m.from);
   const seen = await db`SELECT 1 FROM observation WHERE id = ${id}`;
   if (seen.length > 0) return false;
-  const text = bodyOf(m);
-  // A removed reaction says nothing.
-  if (!text && m.type === "reaction") return false;
-  await port.markRead(m.id).catch((err: unknown) => log("warn", "channel: mark read failed", { err: errorMessage(err) }));
-  const file = await saveMedia(port, m);
-  const at = new Date(Number(m.timestamp) * 1000);
-  await handoff(wrapInbound({ at: stamp(at), via: "WhatsApp", text, file, sent: await sentSinceHisLast(db) }));
-  await recordObservation(db, {
-    id,
-    tStart: at,
-    tEnd: at,
-    device: "whatsapp",
-    source: "channel",
-    title: "Message from Sumeet",
-    payload: { kind: "channel", direction: "in", text, wamid: m.id, type: m.type, file: file?.path ?? null },
+  const attemptName = `channel_t3_attempt:${id}`;
+  const mcpUrl = env.LOR_CHANNEL_T3_MCP_URL || "";
+  const mcpFile = env.LOR_CHANNEL_T3_MCP_TOKEN_FILE || "";
+  if (mcpUrl || mcpFile) return receiveMcp(db, port, m, id, attemptName, localMcp(mcpUrl, mcpFile, env.LOR_CHANNEL_THREAD));
+  return db.begin(async tx => {
+    // Share the MCP receiver's lock so a concurrent process cannot slip a CLI
+    // downgrade between its saved-attempt check and another receiver's commit.
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    if ((await tx`SELECT 1 FROM observation WHERE id = ${id}`).length) return false;
+    if (await cursor(tx, attemptName)) throw new Refused("channel-recovery", "WhatsApp has a saved MCP attempt; restore its endpoint, credential and thread before retrying. Do not fall back to the CLI.");
+    const text = bodyOf(m);
+    // A removed reaction says nothing.
+    if (!text && m.type === "reaction") return false;
+    await port.markRead(m.id).catch((err: unknown) => log("warn", "channel: mark read failed", { err: errorMessage(err) }));
+    const file = await saveMedia(port, m);
+    const at = new Date(Number(m.timestamp) * 1000);
+    await handoff(wrapInbound({ at: stamp(at), via: "WhatsApp", text, file, sent: await sentSinceHisLast(tx) }));
+    await recordObservation(tx, {
+      id,
+      tStart: at,
+      tEnd: at,
+      device: "whatsapp",
+      source: "channel",
+      title: "Message from Sumeet",
+      payload: { kind: "channel", direction: "in", text, wamid: m.id, type: m.type, file: file?.path ?? null },
+    });
+    return true;
   });
-  return true;
+}
+
+interface InboundAttempt {
+  version: 1;
+  binding: McpBinding;
+  call: QueueCall;
+  observation: { at: string; text: string; wamid: string; type: string; file: string | null };
+}
+
+function checkAttempt(raw: string, mcp: LocalMcp, id: string): InboundAttempt {
+  let attempt: InboundAttempt | undefined;
+  try { attempt = JSON.parse(raw) as InboundAttempt; } catch { /* Hold corrupt state without logging its payload. */ }
+  if (!attempt || attempt.version !== 1 || attempt.binding?.endpoint !== mcp.binding.endpoint ||
+      attempt.binding?.credential !== mcp.binding.credential || attempt.binding?.thread !== mcp.binding.thread ||
+      attempt.call?.threadId !== mcp.binding.thread || attempt.call?.clientRequestId !== id || attempt.call?.mode !== "queue" ||
+      typeof attempt.call.message !== "string" || Object.keys(attempt.call).length !== 4 ||
+      typeof attempt.observation?.at !== "string" || !Number.isFinite(Date.parse(attempt.observation.at)) ||
+      typeof attempt.observation.text !== "string" || typeof attempt.observation.type !== "string" ||
+      (attempt.observation.file !== null && typeof attempt.observation.file !== "string") ||
+      typeof attempt.observation.wamid !== "string" || stableId("channel", attempt.observation.wamid) !== id) {
+    throw new Refused("channel-recovery", "WhatsApp's saved MCP attempt differs from the current endpoint, credential or thread, or is invalid. Restore the original configuration; do not discard an unconfirmed attempt.");
+  }
+  return attempt;
+}
+
+async function receiveMcp(db: Sql, port: ChannelPort, m: InboundMessage, id: string, name: string, mcp: LocalMcp): Promise<boolean> {
+  // Preparation commits independently: a killed HTTP call/transaction must
+  // never erase the only copy of the exact payload that T3 may have accepted.
+  const prepared = await db.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    if ((await tx`SELECT 1 FROM observation WHERE id = ${id}`).length) return false;
+    const saved = await cursor(tx, name);
+    if (saved) { checkAttempt(saved, mcp, id); return true; }
+    const text = bodyOf(m);
+    if (!text && m.type === "reaction") return false;
+    await port.markRead(m.id).catch((err: unknown) => log("warn", "channel: mark read failed", { err: errorMessage(err) }));
+    const file = await saveMedia(port, m);
+    const at = new Date(Number(m.timestamp) * 1000);
+    const attempt: InboundAttempt = {
+      version: 1, binding: mcp.binding,
+      call: { threadId: mcp.binding.thread, message: wrapInbound({ at: stamp(at), via: "WhatsApp", text, file, sent: await sentSinceHisLast(tx) }), mode: "queue", clientRequestId: id },
+      observation: { at: at.toISOString(), text, wamid: m.id, type: m.type, file: file?.path ?? null },
+    };
+    await setCursor(tx, name, JSON.stringify(attempt));
+    return true;
+  });
+  if (!prepared) return false;
+  return db.begin(async tx => {
+    // Serializes independent receivers, not just promises in one Node process.
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    if ((await tx`SELECT 1 FROM observation WHERE id = ${id}`).length) return false;
+    const raw = await cursor(tx, name);
+    if (!raw) throw new Refused("channel-recovery", "WhatsApp's prepared MCP attempt is missing; inspect recovery state before retrying");
+    const attempt = checkAttempt(raw, mcp, id);
+    const receipt = await mcp.queue(attempt.call);
+    const o = attempt.observation;
+    await recordObservation(tx, {
+      id, tStart: new Date(o.at), tEnd: new Date(o.at), device: "whatsapp", source: "channel", title: "Message from Sumeet",
+      payload: { kind: "channel", direction: "in", text: o.text, wamid: o.wamid, type: o.type, file: o.file, t3: receipt },
+    });
+    await tx`DELETE FROM sync_cursor WHERE name = ${name}`;
+    return true;
+  });
 }
 
 export interface AskOptions {

@@ -130,7 +130,7 @@ describe("fictional topic writer", () => {
     const writer = await enroll();
     const raw = await child("raw"); expect(await raw.message).toEqual(Array(10).fill("55000"));
     await once(raw.process, "exit");
-    await expect(updatePage(source, { slug: group[0]!.slug, base: 4, body: "bypass", ...agent })).rejects.toMatchObject({ code: "55000" });
+    await expect(updatePage(source, { slug: group[0]!.slug, base: 4, body: "bypass", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     expect((await readPage(source, group[0]!.slug)).body).toBe(body);
     await updatePage(source, { slug: "notes/outside", base: 1, body: "A later fictional map.\n", ...agent });
     await createPage(source, { slug: "topics/new", title: "New", body: "Not enrolled.\n", ...agent });
@@ -192,7 +192,7 @@ describe("fictional topic writer", () => {
       const before = await snap(source);
       const worker = await child("enroll", { LOR_TOPIC_INPUT: JSON.stringify(group), LOR_TOPIC_KILL_AT: point });
       await worker.message; worker.process.kill("SIGKILL"); await once(worker.process, "exit");
-      await expect(updatePage(source, { slug: group[0]!.slug, base: 4, body: "Bypass pending enrollment", ...agent })).rejects.toMatchObject({ code: "55000" });
+      await expect(updatePage(source, { slug: group[0]!.slug, base: 4, body: "Bypass pending enrollment", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
       const restarted = await reopen();
       expect((await restarted.status()).baseline).toMatch(/^[a-f0-9]{40}$/);
       expect(await snap(source)).toEqual(before);

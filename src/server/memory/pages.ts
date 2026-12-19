@@ -8,6 +8,7 @@ import { type Author, blame, takeBack } from "../../shared/merge.js";
 import { uuidv7 } from "../../shared/ids.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { clockNow } from "../clock.js";
+import { pageWriter, requireOperationWriter, withPageRead } from "./client.js";
 
 const SLUG = /^[a-z0-9][a-z0-9/-]*$/;
 
@@ -252,8 +253,18 @@ function appendTo(head: string, fragment: string): string {
   return `${base}${continues ? "\n" : "\n\n"}${add}\n`;
 }
 
-export async function updatePage(db: Sql, input: UpdatePageInput): Promise<UpdateResult> {
-  return db.begin((tx) => updatePageInTransaction(tx, input));
+export async function updatePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
+  const writer = pageWriter(db, input.slug);
+  if (writer) return writer.update(input, operationId);
+  requireOperationWriter(operationId);
+  return db.begin((tx) => updatePageInTransaction(tx, input)).catch((err: unknown) => {
+    // An unconfigured client still meets the database guard. Explain the refusal without
+    // treating unrelated PostgreSQL errors as a disconnected writer.
+    if (err instanceof Error && "code" in err && err.code === "55000" && err.message === "enrolled topic requires the Git writer") {
+      throw new Refused("topic-writer-unavailable", "this page requires its configured Git writer; keep the draft and reconnect");
+    }
+    throw err;
+  });
 }
 
 /** The trial writer owns the transaction so Git can publish before the SQL view commits. */
@@ -320,11 +331,19 @@ export async function updatePageInTransaction(tx: Tx, input: UpdatePageInput): P
 }
 
 export async function readPage(db: Tx, slug: string, version?: number): Promise<PageView> {
+  return withPageRead(db, (tx) => readPageRows(tx, slug, version), slug);
+}
+
+async function readPageRows(db: Tx, slug: string, version?: number): Promise<PageView> {
   const page = await loadPage(db, slug);
   return view(page, await loadVersion(db, page.id, version ?? page.head_version));
 }
 
 export async function pageHistory(db: Tx, slug: string): Promise<VersionMeta[]> {
+  return withPageRead(db, (tx) => pageHistoryRows(tx, slug), slug);
+}
+
+async function pageHistoryRows(db: Tx, slug: string): Promise<VersionMeta[]> {
   const page = await loadPage(db, slug);
   const rows = await db<(Omit<VersionRow, "body"> & { chars: number })[]>`
     SELECT version, title, via, source_ref, note, created_at, char_length(body)::int AS chars
@@ -342,20 +361,17 @@ export async function pageHistory(db: Tx, slug: string): Promise<VersionMeta[]> 
 
 /** A new version carrying an old version's title and body. */
 export async function revertPage(db: Sql, slug: string, toVersion: number, meta: WriteMeta): Promise<UpdateResult> {
-  const page = await loadPage(db, slug);
-  const old = await loadVersion(db, page.id, toVersion);
-  return updatePage(db, {
-    slug,
-    base: page.head_version,
-    body: old.body,
-    title: old.title,
-    via: meta.via,
-    sourceRef: meta.sourceRef,
-    note: meta.note ?? `revert to version ${toVersion}`,
-  });
+  const input = await withPageRead(db, async (tx) => {
+    const page = await loadPage(tx, slug);
+    const old = await loadVersion(tx, page.id, toVersion);
+    return { slug, base: page.head_version, body: old.body, title: old.title,
+      ...meta, note: meta.note ?? `revert to version ${toVersion}` };
+  }, slug);
+  return updatePage(db, input);
 }
 
 export async function setInDigest(db: Tx, slug: string, value: boolean): Promise<void> {
+  if (pageWriter(db, slug)) throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
   const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`;
   if (rows.length === 0) throw new NotFound(`no page with slug ${slug}`);
 }
@@ -371,6 +387,10 @@ export interface PageListItem {
 }
 
 export async function listPages(db: Tx, prefix = ""): Promise<PageListItem[]> {
+  return withPageRead(db, (tx) => listPagesRows(tx, prefix));
+}
+
+async function listPagesRows(db: Tx, prefix = ""): Promise<PageListItem[]> {
   const rows = await db<(Omit<PageListItem, "updated_at"> & { updated_at: Date })[]>`
     SELECT p.slug, p.title, p.in_digest, p.head_version, p.updated_at,
            v.via AS last_via, v.source_ref AS last_source_ref
@@ -390,6 +410,10 @@ export interface PageHit {
 
 /** Find the page for a subject: title first, then body. */
 export async function searchPages(db: Tx, query: string, limit = 10): Promise<PageHit[]> {
+  return withPageRead(db, (tx) => searchPagesRows(tx, query, limit));
+}
+
+async function searchPagesRows(db: Tx, query: string, limit = 10): Promise<PageHit[]> {
   const q = query.trim();
   if (!q) return [];
   const rows = await db<{ slug: string; title: string; snippet: string; score: number; updated_at: Date }[]>`
@@ -407,6 +431,10 @@ export async function searchPages(db: Tx, query: string, limit = 10): Promise<Pa
 
 /** Who last wrote each line of the page as it is now. */
 export async function pageAuthors(db: Tx, slug: string): Promise<Author[]> {
+  return withPageRead(db, (tx) => pageAuthorsRows(tx, slug), slug);
+}
+
+async function pageAuthorsRows(db: Tx, slug: string): Promise<Author[]> {
   const page = await loadPage(db, slug);
   const versions = await db<{ version: number; via: string; body: string }[]>`
     SELECT version, via, body FROM page_version WHERE page_id = ${page.id} ORDER BY version`;
@@ -418,15 +446,18 @@ export async function pageAuthors(db: Tx, slug: string): Promise<Author[]> {
  * later edit touched the same lines; then the way back is a whole revert.
  */
 export async function takeBackVersion(db: Sql, slug: string, version: number, meta: WriteMeta): Promise<UpdateResult> {
-  const page = await loadPage(db, slug);
-  const versions = await db<{ version: number }[]>`
-    SELECT version FROM page_version WHERE page_id = ${page.id} AND version < ${version} ORDER BY version DESC LIMIT 1`;
-  if (!versions[0]) throw new BadInput(`version ${version} is where the page began; there is nothing before it to go back to`);
-  const before = await loadVersion(db, page.id, versions[0].version);
-  const after = await loadVersion(db, page.id, version);
-  const body = takeBack(before.body, after.body, page.body);
-  if (body === null) {
-    throw new Refused("overlapping-edits", `later edits changed the same lines as version ${version}; revert to an older version instead, or edit by hand`);
-  }
-  return updatePage(db, { slug, base: page.head_version, body, via: meta.via, sourceRef: meta.sourceRef, note: meta.note ?? `took back version ${version}` });
+  const input = await withPageRead(db, async (tx) => {
+    const page = await loadPage(tx, slug);
+    const versions = await tx<{ version: number }[]>`
+      SELECT version FROM page_version WHERE page_id = ${page.id} AND version < ${version} ORDER BY version DESC LIMIT 1`;
+    if (!versions[0]) throw new BadInput(`version ${version} is where the page began; there is nothing before it to go back to`);
+    const before = await loadVersion(tx, page.id, versions[0].version);
+    const after = await loadVersion(tx, page.id, version);
+    const body = takeBack(before.body, after.body, page.body);
+    if (body === null) {
+      throw new Refused("overlapping-edits", `later edits changed the same lines as version ${version}; revert to an older version instead, or edit by hand`);
+    }
+    return { slug, base: page.head_version, body, via: meta.via, sourceRef: meta.sourceRef, note: meta.note ?? `took back version ${version}` };
+  }, slug);
+  return updatePage(db, input);
 }
