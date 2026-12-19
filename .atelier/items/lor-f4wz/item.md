@@ -23,11 +23,11 @@ from a name conflict and from a confirmed Git copy.
 
 ## Ready for review
 
-- [ ] Preserve the existing create and read boundaries and the default file-only mode. Keep a same-name create exclusive. Add a private no-store way to verify an uncertain attempt by exact name and body, with no write or claim of authorship.
-- [ ] Opt into a dedicated local ref with an explicit canonical Git root. Test the expected relative path and exact UTF-8 bytes including line endings. An initial snapshot contains only the note. A later save preserves earlier captures.
-- [ ] Prove no change to HEAD, working copies except the new file, the shared index, hooks or remotes. Exercise an unrelated staged change, hostile inherited Git settings, concurrent saves and an editor changing a name or body. Never stage the editor's text or replace prior content.
+- [ ] Preserve the existing create and read boundaries and the default file-only mode. Keep a same-name create exclusive. Verify exact name and body only on a CSRF-protected POST with private, no-store responses. Use the listing and bounded reader, never a client-supplied path. Check the private Git copy read-only too. Return only match state, Git outcome and the existing opaque file ID on match. Never echo the contents or claim authorship.
+- [ ] Opt into a dedicated local ref with an server-configured absolute canonical Git root. Empty disables all Git work. Never infer a repository from cwd or open the application checkout as the capture target. Test the expected relative path and exact UTF-8 bytes including line endings. An initial snapshot contains only the note. A later save preserves earlier captures.
+- [ ] Prove no change to HEAD, working copies except the new file, the shared index, hooks or remotes. Exercise an unrelated staged change, hostile inherited Git settings, concurrent saves and an editor changing a name or body. Never stage the editor's text or replace prior content. Exercise disjoint concurrent paths and a reused name after deletion on disk.
 - [ ] Simulate failure after creation. Return the file ID, distinguish the missing Git copy and document explicit recovery. Refuse unsafe roots, paths, links and ambiguous states. Keep private locations and contents out of diagnostics.
-- [ ] Document opt-in and restore commands with fictional data. Test the server functions and focused suites and run typecheck. Retain the existing disposable-server guards.
+- [ ] Document opt-in and restore commands with fictional data. Test the server functions and focused suites and run typecheck. Clear the new Git root in both ui-server.sh and ui-dev.sh and test the guard. Use only a disposable Notebook fixture with its own LOR_ENV_FILE.
 
 ## Scope
 
