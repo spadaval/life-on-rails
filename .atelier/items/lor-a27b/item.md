@@ -24,30 +24,30 @@ edit depends on the continued existence of that view.
 
 ## Ready for review
 
-- [ ] Add an opt-in rehearsal on an explicit local test database and a
+- [x] Add an opt-in rehearsal on an explicit local test database and a
       disposable Git checkout. Refuse application defaults, live database
       names, an implicit root and unsafe paths. Keep the default app and
       original archive behavior. Use fictional data only.
-- [ ] Enroll the group in decisions.md. Refuse extra eligible
+- [x] Enroll the group in decisions.md. Refuse extra eligible
       rows outside the fixture. Pin the complete snapshot including
       IDs, sparse history, titles, exact bodies, six-digit timestamps and
       provenance. Use ordinary Markdown and a private ref. Prove another
       process cannot write enrolled rows or history around the guard.
       Keep unrelated writes, dirty files, HEAD and the exact index intact.
-- [ ] Exercise real page replacements, append, find, dry run, no-op and UI
+- [x] Exercise real page replacements, append, find, dry run, no-op and UI
       amend through one writer. Preserve base checks, diff, warnings,
       version gaps and the previous Git commits. Retry the same operation
       ID after an intervening edit and after rebuild. Refuse changed input
       under that ID. Race two editors. Use the tree and receipt contract
       in decisions.md. Prove an interrupted UI amend preserves both Git
       commits and the exact retained rows on rebuild.
-- [ ] In fresh processes interrupt before and after ref publication and
+- [x] In fresh processes interrupt before and after ref publication and
       after database commit. Prove the acknowledged edit and any published
       edit survive once, including a lost append reply. Check ref races,
       missing Git, malformed state and divergent rows. Expose a freshness
       check for clients. Fail closed after an in-process projection error
       until reconciled.
-- [ ] Rebuild from the published Git objects into an empty group. Test an empty
+- [x] Rebuild from the published Git objects into an empty group. Test an empty
       database, unrelated rows and ID or slug conflicts. Compare
       all enrolled rows and versions including CRLF and Unicode. Switch
       back after a later edit. Check unrelated rows, old snapshot and single
@@ -60,3 +60,53 @@ Implement the writer, ownership boundary, recovery and reversal, including
 a callable edit path for lor-r2pv. Keep changes to the existing page store
 small. No production enablement, schema migration, service restart, branch
 switch in the capture repo or new external publishing route.
+
+
+## Report
+
+A topic edit now has a durable Git publication before its SQL view can be
+acknowledged. The opt-in writer in `scripts/topic-writer.ts` reuses the real
+page transaction, keeps receipts through sparse history and UI amends, and
+reconciles every gated request against the pinned Git chain. The default
+application and existing archive behavior are unchanged.
+
+The fictional rehearsal installs ownership only in a verified dedicated
+local test database. Another process cannot change enrolled pages/history,
+move their identities, activate the digest, delete them or truncate their
+tables. Ordinary reads and unrelated writes continue. Git plumbing leaves
+HEAD, dirty files and the exact index unchanged. Rebuild restores every
+non-derived field, including microseconds, CRLF, Unicode and provenance.
+Reversal compares the latest published rows before handing writes back;
+it never returns to the enrollment snapshot.
+
+Validation:
+
+- `pnpm test:topic-writer`: 17 tests passed. Fresh processes die before/after
+  ref publication, after SQL commit and during enrollment. Lost append
+  replies, interrupted UI amend, competing editors, ref races, malformed
+  metadata, missing Git, actual SQL projection failure, rebuilt receipts,
+  collisions, cross-group links and reversal after a later edit are covered.
+- `pnpm test:topic-memory`: all 21 existing page/memory/API tests passed.
+  This explicit pre-migrated configuration verifies the rehearsal source
+  before running the unchanged suite. The standard DB runner first refused
+  while trying to replay an enum migration on the already prepared schema;
+  no migration history was rewritten and no test was skipped.
+- Focused wiki/merge suites: 17 tests passed with one worker.
+- `pnpm typecheck`, `git diff --check` and `atelier check` passed.
+
+The callable adapter interface and repeatable commands are in
+`docs/topic-writer.md`: `enroll`, `open`, `update(input, operationId?)`,
+`read(callback)`, `ensureFresh`, `status`, `rebuild`, `reverse`, `teardown`
+and `close`. The read gate holds the writer lock through the callback.
+After publication, errors identify the durable edit rather than inviting
+another append. The tests clean up their own guards and disposable repos.
+
+API/CLI/editor routing, operation-ID options, revert/take-back wiring and
+the browser trial remain in lor-r2pv. Raw SQL reads cannot attest freshness;
+privileged database owners can deliberately bypass coordination guards.
+This is a bounded local rehearsal, with full-chain validation per request.
+Do not serve both database copies against the same ref. Power-loss testing,
+manual Git rewrites and production activation remain outside this item.
+No host configuration, service, live access, external delivery, heavy build, subagent,
+push or merge was used. Independent review is left to the launching lead
+at submission, as requested.

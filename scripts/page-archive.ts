@@ -11,6 +11,9 @@ import postgres from "postgres";
 import { z } from "zod";
 
 class Refusal extends Error {}
+// Shared immutable-object plumbing for the opt-in topic writer. No app routing or defaults.
+export { Page as ArchivePage, Version as ArchiveVersion, validate as validateSnapshot,
+  git as archiveGit, makeTree, pinnedFiles, blob, checkConnection };
 function requireThat(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Refusal(message);
 }

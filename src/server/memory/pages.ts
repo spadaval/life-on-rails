@@ -243,67 +243,70 @@ function appendTo(head: string, fragment: string): string {
 }
 
 export async function updatePage(db: Sql, input: UpdatePageInput): Promise<UpdateResult> {
+  return db.begin((tx) => updatePageInTransaction(tx, input));
+}
+
+/** The trial writer owns the transaction so Git can publish before the SQL view commits. */
+export async function updatePageInTransaction(tx: Tx, input: UpdatePageInput): Promise<UpdateResult> {
   const modes = [input.body !== undefined, input.find !== undefined, input.append !== undefined].filter(Boolean).length;
   if (modes > 1) throw new BadInput("give one of: a whole body, --find/--replace, or --append");
   if (modes === 0 && input.title === undefined) throw new BadInput("nothing to change");
   if (input.find !== undefined && input.replace === undefined) throw new BadInput("--find needs --replace");
 
-  return db.begin(async (tx) => {
-    const page = await loadPage(tx, input.slug, true);
-    const appending = input.append !== undefined;
-    if (!appending) {
-      if (input.base === undefined) throw new BadInput("--base <version> is required (the version you read)");
-      if (input.base !== page.head_version) {
-        throw new Refused(
-          "stale-base",
-          `page ${page.slug} is at version ${page.head_version}, not ${input.base}: read it again and reapply`,
-          { head_version: page.head_version, head_body: page.body },
-        );
-      }
+  const page = await loadPage(tx, input.slug, true);
+  const appending = input.append !== undefined;
+  if (!appending) {
+    if (input.base === undefined) throw new BadInput("--base <version> is required (the version you read)");
+    if (input.base !== page.head_version) {
+      throw new Refused(
+        "stale-base",
+        `page ${page.slug} is at version ${page.head_version}, not ${input.base}: read it again and reapply`,
+        { head_version: page.head_version, head_body: page.body },
+      );
     }
+  }
 
-    let body = page.body;
-    if (input.body !== undefined) {
-      body = input.body;
-    } else if (input.find !== undefined) {
-      const count = input.find === "" ? 0 : page.body.split(input.find).length - 1;
-      if (count !== 1) {
-        throw new Refused("find-not-unique", `--find text occurs ${count} times; it must occur exactly once`, {
-          occurrences: count,
-        });
-      }
-      body = page.body.replace(input.find, () => input.replace ?? "");
-    } else if (input.append !== undefined) {
-      body = appendTo(page.body, input.append);
+  let body = page.body;
+  if (input.body !== undefined) {
+    body = input.body;
+  } else if (input.find !== undefined) {
+    const count = input.find === "" ? 0 : page.body.split(input.find).length - 1;
+    if (count !== 1) {
+      throw new Refused("find-not-unique", `--find text occurs ${count} times; it must occur exactly once`, {
+        occurrences: count,
+      });
     }
-    const title = input.title ?? page.title;
-    const changed = body !== page.body || title !== page.title;
-    if (body !== page.body) checkBriefLead(page.slug, body, input.via);
-    const diff = renderDiff(diffLines(page.body, body));
-    const head = await loadVersion(tx, page.id, page.head_version);
+    body = page.body.replace(input.find, () => input.replace ?? "");
+  } else if (input.append !== undefined) {
+    body = appendTo(page.body, input.append);
+  }
+  const title = input.title ?? page.title;
+  const changed = body !== page.body || title !== page.title;
+  if (body !== page.body) checkBriefLead(page.slug, body, input.via);
+  const diff = renderDiff(diffLines(page.body, body));
+  const head = await loadVersion(tx, page.id, page.head_version);
 
-    const warnings = footnoteWarnings(body);
-    if (!changed || input.dryRun) {
-      const shown = { ...head, title, body };
-      return { page: view(page, input.dryRun ? shown : head), changed, dry_run: Boolean(input.dryRun), diff, warnings };
-    }
+  const warnings = footnoteWarnings(body);
+  if (!changed || input.dryRun) {
+    const shown = { ...head, title, body };
+    return { page: view(page, input.dryRun ? shown : head), changed, dry_run: Boolean(input.dryRun), diff, warnings };
+  }
 
-    const next = page.head_version + 1;
-    // The owner's editor saves as they type. A run of that typing is one version: the head is
-    // rewritten and renumbered, so a reader holding the old number is still refused as stale.
-    const amend = input.via === "ui" && input.body !== undefined && !input.note && head.via === "ui" && !head.note && amendable(clockNow().getTime() - head.created_at.getTime());
-    if (amend) {
-      await tx`UPDATE page_version SET version = ${next}, title = ${title}, body = ${body}, created_at = ${clockNow()}
-        WHERE page_id = ${page.id} AND version = ${page.head_version}`;
-    } else {
-      await tx`INSERT INTO page_version (page_id, version, title, body, via, source_ref, note, created_at)
-        VALUES (${page.id}, ${next}, ${title}, ${body}, ${input.via}, ${input.sourceRef ?? null}, ${input.note ?? null}, ${clockNow()})`;
-    }
-    await tx`UPDATE page SET title = ${title}, body = ${body}, head_version = ${next}, updated_at = ${clockNow()}
-      WHERE id = ${page.id}`;
-    const fresh = await loadPage(tx, page.slug);
-    return { page: view(fresh, await loadVersion(tx, page.id, next)), changed: true, dry_run: false, diff, warnings };
-  });
+  const next = page.head_version + 1;
+  // The owner's editor saves as they type. A run of that typing is one version: the head is
+  // rewritten and renumbered, so a reader holding the old number is still refused as stale.
+  const amend = input.via === "ui" && input.body !== undefined && !input.note && head.via === "ui" && !head.note && amendable(clockNow().getTime() - head.created_at.getTime());
+  if (amend) {
+    await tx`UPDATE page_version SET version = ${next}, title = ${title}, body = ${body}, created_at = ${clockNow()}
+      WHERE page_id = ${page.id} AND version = ${page.head_version}`;
+  } else {
+    await tx`INSERT INTO page_version (page_id, version, title, body, via, source_ref, note, created_at)
+      VALUES (${page.id}, ${next}, ${title}, ${body}, ${input.via}, ${input.sourceRef ?? null}, ${input.note ?? null}, ${clockNow()})`;
+  }
+  await tx`UPDATE page SET title = ${title}, body = ${body}, head_version = ${next}, updated_at = ${clockNow()}
+    WHERE id = ${page.id}`;
+  const fresh = await loadPage(tx, page.slug);
+  return { page: view(fresh, await loadVersion(tx, page.id, next)), changed: true, dry_run: false, diff, warnings };
 }
 
 export async function readPage(db: Tx, slug: string, version?: number): Promise<PageView> {

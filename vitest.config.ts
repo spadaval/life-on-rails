@@ -4,6 +4,6 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
-    exclude: ["tests/db/**", "tests/page-archive/**", "node_modules/**", "archive/**"],
+    exclude: ["tests/db/**", "tests/page-archive/**", "tests/topic-writer/**", "node_modules/**", "archive/**"],
   },
 });
