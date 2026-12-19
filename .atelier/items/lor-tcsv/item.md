@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-tcsv
 title: Round-trip versioned pages through a local Git archive without touching operational data
-status: open
+status: building
 mission: lor-v6f3
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3A58b1b294-35b1-42de-86f3-baec2a1fe013
 ready: null
 trivial: null
 caused_by: null
