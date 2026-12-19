@@ -10,6 +10,11 @@ cd "$assistant_dir"
 # so a write can be traced back to a session with `codex resume <id>`.
 LOR_THREAD="codex:$(cat /proc/sys/kernel/random/uuid)"
 export LOR_THREAD
+# Register provenance before the model can write. The API then refuses a
+# message/task write without a Gmail ID, even if the model misses the prompt.
+if [ "$#" -gt 1 ]; then
+  lor mail begin "${@:2}" >/dev/null
+fi
 reply=$(mktemp)
 trap 'rm -f "$reply"' EXIT
 

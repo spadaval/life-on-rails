@@ -389,7 +389,7 @@ export async function replyInbox(
 }
 
 /** Explicit WhatsApp send (fallback, phone-down emergency, WhatsApp reply). Never retried on unclear failure. */
-export function sendMessage(db: Sql, port: ChannelPort, input: SendInput): Promise<{ id: string; parts: number }> {
+export function sendMessage(db: Sql, port: ChannelPort, input: SendInput, beforeSend?: () => Promise<void>): Promise<{ id: string; parts: number }> {
   return oneAtATime(async () => {
     const to = await cursor(db, RECIPIENT);
     if (!channelConfigured()) throw new Refused("channel-off", "the channel is not set up: LOR_CHANNEL_KEY and LOR_CHANNEL_THREAD");
@@ -403,6 +403,7 @@ export function sendMessage(db: Sql, port: ChannelPort, input: SendInput): Promi
       messages.push({ type, mediaId, ...(type === "document" ? { filename } : {}) });
     }
     for (const text of splitMessage(input.text)) messages.push({ type: "text", text });
+    await beforeSend?.();
     const wamids: string[] = [];
     for (const m of messages) wamids.push(await port.send(to, m));
     const now = clockNow();

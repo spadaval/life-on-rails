@@ -147,6 +147,11 @@ function checkInput(i: Partial<IntentInput>): void {
 }
 
 export async function createIntent(db: Sql, input: IntentInput, who: Provenance): Promise<IntentView> {
+  return db.begin(tx => createIntentInTx(tx, input, who));
+}
+
+/** Also used when a mail effect receipt must commit with the new task. */
+export async function createIntentInTx(db: Tx, input: IntentInput, who: Provenance): Promise<IntentView> {
   checkInput(input);
   if (!INTENT_TYPES.includes(input.type)) throw new BadInput(`type must be one of ${INTENT_TYPES.join(", ")}`);
   const id = uuidv7();
@@ -156,20 +161,18 @@ export async function createIntent(db: Sql, input: IntentInput, who: Provenance)
     throw new BadInput("only an active agent task can be created in the queue");
   }
   const at = clockNow();
-  await db.begin(async (tx) => {
-    await tx`
-      INSERT INTO intent (id, type, title, description, status, weight, weekly_hour_target, frequency,
-        frequency_horizon, evidence_source, metric_kind, metric_min, metric_max, estimate_hours,
-        due_at, waiting_on_entity_id, waiting_since, assignee, queued_at, thread_ref, via, source_ref, created_at, updated_at)
-      VALUES (${id}, ${input.type}, ${input.title.trim()}, ${input.description ?? null}, ${status},
-        ${input.weight ?? 1}, ${input.weeklyHourTarget ?? null}, ${input.frequency ?? null},
-        ${input.frequencyHorizon ?? "day"}, ${input.evidenceSource ?? null},
-        ${input.metricKind ?? (input.type === "metric" ? "five_point" : null)}, ${input.metricMin ?? null},
-        ${input.metricMax ?? null}, ${input.estimateHours ?? null}, ${input.dueAt ?? null},
-        ${input.waitingOnEntityId ?? null}, ${status === "waiting" ? at : null},
-        ${input.assignee ?? "owner"}, ${input.queueForAgent ? at : null}, ${input.threadRef ?? null}, ${who.via}, ${who.sourceRef ?? null}, ${at}, ${at})`;
-    if (input.parentId) await linkInTx(tx, { fromId: id, toId: input.parentId, kind: "measures" }, who);
-  });
+  await db`
+    INSERT INTO intent (id, type, title, description, status, weight, weekly_hour_target, frequency,
+      frequency_horizon, evidence_source, metric_kind, metric_min, metric_max, estimate_hours,
+      due_at, waiting_on_entity_id, waiting_since, assignee, queued_at, thread_ref, via, source_ref, created_at, updated_at)
+    VALUES (${id}, ${input.type}, ${input.title.trim()}, ${input.description ?? null}, ${status},
+      ${input.weight ?? 1}, ${input.weeklyHourTarget ?? null}, ${input.frequency ?? null},
+      ${input.frequencyHorizon ?? "day"}, ${input.evidenceSource ?? null},
+      ${input.metricKind ?? (input.type === "metric" ? "five_point" : null)}, ${input.metricMin ?? null},
+      ${input.metricMax ?? null}, ${input.estimateHours ?? null}, ${input.dueAt ?? null},
+      ${input.waitingOnEntityId ?? null}, ${status === "waiting" ? at : null},
+      ${input.assignee ?? "owner"}, ${input.queueForAgent ? at : null}, ${input.threadRef ?? null}, ${who.via}, ${who.sourceRef ?? null}, ${at}, ${at})`;
+  if (input.parentId) await linkInTx(db, { fromId: id, toId: input.parentId, kind: "measures" }, who);
   return getIntent(db, id);
 }
 
@@ -382,7 +385,7 @@ export async function reopenTask(db: Sql, id: string): Promise<IntentView> {
  * decision the morning brief already asks for, which would otherwise reach him
  * twice, once in the brief and once as a flag.
  */
-export async function flagTask(db: Sql, id: string, note: string, opts: { quiet?: boolean } = {}): Promise<IntentView> {
+export async function flagTask(db: Tx, id: string, note: string, opts: { quiet?: boolean } = {}): Promise<IntentView> {
   const current = await getIntent(db, id);
   if (current.type !== "task") throw new BadInput("only a task can be flagged");
   if (current.status !== "active" && current.status !== "waiting") throw new BadInput(`this task is ${current.status}`);

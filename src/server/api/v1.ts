@@ -15,7 +15,7 @@ import { BadInput, NotFound, Refused } from "../errors.js";
 import { errorMessage, log } from "../log.js";
 import { getGraph, getIntentDetail, getProjectCards, renderGraph, taskContextMarkdown } from "../graph.js";
 import {
-  INTENT_TYPES, LINK_KINDS, getIntent, unflagTask, assignTask, claimTask, nextQueuedTask, queueTask, commitHabit, commitMetric, completeTask, createIntent, flagTask, linkIntents,
+  INTENT_TYPES, LINK_KINDS, getIntent, unflagTask, assignTask, claimTask, nextQueuedTask, queueTask, commitHabit, commitMetric, completeTask, createIntentInTx, flagTask, linkIntents,
   unlinkEnds, updateIntent,
 } from "../intents.js";
 import { agentLog } from "../memory/agentLog.js";
@@ -31,6 +31,7 @@ import { createPage, pageHistory, readPage, searchPages, updatePage } from "../m
 import { SEARCH_KINDS, search } from "../memory/search.js";
 import "../memory/worldSections.js";
 import { markMailHandled, pendingMail } from "../mail/wake.js";
+import { beginMailRun, mailEffect, releaseMail } from "../mail/effects.js";
 import { beginWork, captureWork, reportWork, reserveWork, workList } from "../work.js";
 import { messageHistory, postInbox, sendMessage } from "../channel/channel.js";
 import { whatsappChannel } from "../channel/client.js";
@@ -330,6 +331,16 @@ const MailDone = z.object({ observation_ids: z.array(Uuid).min(1), thread: Threa
 
 route("POST", /^\/mail\/done$/, async ({ body }) => markMailHandled(sql, MailDone.parse(body).observation_ids));
 
+route("POST", /^\/mail\/begin$/, async ({ body }) => {
+  const d = z.object({ gmail_ids: z.array(z.string().min(1)).min(1), thread: Thread }).parse(body);
+  return beginMailRun(sql, d.thread, d.gmail_ids);
+});
+
+route("POST", /^\/mail\/retry$/, async ({ body }) => {
+  const d = z.object({ observation_id: Uuid, note: z.string().trim().min(1), thread: Thread }).parse(body);
+  return releaseMail(sql, d.observation_id, d.thread, d.note);
+});
+
 route("POST", /^\/intents\/([0-9a-f-]{36})\/unflag$/, async ({ params, body }) => {
   z.object({ thread: Thread }).parse(body);
   await unflagTask(sql, params[0]!);
@@ -364,12 +375,14 @@ const MessageSend = z.object({
   attach: z.string().min(1).nullish(),
   intent_id: Uuid.nullish(),
   thread: Thread,
+  mail_id: z.string().min(1).nullish(),
 });
 
 route("POST", /^\/messages$/, async ({ body }) => {
   const d = MessageSend.parse(body);
   const input = { text: d.text, thread: d.thread, intentId: d.intent_id, attach: d.attach };
-  return d.whatsapp ? sendMessage(sql, whatsappChannel, input) : postInbox(sql, input);
+  return mailEffect(sql, d, d.whatsapp ? "whatsapp" : "inbox",
+    (tx, beforeSend) => d.whatsapp ? sendMessage(sql, whatsappChannel, input, beforeSend) : postInbox(tx, input), d.whatsapp);
 });
 
 route("GET", /^\/messages$/, async ({ query }) => {
@@ -422,6 +435,7 @@ const CreateIntent = z.object({
   flag: z.string().trim().min(1).nullish(),
   /** With `flag`: Needs you only, no inbox message (the brief already says it). */
   quiet: z.boolean().nullish(),
+  mail_id: z.string().min(1).nullish(),
   thread: Thread,
 });
 
@@ -436,26 +450,28 @@ route("POST", /^\/intents$/, async ({ body }) => {
   const d = CreateIntent.parse(body);
   if (d.flag && d.type !== "task") throw new BadInput("only a task can be flagged");
   if (d.quiet && !d.flag) throw new BadInput("--quiet goes with --flag");
-  const created = await createIntent(
-    sql,
-    {
-      type: d.type,
-      title: d.title,
-      description: d.description,
-      parentId: d.parent_id,
-      dueAt: parseTime(d.due_at, "--due"),
-      waitingOnEntityId: d.waiting_on_entity_id,
-      assignee: d.assignee ?? undefined,
-      threadRef: d.assignee === "agent" ? d.thread : null,
-      weight: d.weight ?? undefined,
-      weeklyHourTarget: d.weekly_hour_target,
-      frequency: d.frequency,
-      frequencyHorizon: d.frequency_horizon,
-      estimateHours: d.estimate_hours,
-    },
-    { via: "agent", sourceRef: d.thread },
-  );
-  return d.flag ? flagTask(sql, created.id, d.flag, { quiet: d.quiet === true }) : created;
+  return mailEffect(sql, d, d.flag ? "create_flag" : "create_task", async tx => {
+    const created = await createIntentInTx(
+      tx,
+      {
+        type: d.type,
+        title: d.title,
+        description: d.description,
+        parentId: d.parent_id,
+        dueAt: parseTime(d.due_at, "--due"),
+        waitingOnEntityId: d.waiting_on_entity_id,
+        assignee: d.assignee ?? undefined,
+        threadRef: d.assignee === "agent" ? d.thread : null,
+        weight: d.weight ?? undefined,
+        weeklyHourTarget: d.weekly_hour_target,
+        frequency: d.frequency,
+        frequencyHorizon: d.frequency_horizon,
+        estimateHours: d.estimate_hours,
+      },
+      { via: "agent", sourceRef: d.thread },
+    );
+    return d.flag ? flagTask(tx, created.id, d.flag, { quiet: d.quiet === true }) : created;
+  });
 });
 
 const CreateLink = z.object({ from_id: Uuid, to_id: Uuid, kind: z.enum(LINK_KINDS), weight: z.number().min(0).nullish(), thread: Thread });
@@ -476,8 +492,8 @@ route("POST", /^\/intents\/([0-9a-f-]{36})\/assign$/, async ({ params, body }) =
 });
 
 route("POST", /^\/intents\/([0-9a-f-]{36})\/flag$/, async ({ params, body }) => {
-  const d = z.object({ note: z.string(), quiet: z.boolean().nullish(), thread: Thread }).parse(body);
-  return flagTask(sql, params[0]!, d.note, { quiet: d.quiet === true });
+  const d = z.object({ note: z.string(), quiet: z.boolean().nullish(), thread: Thread, mail_id: z.string().min(1).nullish() }).parse(body);
+  return mailEffect(sql, d, "flag", tx => flagTask(tx, params[0]!, d.note, { quiet: d.quiet === true }));
 });
 
 // Only when Sumeet asks in the thread: pause, shelve, archive, or bring back a goal, project, or task.

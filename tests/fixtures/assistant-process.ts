@@ -4,6 +4,7 @@ import { sql, parseDatabaseUrl } from "../../src/db/client.js";
 import { askFromDashboard, receive, replyInbox, t3Handoff, t3StartThread } from "../../src/server/channel/channel.js";
 import { beginWork, reportWork, reserveWork } from "../../src/server/work.js";
 import { markMailHandled, pendingMail } from "../../src/server/mail/wake.js";
+import { beginMailRun } from "../../src/server/mail/effects.js";
 import type { ChannelPort } from "../../src/server/channel/client.js";
 import { env } from "../../src/server/env.js";
 
@@ -45,6 +46,7 @@ try {
     else throw new Error("unsupported work fixture command");
   } else if (command === "mail") {
     if (args[0] === "pending") result = await pendingMail(sql, { quietS: 0, maxS: 0 });
+    else if (args[0] === "begin") result = await beginMailRun(sql, process.env.LOR_THREAD!, args.slice(1));
     else if (args[0] === "done") result = await markMailHandled(sql, args.slice(1));
     else throw new Error("unsupported mail fixture command");
   } else throw new Error("unsupported fixture command");
