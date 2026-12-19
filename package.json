@@ -19,7 +19,9 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "google:auth": "tsx scripts/google-auth.ts",
     "db:seed": "tsx scripts/seed-graph.ts",
-    "demo:test": "node .claude/skills/verify-lor/verify.mjs demo"
+    "demo:test": "node .claude/skills/verify-lor/verify.mjs demo",
+    "test:topic-writer": "vitest run --config vitest.topic-writer.config.ts",
+    "test:topic-memory": "vitest run --config vitest.topic-memory.config.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
