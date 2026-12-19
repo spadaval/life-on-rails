@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-lab5
 title: Keep unrelated searches usable when a page writer is disconnected
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
