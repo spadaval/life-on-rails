@@ -124,3 +124,7 @@ before validation and tests rebuild collisions by ID and slug. It returns
 a storage refusal for bad Git and manifest state while preserving caller
 validation and the receipt for a published edit. The 20 writer, 21 memory
 and 28 archive checks passed in isolated databases, as did typecheck.
+
+### Responses
+
+- 1-2x5g.1: fixed in a70f814e8fcf9d8b01b5fe43ecd76b171757f676
