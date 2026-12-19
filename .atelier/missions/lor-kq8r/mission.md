@@ -72,3 +72,7 @@ operator setting. Do not place a key in a repository or browser storage.
 - 1-6a1e.1: fixed in 880d55782d121021afbb6f99b6042c6f5fe0ecbc
 - 1-6a1e.2: fixed in 880d55782d121021afbb6f99b6042c6f5fe0ecbc
 - 1-6a1e.3: fixed in 880d55782d121021afbb6f99b6042c6f5fe0ecbc
+
+## Authorization
+
+- Go-ahead from human for the plan at 9c068bccf85e23438f3eaec8c21e8552a09df7eb, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-19T18:14:35.089Z: just implement the thing.
