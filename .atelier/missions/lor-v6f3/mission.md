@@ -14,12 +14,50 @@ created_at: 2026-12-19T17:44:43.829Z
 
 ## Why
 
+The owner asked on 19 December 2026 to keep authored knowledge in ordinary
+Markdown under Git while LoR continues to own the day and operational
+records. Copying only the current body loses history, references and the
+ability to return to the old writer after edits.
+
 ## Outcome
+
+An operator can export a consistent local snapshot to Git, read each
+current page as Markdown, compare the archive against a database copy
+and recover every retained version into a separate test copy. A rehearsal
+carries a later edit back without overwriting a competing edit. Existing
+readers, writers and personal data remain in place.
 
 ## Success criteria
 
+- Use disposable Git repositories and PostgreSQL to round-trip fictional
+  pages through the real commands. Compare all stored fields, links,
+  subject references, digest flags, history and version gaps. Check that
+  operational records and the source pages do not change.
+- In the same test change a current Markdown page after export and return
+  that edit to the recovery copy with its history. A conflicting edit, a
+  damaged archive and a missing subject must each fail without partial
+  writes. Verify no unrelated working tree or index changes, even during
+  a concurrent edit.
+- Run the focused suites and `pnpm typecheck`. Document the consumer
+  inventory, verification and rollback commands. This tests a recovery
+  path. It does not move the live writer, retire the database, or prove
+  client parity after a switch.
+
 ## Scope
 
+A synthetic fixture is the enabler. One offline tool exports, verifies
+and rehearses recovery. Include authored pages, daily and weekly records,
+generated summaries, instructions and capture inbox pages in the accounting.
+Keep the existing database API, assistant launch contract, operational
+state, independent file Notebook and ordinary editor behavior.
+
 ## Authority
+
+Use local disposable destinations. Only a read-only connection can
+supply an export. Recovery targets an explicitly selected isolated copy,
+never the serving database. The owner retains choices about activation,
+publishing, access, deletion, credentials and spend. No remote delivery,
+live schema change, evaluation of page content or activation of a role
+from an imported file.
 
 ## Result
