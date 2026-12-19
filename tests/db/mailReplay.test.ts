@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { sql } from "../../src/db/client.js";
-import { localYmd } from "../../src/shared/localTime.js";
+import { withClock } from "../../src/server/clock.js";
+import { localTimeOnDay } from "../../src/shared/localTime.js";
 import { getChanges } from "../../src/server/memory/changes.js";
 import { dayTimeline } from "../../src/server/memory/timeline.js";
 import { agentLog } from "../../src/server/memory/agentLog.js";
@@ -145,14 +146,33 @@ dbDescribe("mail effects through the real CLI, API and database", () => {
   });
 
   it("keeps run IDs and receipts out of the change feed and timeline without hiding the real log", async () => {
-    const since = new Date(Date.now() - 1000);
+    const day = "2026-07-15";
+    const cutoff = localTimeOnDay(env.LOR_TZ, day, "12:00");
     await queue("abc");
     await cli("model", "mail", "begin", "abc");
     expect(await cli("model", "message", "Normal alert", "--mail", "abc")).toMatchObject({ code: 0 });
     const log = await agentLog(sql, { thread: "model", text: "Checked the forecast" });
-    const change = (await getChanges(sql, since)).results.find(g => g.kind === "observation:agent");
-    expect(change).toMatchObject({ count: 1, items: [{ id: log.id }] });
-    const timeline = await dayTimeline(sql, localYmd(env.LOR_TZ, new Date()));
+    // PostgreSQL arrival time can be ahead of a fresh JS Date in the same
+    // millisecond. Put the receipts on the cutoff and the log just past it.
+    const rows = await sql`UPDATE observation SET
+      t_start = ${cutoff}, t_end = ${cutoff},
+      ingested_at = ${cutoff}::timestamptz + CASE WHEN id = ${log.id}
+        THEN interval '406 microseconds' ELSE interval '0' END
+      WHERE source = 'agent' RETURNING kind`;
+    expect(rows.map(r => r.kind)).toEqual(expect.arrayContaining(["mail_run", "mail_effects"]));
+    const read = (since: Date, until: Date) => withClock(until, () => getChanges(sql, since));
+    const agent = (changes: Awaited<ReturnType<typeof getChanges>>) =>
+      changes.results.find(g => g.kind === "observation:agent");
+    const first = await read(new Date(+cutoff - 1), cutoff);
+    expect(agent(first)).toBeUndefined();
+    const next = await read(new Date(first.until), new Date(+cutoff + 1));
+    expect(agent(next)).toMatchObject({ count: 1, items: [{ id: log.id }] });
+    expect(agent(await read(new Date(next.until), new Date(+cutoff + 2)))).toBeUndefined();
+    // When all three coexist in one response, both the count and the
+    // item list must still exclude the two internal rows.
+    const spanning = await read(new Date(first.since), new Date(next.until));
+    expect(agent(spanning)).toEqual(agent(next));
+    const timeline = await dayTimeline(sql, day);
     expect(timeline.filter(row => row.source === "agent").map(row => row.id)).toEqual([log.id]);
   });
 
