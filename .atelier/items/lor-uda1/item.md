@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-uda1
 title: Extend the proven page writer to reversible daily and weekly enrollment
-status: open
+status: building
 mission: lor-wogz
 labels: []
 priority: medium
 blocked_by:
 - lor-a27b
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3A56a5fcfe-8d9f-4538-a042-87cd4e3eba7e
 ready: null
 trivial: null
 caused_by: null
