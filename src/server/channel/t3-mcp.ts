@@ -1,7 +1,7 @@
-// A deliberately narrow MCP client: one bounded queue call, with a persistent
-// OAuth credential. HTTP session IDs are ephemeral, NOT the retry namespace.
+// A deliberately narrow MCP client: one bounded queue call, under the same
+// OAuth client session. Each HTTP connection may start a fresh MCP session.
 import { createHash } from "node:crypto";
-import { constants, closeSync, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { constants, closeSync, fstatSync, openSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { ENV_FILE } from "../env.js";
 
@@ -21,22 +21,21 @@ export interface LocalMcp {
   queue: (call: QueueCall) => Promise<T3Receipt>;
 }
 
+// Only these locally authored reasons may reach the channel log.
+class McpFailure extends Error {}
+
 function fail(detail: string): never {
   // Never include a response body, URL, filesystem error or bearer in logs.
-  throw new Error(`WhatsApp T3 MCP: ${detail}; delivery is unconfirmed. Keep the saved attempt and restore its endpoint, credential and thread before retrying.`);
+  throw new McpFailure(`WhatsApp T3 MCP: ${detail}. Inbound delivery is unconfirmed. Preserve any saved attempt and check docs/whatsapp-mcp.md before changing settings.`);
 }
 
 /** Strict literals avoid DNS, proxy discovery, redirects and implicit ports. */
 export function localEndpoint(raw: string): string {
   const match = /^http:\/\/(127\.0\.0\.1|\[::1\]):([0-9]+)\/mcp$/.exec(raw);
   if (!match) fail("an explicit loopback HTTP /mcp endpoint with a port is required");
-  try {
-    const url = new URL(raw);
-    const port = Number(match[2]);
-    if (port < 1 || port > 65535) fail("invalid loopback port");
-    // URL.port removes explicit :80; keep the operator's explicit port.
-    return `http://${url.hostname}:${port}/mcp`;
-  } catch { return fail("invalid loopback endpoint"); }
+  const port = Number(match[2]);
+  if (port < 1 || port > 65535) fail("invalid loopback port");
+  return `http://${match[1]}:${port}/mcp`;
 }
 
 /** Caller owns the dedicated raw OAuth access-token file; LoR never mints it. */
@@ -45,15 +44,19 @@ export function localMcp(endpoint: string, tokenFile: string, thread: string): L
   if (!thread || !path.isAbsolute(tokenFile)) fail("a thread and absolute credential-file path are required");
   let token: string;
   try {
-    if (realpathSync(tokenFile) === realpathSync(ENV_FILE)) fail("the credential must have its own file");
     const fd = openSync(tokenFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const stat = fstatSync(fd);
+      const env = statSync(ENV_FILE, { throwIfNoEntry: false });
+      if (env?.dev === stat.dev && env.ino === stat.ino) fail("the credential must have its own file");
       if (!stat.isFile() || (stat.mode & 0o777) !== 0o600 || stat.uid !== process.getuid?.() || stat.nlink !== 1 || stat.size > 16_384) fail("credential file must be an owned, private regular file (0600)");
       token = readFileSync(fd, "utf8").trim();
       if (!/^[A-Za-z0-9._~+\/-]{32,}={0,2}$/.test(token)) fail("invalid credential file");
     } finally { closeSync(fd); }
-  } catch { return fail("cannot read the dedicated protected credential file (0600)"); }
+  } catch (error) {
+    if (error instanceof McpFailure) throw error;
+    fail("cannot read the dedicated protected credential file (0600)");
+  }
   const binding = { endpoint: url, credential: createHash("sha256").update(token).digest("hex"), thread };
   return { binding, queue: call => queue(url, token, call) };
 }
@@ -130,8 +133,10 @@ async function queue(endpoint: string, token: string, call: QueueCall): Promise<
     if (receipt?.threadId !== call.threadId || typeof receipt.messageId !== "string" || !receipt.messageId ||
       typeof receipt.runId !== "string" || !receipt.runId || !["queued", "started"].includes(String(receipt.delivery))) fail("missing acceptance receipt");
     return { messageId: receipt.messageId, runId: receipt.runId };
-  } catch { return fail("call failed or returned an invalid acceptance receipt"); }
-  finally {
+  } catch (error) {
+    if (error instanceof McpFailure) throw error;
+    return fail(signal.aborted ? "call timed out" : "transport or protocol failure");
+  } finally {
     if (session) {
       // Session cleanup cannot turn an accepted delivery into a failed attempt.
       await fetch(endpoint, { method: "DELETE", headers: headers(), redirect: "error", signal: AbortSignal.timeout(2_000) })

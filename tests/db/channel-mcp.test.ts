@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -131,7 +131,7 @@ dbDescribe("authenticated inbound WhatsApp MCP", () => {
   it.each(["sse", "json"] as const)("retries a refusal before acceptance with the same key (%s)", async format => {
     fixture.state.format = format;
     fixture.state.refuse = true;
-    await expect(pollOnce(sql, port(message()), forbidden)).rejects.toThrow();
+    await expect(pollOnce(sql, port(message()), forbidden)).rejects.toThrow(/tool refused or failed.*delivery is unconfirmed/);
     expect(fixture.state.accepted).toBe(0);
     fixture.state.refuse = false;
     expect(await pollOnce(sql, port(message()), forbidden)).toBe(1);
@@ -170,7 +170,7 @@ dbDescribe("authenticated inbound WhatsApp MCP", () => {
 
   it("does not infer acceptance from a malformed receipt or follow a redirect", async () => {
     fixture.state.invalid = true;
-    await expect(pollOnce(sql, port(message()), forbidden)).rejects.toThrow();
+    await expect(pollOnce(sql, port(message()), forbidden)).rejects.toThrow("missing acceptance receipt");
     expect(await attempts()).toHaveLength(1);
     expect(fixture.state.accepted).toBe(1);
     fixture.state.invalid = false;
@@ -182,14 +182,45 @@ dbDescribe("authenticated inbound WhatsApp MCP", () => {
     expect(fixture.state.accepted).toBe(1);
   });
 
+  it("distinguishes an expired credential without logging the bearer or an error body", async () => {
+    const expired = FIXTURE_TOKEN + "-expired";
+    writeFileSync(env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, expired);
+    const error = await pollOnce(sql, port(message()), forbidden).catch(e => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toMatch(/HTTP 401.*delivery is unconfirmed/);
+    for (const secret of [expired, "sensitive body", dir, fixture.endpoint, message().text!.body]) {
+      expect(error.message).not.toContain(secret);
+    }
+    expect(await attempts()).toHaveLength(1);
+    expect(fixture.state.accepted).toBe(0);
+  });
+
+  it("accepts a missing env file but refuses an env file pointing to the credential", () => {
+    // The env-file setting is fixed at module load. Keep both processes offline.
+    const envPath = path.join(dir, "optional-env");
+    const check = () => spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+      import { localMcp } from "./src/server/channel/t3-mcp.ts";
+      try { localMcp("http://127.0.0.1:1/mcp", process.env.CREDENTIAL, "t"); }
+      catch (error) { console.log(error.message); process.exitCode = 1; }
+    `], { encoding: "utf8", env: { ...process.env, LOR_ENV_FILE: envPath, CREDENTIAL: env.LOR_CHANNEL_T3_MCP_TOKEN_FILE } });
+    expect(check().status).toBe(0);
+    symlinkSync(env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, envPath);
+    const refusal = check();
+    expect(refusal.status).toBe(1);
+    expect(refusal.stdout).toContain("the credential must have its own file");
+    expect(refusal.stdout).not.toContain(dir);
+  });
+
   it("requires a dedicated owned 0600 regular credential file and an explicit loopback endpoint", () => {
     for (const url of ["http://localhost:123/mcp", "https://127.0.0.1:123/mcp", "http://127.0.0.1/mcp", "http://127.0.0.1:123/mcp?token=x", "http://example.com:123/mcp"]) {
       expect(() => localEndpoint(url)).toThrow();
     }
     expect(localEndpoint("http://[::1]:123/mcp")).toBe("http://[::1]:123/mcp");
     expect(localEndpoint("http://127.0.0.1:80/mcp")).toBe("http://127.0.0.1:80/mcp");
+    writeFileSync(env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, "bad");
+    expect(() => localMcp(fixture.endpoint, env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, "t")).toThrow("invalid credential file");
     chmodSync(env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, 0o644);
-    expect(() => localMcp(fixture.endpoint, env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, "t")).toThrow();
+    expect(() => localMcp(fixture.endpoint, env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, "t")).toThrow("private regular file");
     chmodSync(env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, 0o600);
     const link = path.join(dir, "symlink");
     symlinkSync(env.LOR_CHANNEL_T3_MCP_TOKEN_FILE, link);

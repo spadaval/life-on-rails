@@ -50,8 +50,8 @@ a second turn, when explicitly configured to use authenticated local MCP.
 Both new settings default to empty. Installation, app/dashboard replies,
 outgoing messaging and new-thread launches retain their existing transport.
 
-The coordinator supplied real-server evidence: two fresh MCP protocol sessions
-using the same persistent OAuth credential, exact payload, queue mode and
+Two fresh MCP protocol sessions on an isolated T3 server
+using the same unexpired OAuth credential, exact payload, queue mode and
 client request ID returned the same message ID and run ID. There was one queued
 turn and the pending question remained intact. I checked the corresponding T3
 source contract in `OrchestratorMcpService.ts`, `McpOAuth.ts`, `cli/thread.ts`
@@ -91,18 +91,27 @@ used. Results:
 and independent verification through `scripts/whatsapp-mcp-probe.ts`. That
 bounded opt-in command accepts only a synthetic WhatsApp ID, explicit local
 MCP configuration and matching disposable `_test` database URLs, and its port
-refuses outgoing operations. The documented database fault forces acceptance
-before observation, so a coordinator can compare the recovered receipt against
-an isolated real devReplay T3 thread without WhatsApp or a live assistant.
-That independent final-path exercise remains a coordinator follow-up; the
-implementation tests here use HTTP fixtures, not a second real T3 server run.
+refuses outgoing operations. In a second trial against a real isolated devReplay server we
+forced SQL to refuse the observation after T3 accepted the queue call. One
+saved attempt remained, without an observation or cursor advance. Changing
+threads refused. Restoring the original binding recovered the first run ID,
+recorded one observation and advanced the cursor. A third poll handled zero.
+T3 still had one queued turn and the earlier question was still open.
 
-Limits: default CLI delivery still has its acceptance gap. An already
+Review found that the outer handlers masked the safe diagnostics. Six of
+30 focused cases failed before the fix. All 30 passed afterward, including
+HTTP 401, tool refusal, malformed receipt, invalid credential and absent
+env file. The fixture now checks the thread on replay as T3 does, leaving
+payload fidelity to LoR. The full suites passed 294 database tests and 425
+unit tests. Typechecking and repository checks passed.
+
+The default CLI still has its acceptance gap. An already
 unconfirmed CLI call cannot acquire an acceptance identity retroactively.
 Pending MCP attempts stop on endpoint, credential or thread changes and on
 downgrade. Recovery needs the original credential contents and T3's durable
-identity/receipt database; revoked credentials or lost server receipts require
-authoritative inspection and specific reconciliation, never a guessed replay.
+receipt database. The 30-day OAuth credential cannot be refreshed.
+Re-enrollment changes the retry namespace. Expiry, revocation, a saved
+rejection or missing server receipts require authoritative inspection.
 No automatic release or credential refresh is provided. A reset server at the
 same URL cannot be distinguished locally. Live enablement is an operator step
 after independent review and synthetic real-server verification.

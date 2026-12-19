@@ -13,10 +13,12 @@ identity. The implementation was checked against T3's `sendToThread` in
 `OrchestratorMcpService.ts`, the OAuth authenticator in `McpOAuth.ts`, and the
 CLI's session/queue call in `cli/thread.ts` and `AcpMcpStdioBridge.ts`.
 
-The coordinating thread verified two fresh MCP protocol sessions against an
-isolated real T3 server using the same persistent OAuth credential, exact
-text, queue mode and request key: both returned the same message ID and run
-ID, with one queued turn and the existing pending question intact. The CLI
+Two fresh MCP protocol sessions on an isolated T3 server returned the same
+message ID and run ID for the same credential, text, mode and key. Forcing a
+database error after T3 accepted the probe left one pending attempt, no
+observation and no cursor advance. Restoring the binding recovered that same
+run, wrote one observation and advanced the cursor. The next poll handled
+nothing. The earlier question remained open with one queued turn. The CLI
 alone supplies no caller retry key and can answer a pending question.
 LoR's local HTTP fixtures test its use of this contract, not T3's implementation.
 
@@ -33,8 +35,21 @@ server discovery, redirect following or CLI authentication fallback. The raw
 OAuth access token belongs in a dedicated regular file, owned by the service
 user, mode 0600, in a private directory. Symlinks and hardlinks are refused.
 Never put it in the env file, database, command arguments or logs. Provision
-the persistent OAuth credential separately through T3; LoR neither enrolls
-nor refreshes it. Its T3 access must permit sending to the configured thread.
+a dedicated OAuth client through T3 with access to send to the configured
+thread. LoR does not enroll clients or refresh credentials.
+
+### Before the credential expires
+
+In the tested T3 version, a standard MCP client session expires in **30 days**.
+Check `expires_in` when enrolling. T3 issues no refresh token. Only peer links
+auto-renew. A replacement token starts a new client session and therefore a
+new retry namespace, even with an identical client name. See T3's
+`EnvironmentAuth.ts`, `McpOAuth.ts` and `SessionStore.ts`.
+
+Before expiry, stop new inbound work and drain any pending attempts using
+the original credential. Stop the poller, verify the held-attempt query below
+returns no rows, then replace the token file and resume. If any rows remain,
+follow the recovery steps first. Re-enrolling cannot recover old receipts.
 
 Leave both settings empty to keep the existing CLI transport. A partially
 configured MCP transport refuses inbound delivery. Do not switch transports
@@ -71,22 +86,28 @@ SELECT name, token::jsonb->'binding' AS binding
 FROM sync_cursor WHERE name LIKE 'channel_t3_attempt:%';
 ```
 
-Restore the original endpoint, credential contents and thread, then allow
-the next poll of the same WhatsApp ID. T3 returns its existing acceptance if
-it accepted before the crash, or accepts the original call if it did not.
-LoR then commits one observation and advances the poll cursor. A clear
-refusal, timeout, disconnected response or malformed receipt all retain the
-same attempt; none is interpreted as proof that T3 accepted nothing.
+Preserve the original endpoint, thread, bearer and T3 receipt database.
+LoR keeps the exact saved call because T3's receipt replay checks the thread
+but does not check the message text. An accepted message returns its original
+receipt when the same credential and key are used again. A timeout or broken
+reply is ambiguous. The next poll can retry the original call safely while
+the binding and receipts are intact.
 
-Changing credentials, endpoints or threads, or disabling MCP, does not
-release an attempt. Even credential rotation within the same OAuth identity
-requires restoring the original token contents: LoR cannot independently
-prove the rotated token has the same namespace. If the original credential
-is revoked or T3's receipt storage is lost, leave the attempt held. Inspect
-T3's authoritative message/run records and resolve the specific delivery
-before changing recovery state. There is no automatic discard, new-key retry,
-or acceptance guess. A reset T3 server at the same URL is outside this
-guarantee; keep its identity and receipt database intact during recovery.
+- A refusal **before dispatch** without a command receipt can succeed on the
+  same key after fixing the cause.
+- A failed dispatch may commit a **rejected** command receipt. T3 refuses
+  every replay of that key. A tool error alone does not distinguish these
+  cases. Inspect T3's command receipt and message/run records locally if a
+  refusal persists. See `Orchestrator.ts`, `dispatchOnce` and
+  `OrchestratorCommandPreviouslyRejectedError`.
+- HTTP 401 can indicate expiry or revocation. Restore the same still-valid
+  credential if it was misplaced. An expired credential, lost receipt store
+  or server reset requires manual reconciliation of the specific delivery.
+
+Leave the attempt held when acceptance is uncertain. Switching to the CLI,
+changing threads or installing a new token cannot release it. Never delete an
+attempt or issue a fresh request key just to clear the queue. LoR preserves
+the attempt and cursor until it has an acceptance receipt.
 
 ## Verify without WhatsApp or a live assistant
 

@@ -18,7 +18,7 @@ export async function t3Fixture() {
   };
   const server = createServer(async (req, res) => {
     state.requests++;
-    if (req.headers.authorization !== `Bearer ${FIXTURE_TOKEN}`) { res.writeHead(401).end(); return; }
+    if (req.headers.authorization !== `Bearer ${FIXTURE_TOKEN}`) { res.writeHead(401).end("sensitive body"); return; }
     if (state.redirect) { res.writeHead(307, { location: state.redirect }).end(); return; }
     if (req.method === "DELETE") { sessions.delete(String(req.headers["mcp-session-id"])); res.writeHead(204).end(); return; }
     const chunks = [];
@@ -50,7 +50,9 @@ export async function t3Fixture() {
     if (state.refuse) { reply({ isError: true, content: [{ type: "text", text: '{"code":"thread_not_sendable","message":"fixture refusal"}' }] }); return; }
     const key = `${req.headers.authorization}:${call.clientRequestId}`;
     const existing = receipts.get(key);
-    if (existing && JSON.stringify(existing.call) !== JSON.stringify(call)) { res.writeHead(409).end(); return; }
+    // T3 checks the destination, but does not compare text on receipt replay.
+    // Assertions on calls must catch any change to LoR's saved message.
+    if (existing && existing.call.threadId !== call.threadId) { reply({ isError: true }); return; }
     const receipt = existing?.receipt ?? { messageId: `message-${++state.accepted}`, runId: `queued-run-${state.accepted}` };
     receipts.set(key, { call, receipt });
     state.onAccepted?.();
