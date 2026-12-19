@@ -67,14 +67,14 @@ and reports each Git outcome separately. Files and recovered source text
 remain inert. Setup, key rotation, failure and recovery are documented in
 `docs/notebook-capture.md` and the product spec reflects the new behavior.
 
-### Validation
+### First submission
 
 - 79 tests passed in eight focused suites: notebookDrafts, notebookDraftKey,
   notebookFiles, notebookGit, notebookLaunchers, verify-lor, shots and look.
   Run with `pnpm exec vitest run --maxWorkers=1` followed by those eight
   `tests/<name>.test.ts` paths. Prefix with `LOR_ENV_FILE=/dev/null`,
-  `DATABASE_URL=postgres:///life_on_rails_test?host=/tmp/os-routing.6wpTxXxx/pg-socket`
-  and `PGHOST=/tmp/os-routing.6wpTxXxx/pg-socket`.
+  `PGHOST` set to the absolute test socket directory and
+  `DATABASE_URL="postgres:///life_on_rails_test?host=$PGHOST"`.
 - `pnpm typecheck` passed with the same isolated env and database settings.
 - `LOR_NOTEBOOK_TEST_OUT=/tmp/lor-verify/life-on-rails-capture/lor-kmdc node --test tests/notebook-capture.browser.mjs`
   passed against the committed code. The test creates its own temporary
@@ -128,10 +128,33 @@ is `/tmp/lor-verify/life-on-rails-capture/lor-kmdc-manifest.json`.
 Atelier v3 here has no `evidence record` command, so this report is the
 surface receipt and the verify-lor inventory supplies artifact hashes.
 
+### Second submission
+
+Commit `50ebf9d5` takes the socket from an explicit absolute `PGHOST`.
+The fixture refuses a missing socket setting before opening a browser.
+The lost-reply banner test and immediate-discard test failed on the first
+submission. Both pass after clearing the banner on confirmation and
+waiting for the session lock before deleting recovered data (1-3dl5.4).
+An explicit name refusal still gets one read-only check. An unreadable
+name now permits a different name without touching the existing symlink
+(1-3dl5.3). A lost reply still keeps the original attempt for verification.
+
+All 80 focused tests and typecheck passed. Both Vite and the production
+copy passed 22 cases, 12 creates and 7 checks with zero asset or page
+errors. The Vite evidence is in the sibling `lor-kmdc-recheck` directory.
+Its result digest is
+`da376eabce3add643bc7aa100f5719ec4f661b3175a5f6adb52bf75c61be2992`.
+The production trial used a boat build of the combined source tree
+`a771cf5f199def059a893b6a35e6c4d75bdc694e` on a disposable host copy
+with port 3982 and the tree and bundle IDs recorded instead of HEAD.
+The bundle digest is
+`f30453b938554af6bf57419beb6a6c083f16937f017f90995c328e3055185926`.
+The build included the tracked ignore file and checked that the stylesheet
+named by the server existed in the client assets. Omitting that file in
+a prior transfer produced mismatched asset names. No service was changed.
+
 ### Limits and next check
 
-Production assets were not built or deployed here. The lead owns the
-boat production build and verify-lor check against the compiled copy.
 Recovery requires reconnecting to the same origin, enabled Notebook and
 secret after closing. Browser eviction, clearing site data and losing the
 previous secret can lose recovery. There is no offline cold launch,
