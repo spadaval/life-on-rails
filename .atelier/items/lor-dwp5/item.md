@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-dwp5
 title: Keep ordinary dated files editable without replacing a concurrent draft
-status: open
+status: building
 mission: lor-wogz
 labels: []
 priority: medium
 blocked_by:
 - lor-uda1
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3Afce67655-dcc1-4f0d-9aa6-f0a1ad500f97
 ready: null
 trivial: null
 caused_by: null
