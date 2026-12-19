@@ -107,3 +107,4 @@ checkout was used. This branch remains checked out for independent review.
 ### Responses
 
 - 1-c77w.1: fixed in 5e59548dfa4359ff34c73de7fc64e6db4ff0fc3e
+- 1-c77w.2: fixed in 5e59548dfa4359ff34c73de7fc64e6db4ff0fc3e
