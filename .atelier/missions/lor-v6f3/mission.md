@@ -30,14 +30,19 @@ readers, writers and personal data remain in place.
 ## Success criteria
 
 - Use disposable Git repositories and PostgreSQL to round-trip fictional
-  pages through the real commands. Compare all stored fields, links,
+  pages through the real commands. Include all page groups, even generated
+  and unknown ones. Compare all stored fields, titles, labelled wiki links,
   subject references, digest flags, history and version gaps. Check that
-  operational records and the source pages do not change.
+  operational records and the source pages do not change. Separately
+  commit an edit between page and history reads. The export must contain
+  one complete read-only snapshot.
 - In the same test change a current Markdown page after export and return
-  that edit to the recovery copy with its history. A conflicting edit, a
+  that edit as a new version to a copy that still matches the original
+  snapshot. Preserve the previous head even inside the UI amend window. A conflicting edit, a
   damaged archive and a missing subject must each fail without partial
   writes. Verify no unrelated working tree or index changes, even during
-  a concurrent edit.
+  a concurrent edit. The CLI must never inherit a serving target from
+  defaults, an env file or ordinary app environment variables.
 - Run the focused suites and `pnpm typecheck`. Document the consumer
   inventory, verification and rollback commands. This tests a recovery
   path. It does not move the live writer, retire the database, or prove
