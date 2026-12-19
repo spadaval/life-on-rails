@@ -18,6 +18,20 @@ created_at: 2026-12-19T17:58:37.215Z
 
 ## Goal
 
+Restore a failed Markdown draft after closing its tab. Keep the difference
+between a device copy, a saved file and a Git copy visible without making
+the writer choose a repository.
+
 ## Ready for review
 
+- [ ] Exercise the form and server functions in an isolated browser using synthetic data at phone and desktop widths. Save once with and once without Git. Expose the file destination, confirmed file and Git outcome. Keep untrusted content inert.
+- [ ] After an online load, edit offline and close the tab after a completed checkpoint. Reconnect and reopen. Recover the exact name and body. No automatic create on typing, recovery or reconnect. Discard only deliberately or after confirming the matching revision.
+- [ ] A lost response, a different existing file and two tabs cannot erase or overwrite a draft. Reconcile an exact saved file without another create. Keep a conflicting draft editable under a new name.
+- [ ] Exercise disabled recovery, denied storage, quota or write failure, key or folder change, malformed records and late completions. Retain usable input and older valid data. Make the limits clear. Check that no plaintext, key or file name enters persistent browser storage, URLs or diagnostics. Keep the key route same-origin and no-store. Test the lab boundary.
+- [ ] Document opt-in, recovery, key rotation and device limits. Run focused tests and typecheck. Record UI evidence including the disabled path. Do not relax test-server guards to enable a fixture.
+
 ## Scope
+
+Notebook files client, isolated draft support, operating guidance and
+fixtures. No general offline shell, automatic replay, remote sync or wiki
+schema change.
