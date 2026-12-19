@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-pyzf
 title: Review and import one journal file without printing every note
-status: in_review
+status: approved
 mission: lor-wogz
 labels: []
 priority: medium
