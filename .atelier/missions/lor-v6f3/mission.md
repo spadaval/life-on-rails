@@ -67,6 +67,24 @@ from an imported file.
 
 ## Result
 
+A local Git snapshot recovered all 12 fictional pages and all 24 retained
+versions on the merged base at ef801b4e. Independent acceptance repeated
+all 24 page archive checks against two disposable databases. A concurrent
+source write did not split the snapshot. The checks covered references,
+microseconds, sparse history, body bytes and operational rows.
+
+A later committed edit became version 5 with its own provenance. Version 4
+survived the UI amend window. Competing edits, damaged history and unsafe
+destinations were refused. No writer, role, route or schema changed.
+[Recovery instructions](../../../docs/page-archive.md) describe the limits.
+
+Review took one round on lor-tcsv, 5 minutes 9 seconds from submission to
+approval. Acceptance confirmed the deferred changes-feed inventory gap
+and found two follow-ups. A failed export could delete a replacement
+directory during cleanup. Conflicting color settings could also break
+the test harness's stderr check. Resolve those before a live export.
+Consumer parity and a live cutover remain separate work.
+
 ## Plan responses
 
 - 1-50sl.1: fixed in 107204f985deac36416d289040e8e13ace7db0f8
