@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: lor-wny6
-title: Do not hand the same inbox message to T3 twice after a crash
+title: Reconcile an accepted WhatsApp message after a crash before handing it to T3 again
 status: open
 mission: null
 labels: []
