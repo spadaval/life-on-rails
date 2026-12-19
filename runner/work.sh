@@ -6,12 +6,13 @@ here=$(dirname "$(readlink -f "$0")")
 source "$here/model.sh"
 assistant_dir=$(node "$here/launch.mjs" directory)
 assistant_role=$(node "$here/launch.mjs" role)
+# Enter before taking a ticket. A workspace can move after validation.
+cd "$assistant_dir"
 next=$(LOR_THREAD=runner:work lor work reserve)
 id=$(jq -r '.work.id // empty' <<<"$next")
 [ -n "$id" ] || exit 0
 version=$(jq -er .work.version <<<"$next")
 title=$(jq -er .work.title <<<"$next")
-cd "$assistant_dir"
 status=0
 node "$here/launch.mjs" exec t3 thread start . --provider codex --model "$assistant_model" --title "Work: $title" --wait - <<PROMPT >/dev/null || status=$?
 First call \`lor work begin $id --version $version\`. Stop immediately if refused. The returned record is the entire assignment.
