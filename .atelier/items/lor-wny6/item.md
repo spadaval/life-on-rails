@@ -28,10 +28,10 @@ pending question, so it is unsafe to assume that replay is harmless.
 
 ## Ready for review
 
-- [ ] Confirm the real T3 transport supports a stable caller-supplied key or a durable way to reconcile acceptance. Exercise a busy thread and a pending question. If the transport lacks that contract, name the prerequisite and keep delivery semantics unchanged until it exists.
-- [ ] Using that verified contract, interrupt after acceptance before recording the receipt. Resuming from the same WhatsApp ID yields one queued turn, one observation and an advanced cursor.
-- [ ] A refusal before acceptance permits delivery. Identical text with distinct IDs is delivered twice. Concurrent attempts with one ID cannot enqueue two turns.
-- [ ] Preserve existing history. Update the channel section of the product spec and the receive comment with the actual guarantees and recovery behavior.
+- [x] Confirm the real T3 transport supports a stable caller-supplied key or a durable way to reconcile acceptance. Exercise a busy thread and a pending question. If the transport lacks that contract, name the prerequisite and keep delivery semantics unchanged until it exists.
+- [x] Using that verified contract, interrupt after acceptance before recording the receipt. Resuming from the same WhatsApp ID yields one queued turn, one observation and an advanced cursor.
+- [x] A refusal before acceptance permits delivery. Identical text with distinct IDs is delivered twice. Concurrent attempts with one ID cannot enqueue two turns.
+- [x] Preserve existing history. Update the channel section of the product spec and the receive comment with the actual guarantees and recovery behavior.
 
 ## Scope
 
@@ -41,3 +41,67 @@ sends. Today's `t3 thread send` exposes no request key. A local marker
 or a fake with stronger guarantees cannot establish acceptance. The app
 inbox and dashboard lack an external event ID and need their own caller
 contract. Mail retries after partial effects belong to lor-doyc.
+
+## Report
+
+Inbound WhatsApp can now recover T3 acceptance after a crash without enqueuing
+a second turn, when explicitly configured to use authenticated local MCP.
+Both new settings default to empty. Installation, app/dashboard replies,
+outgoing messaging and new-thread launches retain their existing transport.
+
+The coordinator supplied real-server evidence: two fresh MCP protocol sessions
+using the same persistent OAuth credential, exact payload, queue mode and
+client request ID returned the same message ID and run ID. There was one queued
+turn and the pending question remained intact. I checked the corresponding T3
+source contract in `OrchestratorMcpService.ts`, `McpOAuth.ts`, `cli/thread.ts`
+and `AcpMcpStdioBridge.ts`. This is stronger than the CLI alone, which supplies
+no caller retry key and can answer pending questions.
+
+Before its first network call, LoR commits the exact wrapped queue arguments
+and original observation fields in one temporary `sync_cursor` entry. The
+binding records endpoint, thread and a credential fingerprint, never the token.
+The token is read only from a dedicated owned 0600 regular file. Endpoint
+validation permits only explicit loopback HTTP `/mcp` URLs with a port; redirects
+are refused. Calls and response sizes are bounded. Fresh HTTP protocol sessions
+retain the same authenticated request namespace. The same WhatsApp-derived
+key and saved payload recover an existing T3 receipt. Observation, receipt and
+attempt removal commit together; the poll cursor moves afterward. Existing
+observations and cursor names are preserved. Postgres locks serialize receivers,
+including a concurrent process attempting to downgrade to the CLI.
+
+Validation used only synthetic messages, local HTTP protocol fixtures and the
+coordinator's dedicated disposable database, with the requested `/dev/null`
+configuration, no jobs and explicit test database URLs/socket. No owner
+configuration or credentials, real messages, live service or heavy builds were
+used. Results:
+
+- `pnpm test`: 425 tests passed in 47 files.
+- `pnpm test:db tests/db/channel-mcp.test.ts tests/db/channel.test.ts`: 28 tests passed in two files.
+- `pnpm typecheck`, `git diff --check` and `atelier check` passed.
+- A spawned synthetic probe worker is killed after the fixture records T3
+  acceptance. Its restart uses a fresh protocol session and the identical
+  call, producing one accepted turn, one observation and an advanced cursor.
+- Refusal, disconnect after acceptance, changed context/media, concurrent
+  delivery, distinct IDs with identical text, malformed receipt, corrupt local
+  state, redirects, private credential files and configuration changes are
+  exercised. Existing history and ordinary app replies retain their behavior.
+
+`docs/whatsapp-mcp.md` documents setup, restoration of a held binding, limits,
+and independent verification through `scripts/whatsapp-mcp-probe.ts`. That
+bounded opt-in command accepts only a synthetic WhatsApp ID, explicit local
+MCP configuration and matching disposable `_test` database URLs, and its port
+refuses outgoing operations. The documented database fault forces acceptance
+before observation, so a coordinator can compare the recovered receipt against
+an isolated real devReplay T3 thread without WhatsApp or a live assistant.
+That independent final-path exercise remains a coordinator follow-up; the
+implementation tests here use HTTP fixtures, not a second real T3 server run.
+
+Limits: default CLI delivery still has its acceptance gap. An already
+unconfirmed CLI call cannot acquire an acceptance identity retroactively.
+Pending MCP attempts stop on endpoint, credential or thread changes and on
+downgrade. Recovery needs the original credential contents and T3's durable
+identity/receipt database; revoked credentials or lost server receipts require
+authoritative inspection and specific reconciliation, never a guessed replay.
+No automatic release or credential refresh is provided. A reset server at the
+same URL cannot be distinguished locally. Live enablement is an operator step
+after independent review and synthetic real-server verification.
