@@ -15,6 +15,7 @@ import { errorMessage, log } from "../log.js";
 import { recordObservation, stableId } from "../observations.js";
 import { type ChannelPort, type InboundMessage, type Outbound, whatsappChannel } from "./client.js";
 import { clockNow } from "../clock.js";
+import { assistantDirectory, assistantEnvironment, assistantRole } from "../../../runner/launch.mjs";
 
 const OFFSET = "channel_offset";
 const RECIPIENT = "channel_recipient";
@@ -43,7 +44,7 @@ export const t3Handoff: Handoff = (text) => {
     return Promise.reject(new Refused("channel-off", "the assistant thread is not set up: LOR_CHANNEL_THREAD"));
   }
   return new Promise((resolve, reject) => {
-    const child = execFile(env.LOR_T3_BIN, ["thread", "send", env.LOR_CHANNEL_THREAD, "-"], { timeout: 60_000 }, (err, _out, stderr) =>
+    const child = execFile(env.LOR_T3_BIN, ["thread", "send", env.LOR_CHANNEL_THREAD, "-"], { timeout: 60_000, env: assistantEnvironment() }, (err, _out, stderr) =>
       err ? reject(new Error(`t3 thread send: ${stderr.trim() || err.message}`)) : resolve(),
     );
     child.stdin?.end(text);
@@ -51,18 +52,26 @@ export const t3Handoff: Handoff = (text) => {
 };
 
 /** Starts a thread in the assistant project and returns its id. */
-export function t3StartThread(title: string, prompt: string): Promise<string> {
+export async function t3StartThread(title: string, prompt: string): Promise<string> {
+  // Validate only on launch: a missing destination must not stop the inbox.
+  const directory = assistantDirectory({ ...process.env, LOR_ASSISTANT_DIR: env.LOR_ASSISTANT_DIR });
   return new Promise((resolve, reject) => {
     const child = execFile(
       env.LOR_T3_BIN,
-      ["thread", "start", env.LOR_ASSISTANT_DIR, "-", "--title", title, "--json"],
-      { timeout: 60_000 },
+      ["thread", "start", directory, "-", "--title", title, "--json"],
+      { timeout: 60_000, cwd: directory, env: assistantEnvironment() },
       (err, out, stderr) => {
         if (err) return reject(new Error(`t3 thread start: ${stderr.trim() || err.message}`));
-        resolve((JSON.parse(out) as { threadId: string }).threadId);
+        try {
+          const { threadId } = JSON.parse(out) as { threadId?: string };
+          if (!threadId) throw new Error("missing threadId");
+          resolve(threadId);
+        } catch (error) {
+          reject(new Error(`t3 thread start: invalid response: ${errorMessage(error)}`));
+        }
       },
     );
-    child.stdin?.end(prompt);
+    child.stdin?.end(`${assistantRole}\n\n${prompt}`);
   });
 }
 
@@ -116,7 +125,8 @@ function bodyOf(m: InboundMessage): string {
 
 /**
  * One message from him, at least once: hand over, then record. A crash in
- * between hands it over twice, which is harmless; his message is never lost.
+ * between can hand it over twice, including repeating effects in the thread.
+ * A durable receipt suppresses later replays; the acceptance gap is lor-wny6.
  */
 export async function receive(db: Sql, port: ChannelPort, handoff: Handoff, m: InboundMessage): Promise<boolean> {
   const id = stableId("channel", m.id);
