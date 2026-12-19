@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-f4wz
 title: Keep a local Git copy of a captured note without staging any other file
-status: open
+status: building
 mission: lor-kq8r
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3Acd745ce1-f49e-4d49-a2db-c862dc0c52ca
 ready: null
 trivial: null
 caused_by: null
