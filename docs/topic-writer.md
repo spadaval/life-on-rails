@@ -279,8 +279,8 @@ those commands. Nothing below prepares a database schema.
    `passed: true`. Delivery barriers hold completed real head/save responses;
    obsolete successes and errors must not replace a newer autosave, pending
    write, manual read, lost reply or real stale-base clash. The trial checks
-   exact CodeMirror drafts, typing during saves, focus without an uncertain
-   write retry, nonconflicting concurrent edits, owner conflict choices and
+   exact CodeMirror drafts, undo while an older read is pending, a lost
+   save reply during typing, focus without an uncertain write retry, nonconflicting concurrent edits, owner conflict choices and
    clean/dirty/refused navigation. Only response delivery is controlled;
    every read and write reaches the real server and topic writer.
 7. Close the tab and stop the server. With the same explicit environment and

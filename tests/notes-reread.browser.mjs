@@ -93,6 +93,33 @@ export async function runNotesRereadTrial() {
     return draft;
   };
   try {
+    // Returning exactly to the saved version is a save boundary, even without a POST.
+    const initial = text();
+    const undoFailure = gate("GET", "Fictional refusal before undo");
+    type(initial + "\nDiscard this line");
+    window.dispatchEvent(new Event("focus")); await arrive(undoFailure);
+    const beforeUndo = writes();
+    type(initial); await until(saved, "discarded edit did not settle");
+    await release(undoFailure);
+    assert(saved() && text() === initial && writes() === beforeUndo, "a stale read marked an unchanged page unsaved");
+    results.push("late error after returning to unchanged bytes");
+
+    // A keystroke during a write must not leave a second save armed if its reply disappears.
+    const refused = gate("POST", "Fictional lost reply while typing");
+    const attempted = initial + "\nFirst change ☁\n";
+    const newerDraft = attempted + "Still typing\n";
+    const startCount = writes();
+    type(attempted); await arrive(refused);
+    type(newerDraft); await release(refused);
+    await until(() => status().includes("Fictional lost reply while typing"), "save uncertainty was hidden");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert(writes() === startCount + 1, "a typing timer automatically retried an uncertain save");
+    assert(text() === newerDraft && (await api("GET")).body === attempted, "uncertainty replaced a draft or the committed body");
+    assert(status().includes("Fictional lost reply while typing"), "uncertainty was cleared before reread");
+    type(attempted); window.dispatchEvent(new Event("focus")); await checkSaved(attempted);
+    assert(writes() === startCount + 1, "acknowledging the committed draft sent a second write");
+    results.push("typing during an unconfirmed save preserves both versions without retry");
+
     // A failed focus reread delivered after autosave must not turn Saved into an error.
     let draft = text() + "\nLate focus failure ☁\n";
     const oldFailure = gate("GET", "Fictional obsolete focus refusal");

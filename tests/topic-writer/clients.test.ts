@@ -206,16 +206,20 @@ it("carries CLI operation IDs over loopback HTTP and returns exit 6 without repl
     const chunks = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const body = Buffer.concat(chunks);
-    const response = await handleApi(new Request("http://127.0.0.1:3983" + req.url, {
+    const response = await handleApi(new Request(`http://127.0.0.1:${port}` + req.url, {
       method: req.method, headers: req.headers as Record<string, string>,
       ...(body.length ? { body } : {}),
     }));
     res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(await response.text());
   });
-  server.listen(3983, "127.0.0.1"); await once(server, "listening");
+  // The editor rehearsal may already be listening on 3983.
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("missing loopback port");
+  const port = String(address.port);
   const cli = (args: string[], input?: string): Promise<{ code: number; stdout: string; stderr: string }> => new Promise((resolve) => {
     const child = execFile(process.execPath, ["cli/lor.mjs", ...args], { env: {
-      PATH: process.env.PATH, HOME: root, LOR_ENV_FILE: "/dev/null", LOR_PORT: "3983",
+      PATH: process.env.PATH, HOME: root, LOR_ENV_FILE: "/dev/null", LOR_PORT: port,
       LOR_AGENT_TOKEN: "fictional-client-token", LOR_THREAD: "fictional-cli",
     } }, (err, stdout, stderr) => resolve({ code: err ? Number(err.code) : 0, stdout, stderr }));
     child.stdin!.end(input);

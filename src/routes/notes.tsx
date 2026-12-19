@@ -596,7 +596,6 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
   };
 
   const write = async (body: string) => {
-    readGeneration.current++;
     setState("saving");
     try {
       const r = await savePageFn({ data: { slug: view.slug, base: base.current, body } });
@@ -628,6 +627,8 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
     window.clearTimeout(timer.current);
     if (inflight.current) return inflight.current;
     if (clashOpen.current) return;
+    // Even an undo back to the saved bytes settles a pending change.
+    readGeneration.current++;
     if (current.current === saved.current) {
       setState("saved");
       return;
@@ -712,6 +713,9 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
         pages={targets}
         onChange={(text) => {
           current.current = text;
+          // Acknowledging this write schedules any newer text. A lost reply
+          // must leave both versions available without an automatic retry.
+          if (inflight.current) return;
           setState("unsaved");
           schedule();
         }}

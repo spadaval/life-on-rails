@@ -93,7 +93,17 @@ retain their prepared schema and have no topic trial guards; the source
 has its two fictional pages and the rebuild database is empty. Disposable
 Git objects remain available for inspection.
 
-No migration, live service, external request, production asset build,
-delegation, push or merge was performed. Production assets and independent
-review belong to the parent task. The browser proof uses the dedicated
-Vite path, not a production bundle or Android.
+Review reproduced two more races. Returning to the saved bytes did
+not invalidate a failing focus read. Typing before a save failed armed
+a timer that retried the write without a decision. Both regressions
+failed on the reviewed code. A save now invalidates older reads even
+on undo. A pending write schedules the newer text only on success.
+
+All nine browser scenarios then passed, with no page error or outbound
+request. The server returned the latest rows to ordinary ownership. A
+parallel rehearsal also showed the CLI test competed with Vite for port
+3983. Its test listener now gets a free loopback port from the OS. With
+Vite running, all 27 topic and 21 memory checks passed on independent
+copies. All 425 unit tests, typecheck and repository checks passed.
+This exercise used the Vite client. It leaves production assets and
+Android unverified.
