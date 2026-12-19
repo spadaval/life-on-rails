@@ -5,6 +5,10 @@
 # started, or a message the agent does not name stays queued for the next tick.
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
+# Validate even with no mail, before reading the queue. run-agent also checks
+# when called directly; pin this launch to the directory we just checked.
+LOR_ASSISTANT_DIR=$(node "$here/launch.mjs" directory)
+export LOR_ASSISTANT_DIR
 pending=$(lor mail pending)
 [ "$(jq -r .due <<<"$pending")" = true ] || exit 0
 reply=$("$here/run-agent.sh" "$(jq -r .text <<<"$pending")

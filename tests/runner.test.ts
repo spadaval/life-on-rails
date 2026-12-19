@@ -1,72 +1,178 @@
-// Drive the actual timer scripts without starting threads or touching the live queue.
+// Drive the actual timer scripts with temporary homes and recording commands.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 
 const homes: string[] = [];
+const jobs = ["brief", "nightly", "work", "mail"];
 afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
-function launch(job: string, scenario = "ok") {
+function fixture(scenario = "ok") {
   const home = mkdtempSync(path.join(tmpdir(), "lor-runner-"));
   homes.push(home);
-  mkdirSync(path.join(home, "google/assistant"), { recursive: true });
+  const original = path.join(home, "google/assistant");
+  const destination = path.join(home, "new workspace");
+  const envFile = path.join(home, ".config/life-on-rails/env");
+  mkdirSync(original, { recursive: true });
+  mkdirSync(destination);
+  mkdirSync(path.dirname(envFile), { recursive: true });
+  writeFileSync(path.join(home, "scenario"), scenario);
   const stub = (name: string, body: string) =>
     writeFileSync(path.join(home, name), "#!/bin/bash\nset -eu\n" + body, { mode: 0o755 });
   writeFileSync(path.join(home, "calls"), "");
   stub("lor", `
     echo "$* $LOR_THREAD" >> "$HOME/calls"
+    scenario=$(cat "$HOME/scenario")
     case "$*" in
-      "work reserve") echo '{"work":{"title":"A task","id":"t1","version":2}}' ;;
-      "mail pending") echo '{"due":true,"text":"Test mail","messages":[{"gmail_id":"abc"},{"gmail_id":"def"}],"observation_ids":["one","two"]}' ;;
+      "work reserve")
+        if [[ $scenario == refused ]]; then exit 6; fi
+        if [[ $scenario == empty ]]; then echo '{"work":null}'; else
+          echo '{"work":{"title":"A fictional task","id":"t1","version":2}}'; fi ;;
+      "mail pending")
+        if [[ $scenario == empty ]]; then echo '{"due":false}'; else
+          echo '{"due":true,"text":"Fictional mail","messages":[{"gmail_id":"abc"},{"gmail_id":"def"}],"observation_ids":["one","two"]}'; fi ;;
     esac
   `);
   stub("t3", `
     echo "$* $PWD" >> "$HOME/calls"
+    /usr/bin/env > "$HOME/child-env"
     cat > "$HOME/prompt"
     echo '{"threadId":"thread1"}'
   `);
   stub("codex", `
-    echo "$* $LOR_THREAD" >> "$HOME/calls"
-    grep -q 'Test mail' || exit 2
+    echo "$* $LOR_THREAD $PWD" >> "$HOME/calls"
+    /usr/bin/env > "$HOME/child-env"
+    cat > "$HOME/prompt"
+    grep -q 'Fictional mail' "$HOME/prompt" || exit 2
+    scenario=$(cat "$HOME/scenario")
     while [[ $1 != --output-last-message ]]; do shift; done
     echo "handled: abc unknown" > "$2"
     echo '{"type":"thread.started","thread_id":"session1"}'
     echo '{"type":"item.completed","item":{"type":"agent_message","text":"handled: def"}}'
-    if [[ $SCENARIO != no-tool ]]; then
+    if [[ $scenario != no-tool ]]; then
       echo '{"type":"item.completed","item":{"type":"command_execution","status":"completed","exit_code":0}}'
     fi
-    if [[ $SCENARIO == incomplete ]]; then exit 0; fi
+    if [[ $scenario == incomplete ]]; then exit 0; fi
     echo '{"type":"turn.completed"}'
-    if [[ $SCENARIO == failed ]]; then exit 1; fi
+    if [[ $scenario == failed ]]; then exit 1; fi
   `);
-  const run = spawnSync(`runner/${job}.sh`, {
-    encoding: "utf8",
-    env: { HOME: home, PATH: home + ":/usr/bin:/bin", LOR_THREAD: "", SCENARIO: scenario },
-  });
-  const prompt = job === "work" ? readFileSync(path.join(home, "prompt"), "utf8") : "";
-  return { ...run, prompt, calls: readFileSync(path.join(home, "calls"), "utf8") };
+  function run(job: string, settings: NodeJS.ProcessEnv = {}) {
+    const result = spawnSync(`runner/${job}.sh`, job === "run-agent" ? ["Fictional mail"] : [], {
+      encoding: "utf8",
+      env: { HOME: home, PATH: home + ":/usr/bin:/bin", LOR_THREAD: "", UNRELATED_SECRET: "process-secret", ...settings },
+    });
+    const read = (name: string) => existsSync(path.join(home, name)) ? readFileSync(path.join(home, name), "utf8") : "";
+    return { ...result, prompt: read("prompt"), childEnv: read("child-env"), calls: read("calls") };
+  }
+  return { home, original, destination, envFile, run };
 }
 
-it.each(["brief", "nightly", "work"])("%s pins the scheduled T3 thread to Astra", (job) => {
-  const run = launch(job);
+function expectRole(prompt: string) {
+  expect(prompt).toContain("Load the `lor` skill");
+  expect(prompt).toContain("lor context --md");
+  expect(prompt).toContain("lor page read agent --md");
+  expect(prompt).toContain("Do not edit the agent page");
+}
+
+it.each(jobs)("%s pins Astra, explicitly selects the role and keeps the default", (job) => {
+  const f = fixture();
+  const run = f.run(job);
   expect(run.status, run.stderr).toBe(0);
-  expect(run.calls).toContain("thread start . --provider codex --model gpt-6.3-astra ");
-  expect(run.calls).toContain("/google/assistant");
+  expect(run.calls).toContain(f.original);
+  expectRole(run.prompt);
+  expect(run.childEnv).not.toContain("process-secret");
+  expect(readdirSync(f.original)).toEqual([]);
+  if (job !== "mail") {
+    expect(run.calls).toContain("thread start . --provider codex --model gpt-6.3-astra ");
+    expect(run.calls).toContain("--wait");
+  }
   if (job === "work") {
     expect(run.calls).toContain("work interrupted t1");
     expect(run.calls).not.toContain("work begin");
-    expect(run.prompt).toContain("lor work begin t1 --version 2");
-    expect(run.prompt).toContain("lor page read agent --md");
+    expect(run.prompt).toMatch(/^First call `lor work begin t1 --version 2`\. Stop immediately if refused\./);
   }
-  else expect(run.calls).toContain("--wait");
+});
+
+it.each([...jobs, "run-agent"])("%s uses the file, process precedence, symlinks and absent/empty restoration", (job) => {
+  const f = fixture();
+  writeFileSync(f.envFile, `LOR_ASSISTANT_DIR="${f.destination}"\nUNRELATED_SECRET=file-secret\nLOR_AGENT_TOKEN=fictional-token\n`);
+  let run = f.run(job);
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.calls).toContain(f.destination);
+  expect(run.childEnv).not.toMatch(/file-secret|fictional-token|process-secret/);
+  expectRole(run.prompt);
+  expect(readdirSync(f.destination)).toEqual([]);
+  const alias = path.join(f.home, "alias");
+  symlinkSync(f.destination, alias);
+  run = f.run(job, { LOR_ASSISTANT_DIR: alias });
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.calls.trim().split("\n").findLast((line) => line.includes("--model"))).toContain(f.destination);
+  run = f.run(job, { LOR_ASSISTANT_DIR: "" });
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.calls.trim().split("\n").findLast((line) => line.includes("--model"))).toContain(f.original);
+  writeFileSync(f.envFile, "LOR_ASSISTANT_DIR=\n");
+  run = f.run(job);
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.calls.trim().split("\n").findLast((line) => line.includes("--model"))).toContain(f.original);
+  rmSync(f.envFile);
+  run = f.run(job);
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.calls.trim().split("\n").findLast((line) => line.includes("--model"))).toContain(f.original);
+});
+
+it.each(jobs)("%s honors an explicit env file without exporting its contents", (job) => {
+  const f = fixture();
+  const file = path.join(f.home, "explicit.env");
+  writeFileSync(file, `LOR_ASSISTANT_DIR='${f.destination}'\nOTHER_CREDENTIAL=keep-private\n`);
+  const run = f.run(job, { LOR_ENV_FILE: file });
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.calls).toContain(f.destination);
+  expect(run.childEnv).not.toContain("keep-private");
+});
+
+it.each([...jobs, "run-agent"])("%s refuses invalid paths/configuration before any queue access", (job) => {
+  const f = fixture("empty");
+  const file = path.join(f.home, "not-directory");
+  writeFileSync(file, "data");
+  const unreadable = path.join(f.home, "no-access");
+  mkdirSync(unreadable);
+  chmodSync(unreadable, 0);
+  try {
+    for (const invalid of ["relative", "~/assistant", "$HOME/assistant", path.join(f.home, "missing"), file, unreadable]) {
+      const run = f.run(job, { LOR_ASSISTANT_DIR: invalid });
+      expect(run.status, invalid).toBeGreaterThan(0);
+      expect(run.stderr).toContain("LOR_ASSISTANT_DIR");
+      expect(run.calls).toBe("");
+    }
+  } finally { chmodSync(unreadable, 0o700); }
+  for (const broken of [path.join(f.home, "missing.env"), f.destination]) {
+    const run = f.run(job, { LOR_ENV_FILE: broken });
+    expect(run.status).toBeGreaterThan(0);
+    expect(run.stderr).toContain("cannot read assistant configuration");
+    expect(run.calls).toBe("");
+  }
+});
+
+it.each(["empty", "refused"])("starts no worker on an %s reservation", (scenario) => {
+  const run = fixture(scenario).run("work");
+  expect(run.status).toBe(scenario === "empty" ? 0 : 6);
+  expect(run.calls).toContain("work reserve");
+  expect(run.calls).not.toContain("thread start");
+});
+
+it("does not start headless mail when the valid destination has no due mail", () => {
+  const run = fixture("empty").run("mail");
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.calls).toContain("mail pending");
+  expect(run.calls).not.toMatch(/exec --model|mail done/);
 });
 
 it("uses headless Astra and acknowledges only batch IDs named in its final reply", () => {
-  const run = launch("mail");
+  const run = fixture().run("mail");
   expect(run.status, run.stderr).toBe(0);
   expect(run.calls).toMatch(/exec --model gpt-6\.3-astra .* codex:[a-f0-9-]+/);
   expect(run.stderr).toContain("session session1");
@@ -75,7 +181,7 @@ it("uses headless Astra and acknowledges only batch IDs named in its final reply
 });
 
 it.each(["no-tool", "incomplete", "failed"])("leaves mail queued after a %s run", (scenario) => {
-  const run = launch("mail", scenario);
+  const run = fixture(scenario).run("mail");
   expect(run.status).toBeGreaterThan(0);
   expect(run.calls).toContain("exec --model");
   expect(run.calls).not.toContain("mail done");

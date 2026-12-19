@@ -60,6 +60,7 @@ const Env = z.object({
   LOR_CHANNEL_THREAD: z.string().default(""),
   LOR_CHANNEL_DIR: z.string().default(path.join(homedir(), ".local/share/life-on-rails/channel")),
   LOR_T3_BIN: z.string().default(path.join(homedir(), ".local/bin/t3")),
+  // New launches only; empty restores the default. Validate at launch, never at boot.
   LOR_ASSISTANT_DIR: z.string().default(path.join(homedir(), "google/assistant")),
   GOOGLE_ACCOUNT: z.string().default(""),
   GOOGLE_OAUTH_CLIENT: z.string().default(path.join(homedir(), ".config/life-on-rails/google-client.json")),
