@@ -36,9 +36,12 @@ Leave every unrelated page and operational record alone.
 - Prove that existing editing paths either make a durable, recoverable
   edit through the selected writer or refuse without losing a draft.
   Interrupt writes at publication boundaries. Restart, reconcile, rebuild
-  and reverse the switch with every accepted edit still present.
+  and reverse the switch with every accepted edit recoverable. Verify
+  UI amend, lost append reply and a later retry against rebuilt history.
 - Leave existing behavior unchanged by default. Use real Git and a test
-  database. Document remaining barriers before any deployment.
+  database. Run the writer and recovery suite, existing page, memory
+  and API checks, a focused editor browser trial and typecheck. Document
+  remaining barriers before any deployment.
 
 ## Scope
 

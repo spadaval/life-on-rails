@@ -27,7 +27,8 @@ edit depends on the continued existence of that view.
       disposable Git checkout. Refuse application defaults, live database
       names, an implicit root and unsafe paths. Keep the default app and
       original archive behavior. Use fictional data only.
-- [ ] Enroll the group in decisions.md. Pin the complete snapshot including
+- [ ] Enroll the group in decisions.md. Refuse extra eligible
+      rows outside the fixture. Pin the complete snapshot including
       IDs, sparse history, titles, exact bodies, six-digit timestamps and
       provenance. Use ordinary Markdown and a private ref. Prove another
       process cannot write enrolled rows or history around the guard.
@@ -35,12 +36,18 @@ edit depends on the continued existence of that view.
 - [ ] Exercise real page replacements, append, find, dry run, no-op and UI
       amend through one writer. Preserve base checks, diff, warnings,
       version gaps and the previous Git commits. Retry the same operation
-      ID and refuse changed input under that ID. Race two editors.
+      ID after an intervening edit and after rebuild. Refuse changed input
+      under that ID. Race two editors. Use the tree and receipt contract
+      in decisions.md. Prove an interrupted UI amend preserves both Git
+      commits and the exact retained rows on rebuild.
 - [ ] In fresh processes interrupt before and after ref publication and
       after database commit. Prove the acknowledged edit and any published
       edit survive once, including a lost append reply. Check ref races,
-      missing Git, malformed state and divergent rows. Never guess a winner.
-- [ ] Rebuild from the published Git objects into a clean test copy. Compare
+      missing Git, malformed state and divergent rows. Expose a freshness
+      check for clients. Fail closed after an in-process projection error
+      until reconciled.
+- [ ] Rebuild from the published Git objects into an empty group. Test an empty
+      database, unrelated rows and ID or slug conflicts. Compare
       all enrolled rows and versions including CRLF and Unicode. Switch
       back after a later edit. Check unrelated rows, old snapshot and single
       writer ownership. Run and document the isolated command and tests,

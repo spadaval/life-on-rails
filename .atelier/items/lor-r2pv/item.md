@@ -34,15 +34,22 @@ wrong copy or lose the text of a refused edit.
       fields. Verify the selected page cannot activate in the digest.
 - [ ] Exercise a real UI save and an agent replacement, conflict from
       the stale base, append with a stable ID, find, revert and take-back.
+      Implement operation_id and --operation-id per decisions.md. Verify
+      acknowledgement, replay, changed input and missing-key responses.
       Verify that an unsupported operation refuses before publication.
       Show the editor keeps the exact draft on a failed write and gives
       a way to reread after a conflict. No automatic retry of a lost append.
 - [ ] Test a disconnected writer and an older unconfigured client, plus
-      ongoing writes to an unrelated page. No enrolled edit can bypass
+      ongoing writes to an unrelated page. Gate reads in the trial server
+      and direct handlers even with jobs off. Test restart and same-process
+      failure after Git publication. No enrolled edit can bypass
       Git. Keep generated pages, guidance, capture, seed and operational
       records working without enrollment.
-- [ ] Use the repository's browser checks for actual editor behavior on
-      synthetic data. Keep test database and network guards in place.
+- [ ] Add a focused browser test with a fictional enrolled topic. Drive
+      the real editor through a save, a lost response, a competing edit,
+      a stale-base refusal and reread. Check the exact unsaved textarea
+      contents and the retained history and change feed after an amend.
+      Keep test database and network guards in place.
       Run affected suites, typecheck and repository checks. Document
       how to repeat the rehearsal, what needs comparison at a real switch,
       remaining client gaps and the recovery and rollback procedure.
