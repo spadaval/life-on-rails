@@ -222,16 +222,19 @@ dbDescribe("search, context, changes", () => {
   });
 
   it("changes reports what was recorded after a time, keyed on arrival", async () => {
-    const [{ since }] = await sql<[{ since: Date }]>`SELECT date_trunc('milliseconds', clock_timestamp()) - interval '1 ms' AS since`;
-    // An old event recorded just now still counts.
-    await sql`INSERT INTO observation (id, t_start, t_end, device, source, title)
-      VALUES (gen_random_uuid(), now() - interval '3 days', now() - interval '3 days', 'buildbot', 'agent', 'filed the invoice')`;
-    await createPage(sql, { slug: "topics/c", title: "C", body: "x\n", ...agent });
-    // Set the upper bound after both microsecond-precision writes.
-    const [{ until }] = await sql<[{ until: Date }]>`SELECT date_trunc('milliseconds', clock_timestamp()) + interval '1 ms' AS until`;
+    // Start strictly after the seed rows, even if they arrived in the same
+    // millisecond. All fixture times below are relative to that one point.
+    const [{ since }] = await sql<[{ since: Date }]>`
+      SELECT date_trunc('milliseconds', coalesce(max(created_at), now())) + interval '1 ms' AS since
+      FROM page_version`;
+    const until = new Date(+since + 1);
+    const then = new Date(+since - 3 * 86400_000);
+    await sql`INSERT INTO observation (id, t_start, t_end, device, source, title, ingested_at)
+      VALUES (gen_random_uuid(), ${then}, ${then}, 'buildbot', 'agent', 'filed the invoice', ${until})`;
+    await withClock(until, () => createPage(sql, { slug: "topics/c", title: "C", body: "x\n", ...agent }));
     const changes = await withClock(until, () => getChanges(sql, since));
     expect(changes.results.map((g) => g.kind).sort()).toEqual(["observation:agent", "page"]);
-    expect(changes.results.find((g) => g.kind === "page")!.items[0]!.id).toBe("topics/c");
+    expect(changes.results.find((g) => g.kind === "page")).toMatchObject({ count: 1, items: [{ id: "topics/c" }] });
     expect((await withClock(until, () => getChanges(sql, new Date(+until + 1000)))).results).toEqual([]);
   });
 });

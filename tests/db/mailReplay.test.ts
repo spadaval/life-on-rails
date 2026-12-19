@@ -168,6 +168,10 @@ dbDescribe("mail effects through the real CLI, API and database", () => {
     const next = await read(new Date(first.until), new Date(+cutoff + 1));
     expect(agent(next)).toMatchObject({ count: 1, items: [{ id: log.id }] });
     expect(agent(await read(new Date(next.until), new Date(+cutoff + 2)))).toBeUndefined();
+    // When all three coexist in one response, both the count and the
+    // item list must still exclude the two internal rows.
+    const spanning = await read(new Date(first.since), new Date(next.until));
+    expect(agent(spanning)).toEqual(agent(next));
     const timeline = await dayTimeline(sql, day);
     expect(timeline.filter(row => row.source === "agent").map(row => row.id)).toEqual([log.id]);
   });
