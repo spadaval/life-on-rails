@@ -56,3 +56,4 @@ the Notebook transport unit fixture on this base is tracked in lor-ofar.
 ### Responses
 
 - 1-oti7.1: fixed in da6d1f6577847dab2a690700ba0c061c710161b5
+- 1-oti7.2: fixed in da6d1f6577847dab2a690700ba0c061c710161b5
