@@ -191,9 +191,16 @@ subject changes, live backups or migration.
 ## Rehearse through existing clients
 
 `src/server/memory/client.ts` supplies explicit routing by database pool and
-fixed slug membership. Its `PageWriter` interface accepts a read callback and
-an update, so another writer can register a disjoint group later. Nothing in
-normal startup selects a writer. `scripts/topic-clients.ts` opens the topic
+fixed slug membership. A pool accepts one writer. Run topic and dated
+rehearsals separately. Nesting writers would put the final query in a
+different transaction from the first writer's pending changes.
+Unregistering an old client twice cannot detach its replacement.
+
+A search restricted to entities, intents or observations runs directly
+against SQL. A default or mixed search that can include pages must
+verify the writer first. A blank query returns immediately.
+
+Nothing in normal startup selects a topic writer. `scripts/topic-clients.ts` opens the topic
 writer, checks the actual database/socket of **both** the pool and writer,
 loads frozen membership, and registers it. It refuses fault instrumentation
 in the server bootstrap. Integration tests bind an instrumented writer directly.
