@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-wny6
 title: Reconcile an accepted WhatsApp message after a crash before handing it to T3 again
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
