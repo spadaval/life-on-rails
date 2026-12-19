@@ -1,7 +1,8 @@
 // Offline page recovery rehearsal. Deliberately never imports the app's env or pool.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, realpath, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, realpath } from "node:fs/promises";
 import { userInfo } from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -126,7 +127,7 @@ async function fromDatabase<T>(raw: string, read: (tx: postgres.TransactionSql) 
 }
 
 // Plumbing only: never a caller's checkout, index, hooks, filters, config, replacements or remotes.
-function git(repo: string | null, args: string[], input?: string | Buffer): Promise<Buffer> {
+function git(repo: string | null, args: string[], input?: string | Buffer, cwd?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null",
       "-c", "commit.gpgSign=false", "-c", "protocol.allow=never", ...(repo ? [`--git-dir=${path.resolve(repo)}`] : []), ...args], {
@@ -134,7 +135,7 @@ function git(repo: string | null, args: string[], input?: string | Buffer): Prom
         GIT_CONFIG_SYSTEM: "/dev/null", GIT_ATTR_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GIT_GRAFT_FILE: "/dev/null",
         GIT_AUTHOR_NAME: "LoR page archive", GIT_AUTHOR_EMAIL: "archive@localhost",
         GIT_COMMITTER_NAME: "LoR page archive", GIT_COMMITTER_EMAIL: "archive@localhost" },
-      stdio: ["pipe", "pipe", "pipe"],
+      cwd, stdio: ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
     child.stdout.on("data", (b: Buffer) => out.push(b));
@@ -170,16 +171,30 @@ export async function exportArchive(source: string, destination: string, afterPa
     versions: snapshot.versions.map((v) => ({ ...v, body: snapshot.pages.some((p) => p.id === v.page_id && p.head_version === v.version) ? null : v.body })),
   };
   files.set("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
-  // mkdir is the exclusive claim. Never clean up a path we did not create.
+  // The operator owns the parent. Claim the name once. Never remove it
+  // on failure: it may already belong to someone else.
+  // A trailing slash makes even lstat follow a final symlink.
+  destination = destination.replace(/\/+$/, "") || "/";
   await mkdir(destination, { mode: 0o700 });
+  const dir = await open(destination, constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
-    await chmod(destination, 0o700);
-    await git(null, ["init", "--bare", "--template=", "--initial-branch=pages", path.resolve(destination)]);
-    const tree = await makeTree(destination, files);
-    const revision = (await git(destination, ["commit-tree", tree], "LoR page snapshot\n")).toString().trim();
-    await git(destination, ["update-ref", "refs/heads/pages", revision, "0".repeat(40)]);
+    const original = await dir.stat({ bigint: true });
+    const checkLocation = async () => {
+      const current = await lstat(destination, { bigint: true });
+      requireThat(current.dev === original.dev && current.ino === original.ino, "archive directory moved");
+    };
+    // Anchor every Git write on the Linux server to the open directory.
+    // Git children have separate descriptor tables, so name the parent's.
+    const repo = process.platform === "linux" ? `/proc/${process.pid}/fd/${dir.fd}` : destination;
+    await git(null, ["init", "--bare", "--template=", "--initial-branch=pages", "."], undefined, repo);
+    await checkLocation();
+    const tree = await makeTree(repo, files);
+    const revision = (await git(repo, ["commit-tree", tree], "LoR page snapshot\n")).toString().trim();
+    await checkLocation();
+    await git(repo, ["update-ref", "refs/heads/pages", revision, "0".repeat(40)]);
+    await checkLocation();
     return { revision, pages: snapshot.pages.length, versions: snapshot.versions.length };
-  } catch (error) { await rm(destination, { recursive: true, force: true }); throw error; }
+  } finally { await dir.close(); }
 }
 interface TreeFile { oid: string }
 async function pinnedFiles(repo: string, revision: string): Promise<Map<string, TreeFile>> {
