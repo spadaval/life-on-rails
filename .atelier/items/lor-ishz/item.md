@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ishz
 title: Keep failed Notebook saves from publishing partial Markdown
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
