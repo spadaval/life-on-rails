@@ -4,6 +4,8 @@ import { pathToFileURL } from "node:url";
 import { readFile } from "node:fs/promises";
 import { DatedWriter, prepareDatedRepository, type DatedFiles } from "./dated-writer.js";
 
+import { datedFileStatus, FILE_RESOLUTION } from "./dated-files.js";
+import { backupDatedVault, resolveDatedFiles } from "./dated-backup.js";
 import { DATED_CONFIRMATION, fileDigest, validDatedSlug } from "./dated-contract.js";
 import { WriterOperation } from "./page-writer-core.js";
 import { localDatabase } from "./page-archive.js";
@@ -11,6 +13,7 @@ import { localDatabase } from "./page-archive.js";
 // Validate everything before importing an adapter. Even opening a writer
 // may finish publishing a previously saved edit.
 const commands = new Map<string, string[]>([
+  ["files-status", []], ["resolve-files", ["observed", "confirmation"]], ["backup", ["destination"]],
   ["mark", ["confirmation"]], ["inspect", []], ["status", []], ["reconcile", []], ["reverse", []],
   ["activate", ["inventory", "pin", "confirmation"]], ["rebuild", ["baseline", "confirmation"]],
   ["restore-guards", ["confirmation"]], ["remove-guards", ["confirmation"]],
@@ -38,7 +41,9 @@ export async function datedPages(argv: string[]) {
   };
   for (const key of fields) get(key);
   const repository = get("repository"), prefix = get("prefix");
-  if (required.includes("confirmation") && get("confirmation") !== DATED_CONFIRMATION) throw new Error("invalid --confirmation");
+  if (command !== "resolve-files" && required.includes("confirmation") && get("confirmation") !== DATED_CONFIRMATION) throw new Error("invalid --confirmation");
+  if (command === "resolve-files" && (get("confirmation") !== FILE_RESOLUTION || !/^[a-f0-9]{64}$/.test(get("observed")))) throw new Error("invalid file resolution confirmation or observed fingerprint");
+  if (command === "backup" && !path.isAbsolute(get("destination"))) throw new Error("--destination must be absolute");
   if (command === "mark") return prepareDatedRepository(repository, prefix, get("confirmation"));
   const databaseUrl = get("database-url"), adapterPath = get("adapter");
   localDatabase(databaseUrl);
@@ -62,6 +67,9 @@ export async function datedPages(argv: string[]) {
   const adapter = await import(pathToFileURL(adapterPath).href) as { createDatedFiles?: (options: { repository: string; prefix: string }) => DatedFiles | Promise<DatedFiles> };
   if (!adapter.createDatedFiles) throw new Error("adapter must export createDatedFiles({repository,prefix})");
   const options = { repository, prefix, databaseUrl, files: await adapter.createDatedFiles({ repository, prefix }) };
+  if (command === "files-status") return datedFileStatus(options);
+  if (command === "backup") return backupDatedVault(options, get("destination"));
+  if (command === "resolve-files") await resolveDatedFiles(options, get("observed"), get("confirmation"));
   if (command === "inspect") return DatedWriter.inspect(options);
   if (command === "restore-guards") return DatedWriter.restoreGuards(options, get("confirmation"));
   if (command === "remove-guards") return DatedWriter.removeGuards(options, get("confirmation"));
@@ -69,7 +77,10 @@ export async function datedPages(argv: string[]) {
     : command === "rebuild" ? await DatedWriter.rebuild(options, get("baseline"), get("confirmation")) : await DatedWriter.open(options);
   try {
     if (command === "reverse") return await writer.reverse();
-    if (command === "edit") return await writer.beginSession(get("slug"), version!, get("session"));
+    if (command === "edit") {
+      await writer.beginSession(get("slug"), version!, get("session"));
+      return { slug: get("slug"), version, session: get("session"), file: `${prefix}/${get("slug")}.md` };
+    }
     if (command === "release") return await writer.endSession(get("slug"), get("session"));
     if (command === "import") return await writer.importFile(get("slug"), version!, draft!, get("digest"), get("operation-id"));
     if (command === "reconcile") return await writer.ensureFresh();
