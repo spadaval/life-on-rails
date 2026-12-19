@@ -17,22 +17,26 @@ created_at: 2026-12-19T17:32:33.196Z
 
 ## Goal
 
-One inbound message reaches the assistant once, even when LoR restarts
-after T3 accepted it and before the channel wrote its observation. At
-cc6b5108, a fake destination appended an acceptance and exited the process
-inside `pollOnce`. Presenting the same message on restart produced two
-acceptances and one observation. A third poll after that write delivered
-nothing. The mail runner's separate partial-effects problem is lor-doyc.
+A repeated inbound WhatsApp message must not trigger two assistant turns
+when the receiving transport can identify the first acceptance. At
+cc6b5108 the long-poll bridge chose at-least-once delivery. A simulated
+receiver accepted one message and exited the process inside `pollOnce`.
+On restart there were two acceptances and one observation. A third poll
+delivered nothing. A second turn can repeat an action or answer a newly
+pending question, so it is unsafe to assume that replay is harmless.
 
 ## Ready for review
 
-- [ ] A test interrupts after durable acceptance but before the local receipt. A restart with the same message produces one queued turn, one observation and an advanced cursor.
-- [ ] Failure before acceptance still allows delivery. Two distinct messages with identical text both arrive. Concurrent arrivals with the same source ID cannot enqueue two turns.
-- [ ] Verify what the receiving transport guarantees, including a busy thread and a pending question. Preserve existing inbox history and do not replay ambiguous effects.
+- [ ] Confirm the real T3 transport supports a stable caller-supplied key or a durable way to reconcile acceptance. Exercise a busy thread and a pending question. If the transport lacks that contract, name the prerequisite and keep delivery semantics unchanged until it exists.
+- [ ] Using that verified contract, interrupt after acceptance before recording the receipt. Resuming from the same WhatsApp ID yields one queued turn, one observation and an advanced cursor.
+- [ ] A refusal before acceptance permits delivery. Identical text with distinct IDs is delivered twice. Concurrent attempts with one ID cannot enqueue two turns.
+- [ ] Preserve existing history. Update the channel section of the product spec and the receive comment with the actual guarantees and recovery behavior.
 
 ## Scope
 
-Inbound channel delivery in `src/server/channel/channel.ts` and the T3
-handoff contract. Test with synthetic messages, no live sends. A local
-marker alone cannot distinguish a failed send from an accepted send whose
-acknowledgement was lost.
+The inbound WhatsApp bridge (`pollOnce`, `receive` and the T3 transport)
+in `src/server/channel/channel.ts`. Use synthetic messages and no external
+sends. Today's `t3 thread send` exposes no request key. A local marker
+or a fake with stronger guarantees cannot establish acceptance. The app
+inbox and dashboard lack an external event ID and need their own caller
+contract. Mail retries after partial effects belong to lor-doyc.
