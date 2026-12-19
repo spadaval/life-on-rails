@@ -1,3 +1,4 @@
+import { withPageRead } from "./client.js";
 // "What is new since I last looked." Keyed on arrival time (when LoR recorded
 // it), not event time, so something recorded late is not missed. The caller
 // remembers its own last run time.
@@ -41,6 +42,10 @@ function group(kind: string, rows: { id: string; summary: string | null; at: Dat
 }
 
 export async function getChanges(db: Tx, since: Date): Promise<Changes> {
+  return withPageRead(db, (tx) => getChangesRows(tx, since));
+}
+
+async function getChangesRows(db: Tx, since: Date): Promise<Changes> {
   const until = clockNow();
   const results: ChangeGroup[] = [];
 
