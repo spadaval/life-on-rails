@@ -94,9 +94,10 @@ inbox thread, and child environments contain no unrelated credentials.
 A separate crash after recorded T3 acceptance but before LoR's observation
 produces two handoffs for one external ID and one durable observation.
 Another replay after that receipt adds none. This existing ambiguous
-window belongs to lor-wny6. Mail that acted before it acknowledged belongs
-to lor-doyc. Neither is an exactly-once guarantee, and workspace changes
-must not hide or reset those cases.
+window belongs to lor-wny6. Mail effects before acknowledgement are held
+durably by Gmail ID (lor-doyc); see [mail recovery](mail-recovery.md) and
+`tests/db/mailReplay.test.ts`. Neither is an exactly-once external delivery
+guarantee, and workspace changes must not hide or reset those cases.
 
 ## Drain, verify and restore
 

@@ -20,6 +20,9 @@ orientation
   lor status                              job and sensor health
   lor changes --since <rfc3339|24h|7d>    what arrived or changed after that time
   lor mail pending                        mail waiting for the agent, once the burst is quiet
+  lor mail begin <gmail_id>...             runner registers its batch before launching
+  lor mail done <observation_id>...        acknowledge only handled arrivals
+  lor mail retry <observation_id> --note "why safe"   release a held effect after inspection
 
 read
   lor search <query> [--in page,entity,intent,obs] [--from <t>] [--to <t>] [--limit N]
@@ -73,6 +76,7 @@ the owner's evidence (only when the owner asks in the current thread)
 
 A body comes from stdin, or from --file <path>.
 --thread defaults to LOR_THREAD, then to T3CODE_THREAD_ID (set in every T3 thread).
+In a mail run, message, task flag and intent create require --mail <gmail_id>.
 `;
 
 const BOOLEAN_FLAGS = new Set(["whatsapp", "md", "history", "append", "dry-run", "all", "waiting", "help", "overdue", "birthdays", "groups", "quiet"]);
@@ -190,7 +194,7 @@ const need = (value, what) => {
 function plan(positionals, flags) {
   const [a, b, c, d] = positionals;
   const thread = flags.thread ?? process.env.LOR_THREAD ?? process.env.T3CODE_THREAD_ID;
-  const write = (body) => ({ ...body, thread });
+  const write = (body) => ({ ...body, thread, ...(flags.mail === undefined ? {} : { mail_id: flags.mail }) });
   const q = (params) => {
     const sp = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== false) sp.set(k, v === true ? "1" : String(v));
@@ -244,6 +248,12 @@ function plan(positionals, flags) {
       };
     case "mail":
       if (b === "pending") return { method: "GET", path: "/mail/pending" };
+      if (b === "notify-held") return { method: "POST", path: "/mail/notify-held", body: write({}) };
+      if (b === "begin") {
+        need(c, "<gmail_id>...");
+        return { method: "POST", path: "/mail/begin", body: write({ gmail_ids: positionals.slice(2) }) };
+      }
+      if (b === "retry") return { method: "POST", path: "/mail/retry", body: write({ observation_id: need(c, "<observation_id>"), note: need(flags.note, "--note <why replay is safe>") }) };
       if (b === "done") {
         need(c, "<observation_id>...");
         return { method: "POST", path: "/mail/done", body: write({ observation_ids: positionals.slice(2) }) };

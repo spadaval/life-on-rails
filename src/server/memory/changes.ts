@@ -44,14 +44,17 @@ export async function getChanges(db: Tx, since: Date): Promise<Changes> {
   const until = clockNow();
   const results: ChangeGroup[] = [];
 
-  // Observations, one group per source (mail arrivals, agent log entries, ...).
+  // Internal mail receipts must not displace visible log entries from either the count or the cap.
   const sources = await db<{ source: string; n: number }[]>`
     SELECT source, count(*)::int AS n FROM observation
-    WHERE ingested_at > ${since} AND ingested_at <= ${until} GROUP BY source ORDER BY source`;
+    WHERE ingested_at > ${since} AND ingested_at <= ${until}
+      AND (source <> 'agent' OR coalesce(kind, '') NOT IN ('mail_run', 'mail_effects'))
+    GROUP BY source ORDER BY source`;
   for (const s of sources) {
     const rows = await db<{ id: string; summary: string | null; at: Date }[]>`
       SELECT id, concat_ws(' — ', title, nullif(payload->>'from', '')) AS summary, ingested_at AS at
       FROM observation WHERE source = ${s.source} AND ingested_at > ${since} AND ingested_at <= ${until}
+        AND (source <> 'agent' OR coalesce(kind, '') NOT IN ('mail_run', 'mail_effects'))
       ORDER BY ingested_at DESC LIMIT ${CAP}`;
     results.push(group(`observation:${s.source}`, rows, s.n));
   }
