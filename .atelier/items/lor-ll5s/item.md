@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-ll5s
 title: Give all assistant launches the same opt-in workspace and rehearse recovery offline
-status: open
+status: building
 mission: lor-9z1n
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3A20d389d9-ff16-4ee1-aa25-4ff3ece072ed
 ready: null
 trivial: null
 caused_by: null
