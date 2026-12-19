@@ -40,6 +40,10 @@ work on a note, close it and return control without losing another edit.
       restorable backup. Restore in isolation. Exercise reversal and
       test unrelated vault and database data. Document the operator
       sequence and remaining limits. Run writer checks and typecheck.
+- [ ] Use a normal editor-style rename with and without a session. Test
+      unowned import against the expected version and file digest. Keep
+      a displaced draft through interruption and restore. Verify file
+      attribution, no UI amend, new-file refusal and a changing backup.
 
 ## Scope
 

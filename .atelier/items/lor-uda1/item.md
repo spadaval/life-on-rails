@@ -40,6 +40,10 @@ the same recoverable Git writer, leaving the brief and other pages alone.
       controls including morning briefs, reverse after a later write and
       prove the previous writer alone can edit. Run isolated writer and
       page checks, typecheck and repository checks.
+- [ ] Specify the required Git, file and SQL steps from decisions.md.
+      Exercise Git session persistence, receipts for identified creates,
+      legacy duplicate slugs and a failed file step. Prove guard install,
+      restore, inactive marker and refusal by a stale process after reverse.
 
 ## Scope
 

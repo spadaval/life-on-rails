@@ -45,6 +45,13 @@ originals. Demonstrate recovery before anyone uses the operator command.
       disposable launcher isolation. Run unit and database suites,
       focused writer and browser trials, typecheck and repository checks.
       Record production bundle verification separately before adoption.
+- [ ] Exercise first creates through the real nightly CLI and POST with
+      and without an ID, and Review at an ISO week-year boundary. Drop
+      replies and retry. Confirm one version and one page per date.
+- [ ] Keep simultaneous browser and editor drafts across a focus refresh
+      and refused save. Test an unavailable dated view alongside a working
+      brief and unrelated page. Assert JSON day bytes and trimmed display
+      separately. Prove stale commands fail after reversal.
 
 ## Scope
 
