@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-a27b
 title: Publish a recoverable topic revision before acknowledging its database view
-status: building
+status: in_review
 mission: lor-c4tz
 labels: []
 priority: medium
