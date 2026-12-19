@@ -114,21 +114,28 @@ amend window. The complete expected result is compared before commit. A
 second apply to the changed database is refused; this is one rehearsal
 against a baseline, not an ongoing synchronizer.
 
-The bare repository is claimed by exclusive directory creation. Git uses
-plumbing with no caller index, inherited Git configuration, hooks, filters
-or replacements. A single guarded `refs/heads/pages` update publishes the
-complete snapshot. A normal failure removes only the directory this export
-created. A killed process can leave unpublished objects in its private
-directory; that directory is refused on retry. Inspect/remove only your own
-disposable directory and export to a new one. Existing unowned destinations
-are never overwritten. CLI diagnostics contain fixed reasons and counts,
-not SQL errors, page contents, slugs, database URLs or repository paths.
+Choose a private parent directory you control. Keep it and the archive
+in place until export finishes. The command claims a fresh directory
+exclusively and checks its identity before publishing and on return.
+On the Linux host Git writes through the open directory descriptor in
+`/proc`. On other hosts keep the path stable throughout the export.
+Git uses no caller index, inherited Git configuration, hooks, filters
+or replacement objects. One guarded `refs/heads/pages` update publishes
+the complete snapshot.
+
+A failed or interrupted export can leave private objects on disk. The
+command never deletes the destination or reuses it on retry. If a failure
+comes after publication, a complete ref may already exist. Inspect the
+directory you created and check any ref with `compare`. Use a fresh path
+for another export. CLI diagnostics contain fixed reasons and counts
+and omit SQL errors, content, slugs, database URLs and repository paths.
 
 ## Where pages are used today
 
 | Consumer | Current store and behavior | Work before any future switch |
 | --- | --- | --- |
 | API and `lor page` | [API](../src/server/api/v1.ts), [CLI](../cli/lor.mjs) call the [database page store](../src/server/memory/pages.ts) for create/read/update/history. | Keep IDs, stale-base behavior, history, diff, revert, provenance and footnote warnings. |
+| `lor changes` and `/api/v1/changes` | [The changes feed](../src/server/memory/changes.ts) joins versions to their pages directly. | Preserve the time window, page identity, provenance and ordering of recent changes. |
 | Notebook `/notes` | [Editor and graph](../src/routes/notes.tsx), [server functions](../src/server/functions/memory.ts), [wiki parser](../src/shared/wiki.ts) use database pages for autosave, take-back, history, backlinks and labelled links. | Decide one writer and preserve conflict and UI amend semantics. |
 | Search | [Page search](../src/server/memory/pages.ts) and [global search](../src/server/memory/search.ts) use PostgreSQL generated search and trigram indexes. | Reindex the selected store and verify ranking, snippets and links. |
 | Digest and assistant | [`lor context`](../src/server/memory/context.ts) loads `in_digest` pages, with `agent` and `me` first. [Task context](../src/server/graph.ts), [brief](../runner/brief.sh), [nightly](../runner/nightly.sh), [mail](../runner/mail.sh) and [work](../runner/work.sh) rely on database guidance and page commands. | Preserve owner control of digest membership and the existing assistant launch contract. Importing a file grants no role or authority. |

@@ -22,7 +22,9 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 async function cli(args: string[], env: NodeJS.ProcessEnv = {}, cwd = root) {
   try {
     const result = await exec(process.execPath, ["--import", tsx, script, ...args], { cwd,
-      env: { ...process.env, LOR_ENV_FILE: "/dev/null", ...env }, maxBuffer: 2 * 1024 * 1024 });
+      // Node warns when FORCE_COLOR and NO_COLOR are both inherited. Keep
+      // stderr strict so a real CLI diagnostic still fails a successful check.
+      env: { ...process.env, FORCE_COLOR: undefined, CLICOLOR_FORCE: undefined, LOR_ENV_FILE: "/dev/null", ...env }, maxBuffer: 2 * 1024 * 1024 });
     return { ...result, code: 0 };
   } catch (error) {
     const e = error as { stdout: string; stderr: string; code: number };
@@ -334,6 +336,41 @@ describe("offline page archive commands", () => {
     expect(results.map((r) => r.code).sort()).toEqual([0, 1]);
     const baseline = JSON.parse(results.find((r) => r.code === 0)!.stdout).revision;
     await ok(["compare", "--source", sourceUrl, "--repo", repo, "--baseline", baseline]);
+  });
+
+  it.each(["fail init", "continue init", "move before commit"])("preserves a replacement directory at a Git boundary (%s)", async (mode) => {
+    const bin = await mkdtemp(path.join(temp, "bin-"));
+    const repo = path.join(temp, "archive.git"), moved = path.join(temp, "moved.git");
+    const gitBin = (await exec("which", ["git"])).stdout.trim();
+    // Replace the path after the claim, at a deterministic Git boundary.
+    // A local parent can be renamed without any failure of its own.
+    await writeFile(path.join(bin, "git"), `#!${process.execPath}
+const fs = require("node:fs"), cp = require("node:child_process");
+const args = process.argv.slice(2), dest = ${JSON.stringify(repo)};
+if (args.includes(${JSON.stringify(mode === "move before commit" ? "commit-tree" : "init")})) {
+  fs.renameSync(dest, ${JSON.stringify(moved)});
+  fs.mkdirSync(dest);
+  fs.writeFileSync(dest + "/keep", "another operation");
+  if (${JSON.stringify(mode)} === "fail init") process.exit(1);
+}
+process.exit(cp.spawnSync(${JSON.stringify(gitBin)}, args, { stdio: "inherit" }).status ?? 1);
+`, { mode: 0o755 });
+    const args = ["export", "--source", sourceUrl, "--out", repo];
+    const result = await cli(args, { PATH: `${bin}:${process.env.PATH}` });
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).not.toContain(temp);
+    expect(await readdir(repo)).toEqual(["keep"]);
+    expect(await readFile(path.join(repo, "keep"), "utf8")).toBe("another operation");
+    await access(moved);
+    if (mode === "move before commit" && process.platform === "linux") {
+      // commit-tree succeeded inside the pinned directory. Publishing the
+      // ref was refused because its original name changed hands.
+      expect(result.stderr).toContain("archive directory moved");
+    }
+    await expect(access(path.join(moved, "refs/heads/pages"))).rejects.toThrow();
+    expect((await cli(args)).code).toBe(1);
+    expect(await readdir(repo)).toEqual(["keep"]);
   });
 
   it("leaves no published ref after an interrupted export and never reuses its unfinished directory", async () => {
