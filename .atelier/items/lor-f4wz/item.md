@@ -104,6 +104,22 @@ internal directories is outside this trial. Failed attempts may leave
 unreachable objects. No deployment, push, merge, heavy build or other
 checkout was used. This branch remains checked out for independent review.
 
+### Retest after round one
+
+All six new regression cases failed before 5e59548d and passed after it.
+They cover a Notebook under a running checkout, a nested server directory,
+the working directory, a bare config, a dangling symbolic ref and a corrupt
+loose ref. The latter two fail before a blob write. This also fixes the
+deferred bare-repository finding. The recording host needs Git with
+`show-ref --exists` support.
+
+A production Vite build ran in a throwaway checkout against an isolated
+test database with jobs and delivery disabled. At 390 pixels a real form
+submission created the exact ordinary file but no capture ref when the
+designated Git root was the running checkout. With a sibling test project
+the same form recorded the exact bytes. Both POST responses specified
+no-store. The 42 targeted tests, 413 unit tests and typecheck passed.
+
 ### Responses
 
 - 1-c77w.1: fixed in 5e59548dfa4359ff34c73de7fc64e6db4ff0fc3e
