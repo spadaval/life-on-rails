@@ -8,7 +8,7 @@ mission: lor-wogz
 labels: []
 priority: medium
 blocked_by:
-- lor-uda1
+- lor-dwp5
 - lor-r2pv
 implementers: []
 ready: null
