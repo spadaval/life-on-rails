@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-doyc
 title: Mail retries do not repeat what an earlier attempt already did
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
