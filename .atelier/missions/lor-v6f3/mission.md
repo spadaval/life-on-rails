@@ -70,3 +70,4 @@ from an imported file.
 ## Plan responses
 
 - 1-50sl.1: fixed in 107204f985deac36416d289040e8e13ace7db0f8
+- 1-50sl.2: fixed in 107204f985deac36416d289040e8e13ace7db0f8
