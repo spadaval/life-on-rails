@@ -67,3 +67,4 @@ operator setting. Do not place a key in a repository or browser storage.
 
 - 1-u47o.1: fixed in 880d55782d121021afbb6f99b6042c6f5fe0ecbc
 - 1-u47o.2: fixed in 880d55782d121021afbb6f99b6042c6f5fe0ecbc
+- 1-u47o.3: fixed in 880d55782d121021afbb6f99b6042c6f5fe0ecbc
