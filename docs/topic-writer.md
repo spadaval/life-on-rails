@@ -191,9 +191,16 @@ subject changes, live backups or migration.
 ## Rehearse through existing clients
 
 `src/server/memory/client.ts` supplies explicit routing by database pool and
-fixed slug membership. Its `PageWriter` interface accepts a read callback and
-an update, so another writer can register a disjoint group later. Nothing in
-normal startup selects a writer. `scripts/topic-clients.ts` opens the topic
+fixed slug membership. A pool accepts one writer. Run topic and dated
+rehearsals separately. Nesting writers would put the final query in a
+different transaction from the first writer's pending changes.
+Unregistering an old client twice cannot detach its replacement.
+
+A search restricted to entities, intents or observations runs directly
+against SQL. A default or mixed search that can include pages must
+verify the writer first. A blank query returns immediately.
+
+Nothing in normal startup selects a topic writer. `scripts/topic-clients.ts` opens the topic
 writer, checks the actual database/socket of **both** the pool and writer,
 loads frozen membership, and registers it. It refuses fault instrumentation
 in the server bootstrap. Integration tests bind an instrumented writer directly.
@@ -266,7 +273,17 @@ those commands. Nothing below prepares a database schema.
    a refused focus reread keep the exact draft mounted. Restore the directory
    and choose Try saving again; the same draft must then save. Never move a
    serving or ordinary Git repository for this check.
-6. Close the tab and stop the server. With the same explicit environment and
+6. Before cleanup, run
+   `await (await import('/tests/notes-reread.browser.mjs')).runNotesRereadTrial()`
+   and save its returned JSON outside the checkout. It must report
+   `passed: true`. Delivery barriers hold completed real head/save responses;
+   obsolete successes and errors must not replace a newer autosave, pending
+   write, manual read, lost reply or real stale-base clash. The trial checks
+   exact CodeMirror drafts, undo while an older read is pending, a lost
+   save reply during typing, focus without an uncertain write retry, nonconflicting concurrent edits, owner conflict choices and
+   clean/dirty/refused navigation. Only response delivery is controlled;
+   every read and write reaches the real server and topic writer.
+7. Close the tab and stop the server. With the same explicit environment and
    `LOR_TOPIC_REPOSITORY`, run
    `pnpm exec tsx scripts/topic-client-trial.ts reverse`. It reconciles and
    returns the **latest** pages to ordinary writes, removes trial guards,

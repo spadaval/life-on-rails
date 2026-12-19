@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { parseEnv } from "node:util";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import { checkAssistantOrdering } from "./ui-assistant-ordering.mjs";
 
 const BASE = process.env.LOR_UI_BASE ?? "http://127.0.0.1:3857";
 /** The server's env file, read as scripts/serve.mjs reads it (Node's own parser). */
@@ -102,6 +103,9 @@ const lor = (args, input) =>
   execFileSync("node", ["cli/lor.mjs", ...args], { encoding: "utf8", input, env: { ...process.env, LOR_PORT: new URL(BASE).port, LOR_THREAD: "ui-check-thread" } });
 
 const flows = {
+  async "assistant-ordering"() {
+    await checkAssistantOrdering({ page, base: BASE, lor, shot, expect });
+  },
   async assistant() {
     const source = "screen-" + Date.now();
     const capture = (key, state, title, why) => JSON.parse(lor(["work", "capture", "--source", source, "--key", key,

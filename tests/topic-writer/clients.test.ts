@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { env } from "../../src/server/env.js";
 import { handleApi } from "../../src/server/api/v1.js";
+import { pageWriter, registerPageWriter } from "../../src/server/memory/client.js";
 import { getChanges } from "../../src/server/memory/changes.js";
 import { getContext } from "../../src/server/memory/context.js";
 import { getNotes } from "../../src/server/memory/notes.js";
@@ -123,6 +124,53 @@ it("routes UI amend, find, append receipts, revert and take-back without bypassi
   expect((await readPage(target, topic)).body).toBe(original);
 });
 
+it("refuses a second transaction on the same pool without disturbing either database", async () => {
+  const client = await bind(await TopicWriter.enroll(options(), group));
+  await createTrialRepository(repository + "-other");
+  await createPage(target, { slug: "topics/boat", title: "Boat", body: "A second group.", ...agent });
+  const [boat] = await target<{ id: string; slug: string }[]>`SELECT id, slug FROM page WHERE slug = 'topics/boat'`;
+  const other = await bind(await TopicWriter.enroll({ repository: repository + "-other", databaseUrl: targetUrl },
+    [{ id: boat!.id, slug: boat!.slug }]), target, targetUrl);
+  expect(pageWriter(target, "topics/boat")).toBe(other.writer);
+  expect(pageWriter(sql, topic)).toBe(client.writer);
+  expect(pageWriter(target, topic)).toBeUndefined();
+  for (const slug of [topic, "notes/outside"]) {
+    expect(() => detach.push(registerPageWriter(sql, other.writer, [slug])))
+      .toThrow(expect.objectContaining({ code: "writer-already-selected" }));
+  }
+  expect(pageWriter(sql, topic)).toBe(client.writer);
+  expect(pageWriter(sql, "notes/outside")).toBeUndefined();
+  client.detach();
+  expect(pageWriter(sql, topic)).toBeUndefined();
+  const replacement = registerPageWriter(sql, client.writer, [topic]);
+  client.detach();
+  expect(pageWriter(sql, topic)).toBe(client.writer);
+  replacement();
+  expect(pageWriter(sql, topic)).toBeUndefined();
+});
+
+it("searches non-page records when Git is disconnected but refuses any query that needs pages", async () => {
+  await bind(await TopicWriter.enroll(options(), group));
+  const [row] = await sql`INSERT INTO entity (id, kind, name) VALUES (gen_random_uuid(), 'thing', 'FictionalZeppelin') RETURNING id`;
+  await rename(repository, repository + "-disconnected");
+  try {
+    for (const kinds of ["entity", "obs,intent,entity"]) {
+      expect(await api("GET", "/search?q=FictionalZeppelin&in=" + kinds)).toMatchObject({
+        status: 200, data: { results: [{ kind: "entity", id: row!.id }] },
+      });
+    }
+    expect(await search(sql, { q: " " })).toEqual([]);
+    for (const filter of ["", "&in=", "&in=page", "&in=entity,page"]) {
+      expect(await api("GET", "/search?q=FictionalZeppelin" + filter)).toMatchObject({
+        status: 409, data: { error: { code: "topic-writer-unavailable" } },
+      });
+    }
+  } finally {
+    await rename(repository + "-disconnected", repository);
+    await sql`DELETE FROM entity WHERE id = ${row!.id}`;
+  }
+});
+
 it("reconciles a same-process publication failure and isolates disconnected or old clients", async () => {
   let fail = true;
   const { writer } = await bind(await TopicWriter.enroll(options({ boundary: async (point, tx) => {
@@ -158,16 +206,20 @@ it("carries CLI operation IDs over loopback HTTP and returns exit 6 without repl
     const chunks = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const body = Buffer.concat(chunks);
-    const response = await handleApi(new Request("http://127.0.0.1:3983" + req.url, {
+    const response = await handleApi(new Request(`http://127.0.0.1:${port}` + req.url, {
       method: req.method, headers: req.headers as Record<string, string>,
       ...(body.length ? { body } : {}),
     }));
     res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(await response.text());
   });
-  server.listen(3983, "127.0.0.1"); await once(server, "listening");
+  // The editor rehearsal may already be listening on 3983.
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("missing loopback port");
+  const port = String(address.port);
   const cli = (args: string[], input?: string): Promise<{ code: number; stdout: string; stderr: string }> => new Promise((resolve) => {
     const child = execFile(process.execPath, ["cli/lor.mjs", ...args], { env: {
-      PATH: process.env.PATH, HOME: root, LOR_ENV_FILE: "/dev/null", LOR_PORT: "3983",
+      PATH: process.env.PATH, HOME: root, LOR_ENV_FILE: "/dev/null", LOR_PORT: port,
       LOR_AGENT_TOKEN: "fictional-client-token", LOR_THREAD: "fictional-cli",
     } }, (err, stdout, stderr) => resolve({ code: err ? Number(err.code) : 0, stdout, stderr }));
     child.stdin!.end(input);

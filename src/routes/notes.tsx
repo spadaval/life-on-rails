@@ -530,6 +530,8 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
   const marks = useRef(authors);
   const timer = useRef<number | undefined>(undefined);
   const inflight = useRef<Promise<void> | null>(null);
+  // A read can only change the editor until a newer read, write or head wins.
+  const readGeneration = useRef(0);
   const [state, setState] = useState<SaveState>("saved");
   const [problem, setProblem] = useState<string | null>(null);
   const [merged, setMerged] = useState<string | null>(null);
@@ -552,6 +554,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
   /** Bring a newer version in under what is typed here. */
   const mergeWith = (head: Head) => {
     if (head.version <= base.current) return;
+    readGeneration.current++;
     const m = merge3(saved.current, current.current, head.body);
     const who = head.via === "agent" ? "the agent's" : "another";
     if (m.text === null) {
@@ -575,14 +578,18 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
   };
 
   const reread = async () => {
+    if (inflight.current || clashOpen.current) return;
+    const generation = ++readGeneration.current;
     try {
       const head = await pageHeadFn({ data: { slug: view.slug } });
+      if (generation !== readGeneration.current) return;
       mergeWith(head);
       if (head.version <= base.current && !clashOpen.current) {
         setState(current.current === saved.current ? "saved" : "unsaved");
       }
       setProblem(null);
     } catch (err) {
+      if (generation !== readGeneration.current) return;
       setState("error");
       setProblem(err instanceof Error ? err.message : String(err));
     }
@@ -620,6 +627,8 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
     window.clearTimeout(timer.current);
     if (inflight.current) return inflight.current;
     if (clashOpen.current) return;
+    // Even an undo back to the saved bytes settles a pending change.
+    readGeneration.current++;
     if (current.current === saved.current) {
       setState("saved");
       return;
@@ -669,6 +678,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
     };
     window.addEventListener("focus", onFocus);
     return () => {
+      readGeneration.current++;
       window.removeEventListener("focus", onFocus);
       window.clearTimeout(timer.current);
     };
@@ -703,6 +713,9 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
         pages={targets}
         onChange={(text) => {
           current.current = text;
+          // Acknowledging this write schedules any newer text. A lost reply
+          // must leave both versions available without an automatic retry.
+          if (inflight.current) return;
           setState("unsaved");
           schedule();
         }}

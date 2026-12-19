@@ -49,13 +49,14 @@ function recency(t: Date, now: number): number {
 }
 
 export async function search(db: Tx, input: SearchInput): Promise<SearchHit[]> {
-  return withPageRead(db, (tx) => searchRows(tx, input));
-}
-
-async function searchRows(db: Tx, input: SearchInput): Promise<SearchHit[]> {
   const q = input.q.trim();
   if (!q) return [];
-  const kinds = input.in?.length ? input.in : [...SEARCH_KINDS];
+  const kinds = input.in?.length ? input.in : SEARCH_KINDS;
+  const read = (tx: Tx) => searchRows(tx, input, q, kinds);
+  return kinds.includes("page") ? withPageRead(db, read) : read(db);
+}
+
+async function searchRows(db: Tx, input: SearchInput, q: string, kinds: readonly SearchKind[]): Promise<SearchHit[]> {
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
   const from = input.from ?? null;
   const to = input.to ?? null;
