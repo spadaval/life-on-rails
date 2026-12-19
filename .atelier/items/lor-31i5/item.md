@@ -52,3 +52,7 @@ The mail and memory suites passed all 39 tests. The complete database
 suite passed 277 tests on an isolated local cluster. Typecheck passed.
 Production code and timeouts did not change. The independent failure of
 the Notebook transport unit fixture on this base is tracked in lor-ofar.
+
+### Responses
+
+- 1-oti7.1: fixed in da6d1f6577847dab2a690700ba0c061c710161b5
