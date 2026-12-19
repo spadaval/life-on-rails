@@ -621,6 +621,7 @@ LoR's egress is Google's APIs and `api.whatsapp.com`.
 - Google code is tested against API responses in `tests/google/fixtures/`. They are hand-written in the API's shape until LoR's login exists to record real ones.
 - `scripts/ui-check.mjs` drives the screens in headless Chrome against a server on the test database (`scripts/ui-server.sh`).
 - **Backup:** a nightly systemd timer runs `scripts/backup-postgres.sh` (`pg_dump -Fc`, keep 7). Restore it once into a scratch database to know it works. Undoing a bad migration is: stop the unit, restore the dump.
+- **Page recovery rehearsal:** `pnpm pages:archive` exports and restores complete page history through a private local Git archive. [Commands, consumer inventory and verification](page-archive.md) cover the two-database synthetic rehearsal. The live page writer stays in PostgreSQL.
 - **Logs:** JSON lines to journald. Titles and subjects may be logged; secrets never.
 
 ## Where things are

@@ -72,3 +72,34 @@ An eventual switch has to drain existing writers, reconcile the final
 changes, verify the target and enable exactly one writer. Keep the old
 copy and repeat backup and restore after switching. Routing a client or
 removing the old writer is a separate decision.
+
+## Rehearsal command contract (lor-tcsv)
+
+`scripts/page-archive.ts` implements `export`, `compare`, `restore` and
+`apply`; `docs/page-archive.md` records the commands and consumer inventory.
+The archive is a SHA-1 Git repository with a root snapshot commit, one
+`pages/<slug>.md` per current page and `manifest.json`. All seven groups
+(authored, guidance, inbox, daily, weekly, brief and unknown) round-trip.
+The manifest keeps historical bodies and metadata but uses a null body
+marker for each current head, with its checksum alongside the page metadata.
+The original full root commit ID must be pinned outside the archive.
+
+URLs accept only an explicit database name, absolute Unix socket directory
+and optional port, using the current OS user's peer login. No app env file,
+pool, TCP authority or other URL options participate. Before table access,
+the actual database name, Unix connection, server port and socket directory
+must match. Recovery requires a different source name and a target name
+ending in `_test`; the operator provisions and migrates that isolated copy.
+This positive naming guard cannot establish whether an operator has put
+valuable data there. The rehearsal requires two dedicated disposable
+databases, never the shared app test database.
+
+Restore requires empty page tables, including no seed rows. Apply requires
+an exact baseline match and a descendant commit with unchanged metadata
+and file inventory. It appends `via = 'git-import'`, null `source_ref`, a
+note naming both Git revisions and a recovery timestamp, without the UI
+amend path. SQL text parameters preserve all six fractional timestamp
+digits in both modes. Subject and page table locks cover validation and
+writing in one transaction, and the complete result is checked before
+commit. Local drafts are left untouched and excluded from the pinned
+revision. These commands neither activate a role nor select a new writer.
