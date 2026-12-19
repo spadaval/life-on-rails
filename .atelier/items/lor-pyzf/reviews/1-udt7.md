@@ -36,6 +36,7 @@ The scope and implementation are proportional to the outcome; no shrink or rejec
 ## Finding 1: Useful: Read-only precheck omits SQL guard trigger verification
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in f63c4d70. Status and review share the four-trigger check and refuse a disabled trigger
 
 In `scripts/lor-journal.ts` (`journal`, lines 55–76), the read-only inspection transaction verifies `lor_dated_writer.control` (`active`, `format`, `repository`, `prefix`, `baseline`, `projected`), the vault marker, and `datedFileStatus`, but does not check that the four public-table guard triggers (`lor_dated_guard` and `lor_dated_truncate` on `public.page` and `public.page_version`, `tgenabled = 'O'`) are present as `PageWriter.guards` does.
 
