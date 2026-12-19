@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { env } from "../../src/server/env.js";
 import { handleApi } from "../../src/server/api/v1.js";
+import { pageWriter, registerPageWriter } from "../../src/server/memory/client.js";
 import { getChanges } from "../../src/server/memory/changes.js";
 import { getContext } from "../../src/server/memory/context.js";
 import { getNotes } from "../../src/server/memory/notes.js";
@@ -121,6 +122,53 @@ it("routes UI amend, find, append receipts, revert and take-back without bypassi
   await expect(updatePage(target, { slug: topic, append: "changed retry", ...agent }, "append-1"))
     .rejects.toMatchObject({ code: "operation-id-reused" });
   expect((await readPage(target, topic)).body).toBe(original);
+});
+
+it("refuses a second transaction on the same pool without disturbing either database", async () => {
+  const client = await bind(await TopicWriter.enroll(options(), group));
+  await createTrialRepository(repository + "-other");
+  await createPage(target, { slug: "topics/boat", title: "Boat", body: "A second group.", ...agent });
+  const [boat] = await target<{ id: string; slug: string }[]>`SELECT id, slug FROM page WHERE slug = 'topics/boat'`;
+  const other = await bind(await TopicWriter.enroll({ repository: repository + "-other", databaseUrl: targetUrl },
+    [{ id: boat!.id, slug: boat!.slug }]), target, targetUrl);
+  expect(pageWriter(target, "topics/boat")).toBe(other.writer);
+  expect(pageWriter(sql, topic)).toBe(client.writer);
+  expect(pageWriter(target, topic)).toBeUndefined();
+  for (const slug of [topic, "notes/outside"]) {
+    expect(() => detach.push(registerPageWriter(sql, other.writer, [slug])))
+      .toThrow(expect.objectContaining({ code: "writer-already-selected" }));
+  }
+  expect(pageWriter(sql, topic)).toBe(client.writer);
+  expect(pageWriter(sql, "notes/outside")).toBeUndefined();
+  client.detach();
+  expect(pageWriter(sql, topic)).toBeUndefined();
+  const replacement = registerPageWriter(sql, client.writer, [topic]);
+  client.detach();
+  expect(pageWriter(sql, topic)).toBe(client.writer);
+  replacement();
+  expect(pageWriter(sql, topic)).toBeUndefined();
+});
+
+it("searches non-page records when Git is disconnected but refuses any query that needs pages", async () => {
+  await bind(await TopicWriter.enroll(options(), group));
+  const [row] = await sql`INSERT INTO entity (id, kind, name) VALUES (gen_random_uuid(), 'thing', 'FictionalZeppelin') RETURNING id`;
+  await rename(repository, repository + "-disconnected");
+  try {
+    for (const kinds of ["entity", "obs,intent,entity"]) {
+      expect(await api("GET", "/search?q=FictionalZeppelin&in=" + kinds)).toMatchObject({
+        status: 200, data: { results: [{ kind: "entity", id: row!.id }] },
+      });
+    }
+    expect(await search(sql, { q: " " })).toEqual([]);
+    for (const filter of ["", "&in=", "&in=page", "&in=entity,page"]) {
+      expect(await api("GET", "/search?q=FictionalZeppelin" + filter)).toMatchObject({
+        status: 409, data: { error: { code: "topic-writer-unavailable" } },
+      });
+    }
+  } finally {
+    await rename(repository + "-disconnected", repository);
+    await sql`DELETE FROM entity WHERE id = ${row!.id}`;
+  }
 });
 
 it("reconciles a same-process publication failure and isolates disconnected or old clients", async () => {
