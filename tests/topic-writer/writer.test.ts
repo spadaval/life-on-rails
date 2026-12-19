@@ -1,6 +1,6 @@
 import { execFile, fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -247,6 +247,49 @@ describe("fictional topic writer", () => {
     expect((await writer.read((tx) => readPage(tx, group[0]!.slug))).version).toBe(5);
   });
 
+  it("isolates enrollment, edits, rebuild and reversal from unrelated, unmappable pages", async () => {
+    // A valid database slug need not be representable as a Git path.
+    await source`UPDATE public.page SET slug = 'notes/trailing/' WHERE id = ${outside}`;
+    await target`INSERT INTO public.page (id, slug, title, body, head_version)
+      VALUES (${outside}, 'notes/trailing/', 'Unrelated', 'Keep me', 1)`;
+    const writer = await enroll();
+    const baseline = (await writer.status()).baseline!;
+    await writer.update({ slug: group[0]!.slug, base: 4, body: "Updated.\n", ...agent }, "isolated");
+    await writer.ensureFresh();
+    const restored = await rebuild(baseline);
+    await restored.reverse();
+    expect((await target`SELECT body FROM public.page WHERE id = ${outside}`)[0]!.body).toBe("Keep me");
+    await writer.reverse();
+  });
+
+  it("keeps the snapshot scoped when an unrelated write commits between its two queries", async () => {
+    const writer = await enroll();
+    const snapshot = await writer.read((tx) => readSnapshot(tx, async () => {
+      await updatePage(source, { slug: "notes/outside", base: 1, body: "New map.\n", ...agent });
+    }, group.map((p) => p.id)));
+    expect(snapshot.pages.map((p) => p.slug)).toEqual(group.map((p) => p.slug));
+    expect(snapshot.versions.every((v) => v.page_id !== outside)).toBe(true);
+    expect((await readPage(source, "notes/outside")).version).toBe(2);
+    await writer.ensureFresh();
+  });
+
+  it("refuses invalid JSON, invalid fields and a moved checkout without leaking the path", async () => {
+    const writer = await enroll(), baseline = (await writer.status()).baseline!;
+    const repo = path.join(repository, ".git");
+    for (const metadata of ["{", '{"pages":"private input"}']) {
+      const tree = await makeTree(repo, new Map([[".lor/manifest.json", metadata]]));
+      const head = (await archiveGit(repo, ["commit-tree", tree, "-p", baseline], "Invalid manifest\n")).toString().trim();
+      await git("update-ref", TOPIC_REF, head);
+      await expect(writer.ensureFresh()).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    }
+    await git("update-ref", TOPIC_REF, baseline);
+    await rename(repository, repository + "-moved");
+    for (const operation of [() => writer.ensureFresh(), () => reopen()]) {
+      await expect(operation()).rejects.toMatchObject({ code: "topic-writer-unavailable",
+        message: expect.not.stringContaining(temp) });
+    }
+  });
+
   it("rejects malformed metadata and unexpected paths before rebuilding any rows", async () => {
     const writer = await enroll(), baseline = (await writer.status()).baseline!;
     const files = new Map<string, string>(), repo = path.join(repository, ".git");
@@ -256,8 +299,8 @@ describe("fictional topic writer", () => {
     files.set(".lor/manifest.json", JSON.stringify(manifest));
     const bad = (await archiveGit(repo, ["commit-tree", await makeTree(repo, files), "-p", baseline], "Malformed fictional metadata\n")).toString().trim();
     await git("update-ref", TOPIC_REF, bad);
-    await expect(writer.ensureFresh()).rejects.toThrow();
-    await expect(rebuild(baseline)).rejects.toThrow();
+    await expect(writer.ensureFresh()).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    await expect(rebuild(baseline)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     expect((await snap(target)).pages).toHaveLength(0);
     const good = JSON.parse(await git("show", `${baseline}:.lor/manifest.json`)); good.parent = baseline;
     files.set(".lor/manifest.json", JSON.stringify(good)); files.set("extra.md", "Unexpected fictional file.\n");
@@ -269,10 +312,10 @@ describe("fictional topic writer", () => {
   it("refuses missing Git, malformed objects, ancestry races and unexplained row divergence", async () => {
     const writer = await enroll(), baseline = (await writer.status()).baseline!;
     await git("update-ref", "-d", TOPIC_REF);
-    await expect(writer.ensureFresh()).rejects.toThrow();
+    await expect(writer.ensureFresh()).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     await git("update-ref", TOPIC_REF, baseline);
     const priorPath = process.env.PATH;
-    try { process.env.PATH = temp; await expect(writer.ensureFresh()).rejects.toThrow("local Git command failed"); }
+    try { process.env.PATH = temp; await expect(writer.ensureFresh()).rejects.toMatchObject({ code: "topic-writer-unavailable", message: "local Git command failed" }); }
     finally { process.env.PATH = priorPath; }
     const tree = await git("rev-parse", `${baseline}^{tree}`);
     const bad = (await archiveGit(path.join(repository, ".git"), ["commit-tree", tree, "-p", baseline], "Unexpected ancestry\n")).toString().trim();
@@ -297,10 +340,10 @@ describe("fictional topic writer", () => {
       }
     } });
     race = true;
-    await expect(writer.update({ slug: group[0]!.slug, base: 4, body: "Raced edit.\n", ...agent }, "ref-race")).rejects.toThrow();
+    await expect(writer.update({ slug: group[0]!.slug, base: 4, body: "Raced edit.\n", ...agent }, "ref-race")).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     expect(await git("rev-parse", TOPIC_REF)).toBe(competitor);
     expect((await readPage(source, group[0]!.slug)).version).toBe(4);
-    await expect(writer.ensureFresh()).rejects.toThrow();
+    await expect(writer.ensureFresh()).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   });
 
   it("rebuilds beside unrelated rows, refuses ID/slug collisions and reverses only after later edits", async () => {

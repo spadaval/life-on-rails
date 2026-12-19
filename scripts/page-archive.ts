@@ -12,7 +12,7 @@ import { z } from "zod";
 
 class Refusal extends Error {}
 // Shared immutable-object plumbing for the opt-in topic writer. No app routing or defaults.
-export { Page as ArchivePage, Version as ArchiveVersion, validate as validateSnapshot,
+export { Refusal as ArchiveRefusal, Page as ArchivePage, Version as ArchiveVersion, validate as validateSnapshot,
   git as archiveGit, makeTree, pinnedFiles, blob, checkConnection };
 function requireThat(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Refusal(message);
@@ -111,13 +111,18 @@ async function checkConnection(tx: postgres.TransactionSql, opts: LocalDatabase)
 }
 export type AfterPagesRead = (tx: postgres.TransactionSql) => Promise<void>;
 // Text casts avoid the driver's millisecond Date conversion. No generated search column is stored.
-export async function readSnapshot(tx: postgres.TransactionSql, afterPages?: AfterPagesRead): Promise<Snapshot> {
+// The full archive reads one repeatable-read snapshot. A writer holding the
+// ownership lock can restrict both queries to the rows covered by that lock.
+export async function readSnapshot(tx: postgres.TransactionSql, afterPages?: AfterPagesRead, pageIds?: string[]): Promise<Snapshot> {
+  if (pageIds?.length === 0) return { pages: [], versions: [] };
   const pages = await tx<PageRow[]>`SELECT id, slug, title, entity_id, intent_id, head_version, body, in_digest,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
-    to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at FROM public.page`;
+    to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at FROM public.page
+    ${pageIds ? tx`WHERE id IN ${tx(pageIds)}` : tx``}`;
   await afterPages?.(tx);
   const versions = await tx<VersionRow[]>`SELECT page_id, version, title, body, via, source_ref, note,
-    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM public.page_version`;
+    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM public.page_version
+    ${pageIds ? tx`WHERE page_id IN ${tx(pageIds)}` : tx``}`;
   return validate({ pages, versions });
 }
 async function fromDatabase<T>(raw: string, read: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {

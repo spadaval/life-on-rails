@@ -111,3 +111,16 @@ manual Git rewrites and production activation remain outside this item.
 No host configuration, service, live access, external delivery, heavy build, subagent,
 push or merge was used. Independent review is left to the launching lead
 at submission, as requested.
+
+### After the first review
+
+Five checks failed before the fixes. A valid unrelated slug that ended
+in a slash blocked enrollment. An unrelated update between the page and
+history queries made the reader reject an unchanged group. Missing or
+damaged Git data and a competing ref update could surface as input errors.
+
+The writer now selects owned rows in SQL, filters the enrollment inventory
+before validation and tests rebuild collisions by ID and slug. It returns
+a storage refusal for bad Git and manifest state while preserving caller
+validation and the receipt for a published edit. The 20 writer, 21 memory
+and 28 archive checks passed in isolated databases, as did typecheck.

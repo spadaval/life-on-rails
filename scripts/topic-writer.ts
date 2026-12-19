@@ -8,7 +8,7 @@ import postgres from "postgres";
 import { z } from "zod";
 import { Refused } from "../src/server/errors.js";
 import type { UpdatePageInput, UpdateResult } from "../src/server/memory/pages.js";
-import { ArchivePage, ArchiveVersion, archiveGit as git, blob, checkConnection, localDatabase,
+import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, blob, checkConnection, localDatabase,
   makeTree, pinnedFiles, readSnapshot, validateSnapshot, type Snapshot } from "./page-archive.js";
 
 export const TOPIC_REF = "refs/lor/topic-pages";
@@ -40,9 +40,18 @@ function requireThat(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Refused("topic-writer-unavailable", message);
 }
 function members(snapshot: Snapshot): Member[] { return snapshot.pages.map(({ id, slug }) => ({ id, slug })); }
-function selected(snapshot: Snapshot, group: Member[]): Snapshot {
-  const ids = new Set(group.map((p) => p.id));
-  return { pages: snapshot.pages.filter((p) => ids.has(p.id)), versions: snapshot.versions.filter((v) => ids.has(v.page_id)) };
+// Keep storage diagnostics out of the API. Caller validation, page errors
+// and errors from a caller's read callback retain their original contracts.
+function unavailable(err: unknown): never {
+  if (err instanceof Refused) throw err;
+  // Do not turn a programming error into a routine storage refusal.
+  if (!(err instanceof ArchiveRefusal || err instanceof z.ZodError || err instanceof SyntaxError ||
+    (err instanceof Error && "code" in err && typeof err.code === "string"))) throw err;
+  throw new Refused("topic-writer-unavailable",
+    err instanceof ArchiveRefusal ? err.message : "the topic store could not be verified");
+}
+function readGroup(tx: postgres.TransactionSql, group: Member[]) {
+  return readSnapshot(tx, undefined, group.map((p) => p.id)).catch(unavailable);
 }
 function eligible(snapshot: Snapshot) {
   return snapshot.pages.filter((p) => p.slug.startsWith("topics/") && !p.entity_id && !p.intent_id && !p.in_digest);
@@ -113,8 +122,9 @@ export class TopicWriter {
     requireThat(now.dev === this.identity.dev && now.ino === this.identity.ino, "trial repository moved");
   }
   private async ref(): Promise<string> {
-    await this.location();
-    return oid.parse((await git(this.repo, ["rev-parse", "--verify", TOPIC_REF])).toString().trim());
+    await this.location().catch(unavailable);
+    return git(this.repo, ["rev-parse", "--verify", TOPIC_REF])
+      .then((out) => oid.parse(out.toString().trim())).catch(unavailable);
   }
   private static async connect(opts: TrialOptions): Promise<TopicWriter> {
     requireThat(process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1", "the trial requires LOR_ENV_FILE=/dev/null and LOR_NO_JOBS=1");
@@ -137,7 +147,7 @@ export class TopicWriter {
   private async lock<T>(fn: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
     return await this.db.begin(async (tx) => {
       await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
-      await this.location();
+      await this.location().catch(unavailable);
       return fn(tx);
     }) as T;
   }
@@ -168,7 +178,7 @@ export class TopicWriter {
     const tree = await makeTree(this.repo, files);
     const revision = (await git(this.repo, ["commit-tree", tree, ...(previous ? ["-p", previous] : [])], "LoR fictional topic revision\n")).toString().trim();
     await this.opts.boundary?.("before-ref");
-    await this.location();
+    await this.location().catch(unavailable);
     await git(this.repo, ["update-ref", TOPIC_REF, revision, previous ?? ZERO]);
     published?.(revision);
     await this.opts.boundary?.("after-ref");
@@ -216,7 +226,7 @@ export class TopicWriter {
     let next: string | null = head;
     while (next) {
       requireThat(!chain.has(next), "cyclic topic ancestry");
-      const state = await this.load(next); chain.set(next, state);
+      const state: State = await this.load(next).catch(unavailable); chain.set(next, state);
       if (next === baseline) {
         requireThat(state.parent === null && state.receipts.length === 0, "invalid enrollment snapshot");
         const ordered = [...chain.values()].reverse();
@@ -253,26 +263,27 @@ export class TopicWriter {
     requireThat(prior, "projected revision is not in topic ancestry");
     const group = await this.group(tx);
     requireThat(isDeepStrictEqual(members(state.snapshot), group), "topic membership differs from ownership");
-    const current = selected(await readSnapshot(tx), group);
+    const current = await readGroup(tx, group);
     requireThat(isDeepStrictEqual(current, prior.snapshot), "topic view diverged from its recorded projection");
     if (head !== c.projected) {
       await this.project(tx, state.snapshot);
       await this.opts.boundary?.("after-projection", tx);
-      requireThat(isDeepStrictEqual(selected(await readSnapshot(tx), group), state.snapshot), "topic projection differs");
+      requireThat(isDeepStrictEqual(await readGroup(tx, group), state.snapshot), "topic projection differs");
       await tx`UPDATE lor_topic_trial.control SET projected = ${head}`;
     }
     requireThat(await this.ref() === head, "topic ref raced reconciliation");
     return { state, head };
   }
   static async enroll(opts: TrialOptions, expected: Member[]): Promise<TopicWriter> {
-    const writer = await this.connect(opts);
+    const writer = await this.connect(opts).catch(unavailable);
     try {
       await writer.lock(async (tx) => {
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
-        const snapshot = await readSnapshot(tx), group = members(validateGroup({ pages: eligible(snapshot),
-          versions: snapshot.versions.filter((v) => eligible(snapshot).some((p) => p.id === v.page_id)) }));
+        const candidates = await tx<Member[]>`SELECT id, slug FROM public.page
+          WHERE slug LIKE 'topics/%' AND NOT in_digest AND entity_id IS NULL AND intent_id IS NULL`;
+        const group = members(validateGroup(await readGroup(tx, candidates)));
         requireThat(isDeepStrictEqual(group, expected), "eligible topics differ from explicit enrollment");
-        requireThat((await git(writer.repo, ["for-each-ref", "--format=%(refname)", "refs/lor/"])).length === 0, "trial already has a private ref");
+        requireThat((await git(writer.repo, ["for-each-ref", "--format=%(refname)", "refs/lor/"]).catch(unavailable)).length === 0, "trial already has a private ref");
         await tx.unsafe(GUARDS);
         await tx`INSERT INTO lor_topic_trial.control (repository) VALUES (${opts.repository})`;
         for (const p of group) await tx`INSERT INTO lor_topic_trial.member (id, slug) VALUES (${p.id}, ${p.slug})`;
@@ -285,34 +296,36 @@ export class TopicWriter {
     await this.lock(async (tx) => {
       const c = await this.control(tx);
       if (c.baseline) { await this.reconcile(tx); return; }
-      const snapshot = selected(await readSnapshot(tx), await this.group(tx));
-      const refs = (await git(this.repo, ["for-each-ref", "--format=%(objectname)", TOPIC_REF])).toString().trim();
-      const revision = refs || await this.publish({ snapshot, receipts: [], parent: null }, null);
-      const state = await this.load(revision);
+      const snapshot = await readGroup(tx, await this.group(tx));
+      const refs = (await git(this.repo, ["for-each-ref", "--format=%(objectname)", TOPIC_REF]).catch(unavailable)).toString().trim();
+      const revision = refs || await this.publish({ snapshot, receipts: [], parent: null }, null).catch(unavailable);
+      const state = await this.load(revision).catch(unavailable);
       requireThat(state.parent === null && state.receipts.length === 0 && isDeepStrictEqual(state.snapshot, snapshot), "unfinished enrollment differs from snapshot");
       await tx`UPDATE lor_topic_trial.control SET baseline = ${revision}, projected = ${revision}`;
     });
   }
   /** Open and reconcile before any trial client starts. Never serves an unverified view. */
   static async open(opts: TrialOptions): Promise<TopicWriter> {
-    const writer = await this.connect(opts);
+    const writer = await this.connect(opts).catch(unavailable);
     try { await writer.finishEnrollment(); return writer; } catch (err) { await writer.close(); throw err; }
   }
   /** Restore a missing group from pinned Git; unrelated rows may coexist. No existing ownership. */
   static async rebuild(opts: TrialOptions, baseline: string): Promise<TopicWriter> {
     oid.parse(baseline);
-    const writer = await this.connect(opts);
+    const writer = await this.connect(opts).catch(unavailable);
     try {
       await writer.lock(async (tx) => {
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
         const head = await writer.ref(), chain = await writer.chain(head, baseline), state = chain.get(head)!;
-        const current = await readSnapshot(tx);
-        requireThat(!current.pages.some((p) => state.snapshot.pages.some((q) => q.id === p.id || q.slug === p.slug)), "rebuild collides with an existing page ID or slug");
+        const [collision] = await tx`SELECT 1 FROM public.page
+          WHERE id IN ${tx(state.snapshot.pages.map((p) => p.id))}
+             OR slug IN ${tx(state.snapshot.pages.map((p) => p.slug))} LIMIT 1`;
+        requireThat(!collision, "rebuild collides with an existing page ID or slug");
         await tx.unsafe(GUARDS);
         await tx`INSERT INTO lor_topic_trial.control (repository, baseline, projected) VALUES (${opts.repository}, ${baseline}, ${head})`;
         for (const p of state.snapshot.pages) await tx`INSERT INTO lor_topic_trial.member (id, slug) VALUES (${p.id}, ${p.slug})`;
         await writer.project(tx, state.snapshot);
-        requireThat(isDeepStrictEqual(selected(await readSnapshot(tx), members(state.snapshot)), state.snapshot), "rebuilt topic view differs");
+        requireThat(isDeepStrictEqual(await readGroup(tx, members(state.snapshot)), state.snapshot), "rebuilt topic view differs");
         requireThat(await writer.ref() === head, "topic ref raced rebuild");
       });
       return writer;
@@ -352,11 +365,11 @@ export class TopicWriter {
         const { updatePageInTransaction } = await import("../src/server/memory/pages.js");
         const result = await updatePageInTransaction(tx, input);
         if (!result.changed || result.dry_run) return result;
-        const snapshot = selected(await readSnapshot(tx), members(state.snapshot));
+        const snapshot = await readGroup(tx, members(state.snapshot));
         const receipts = [...state.receipts, ...(operationId ? [{ id: operationId, request, page_id: page.id, version: result.page.version }] : [])];
         const revision = await this.publish({ snapshot, receipts, parent: head }, head, (revision) => {
           publication = { page_id: page.id, version: result.page.version, revision };
-        });
+        }).catch(unavailable);
         await tx`UPDATE lor_topic_trial.control SET projected = ${revision}`;
         await this.opts.boundary?.("after-projection", tx);
         requireThat(await this.ref() === revision, "topic ref raced projection");

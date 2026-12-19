@@ -76,6 +76,9 @@ transaction. It preserves append formatting, find checks, stale-base details,
 no-op, dry-run, diff, warnings and UI amend behavior. Unknown input fields
 refuse before publication. Adapters must route only enrolled edits here;
 `status().members` gives the fixed group. Other writes use ordinary pages.
+The lock covers enrolled IDs. Both history and page queries filter by
+those IDs before validation. A concurrent edit or a name that cannot map
+to a Git path on an unrelated page does not block the trial.
 Subject and digest changes are outside this trial and the database guard
 refuses them, including through old processes.
 
