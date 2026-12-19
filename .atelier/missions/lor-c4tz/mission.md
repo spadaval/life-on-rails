@@ -64,3 +64,4 @@ of captured content, external delivery or deletion of originals.
 - 1-cqek.3: fixed in 9c61408a5cdb1cea8b24f8fb80307644f67f159d
 - 1-mwgz.1: fixed in 9c61408a5cdb1cea8b24f8fb80307644f67f159d
 - 1-mwgz.2: fixed in 9c61408a5cdb1cea8b24f8fb80307644f67f159d
+- 1-mwgz.3: fixed in 9c61408a5cdb1cea8b24f8fb80307644f67f159d
