@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-rrnt
 title: Keep an answered question closed when old assistant reads finish late
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
