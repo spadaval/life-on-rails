@@ -56,3 +56,7 @@ No serving database or host configuration, live migration, remote writes
 of captured content, external delivery or deletion of originals.
 
 ## Result
+
+## Plan responses
+
+- 1-cqek.1: fixed in 9c61408a5cdb1cea8b24f8fb80307644f67f159d
