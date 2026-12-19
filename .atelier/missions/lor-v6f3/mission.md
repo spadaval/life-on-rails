@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-v6f3
 title: Preserve page history and links through a reversible move to Git
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
@@ -66,6 +66,24 @@ live schema change, evaluation of page content or activation of a role
 from an imported file.
 
 ## Result
+
+A local Git snapshot recovered all 12 fictional pages and all 24 retained
+versions on the merged base at ef801b4e. Independent acceptance repeated
+all 24 page archive checks against two disposable databases. A concurrent
+source write did not split the snapshot. The checks covered references,
+microseconds, sparse history, body bytes and operational rows.
+
+A later committed edit became version 5 with its own provenance. Version 4
+survived the UI amend window. Competing edits, damaged history and unsafe
+destinations were refused. No writer, role, route or schema changed.
+[Recovery instructions](../../../docs/page-archive.md) describe the limits.
+
+Review took one round on lor-tcsv, 5 minutes 9 seconds from submission to
+approval. Acceptance confirmed the deferred changes-feed inventory gap
+and found two follow-ups. A failed export could delete a replacement
+directory during cleanup. Conflicting color settings could also break
+the test harness's stderr check. Resolve those before a live export.
+Consumer parity and a live cutover remain separate work.
 
 ## Plan responses
 
