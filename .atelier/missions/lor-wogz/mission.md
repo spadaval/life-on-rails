@@ -67,3 +67,7 @@ mission. An operator controls installation separately.
 - 1-ku1k.3: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
 - 1-ku1k.4: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
 - 1-ku1k.5: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
+
+## Authorization
+
+- Go-ahead from human for the plan at cd925cce81949d8bd166f4be76311e23b19a3b61, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-19T20:19:28.185Z: just implement the thing.
