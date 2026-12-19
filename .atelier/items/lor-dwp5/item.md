@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-dwp5
 title: Keep ordinary dated files editable without replacing a concurrent draft
-status: in_review
+status: approved
 mission: lor-wogz
 labels: []
 priority: medium
