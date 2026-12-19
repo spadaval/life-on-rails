@@ -34,6 +34,10 @@ lor-journal review days/2026-12-01
 lor-journal review weeks/2026-w53
 ```
 
+Both status and review check the four database triggers that guard the
+published notes. If any are missing or disabled after a restore, stop and
+[check the restored installation](dated-writer.md) before editing.
+
 Status lists only slugs, published base versions, file states and whether a
 session owns each note. It omits bodies, diffs, titles, absolute paths,
 session IDs and digests. Unenrolled files produce only a count. New dates

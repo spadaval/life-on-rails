@@ -7,7 +7,7 @@ import { datedFileStatus, createDatedFiles } from "./dated-files.js";
 import { DatedWriter } from "./dated-writer.js";
 import { fileDigest, fingerprint, validDatedSlug } from "./dated-contract.js";
 import { localDatabase, checkConnection } from "./page-archive.js";
-import { WriterOperation } from "./page-writer-core.js";
+import { datedGuardsEnabled, WriterOperation } from "./page-writer-core.js";
 import { diffSeq } from "../src/shared/diff.js";
 
 export class JournalError extends Error {}
@@ -58,6 +58,7 @@ export async function journal(args: string[], config: Config, invocation: string
       const [control] = await tx`SELECT format, marker, repository, prefix, active, baseline, projected FROM lor_dated_writer.control`;
       need(control?.active, "dated writer is inactive or reversed; this helper cannot enable it");
       need(control.format === 1 && control.repository === options.repository && control.prefix === options.prefix, "dated installation differs; use the dated-writer runbook");
+      need(await datedGuardsEnabled(tx), "dated guards are missing or disabled; use the dated-writer runbook");
       const captured = await datedFileStatus(options);
       const directory = await open(`${options.repository}/.git`, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
       let marker;

@@ -53,9 +53,9 @@ the operator's configuration or run against a serving database.
 
 The operator can review one saved day or week and import its exact reviewed
 bytes with one printed command. `scripts/lor-journal.mjs` is the local
-launcher; `scripts/lor-journal.ts` reuses `datedFileStatus`, `DatedWriter` and
-`createDatedFiles`. Only the two dedicated scripts, the focused test,
-`docs/lor-journal.md` and this item changed. No package, serving, activation,
+launcher. `scripts/lor-journal.ts` reuses `datedFileStatus`, `DatedWriter` and
+`createDatedFiles`. The writer and the command share the existing SQL
+guard check in `scripts/page-writer-core.ts`. No package, serving, activation,
 thin-client or existing runbook changes are included.
 
 Status prints slugs, bases, file states and claimed/unclaimed ownership.
@@ -75,7 +75,7 @@ host; the installed dispatch was exercised through a temporary fixture
 symlink and fictional normal env file.
 
 Status and review hold the publisher's advisory lock in a read-only SQL
-transaction, check installation and revision agreement and never open the
+transaction, check the four triggers, installation and revision and never open the
 writer. Known prepared/published or unresolved file work refuses with the
 existing runbook as the next step. Retained historical draft files remain
 intact and do not falsely block later commands. Mutations use the existing
@@ -105,7 +105,7 @@ git diff --cached --check
 
 The two `JOURNAL_TEST_*` placeholders above refer to the assigned source
 socket and URL; ephemeral machine paths are deliberately not committed.
-The focused suite passed all 10 tests. It runs the actual launcher and both
+The focused suite passed all 11 tests. It runs the actual launcher and both
 printed command forms, checks disabled/unenrolled/reversed state, ordinary
 rename saves, owned weekly saves, repeated import, stale base, changed bytes,
 missing/invalid UTF-8 files, unsafe links, unseen dates and malformed flags.
@@ -123,5 +123,10 @@ authority. Explicit import/claim/release open it after the read-only
 precheck, so its normal reconciliation can run if a concurrent publisher
 starts between those steps. The helper adds no second publication protocol
 and cannot resolve conflicting displaced bytes. Unsaved editor buffers are
-outside filesystem guarantees. No independent review, push or merge was
-performed by this implementation child; the owner will arrange review.
+outside filesystem guarantees. The [first review](reviews/1-udt7.md) found that a
+partially restored installation could pass inspection with a disabled
+trigger. The new test first reproduced the false success. Both status
+and review now refuse it without printing a body or changing the store.
+The installed-command test also imports changed bytes starting with only
+a temporary home and executable path, then checks the second version,
+its exact body and refusal after reversal.

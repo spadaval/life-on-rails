@@ -173,15 +173,35 @@ it("resumes a clean claim without versions and imports a saved owned week", asyn
   expect(await pageHistory(db, week)).toHaveLength(2);
 });
 
+it("refuses status and review if a restored database lacks a write guard", async () => {
+  await activate();
+  await db`ALTER TABLE public.page_version DISABLE TRIGGER lor_dated_guard`;
+  const before = await unchangedEvidence();
+  for (const args of [["status"], ["review", slug]]) {
+    const r = await source(args);
+    expect(r.code).toBe(1);
+    expect(r.out).toBe("");
+    expect(r.err).toContain("missing or disabled");
+  }
+  expect(await unchangedEvidence()).toEqual(before);
+});
+
 it("uses the temporary installed launcher and refuses reversed state without changing it", async () => {
-  const w = await activate(); const settings = { LOR_ENV_FILE: path.join(home, ".config/life-on-rails/env") };
-  const r = await exec(installed, ["status"], { env: { ...env(), ...settings } }); expect(r.stdout).toContain(slug);
-  const reviewed = await run(["review", slug], settings, installed); expect(reviewed.out).toContain("'lor-journal' import");
-  const copyable = reviewed.out.trim().split("\n").at(-1)!;
-  expect((await exec("/bin/sh", ["-c", copyable], { env: { ...env(), ...settings, PATH: temp + path.delimiter + process.env.PATH }, cwd: temp })).stdout).toContain("unchanged");
+  const w = await activate();
+  const settings = { HOME: home, PATH: [temp, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter) };
+  const invoke = (args: string[]) => exec(installed, args, { env: settings, cwd: temp });
+  expect((await invoke(["status"])).stdout).toContain(slug);
+  await editor(draft);
+  const reviewed = (await invoke(["review", slug])).stdout;
+  expect(reviewed).toContain("'lor-journal' import");
+  const copyable = reviewed.trim().split("\n").at(-1)!;
+  expect((await exec("/bin/sh", ["-c", copyable], { env: settings, cwd: temp })).stdout).toContain("imported");
+  expect(await pageHistory(db, slug)).toHaveLength(2);
+  const [row] = await db`SELECT body FROM page WHERE slug = ${slug}`;
+  expect(row?.body).toBe(draft);
   await w.reverse(); const before = await unchangedEvidence();
   for (const args of [["status"], ["review", slug], ["import", slug, "--base", "1", "--digest", fileDigest(original)]]) {
-    expect((await run(args, settings, installed)).err).toContain("inactive or reversed");
+    await expect(invoke(args)).rejects.toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("inactive or reversed") });
   }
   expect(await unchangedEvidence()).toEqual(before);
 });
