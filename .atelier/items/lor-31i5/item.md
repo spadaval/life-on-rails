@@ -44,14 +44,16 @@ The real CLI and API still create the message, run and effect receipt.
 The test places those internal records on a fixed boundary and the log
 406 microseconds later, reproducing an arrival observed between two JS
 clock ticks. The first response hides the two records, the next response
-includes the log once, and the third excludes it. The timeline shows the
-same log on the same day. The late event and page test takes its bounds
-from the database before and after the inserts.
+includes the log once, and the third excludes it. A spanning request
+including all three verifies the count and the returned list together.
+The timeline shows the same log on the same day. In the late event and
+page check both arrivals use the same instant after the last seed page.
+Only the requested page can qualify, even under a fixed app clock.
 
 The mail and memory suites passed all 39 tests. The complete database
 suite passed 277 tests on an isolated local cluster. Typecheck passed.
-Production code and timeouts did not change. The independent failure of
-the Notebook transport unit fixture on this base is tracked in lor-ofar.
+Production code and timeouts did not change. After bringing in the
+Notebook fixture repair from lor-ofar, all 425 unit tests passed too.
 
 ### Responses
 
