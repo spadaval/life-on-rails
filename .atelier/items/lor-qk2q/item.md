@@ -27,15 +27,15 @@ file editor starts competing with these same controls.
 
 ## Ready for review
 
-- [ ] Demonstrate the race in a repeatable real Notes editor test. Hold
+- [x] Demonstrate the race in a repeatable real Notes editor test. Hold
       the response to a focus or manual reread, let a save or newer
       read complete and release the old result. Show that a late success
       or error cannot erase the draft, its new base or a newer refusal.
-- [ ] Preserve autosave, typing while a write is running, a lost reply
+- [x] Preserve autosave, typing while a write is running, a lost reply
       followed by explicit reread, actual concurrent changes and the
       owner's choice in a conflict. Never retry an uncertain save just
       because focus returned. Cover clean and dirty navigation.
-- [ ] Run focused tests and typecheck. Exercise the actual Notes browser
+- [x] Run focused tests and typecheck. Exercise the actual Notes browser
       and record the verification path, commands and limits.
 
 ## Scope
@@ -43,3 +43,56 @@ file editor starts competing with these same controls.
 Bound the change to the editor and the focused checks needed to exercise
 it. Use existing page APIs and synthetic fixtures. No change to delivery,
 the database, writer activation or the look of the app.
+
+## Report
+
+An obsolete Notes reread can no longer replace the state of a newer save,
+read or conflict. `LiveBody` gives each reread a generation, invalidates it
+when a write starts or a newer head is accepted, and checks that generation
+before applying either a success or an error. Reads cannot start during a
+write or clash, and unmount invalidates pending reads. Autosave keeps its
+existing debounce and never waits for a slow read.
+
+Reproduced the bug before changing the editor with
+`tests/notes-reread.browser.mjs`: hold a completed focus response, let real
+autosave finish, then deliver the old response as a transport failure.
+The editor changed from Saved to Not saved with the obsolete error. The
+same case passes after the fix.
+
+The new browser trial passed all seven case groups through the actual
+CodeMirror editor, server functions and topic writer on loopback port 3983.
+It covers late success during a pending save, newer typing using the saved
+base, a newer lost reply surviving an older success, overlapping manual
+rereads with success/error completion reversed, a real nonconflicting
+agent edit, a genuine stale-base clash surviving a late error and blocked
+navigation, the owner's deliberate conflict choice, and clean/dirty/refused
+navigation. Exact CodeMirror bytes and real persisted bodies agree. Focus
+acknowledges an uncertain published save without sending another write.
+Delivery barriers hold completed real responses; persistence is not mocked.
+
+Followed `docs/topic-writer.md` and verify-lor's Notes/editor guidance with
+an isolated incognito browser, a disposable HOME/cache/Git repository, an
+empty env file, disabled jobs and only the two supplied pre-migrated
+fictional databases. The standard `runTopicBrowserTrial()` passed again
+after the fix, with amended history `[6, 4, 1]`, final history
+`[9, 8, 7, 4, 1]`, and the v9 change item. Disconnecting only the disposable
+Git directory preserved the exact draft through a real refused save and
+focus reread; restoring it and explicitly retrying saved the draft as v10.
+Saved JSON results before/after the fix and a final screenshot outside the
+checkout. The repeatable commands are in the rehearsal document.
+
+Checks passed: `pnpm test:topic-writer` (25), `pnpm test:topic-memory` (21),
+`pnpm test -- --maxWorkers=1` (425), `pnpm typecheck`,
+`node --check tests/notes-reread.browser.mjs`, `git diff --check` and
+`atelier check`.
+
+Closed both trial tabs, stopped the rehearsal server before reversal, and
+returned the latest source pages to the ordinary writer. Both databases
+retain their prepared schema and have no topic trial guards; the source
+has its two fictional pages and the rebuild database is empty. Disposable
+Git objects remain available for inspection.
+
+No migration, live service, external request, production asset build,
+delegation, push or merge was performed. Production assets and independent
+review belong to the parent task. The browser proof uses the dedicated
+Vite path, not a production bundle or Android.
