@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-sm1o
 title: Never remove another directory after a failed page export
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
