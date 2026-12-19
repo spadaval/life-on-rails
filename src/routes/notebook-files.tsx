@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { createFileRoute, Link, useBlocker, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Ago } from "../components/Ago.js";
 import { Empty, PageHead, Panel } from "../components/ui.js";
-import { createNotebookFileFn, getNotebookFilesFn } from "../server/functions/notebookFiles.js";
+import { getNotebookFilesFn } from "../server/functions/notebookFiles.js";
+import { NotebookCapture, useNotebookRecovery } from "../components/NotebookCapture.js";
+import type { Recovery } from "../shared/notebookDrafts.js";
 import { GlobalActions } from "./__root.js";
 
 export const Route = createFileRoute("/notebook-files")({
@@ -28,6 +30,8 @@ function NotebookFiles() {
   const navigate = useNavigate({ from: "/notebook-files" });
   const [filter, setFilter] = useState("");
   const [creating, setCreating] = useState(false);
+  const [source, setSource] = useState<Recovery>();
+  const recovery = useNotebookRecovery();
   const query = filter.trim().toLowerCase();
   const matches = "files" in data ? data.files.filter((file) => file.name.toLowerCase().includes(query)) : [];
   const note = "files" in data && data.note;
@@ -43,17 +47,19 @@ function NotebookFiles() {
           <Link to="/notebook-files" search={{}} className="btn btn-secondary min-h-11 lg:hidden">All files</Link>
         ) : null}
         {"files" in data && !creating ? (
-          <button className="btn btn-primary min-h-11" onClick={() => setCreating(true)}>New file</button>
+          <button className="btn btn-primary min-h-11" onClick={() => { setSource(undefined); setCreating(true); }}>New file</button>
         ) : null}
       </div>
+      {!creating && (recovery.recoveries.length > 0 || recovery.unreadable > 0) && <Panel title="Device drafts" className="max-w-3xl">
+        <p className="mb-3 text-small text-mute">Recovering a draft does not save a file.</p>
+        {recovery.recoveries.map((entry) => <button key={entry.id} className="btn btn-secondary mb-2 min-h-12 max-w-full whitespace-normal [overflow-wrap:anywhere]" onClick={() => { setSource(entry); setCreating(true); }}>Recover {entry.draft.name || "untitled draft"}</button>)}
+        {recovery.unreadable > 0 && <p role="status">Some device checkpoints can’t be read with this Notebook’s key. They were kept. Restore the previous key and folder to recover them.</p>}
+      </Panel>}
       {creating ? (
-        <Capture
-          onCancel={() => setCreating(false)}
-          onSaved={(id) => {
-            setFilter("");
-            setCreating(false);
-            void navigate({ search: { file: id }, ignoreBlocker: true });
-          }}
+        <NotebookCapture
+          store={recovery.store} source={source} recoveryStatus={recovery.status}
+          onOpen={() => { setFilter(""); setCreating(false); setSource(undefined); void recovery.refresh(); }}
+          onClose={() => { setCreating(false); setSource(undefined); void recovery.refresh(); void navigate({ search: {}, ignoreBlocker: true }); }}
         />
       ) : "error" in data ? (
         <Empty>{messages[data.error]}</Empty>
@@ -99,49 +105,5 @@ function NotebookFiles() {
         </div>
       )}
     </div>
-  );
-}
-
-function Capture({ onCancel, onSaved }: { onCancel: () => void; onSaved: (id: string) => void }) {
-  const [name, setName] = useState("");
-  const [body, setBody] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const dirty = !!(name || body);
-  const discard = () => !dirty || window.confirm("Discard this unsaved note?");
-  useBlocker({ disabled: !dirty, shouldBlockFn: () => saving || !discard() });
-
-  async function save() {
-    setSaving(true);
-    setError("");
-    try {
-      const result = await createNotebookFileFn({ data: { name, body } });
-      if (result.error) setError(messages[result.error]);
-      else onSaved(result.id);
-    } catch {
-      setError("Couldn’t confirm the save. Check the file list before trying again.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Panel framed title="New Markdown file" className="max-w-3xl">
-      <form className="space-y-4" method="post" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <label className="block">
-          File name <span className="text-small text-mute">(.md added automatically)</span>
-          <input autoFocus required className="input mt-1 block min-h-11 w-full" value={name} disabled={saving} onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label className="block">
-          Note
-          <textarea required className="input mt-1 block w-full leading-6" rows={9} value={body} disabled={saving} onChange={(event) => setBody(event.target.value)} />
-        </label>
-        {error && <p role="alert" className="text-bad">{error}</p>}
-        <div className="flex flex-wrap gap-3">
-          <button className="btn btn-primary min-h-11" disabled={saving || !name.trim() || !body.trim()}>{saving ? "Saving…" : "Create file"}</button>
-          <button type="button" className="btn btn-quiet min-h-11" disabled={saving} onClick={() => { if (discard()) onCancel(); }}>Cancel</button>
-        </div>
-      </form>
-    </Panel>
   );
 }

@@ -2,6 +2,14 @@ import { createCsrfMiddleware, createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { checkNotebookFile, createNotebookFile, getNotebookFiles } from "../notebookFiles.js";
+import { notebookDraftKey } from "../notebookDraftKey.js";
+
+export const getNotebookDraftKeyFn = createServerFn({ method: "POST" })
+  .middleware(import.meta.env.SSR ? [createCsrfMiddleware()] : [])
+  .handler(() => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    return notebookDraftKey();
+  });
 
 export const getNotebookFilesFn = createServerFn({ method: "GET" })
   .validator(z.object({ id: z.string().optional() }))

@@ -1,0 +1,25 @@
+import { expect, test, vi } from "vitest";
+import { env } from "../src/server/env.js";
+import { notebookDraftKey } from "../src/server/notebookDraftKey.js";
+vi.mock("../src/server/env.js", () => ({ env: { LOR_NOTEBOOK_DIR: "/tmp/fiction/Notebook", LOR_NOTEBOOK_DRAFT_SECRET: "" } }));
+test("explicit valid secret and folder are required; key and scope follow both and never expose either", () => {
+  expect(notebookDraftKey()).toEqual({ enabled: false });
+  env.LOR_NOTEBOOK_DRAFT_SECRET = "a".repeat(64);
+  const first = notebookDraftKey();
+  expect(first).toMatchObject({ enabled: true });
+  expect(JSON.stringify(first)).not.toContain(env.LOR_NOTEBOOK_DIR);
+  expect(JSON.stringify(first)).not.toContain(env.LOR_NOTEBOOK_DRAFT_SECRET);
+  expect(notebookDraftKey()).toEqual(first);
+  env.LOR_NOTEBOOK_DIR += "/";
+  expect(notebookDraftKey()).toEqual(first);
+  env.LOR_NOTEBOOK_DIR = "/tmp/fiction/Notebook ";
+  expect(notebookDraftKey()).not.toEqual(first);
+  env.LOR_NOTEBOOK_DIR = " /tmp/fiction/Notebook";
+  expect(notebookDraftKey()).toEqual({ enabled: false });
+  env.LOR_NOTEBOOK_DIR = "/tmp/fiction/Notebook/Other";
+  expect(notebookDraftKey()).not.toEqual(first);
+  env.LOR_NOTEBOOK_DRAFT_SECRET = "b".repeat(64);
+  expect(notebookDraftKey()).not.toEqual(first);
+  env.LOR_NOTEBOOK_DIR = "";
+  expect(notebookDraftKey()).toEqual({ enabled: false });
+});
