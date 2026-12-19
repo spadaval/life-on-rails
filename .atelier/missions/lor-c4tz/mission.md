@@ -66,3 +66,7 @@ of captured content, external delivery or deletion of originals.
 - 1-mwgz.2: fixed in 9c61408a5cdb1cea8b24f8fb80307644f67f159d
 - 1-mwgz.3: fixed in 9c61408a5cdb1cea8b24f8fb80307644f67f159d
 - 1-mwgz.4: fixed in 9c61408a5cdb1cea8b24f8fb80307644f67f159d
+
+## Authorization
+
+- Go-ahead from human for the plan at e5d25476ad237acfb97ea383696cd63c5759af71, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-19T19:55:38.596Z: just implement the thing.
