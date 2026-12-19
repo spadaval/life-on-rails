@@ -62,3 +62,4 @@ mission. An operator controls installation separately.
 - 1-evxd.1: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
 - 1-evxd.2: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
 - 1-evxd.3: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
+- 1-ku1k.1: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
