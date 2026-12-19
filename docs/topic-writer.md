@@ -1,6 +1,6 @@
 # Rehearse a topic edit that survives losing its database view
 
-The opt-in `TopicWriter` in `scripts/topic-writer.ts` publishes a complete
+The opt-in `TopicWriter` exported from `scripts/topic-writer.ts` publishes a complete
 immutable revision to `refs/lor/topic-pages` before acknowledging the matching
 PostgreSQL page view. The normal application never installs or selects it.
 API, CLI and editor adapters are the separate `lor-r2pv` item. The existing
@@ -179,10 +179,11 @@ Fresh-process interruption during initial enrollment is covered too. The
 unchanged page/memory/API tests (21), focused wiki/merge tests (17), typecheck,
 `git diff --check` and `atelier check` passed. No browser or build ran here.
 
-This is a bounded local rehearsal, not a production writer. Validating the
-full published chain on each request trades speed for small, inspectable
-recovery logic. Filesystem durability against power loss, untrusted Git
-rewrites, remote publication, normal app activation, subject changes and
+This is a bounded local rehearsal, not a production writer. The shared
+`scripts/page-writer-core.ts` validates the published chain and caches immutable objects by Git ID. Missing blobs are read in a batch and unchanged
+blob/tree objects are reused on publication. The explicit dated operator mode
+and required file-adapter contract are in [dated-writer.md](dated-writer.md).
+Filesystem durability against power loss, untrusted Git rewrites, remote publication, normal app activation, subject changes and
 additional groups are outside this trial. Client routing, API/CLI operation
 options, revert/take-back wiring and the browser editor trial remain for
 `lor-r2pv`. Do not deploy until those clients all hold the freshness gate,
