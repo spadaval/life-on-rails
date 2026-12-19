@@ -36,6 +36,7 @@ The scope and implementation are proportional to the outcome; no shrink or rejec
 ## Finding 1: Useful: Read-only precheck omits SQL guard trigger verification
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in f63c4d70. Status and review share the four-trigger check and refuse a disabled trigger
 
 In `scripts/lor-journal.ts` (`journal`, lines 55–76), the read-only inspection transaction verifies `lor_dated_writer.control` (`active`, `format`, `repository`, `prefix`, `baseline`, `projected`), the vault marker, and `datedFileStatus`, but does not check that the four public-table guard triggers (`lor_dated_guard` and `lor_dated_truncate` on `public.page` and `public.page_version`, `tgenabled = 'O'`) are present as `PageWriter.guards` does.
 
@@ -44,6 +45,7 @@ If a schema-filtered backup is restored without running `restore-guards` (leavin
 ## Finding 2: Useful: Installed-launcher test does not clear inherited test env variables
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in f63c4d70. The installed fixture starts with only HOME and PATH and imports changed bytes
 
 In `tests/dated-writer/journal.test.ts` (lines 25 and 176–187), the installed-launcher test merges `...env()` (which inherits `DATABASE_URL` and sets `LOR_NO_JOBS=1` and `LOR_TEST_SKIP_BOOT=1`) and passes `LOR_ENV_FILE` explicitly, then runs a clean (`unchanged`) import. As a result, the test suite does not directly exercise three real-operator paths on the installed launcher: default `~/.config/life-on-rails/env` discovery when `LOR_ENV_FILE` is unset, reading `DATABASE_URL` from the env file when unset in `process.env`, and running a changed `import` (which lazily loads `src/server/memory/pages.ts` -> `clock.ts` -> `env.ts`) without pre-set `LOR_NO_JOBS`/`LOR_TEST_SKIP_BOOT`.
 

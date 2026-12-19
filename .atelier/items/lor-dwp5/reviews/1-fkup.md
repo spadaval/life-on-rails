@@ -80,6 +80,7 @@ However, `resolve()` (`scripts/dated-files.ts`, lines 137–148) only appends no
 ## Finding 4: Useful: CLI resolve-files omits return and immediately opens the writer
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in 707da461. The command returns after approval without opening the writer. Verified by 2-h7sz
 
 In `scripts/dated-pages.ts` line 72:
 
