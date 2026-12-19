@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-doyc
 title: Mail retries do not repeat what an earlier attempt already did
-status: draft
+status: building
 mission: null
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3A85b56b6e-5e7c-422b-9853-e565eebfb657
 ready: null
 trivial: null
 caused_by: null
