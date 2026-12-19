@@ -66,3 +66,4 @@ mission. An operator controls installation separately.
 - 1-ku1k.2: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
 - 1-ku1k.3: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
 - 1-ku1k.4: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
+- 1-ku1k.5: fixed in c3ae62e56bd52e3b21d8a9f3fc793cca79199305
