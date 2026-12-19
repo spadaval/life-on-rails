@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: lor-sknk
 title: Serve day and week edits through the ordinary clients and prove a reversible switch
-status: open
+status: building
 mission: lor-wogz
 labels: []
 priority: medium
 blocked_by:
 - lor-dwp5
 - lor-r2pv
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A0e61f4e5-802d-443a-b334-cfbf2a6a389f
 ready: null
 trivial: null
 caused_by: null
