@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-9z1n
 title: Keep the assistant inbox and queued jobs intact when its workspace moves
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
