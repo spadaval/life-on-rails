@@ -18,6 +18,28 @@ created_at: 2026-12-19T21:00:40.452Z
 
 ## Goal
 
+An answer must survive an older device read arriving last. In a disposable
+browser, start two focus reads of a waiting question. Hold the replies,
+choose Answer & queue and wait for Ready. Deliver the old replies. The
+question comes back on screen although the CLI sees one answer and Ready.
+A second answer is refused by the server. The client should keep the
+newer state and spare the owner a second decision.
+
 ## Ready for review
 
+- [ ] Reproduce the late successful read over a real answer, then show the
+      accepted row stays ready, the other question stays open, and one POST
+      gave the worker one answer. Check the assistant list and any other
+      mounted consumer of the same read.
+- [ ] Test out-of-order success and failure. A superseded error must not
+      replace a good refresh. Keep error recovery, focus, polling and
+      cross-surface refresh after mutations. Include a repeatable regression
+      test and the UI verification evidence.
+- [ ] Run unit tests, typecheck and repository checks. Keep versioned
+      conflicts and the current question owner intact.
+
 ## Scope
+
+Fix the ordering of reads from /device/assistant in the LoR web client.
+Leave delivery, question identity, writes, other apps and polling cadence
+alone. Use fictional data only. No release or live configuration changes.
