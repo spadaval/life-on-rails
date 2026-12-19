@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-kmdc
 title: Recover a private Notebook draft and reconcile an uncertain save without overwriting
-status: changes_requested
+status: in_review
 mission: lor-kq8r
 labels: []
 priority: medium
