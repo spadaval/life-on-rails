@@ -14,12 +14,42 @@ created_at: 2026-12-19T19:43:56.578Z
 
 ## Why
 
+On 19 December 2026 the owner asked to keep authored knowledge in ordinary
+Markdown under Git while preserving the existing clients and operational
+records. The archive in lor-v6f3 can recover a snapshot. It cannot yet
+show whether an author can keep working through the switch, an interrupted
+save and a return to the old writer without losing an update.
+
 ## Outcome
+
+An operator can rehearse one bounded group of ordinary authored pages
+with a local Git original and one write path. The normal LoR clients
+read the same page, history, references and changes. Rebuild the page
+view from the Git original and restore the old writer after later edits.
+Leave every unrelated page and operational record alone.
 
 ## Success criteria
 
+- Rehearse on synthetic pages, including sparse history, a cross-group
+  link and a competing edit. Compare exact retained versions, links,
+  search, history and change-feed results before and after switching.
+- Prove that existing editing paths either make a durable, recoverable
+  edit through the selected writer or refuse without losing a draft.
+  Interrupt writes at publication boundaries. Restart, reconcile, rebuild
+  and reverse the switch with every accepted edit still present.
+- Leave existing behavior unchanged by default. Use real Git and a test
+  database. Document remaining barriers before any deployment.
+
 ## Scope
 
+Exercise ordinary, non-digest, unbound topic pages in a disposable copy.
+Keep other groups, role activation, background jobs and operational state
+on their current paths. Preserve the existing archive and file capture.
+
 ## Authority
+
+Fictional content only. Use isolated local databases and repositories.
+No serving database or host configuration, live migration, remote writes
+of captured content, external delivery or deletion of originals.
 
 ## Result
