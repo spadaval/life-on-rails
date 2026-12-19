@@ -25,14 +25,120 @@ the writer choose a repository.
 
 ## Ready for review
 
-- [ ] Exercise the form and server functions in an isolated browser using synthetic data at phone and desktop widths. Save once with and once without Git. Show the normalized .md name, Notebook destination and Git outcome without a host path. Keep untrusted content inert.
-- [ ] After an online load, edit offline and close the tab after a completed checkpoint. Reconnect and reopen. Recover the exact name and body. No automatic create on typing, recovery or reconnect. Discard only deliberately or after confirming the matching revision.
-- [ ] A lost response, a different existing file and two tabs cannot erase or overwrite a draft. Verify an uncertain attempt before submitting it again. On create conflict check an exact match before offering a rename. Reconcile without another create. Keep a conflicting draft editable under a new name.
-- [ ] Exercise disabled recovery, denied storage, quota or write failure, key or folder change, malformed records and late completions. Retain usable input and older valid data. Make the limits clear. Check that no plaintext, key or file name enters persistent browser storage, URLs or diagnostics. Use a client-only CSRF-protected POST with private, no-store for key delivery. No key in GET or SSR. Import a non-extractable key. Never broadcast plaintext or keys. Test the lab boundary. Clear the secret in both disposable launchers and test the guard.
-- [ ] Document opt-in, recovery, key rotation and device limits. Run focused tests and typecheck. Record UI evidence including the disabled path. Do not relax test-server guards to enable a fixture.
+- [x] Exercise the form and server functions in an isolated browser using synthetic data at phone and desktop widths. Save once with and once without Git. Show the normalized .md name, Notebook destination and Git outcome without a host path. Keep untrusted content inert.
+- [x] After an online load, edit offline and close the tab after a completed checkpoint. Reconnect and reopen. Recover the exact name and body. No automatic create on typing, recovery or reconnect. Discard only deliberately or after confirming the matching revision.
+- [x] A lost response, a different existing file and two tabs cannot erase or overwrite a draft. Verify an uncertain attempt before submitting it again. On create conflict check an exact match before offering a rename. Reconcile without another create. Keep a conflicting draft editable under a new name.
+- [x] Exercise disabled recovery, denied storage, quota or write failure, key or folder change, malformed records and late completions. Retain usable input and older valid data. Make the limits clear. Check that no plaintext, key or file name enters persistent browser storage, URLs or diagnostics. Use a client-only CSRF-protected POST with private, no-store for key delivery. No key in GET or SSR. Import a non-extractable key. Never broadcast plaintext or keys. Test the lab boundary. Clear the secret in both disposable launchers and test the guard.
+- [x] Document opt-in, recovery, key rotation and device limits. Run focused tests and typecheck. Record UI evidence including the disabled path. Do not relax test-server guards to enable a fixture.
 
 ## Scope
 
 Notebook files client, isolated draft support, operating guidance and
 fixtures. No general offline shell, automatic replay, remote sync or wiki
 schema change.
+
+
+## Report
+
+A Notebook draft now survives closing its tab after a completed device
+checkpoint. File creation and reconciliation remain explicit. The form uses
+lor-f4wz's existing create/check results to distinguish the ordinary file,
+its optional Git copy and the local draft. A lost reply and an identical
+create conflict reconcile without another create. Different text requires
+a new name and leaves both the existing file and draft intact.
+
+Code: `58cabc53e283020b6319261baa0a8d71c9630e87`.
+
+Recovery is independently opt-in through `LOR_NOTEBOOK_DRAFT_SECRET`, empty
+by default. A client-only, CSRF-protected POST delivers a folder-specific
+key with `private, no-store`. The browser imports a non-extractable AES-GCM
+key, uses fresh nonces and stores only ciphertext under opaque IDs. No key
+is in SSR, GET, storage or cross-tab messages. Each mounted form owns a
+record and browser Web Lock. Recovery forks instead of replacing a live
+tab's checkpoint. Revision checks also protect edits made during a save,
+encryption or asynchronous checkpoint cleanup. Failed writes retain older
+valid data and do not disable typing. Both disposable launchers clear the
+new secret; their executed guard test covers inherited values.
+
+The form retains plain inputs, a stable Note label and 48px capture controls.
+It shows the normalized .md name under Notebook without a filesystem path,
+and reports each Git outcome separately. Files and recovered source text
+remain inert. Setup, key rotation, failure and recovery are documented in
+`docs/notebook-capture.md` and the product spec reflects the new behavior.
+
+### Validation
+
+- 79 tests passed in eight focused suites: notebookDrafts, notebookDraftKey,
+  notebookFiles, notebookGit, notebookLaunchers, verify-lor, shots and look.
+  Run with `pnpm exec vitest run --maxWorkers=1` followed by those eight
+  `tests/<name>.test.ts` paths. Prefix with `LOR_ENV_FILE=/dev/null`,
+  `DATABASE_URL=postgres:///life_on_rails_test?host=/tmp/os-routing.6wpTxXxx/pg-socket`
+  and `PGHOST=/tmp/os-routing.6wpTxXxx/pg-socket`.
+- `pnpm typecheck` passed with the same isolated env and database settings.
+- `LOR_NOTEBOOK_TEST_OUT=/tmp/lor-verify/life-on-rails-capture/lor-kmdc node --test tests/notebook-capture.browser.mjs`
+  passed against the committed code. The test creates its own temporary
+  Notebook and Git root, isolated mode-0600 env file and disposable browser
+  context. It uses only the specified test socket/database and loopback
+  port 3979, with jobs, channels, credentials and external listeners off.
+  It tears down the server and removes the fixture. No live data or
+  configuration was opened. No application build was run here.
+- Browser cases cover offline typing/close/reopen, exact recovery, Git on
+  and off, lost replies, matching and different existing files, a missing
+  attempt checked before explicit retry, uncertain-save recovery, a late
+  acknowledgement, two tabs recovering the same live draft, discard,
+  quota, key rotation, malformed records and denied storage. The suite
+  also checks CSRF, no-store, no GET/SSR key, no plaintext storage or
+  broadcasts, the actual lab CSP, inert content, no phone overflow and
+  unchanged Git HEAD, shared index and unrelated working file.
+- The fixture invokes verify-lor's `scripts/ui-check.mjs` for its path
+  screenshot and asset MIME checks. Its own browser checks report no
+  script/stylesheet errors or page errors. Existing verify-lor guards
+  were retained and their tests passed. The standard Notebook-disabled
+  launchers were not repurposed for this positive fixture.
+- A concurrent browser/Vitest run exceeded the existing 5-second timeout
+  in two tests while this host was busy. Running the focused suites with
+  one worker after the browser exited passed all 79. No timeout or
+  assertion was weakened.
+
+### UI evidence
+
+Producer: this item's implementation thread. Surface: disposable Vite
+fixture at `127.0.0.1:3979`, committed code `58cabc53e283020b6319261baa0a8d71c9630e87`.
+Evidence directory: `/tmp/lor-verify/life-on-rails-capture/lor-kmdc/`.
+
+- `result.json` records the source commit, allowed fixture database,
+  cases, ten explicit create requests, six checks and no browser errors.
+- `offline-checkpoint-phone.png` and `recovered-phone.png` show protected
+  offline text and its exact recovered name and body at 390px.
+- `saved-git-phone.png`, `lost-reply-confirmed.png` and
+  `conflict-phone.png` show the three distinct save/reconciliation states.
+- `checkpoint-failure-phone.png`, `rotated-key-retained.png`,
+  `recovery-disabled-desktop.png` and `storage-denied.png` show the limits
+  while the input remains usable.
+- `saved-without-git-desktop.png` proves ordinary file capture with Git off.
+- `verify-lor/notebook-files.png` and its `.log` are the existing UI
+  harness's path proof. `fixture.log` and `browser-errors.json` retain
+  diagnostics without draft names, bodies or keys.
+
+The verify-lor evidence inventory, including SHA-256 for every artifact,
+is `/tmp/lor-verify/life-on-rails-capture/lor-kmdc-manifest.json`.
+`result.json` has SHA-256
+`3f8a00069d01ffc6d26c5892d6b55618e59dc07e453bc1076973a01e26a6c783`.
+Atelier v3 here has no `evidence record` command, so this report is the
+surface receipt and the verify-lor inventory supplies artifact hashes.
+
+### Limits and next check
+
+Production assets were not built or deployed here. The lead owns the
+boat production build and verify-lor check against the compiled copy.
+Recovery requires reconnecting to the same origin, enabled Notebook and
+secret after closing. Browser eviction, clearing site data and losing the
+previous secret can lose recovery. There is no offline cold launch,
+background replay, second-device sync or new Git retry/repair endpoint.
+Without browser Web Locks, source checkpoints are retained and can appear
+as duplicate recovery entries. Encryption does not protect against a
+compromised app or browser. Evidence under /tmp is lost at reboot; retain
+it before that if review has not finished.
+
+No push, merge, live service change or additional agent was started. The
+branch is left checked out for independent review.
