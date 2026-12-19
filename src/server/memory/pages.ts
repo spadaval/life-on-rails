@@ -8,7 +8,7 @@ import { type Author, blame, takeBack } from "../../shared/merge.js";
 import { uuidv7 } from "../../shared/ids.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { clockNow } from "../clock.js";
-import { pageWriter, requireOperationWriter, withPageRead } from "./client.js";
+import { pageWriter, selectedPageWriter, requireOperationWriter, withPageRead } from "./client.js";
 
 const SLUG = /^[a-z0-9][a-z0-9/-]*$/;
 
@@ -130,7 +130,10 @@ export interface CreatePageInput extends WriteMeta {
   intentId?: string | null;
 }
 
-export async function createPage(db: Sql, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
+export async function createPage(db: Sql, input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }> {
+  const writer = await selectedPageWriter(db, input.slug);
+  if (writer?.create) return writer.create(input, operationId);
+  requireOperationWriter(operationId);
   const page = await createPageRow(db, input);
   return { ...page, warnings: footnoteWarnings(page.body) };
 }
@@ -254,7 +257,7 @@ function appendTo(head: string, fragment: string): string {
 }
 
 export async function updatePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
-  const writer = pageWriter(db, input.slug);
+  const writer = await selectedPageWriter(db, input.slug);
   if (writer) return writer.update(input, operationId);
   requireOperationWriter(operationId);
   return db.begin((tx) => updatePageInTransaction(tx, input)).catch((err: unknown) => {
@@ -371,6 +374,7 @@ export async function revertPage(db: Sql, slug: string, toVersion: number, meta:
 }
 
 export async function setInDigest(db: Tx, slug: string, value: boolean): Promise<void> {
+  if ("begin" in db) await selectedPageWriter(db as Sql, slug);
   if (pageWriter(db, slug)) throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
   const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`;
   if (rows.length === 0) throw new NotFound(`no page with slug ${slug}`);

@@ -24,6 +24,10 @@ const Env = z.object({
   LOR_PORT: z.coerce.number().int().default(3847),
   LOR_SERVE_PORT: z.coerce.number().int().default(3848),
   LOR_OWNER_LOGIN: z.string().default(""),
+  // Opens an already activated installation only. All three values are explicit.
+  LOR_DATED_MODE: z.string().default(""),
+  LOR_DATED_REPOSITORY: z.string().default(""),
+  LOR_DATED_PREFIX: z.string().default(""),
   LOR_NOTEBOOK_DIR: z.string().default(""),
   LOR_NOTEBOOK_GIT_ROOT: z.string().default(""),
   LOR_NOTEBOOK_DRAFT_SECRET: z.string().default(""),

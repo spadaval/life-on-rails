@@ -42,12 +42,15 @@ type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 const DATED = new Set(["days", "weeks", "briefs"]);
 
 function writer(via?: string) {
-  return via === "ui" ? "you" : via === "agent" ? "the agent" : via === "seed" ? "LoR setup" : "unknown";
+  return via === "ui" ? "you" : via === "agent" ? "the agent" : via === "seed" ? "LoR setup" : via === "file" ? "the file editor" : "unknown";
 }
 
 function Notes() {
-  const data = Route.useLoaderData();
+  const loaded = Route.useLoaderData();
   const search = Route.useSearch();
+  const verified = useRef({ slug: search.slug, data: loaded });
+  if (!loaded.unavailable) verified.current = { slug: search.slug, data: loaded };
+  const data = loaded.unavailable && verified.current.slug === search.slug ? verified.current.data : loaded;
   const router = useRouter();
   const navigate = useNavigate({ from: "/notes" });
   const [notice, setNotice] = useState<string | null>(null);
@@ -86,6 +89,7 @@ function Notes() {
 
   return (
     <div className="space-y-5 pb-4">
+      {loaded.unavailable ? <p role="status">Dated pages unavailable. {loaded.unavailable} Any open draft remains here.</p> : null}
       <PageHead title="Notebook" sub={`${data.pages.length} pages in LoR`}>
         <GlobalActions />
       </PageHead>
@@ -384,7 +388,7 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
           bodyClass="sm:px-7 sm:py-5"
         >
           <p className="mb-4 border-b border-line pb-3 text-small wrap-anywhere text-mute">
-            LoR / {view.slug} · started by {writer(history.at(-1)?.via)} · version {view.version} of {view.head_version} by {writer(view.via)}
+            LoR / {view.slug}{page.destination ? ` · Markdown original: ${page.destination}` : ""} · started by {writer(history.at(-1)?.via)} · version {view.version} of {view.head_version} by {writer(view.via)}
             {view.source_ref && view.via === "agent" ? ` · thread ${view.source_ref.slice(0, 8)}` : ""} · <Ago iso={view.written_at} />
             {view.entity_id ? (
               <>
@@ -507,6 +511,15 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
 }
 
 type View = NonNullable<Data["page"]>["view"];
+/** Keep operator diagnostics private; point a dated draft at the owner's local review. */
+function pageSaveProblem(err: unknown, slug: string): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/^(days|weeks)\//.test(slug) && /file session|saved draft|files-status|file step|published file/i.test(message)) {
+    return `This note has a file edit to review. Keep your text here and run lor-journal review ${slug} locally.`;
+  }
+  return message;
+}
+
 type SaveState = "saved" | "unsaved" | "saving" | "clash" | "error";
 interface Head {
   version: number;
@@ -591,7 +604,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
     } catch (err) {
       if (generation !== readGeneration.current) return;
       setState("error");
-      setProblem(err instanceof Error ? err.message : String(err));
+      setProblem(pageSaveProblem(err, view.slug));
     }
   };
 
@@ -619,7 +632,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
         }
       }
       setState("error");
-      setProblem(err instanceof Error ? err.message : String(err));
+      setProblem(pageSaveProblem(err, view.slug));
     }
   };
 

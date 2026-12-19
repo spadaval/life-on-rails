@@ -3,12 +3,12 @@
 `scripts/dated-writer.ts` exposes the operator path for valid
 `days/YYYY-MM-DD` and `weeks/YYYY-wWW`. It shares `page-writer-core.ts` with
 `TopicWriter`, calls the real create/update transactions in `pages.ts`,
-and publishes to `refs/lor/dated-pages`. Normal installs load none of this.
-There are no serving routes, startup DDL, settings defaults or automatic
+and publishes to `refs/lor/dated-pages`. Ordinary unconfigured installs open no
+vault. Serving integration is explicit, as described below; there is no startup DDL or automatic
 enrollment on boot. The topic interface remains at `scripts/topic-writer.ts`.
 
 The file step is mandatory. `scripts/dated-files.ts` supplies the real vault
-adapter; serving integration remains in `lor-sknk`. The durable disposable
+adapter used by the explicit serving integration. The durable disposable
 adapter in `tests/dated-writer/disposable-files.ts` exercises the ordering;
 it does not install ordinary vault files and is refused outside `*_test`.
 The operator path accepts an existing ordinary Git vault, including other
@@ -215,7 +215,7 @@ object/state caches avoid rereading every body per ancestor. Saves reuse
 unchanged blob/tree objects.
 
 The real adapter and its race/backup evidence are described below.
-Client/browser activation remains for `lor-sknk`. These measurements cover
+Client/browser integration is described below. These measurements cover
 process loss, not a power-cut filesystem test or an unbounded history. Cached manifests/snapshots
 consume memory proportional to retained Git history. No live vault, settings,
 service, database, deployment or outbound send was used in this rehearsal.
@@ -238,8 +238,8 @@ const writer = await DatedWriter.open({ databaseUrl, repository, prefix, files }
 ```
 
 Configuration must explicitly select this adapter and installation. There
-is still no startup enrollment, environment default, serving registration
-or change to the ordinary clients in this item. `lor-sknk` owns those.
+is no startup enrollment or environment default. Explicit serving registration
+and the ordinary clients are described below.
 
 The adapter requires Linux `/proc`, local filesystems supporting directory
 fsync, and a `.git` directory on the same filesystem as the selected files.
@@ -423,3 +423,154 @@ owned saved draft. Topic suites remain
 sequential regressions. These are process-loss tests; no power-cut hardware
 test, network filesystem, live data, deployment or client/browser activation
 was exercised.
+
+## Serving the activated installation (`lor-sknk`)
+
+After the independent restore and explicit activation above, set these three
+values together in the operator's private env file:
+
+```dotenv
+LOR_DATED_MODE=git
+LOR_DATED_REPOSITORY=/absolute/private/vault
+LOR_DATED_PREFIX=Journal
+```
+
+`DATABASE_URL` must explicitly name the same local Unix-socket database that
+activation checked. Dated serving refuses a missing explicit database selection
+before consulting the default pool or vault. There is no separate serving
+database, adapter module,
+automatic enrollment or startup DDL. The server selects the real `dated-files`
+adapter and opens only the activated installation. Startup attempts this with
+jobs off too. The shared page boundary also initializes lazily for dev and
+direct handler calls. One pool has one publisher for both days and weeks,
+including future valid dates. Registration refuses a second publisher.
+
+All three settings empty preserves ordinary mode on an ordinary database.
+Partial configuration, an unactivated repository, missing storage or an
+inactive installation refuses dated access. A process missing its settings
+checks the active control marker and refuses dated/mixed reads; the database
+guards also refuse older writes. A failed dated open does not stop independent
+brief or unrelated page reads. These settings do not select the Notebook
+capture folder or the topic trial. Test launchers clear all three values.
+
+Today verifies the past day's write-up and reports an unavailable dated view
+without hiding its independent timeline. Its current morning brief, the
+phone's brief and the wall's brief continue to read LoR. `/day` preserves the
+exact original body in JSON; only the rendered Markdown section is trimmed.
+Review verifies its ISO-week note, keeps a null version for a genuinely missing
+week, and shows unavailable separately from missing. Notes, searches, links,
+history, changes and recent context use the same verified projection. Mixed
+results refuse or explicitly report unavailable rather than pass stale rows as
+fresh. An already mounted Notes editor retains its last view with the failure
+shown; it keeps the exact unsaved buffer across focus and refused saves.
+
+Notes and Review show the relative Markdown destination. Notes labels imported
+versions as written by the file editor, including history. For an owned or saved
+file draft, keep the browser text and run `lor-journal review days/YYYY-MM-DD`
+(or `lor-journal review weeks/YYYY-wWW`) locally using that note's actual slug.
+That separate local command offers the simpler single-file review/import path;
+the explicit operator commands above remain the recovery interface. No absolute
+vault path is included in UI results or storage errors.
+
+`lor page create` and POST `/pages` accept optional `--operation-id` /
+`operation_id`, like updates. Retry the same request and ID after a lost reply.
+An identified retry reports `already-published`; a legacy duplicate without an
+ID reports `page-exists`. Review keeps one request, base and ID per save attempt;
+a retry after a lost reply submits those original bytes even if the user has
+already typed a later draft. It keeps that later text for a subsequent save.
+A stale Review save offers **Compare current note**, shows the current text,
+and lets the user use that version as the base without discarding the draft.
+There is no automatic replacement or merge for a stale Review save.
+
+### Repeat the synthetic client/browser trial
+
+Use the three distinct disposable database URLs described earlier. Never run
+migrations against those prepared databases. Run checks serially:
+
+```sh
+pnpm test:dated-writer
+pnpm test:topic-writer
+pnpm test:topic-memory
+pnpm typecheck
+pnpm test --maxWorkers=1 --no-file-parallelism
+```
+
+The dated client suite drives the real nightly CLI on loopback `:3983` and the
+real API handlers: identified and legacy first creates, dropped replies,
+competing creates, future membership, Review at 1 January in the preceding ISO
+year, history/amend/revert/take-back, links, searches, context, changes, exact day
+JSON and trimmed output, session refusal, disconnect, post-publication loss,
+reversal and a later ordinary edit. Its separate child checks production boot
+with `LOR_NO_JOBS=1`, no setting, partial/unactivated settings, active ownership
+and inactive ownership. No boot path creates guards. The vault/core suites run
+the full independent dump/restore, frozen inventory/final delta, interrupted
+publication, file/app edits, new dates, exact rebuild, fresh backup/restore and
+reversal sequence against these synthetic copies. They compare exact retained
+rows/provenance, counts, controls, sessions, body/recovery bytes and unrelated
+Git/index state. They do not establish power-loss durability on real hardware.
+
+For browser input use the verify-lor skill's shared preview browser with a
+light Vite fixture, following the same isolated loopback procedure as the
+Notebook trial. With the explicit source variables and jobs/env-file isolation:
+
+```sh
+pnpm exec tsx tests/dated-writer/browser-fixture.ts prepare
+# Retain the printed synthetic repository and baseline. Set the three serving
+# values above to that repository and Journal, then:
+LOR_AGENT_TOKEN=synthetic-token pnpm exec tsx tests/dated-writer/browser-fixture.ts serve
+```
+
+The fixture binds only `127.0.0.1:3979`, uses the existing schema without
+migrations, and freezes dependency discovery in a checkout-specific temporary Vite cache
+so disabled HMR cannot change React's URL during hydration. Visit
+`/review?week=2020-12-28`, `/notes?slug=days%2F2026-12-01`, and
+`/?date=2026-12-01`. Drive real keyboard and button input. From the preview's
+JavaScript evaluator import `/tests/dated-writer/browser-checks.mjs`:
+
+1. On a missing Review week call `installReplyLoss()`, type and save the first
+   draft. After its synthetic dropped reply, type a second draft and retry.
+   `checkReviewRetry(secondDraft)` asserts identical original request bytes,
+   base and ID and exact later textarea text. Save again and check one page,
+   its UI amend history, and the second body through GET `/pages/<week>`.
+2. Publish a competing API edit after typing another Review draft. Refresh
+   focus, save, and check the stale refusal. Compare the current note, choose
+   the new base and save; `checkWeekDraft(draft)` asserts exact preservation.
+3. Open the day in Notes. Start its file session, save an external file draft,
+   and type a browser draft. Focus and save must refuse without changing
+   either draft. Disconnect the disposable repository, focus, and type a
+   second browser edit. `checkNotesDraft(text, true)` checks CodeMirror's actual
+   document bytes, rather than its decorated DOM text. Check saved file bytes
+   independently. Review's `checkWeekUnavailable(text)` also preserves its
+   textarea while disabling Save. The past Today route reports unavailable;
+   a synthetic current brief and unrelated page still work.
+4. Reconnect, inspect/import the external draft with the explicit digest/base
+   and operation ID, then reread Notes in place. Compare any overlapping edits
+   before choosing. Check both texts survive in the saved body and history.
+   Open the imported retained version and its history; both say **the file
+   editor**. A fresh file session/refused save names `lor-journal review`
+   with the actual relative slug and no absolute path.
+
+Keep outputs private or synthetic. Stop the fixture and close its preview tabs
+before another suite clears these databases. Use only the separately allocated
+`life_on_rails_test` database for `pnpm test:db` and ordinary verify-lor browser
+flows; that database may be reset and migrated.
+
+### Production bundle gate
+
+The development trials do not replace a production build. Build on boat from
+the submitted tree, with the normal project lockfile. Retain the whole `dist/`
+output and normal runtime assets. Vite must bundle the lazy
+`src/server/memory/datedServing.ts` dependency and its imports from
+`scripts/{dated-writer,dated-contract,dated-files,page-writer-core,page-archive,writer-git}.ts`.
+There is no arbitrary adapter import in serving configuration.
+
+On an isolated copy, start `scripts/serve.mjs` with the same synthetic database,
+`LOR_ENV_FILE=/dev/null LOR_NO_JOBS=1`, loopback bind and an unused test port;
+clear owner, Cloudflare, LAN backup, TRMNL, channel and Notebook settings. Set
+only synthetic token and explicit dated settings. Check `/health`, API first
+create/read/update/history, Today, Review and Notes, their JS/CSS assets, the
+missing-token 401, unavailable storage, and ordinary mode after reversal.
+Repeat without the dated settings on the active synthetic database to prove
+refusal. Do not serve a production bundle against owner configuration or data.
+Record build commit and commands separately before adoption; a final build
+must include any later UI fixes as well as the writer wiring.

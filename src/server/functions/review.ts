@@ -34,5 +34,5 @@ export const removeCheckinFn = createServerFn({ method: "POST" })
 
 /** The week's note; see `saveWeekNote`. */
 export const saveWeekNoteFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ week: Ymd, base: z.number().int().nullable(), body: z.string() }).parse(d))
-  .handler(async ({ data }) => saveWeekNote(sql, data.week, data.base, data.body, ui));
+  .inputValidator((d: unknown) => z.object({ week: Ymd, base: z.number().int().nullable(), body: z.string(), operation_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/).optional() }).parse(d))
+  .handler(async ({ data }) => saveWeekNote(sql, data.week, data.base, data.body, ui, data.operation_id));

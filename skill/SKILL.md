@@ -312,3 +312,16 @@ and Sumeet see what happened.
 `0` ok · `2` usage · `3` empty result · `4` auth · `5` not found · `6` refused by a write
 rule (read the message; it says what to do) · `8` the server is down (say so; do not guess
 at what memory would have said).
+
+### Explicit dated Git installations
+
+When the operator has activated dated mode, keep using `lor day`, `lor page
+read/create/update/history`, search, context and changes. Briefs stay in LoR.
+Both create and update accept `--operation-id ID`; append requires one in Git
+mode. Save the exact request and ID until you receive the result. On
+`already-published`, reread the recorded version; never replay an append under
+a new ID. A legacy create without an ID returns `page-exists` on retry.
+A refused save leaves your draft with you. `file-session`, a saved external
+draft, unavailable storage or `publication-pending` requires the operator's
+[dated writer runbook](../docs/dated-writer.md). Do not activate, import a saved
+file, alter settings or release edit ownership from an unattended nightly run.

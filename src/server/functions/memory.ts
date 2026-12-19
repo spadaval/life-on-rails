@@ -9,6 +9,7 @@ import { createPage, pageAuthors, readPage, revertPage, searchPages, setInDigest
 import { find } from "../find.js";
 import { clockNow } from "../clock.js";
 import { withPageRead } from "../memory/client.js";
+import { Refused } from "../errors.js";
 import { getNotes } from "../memory/notes.js";
 
 const ui = { via: "ui" as const };
@@ -21,7 +22,13 @@ export const searchNotesFn = createServerFn({ method: "GET" })
 
 export const getNotesFn = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ slug: z.string().optional(), version: z.number().int().optional(), graph: z.boolean().optional() }).parse(d ?? {}))
-  .handler(({ data }) => getNotes(sql, data));
+  .handler(async ({ data }) => {
+    try { return await getNotes(sql, data); }
+    catch (err) {
+      if (!(err instanceof Refused)) throw err;
+      return { unavailable: err.message, pages: [], page: null, layout: null, filesEnabled: false };
+    }
+  });
 
 /** Search's find or act (lor-uh4l): what exists, with what each can do, and what Add and Ask Agent would send. */
 export const findFn = createServerFn({ method: "GET" })

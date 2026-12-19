@@ -1,39 +1,74 @@
-// Explicit client routing for disposable rehearsals. Normal startup registers nothing.
+// One publisher per pool. Serving configuration opens only an explicitly activated writer.
 // Keep this independent of a writer implementation so dated files can use it too.
-import type { Sql, Tx } from "../../db/client.js";
+import { sql, type Sql, type Tx } from "../../db/client.js";
 import { Refused } from "../errors.js";
-import type { UpdatePageInput, UpdateResult } from "./pages.js";
+import { env } from "../env.js";
+import type { CreatePageInput, PageView, UpdatePageInput, UpdateResult } from "./pages.js";
 
 export interface PageWriter {
   read<T>(reader: (tx: Tx) => Promise<T>): Promise<T>;
+  create?(input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }>;
   update(input: UpdatePageInput, operationId?: string): Promise<UpdateResult>;
 }
-interface Registration { writer: PageWriter; slugs: ReadonlySet<string> }
+interface Registration { writer: PageWriter; owns: (slug: string) => boolean }
 const clients = new WeakMap<Tx, Registration>();
 
-/** Trusted rehearsal bootstrap only. The caller verifies the database and fixed membership. */
-export function registerPageWriter(db: Sql, writer: PageWriter, slugs: readonly string[]): () => void {
+/** Trusted bootstrap only. The caller verifies the database and selected group. */
+export function registerPageWriter(db: Sql, writer: PageWriter, slugs: readonly string[] | ((slug: string) => boolean)): () => void {
   // Each writer reconciles in its own transaction. A query on a second
   // connection cannot see the first writer's still-uncommitted changes.
   if (clients.has(db)) throw new Refused("writer-already-selected", "this pool already has a page writer");
-  const entry = { writer, slugs: new Set(slugs) };
+  const selected = typeof slugs === "function" ? slugs : new Set(slugs);
+  const entry = { writer, owns: typeof selected === "function" ? selected : (slug: string) => selected.has(slug) };
   clients.set(db, entry);
   return () => { if (clients.get(db) === entry) clients.delete(db); };
 }
 
 export function pageWriter(db: Tx, slug: string): PageWriter | undefined {
   const entry = clients.get(db);
-  return entry?.slugs.has(slug) ? entry.writer : undefined;
+  return entry?.owns(slug) ? entry.writer : undefined;
 }
 
 /** Hold freshness through the complete read, including raw SQL in composite readers.
  * Transaction handles aren't registered: inner helpers use the already-held gate.
  */
-export function withPageRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T> {
+export async function withPageRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T> {
+  await initializePageWriter(db, slug);
   const writer = slug === undefined ? clients.get(db)?.writer : pageWriter(db, slug);
   return writer ? writer.read(reader) : reader(db);
 }
 
 export function requireOperationWriter(operationId: string | undefined): void {
   if (operationId !== undefined) throw new Refused("operation-id-unsupported", "this page has no writer supporting operation IDs");
+}
+
+/** Direct handlers and dev/jobs-off processes must use the same boundary as serving boot. */
+export async function initializePageWriter(db: Tx, slug?: string): Promise<void> {
+  if (clients.has(db) || !("begin" in db)) return;
+  if (slug !== undefined && !/^(days|weeks)\//.test(slug)) return;
+  if (db === sql && (env.LOR_DATED_MODE || env.LOR_DATED_REPOSITORY || env.LOR_DATED_PREFIX)) {
+    const { initializeDatedServing } = await import("./datedServing.js");
+    await initializeDatedServing();
+    return;
+  }
+  if (db !== sql) return;
+  // A process which lost its settings must not advertise an unverified SQL
+  // projection as current. No startup schema creation or cached negative result.
+  const [schema] = await db`SELECT to_regclass('lor_dated_writer.control') IS NOT NULL AS present`;
+  if (schema?.present) {
+    const [control] = await db`SELECT active FROM lor_dated_writer.control`;
+    if (control?.active) throw new Refused("topic-writer-unavailable", "dated pages require their configured Git writer");
+  }
+}
+
+export async function selectedPageWriter(db: Sql, slug: string): Promise<PageWriter | undefined> {
+  await initializePageWriter(db, slug);
+  return pageWriter(db, slug);
+}
+
+/** A relative editing destination only; no vault contents or absolute paths in client responses. */
+export function datedDestination(slug: string): string | null {
+  const prefix = env.LOR_DATED_PREFIX;
+  const relative = /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix);
+  return env.LOR_DATED_MODE === "git" && relative && /^(days|weeks)\//.test(slug) ? `${prefix}/${slug}.md` : null;
 }

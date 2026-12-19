@@ -4,7 +4,7 @@ import { folderOf, wikiLayout, wikiLinks } from "../../shared/wiki.js";
 import { NotFound } from "../errors.js";
 import { notebookFilesEnabled } from "../notebookFiles.js";
 import { listPages, pageAuthors, pageHistory, readPage } from "./pages.js";
-import { withPageRead } from "./client.js";
+import { datedDestination, withPageRead } from "./client.js";
 
 /** The existing editor/index/history view, held inside the selected writers' freshness gates. */
 export function getNotes(db: Tx, data: { slug?: string; version?: number; graph?: boolean }) {
@@ -34,7 +34,7 @@ export function getNotes(db: Tx, data: { slug?: string; version?: number; graph?
         const missing = wikiLinks(view.body).filter((l) => !linksOf.has(l));
         // Who wrote each line now, so the editor can mark the agent's. Only for the newest version.
         const authors = view.version === view.head_version ? (await pageAuthors(sql, data.slug)).map((a) => (a.via === "agent" ? a.version : 0)) : [];
-        page = { view, history, diff, backlinks, missing, authors };
+        page = { destination: datedDestination(view.slug), view, history, diff, backlinks, missing, authors };
       } catch (err) {
         if (!(err instanceof NotFound)) throw err;
       }
@@ -44,6 +44,6 @@ export function getNotes(db: Tx, data: { slug?: string; version?: number; graph?
     const layout = data.graph
       ? Object.fromEntries(wikiLayout(pages.map((p) => ({ id: p.slug, group: folderOf(p.slug) })), pages.flatMap((p) => p.links.map((l) => [p.slug, l] as [string, string]))))
       : null;
-    return { pages, page, layout, filesEnabled: notebookFilesEnabled() };
+    return { unavailable: null as string | null, pages, page, layout, filesEnabled: notebookFilesEnabled() };
   });
 }

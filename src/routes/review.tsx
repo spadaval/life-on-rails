@@ -1,13 +1,14 @@
 // The weekly review (lor-0j7o): a local week, Monday to Sunday, beside the one before, read when opened.
 // Nothing here is a form to fill in. Mood and energy are optional entries the owner may add or correct;
 // nothing asks for them and nothing scores them. The week's note is a wiki page, `weeks/<iso week>`.
-import { type ReactNode, useState } from "react";
-import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Link, createFileRoute, useBlocker, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
 import { hoursAmount } from "../components/format.js";
 import { Notice, PageHead, Panel } from "../components/ui.js";
 import { addCheckinFn, getReviewFn, removeCheckinFn, saveWeekNoteFn, updateCheckinFn } from "../server/functions/review.js";
+import { pageHeadFn } from "../server/functions/memory.js";
 import { GlobalActions } from "./__root.js";
 
 export const Route = createFileRoute("/review")({
@@ -93,8 +94,8 @@ function Review() {
       </div>
 
       <div className="grid gap-[22px] lg:grid-cols-2">
-        <MoodEnergy key={r.week.from} r={r} act={act} busy={busy} />
-        <WeekNote key={r.week.from} r={r} onSaved={(t) => setNotice(t)} />
+        <MoodEnergy key={`mood-${r.week.from}`} r={r} act={act} busy={busy} />
+        <WeekNote key={`note-${r.week.from}`} r={r} onSaved={(t) => setNotice(t)} />
       </div>
     </div>
   );
@@ -454,7 +455,23 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
   const [base, setBase] = useState(r.note.version);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const dirty = body !== r.note.body || base !== r.note.version;
+  const [comparison, setComparison] = useState<{ version: number; body: string } | null>(null);
+  const saved = useRef(r.note.body);
+  const attempt = useRef<{ base: number | null; body: string; id: string } | null>(null);
+  const dirty = body !== saved.current;
+  // Refresh a clean view only. An unavailable loader never substitutes empty
+  // text for either a browser draft or its published base.
+  useEffect(() => {
+    if (!r.note.unavailable && !saving && !dirty && !attempt.current) {
+      saved.current = r.note.body; setBody(r.note.body); setBase(r.note.version);
+    }
+  }, [r.note.body, r.note.version, r.note.unavailable]);
+  useBlocker({ enableBeforeUnload: dirty || saving || !!attempt.current, shouldBlockFn: () => dirty || saving || !!attempt.current });
+  useEffect(() => {
+    const refresh = () => { void router.invalidate(); };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [router]);
   return (
     <Section title="Note" aside={r.note.version ? <Link to="/notes" search={{ slug: r.note.slug }} className="link">Open in Notes</Link> : "for this week"} attr="note">
       <textarea
@@ -464,22 +481,39 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
         onChange={(e) => setBody(e.target.value)}
         aria-label="Week note"
       />
+      {r.note.unavailable ? <p role="status">Week note unavailable. {r.note.unavailable} Your text stays here.</p> : null}
       {error ? <p className="mt-1 text-small text-bad">{error}</p> : null}
+      {error && !attempt.current ? <button className="btn btn-secondary btn-sm" onClick={async () => {
+        try { setComparison(await pageHeadFn({ data: { slug: r.note.slug } })); }
+        catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+      }}>Compare current note</button> : null}
+      {comparison ? <div className="mt-2 text-small">
+        <p>Published version {comparison.version}. Your next save replaces this text; your draft stays in the editor.</p>
+        <pre className="whitespace-pre-wrap">{comparison.body}</pre>
+        <button className="btn btn-secondary btn-sm" onClick={() => { setBase(comparison.version); setComparison(null); setError(null); }}>Use this version as base</button>
+      </div> : null}
       <div className="mt-2 flex items-center gap-2">
         <button
           className="btn btn-primary btn-sm"
-          disabled={saving || !dirty || (base === null && !body.trim())}
+          disabled={saving || !!r.note.unavailable || (!dirty && !attempt.current) || (!attempt.current && base === null && !body.trim())}
           onClick={async () => {
             setSaving(true);
             setError(null);
             try {
-              const res = await saveWeekNoteFn({ data: { week: r.week.from, base, body } });
+              // Retry the original bytes and ID after a lost reply, even if the
+              // user typed more meanwhile. The next save carries that later draft.
+              const request = attempt.current ?? { base, body, id: crypto.randomUUID() };
+              attempt.current = request;
+              const res = await saveWeekNoteFn({ data: { week: r.week.from, base: request.base, body: request.body, operation_id: request.id } });
+              saved.current = request.body;
+              attempt.current = null;
               setBase(res.version);
               onSaved("Saved the week's note.");
               await router.invalidate();
             } catch (e) {
               const m = e instanceof Error ? e.message : String(e);
-              setError(/not \d+|stale|exists/.test(m) ? "The note changed elsewhere since this page opened. Your text is still here; copy it, reload, and add it again." : m);
+              if (/not \d+|stale|exists|session|draft/.test(m)) attempt.current = null;
+              setError(/file session|saved draft|files-status|file step|published file/i.test(m) ? `This note has a file edit to review. Keep your text here and run lor-journal review ${r.note.slug} locally.` : /not \d+|stale|exists/.test(m) ? "The note changed elsewhere since this page opened. Your text is still here. Compare the current note before saving again." : m);
             } finally {
               setSaving(false);
             }
@@ -487,7 +521,7 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
         >
           Save note
         </button>
-        <span className="text-small text-dim">Kept as the page {r.note.slug}.</span>
+        <span className="text-small text-dim">Kept as the page {r.note.slug}.{r.note.destination ? ` Markdown original: ${r.note.destination}.` : ""}</span>
       </div>
     </Section>
   );
