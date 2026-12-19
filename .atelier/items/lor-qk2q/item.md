@@ -18,6 +18,27 @@ created_at: 2026-12-19T21:11:54.743Z
 
 ## Goal
 
+Returning to a dirty Notes page must keep the latest save and the text
+typed since. The focus read can start before the debounce timer fires
+and finish after a save, potentially replacing its status or merging a
+head that belongs to that save. Resolve lor-r2pv/1-ntqd.2 before a
+file editor starts competing with these same controls.
+
 ## Ready for review
 
+- [ ] Demonstrate the race in a repeatable real Notes editor test. Hold
+      the response to a focus or manual reread, let a save or newer
+      read complete and release the old result. Show that a late success
+      or error cannot erase the draft, its new base or a newer refusal.
+- [ ] Preserve autosave, typing while a write is running, a lost reply
+      followed by explicit reread, actual concurrent changes and the
+      owner's choice in a conflict. Never retry an uncertain save just
+      because focus returned. Cover clean and dirty navigation.
+- [ ] Run focused tests and typecheck. Exercise the actual Notes browser
+      and record the verification path, commands and limits.
+
 ## Scope
+
+Bound the change to the editor and the focused checks needed to exercise
+it. Use existing page APIs and synthetic fixtures. No change to delivery,
+the database, writer activation or the look of the app.
