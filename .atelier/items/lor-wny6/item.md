@@ -119,3 +119,4 @@ after independent review and synthetic real-server verification.
 ### Responses
 
 - 1-dyn3.1: fixed in e8b4a3ad54f9245c3f417814889ae06a251f1b53
+- 1-dyn3.2: fixed in e8b4a3ad54f9245c3f417814889ae06a251f1b53
