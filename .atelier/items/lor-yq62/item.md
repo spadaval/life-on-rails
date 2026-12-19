@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-yq62
 title: Keep the existing database backup restorable after a switch to dated Markdown
-status: open
+status: building
 mission: lor-wogz
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A4b75648e-f2ce-4a68-8f96-71b8164c523a
 ready: null
 trivial: null
 caused_by: null
