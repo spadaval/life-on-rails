@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-tcsv
 title: Round-trip versioned pages through a local Git archive without touching operational data
-status: in_review
+status: approved
 mission: lor-v6f3
 labels: []
 priority: medium
