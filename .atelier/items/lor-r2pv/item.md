@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-r2pv
 title: Exercise topic editing and existing readers through a writer change and reversal
-status: in_review
+status: approved
 mission: lor-c4tz
 labels: []
 priority: medium
