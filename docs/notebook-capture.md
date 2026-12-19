@@ -95,10 +95,12 @@ create again or rename it.
 
 The form shows the normalized filename under Notebook and the Git result.
 After a lost reply or create conflict it checks the exact attempted name and
-bytes automatically, without another create. An unreadable file keeps
-**Check save** as the explicit next action. A missing file permits a new
-explicit create. Different text keeps the draft editable but requires a
-new name. Matching bytes confirm the file without claiming who wrote it.
+bytes automatically, without another create. If the server explicitly
+refused the create because the name was taken, an unreadable or different
+file stays untouched. Choose another name. If the reply was lost and the
+file is unreadable, use **Check save** after reconnecting. A missing file
+permits a new explicit create. Matching bytes confirm the file without
+claiming who wrote it.
 A reply for an earlier revision never clears text typed while it was saving.
 
 ## Recover without overwriting
@@ -178,22 +180,22 @@ checkpoints are handled. LoR has no key archive or re-encryption service.
 
 ## Reproduce the browser trial
 
-From this checkout, run:
+Set `PGHOST` to the absolute socket directory of a local test cluster
+with a migrated `life_on_rails_test` database. From this checkout run
 
 ```sh
-LOR_NOTEBOOK_TEST_OUT=/tmp/lor-verify/life-on-rails-capture/lor-kmdc \
-  node --test tests/notebook-capture.browser.mjs
+export PGHOST=/path/to/test/socket
+export LOR_NOTEBOOK_TEST_OUT="$(mktemp -d)"
+node --test tests/notebook-capture.browser.mjs
 ```
 
 The fixture starts Vite on `127.0.0.1:3979`, never builds application assets,
 and shuts it down afterward. It creates a fresh temporary Notebook, normal
 Git root with an unrelated staged and unstaged edit, synthetic secret,
-mode-0600 isolated env file and disposable browser context. The only allowed
-database URL is
-`postgres:///life_on_rails_test?host=/tmp/os-routing.6wpTxXxx/pg-socket`,
-with `PGHOST=/tmp/os-routing.6wpTxXxx/pg-socket`. Jobs, channels, credentials
-and external listeners are cleared. No seed or table cleanup is needed.
-The socket must already have the migrated test database. The suite reuses the
+mode-0600 isolated env file and disposable browser context. The fixture builds its own URL for
+`life_on_rails_test` on that socket. It refuses a missing or relative
+socket path. Jobs, channels, credentials and external listeners are
+cleared. No seed or table cleanup is needed. The suite reuses the
 production lab policy for its disposable static page, checks the CSRF and
 no-store contract, and rejects broken script and stylesheet responses.
 The standard verify-lor launchers remain disabled for Notebook access.
@@ -201,5 +203,7 @@ The standard verify-lor launchers remain disabled for Notebook access.
 Screenshots, `result.json` and `fixture.log` go to the selected evidence
 folder. Omit `LOR_NOTEBOOK_TEST_OUT` for an automatically removed trial;
 `LOR_NOTEBOOK_TEST_KEEP=1` retains the temporary fixture for investigation.
-Production bundles and their asset delivery still need verify-lor against a
-copy built on boat; this development fixture proves form and server behavior.
+To repeat the trial against production assets, put the boat build for this
+revision in `dist/` and run the same command with
+`LOR_NOTEBOOK_TEST_PRODUCTION=1`. This starts `scripts/serve.mjs` in place
+of Vite. Use a disposable checkout and a fresh evidence folder.

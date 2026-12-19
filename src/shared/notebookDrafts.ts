@@ -98,6 +98,8 @@ export class DraftSession {
     this.closed = true;
     this.revision++;
     try {
+      // Discard may be the first action after recovery, before a checkpoint waited for the lock.
+      await this.ready;
       if (this.encoded && this.store.storage.getItem(this.id) === this.encoded) this.store.storage.removeItem(this.id);
       await this.removeSource();
       this.release();

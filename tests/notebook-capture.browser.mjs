@@ -1,10 +1,10 @@
 // Real form + server functions. No build, owner config, services or real notes.
-// Run: node --test tests/notebook-capture.browser.mjs
+// Run with PGHOST set to the test socket directory. See docs/notebook-capture.md.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, writeFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile, readdir, rm, symlink, readlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -14,8 +14,12 @@ import { labStatic } from "../scripts/lab/serve.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const base = "http://127.0.0.1:3979";
-const database = "postgres:///life_on_rails_test?host=/tmp/os-routing.6wpTxXxx/pg-socket";
-const socket = "/tmp/os-routing.6wpTxXxx/pg-socket";
+const production = process.env.LOR_NOTEBOOK_TEST_PRODUCTION === "1";
+// Never inherit an application URL or fall through to a default database.
+const socket = process.env.PGHOST;
+assert(socket && path.isAbsolute(socket) && !/[\0\r\n]/.test(socket),
+  "Set PGHOST to the absolute socket directory of the test cluster.");
+const database = "postgres:///life_on_rails_test?host=" + encodeURIComponent(socket);
 if (process.argv.includes("--serve")) {
   assert.equal(process.env.DATABASE_URL, database);
   assert.equal(process.env.PGHOST, socket);
@@ -75,12 +79,12 @@ if (process.argv.includes("--serve")) {
   const start = async (changes = {}) => {
     await stop();
     Object.assign(env, changes);
-    server = spawn(process.execPath, [import.meta.filename, "--serve"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    server = spawn(process.execPath, production ? ["scripts/serve.mjs"] : [import.meta.filename, "--serve"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
     server.stdout.on("data", (d) => { logs += d; });
     server.stderr.on("data", (d) => { logs += d; });
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error("fixture start timeout")), 30_000);
-      server.stdout.on("data", (d) => { if (String(d).includes("NOTEBOOK_FIXTURE_READY")) { clearTimeout(timer); resolve(); } });
+      server.stdout.on("data", (d) => { if (String(d).includes(production ? '"msg":"listening"' : "NOTEBOOK_FIXTURE_READY")) { clearTimeout(timer); resolve(); } });
       server.once("exit", (code) => { clearTimeout(timer); reject(Error(`fixture exited ${code}`)); });
     });
   };
@@ -186,6 +190,7 @@ if (process.argv.includes("--serve")) {
   checkURL = (await checkRequest).url(); counts.checks++;
   await page.getByText("Matching file confirmed: Notebook / Lost reply.md").waitFor();
   assert(dropped); assert.equal(counts.creates, beforeLost + 1);
+  assert.equal(await page.getByText("The save reply was lost.", { exact: false }).count(), 0);
   await shot("lost-reply-confirmed");
   await context.unroute(createURL);
   await page.getByRole("button", { name: "Close", exact: true }).click();
@@ -208,6 +213,21 @@ if (process.argv.includes("--serve")) {
   await page.getByRole("button", { name: "Create file", exact: true }).click();
   await page.getByText("Matching file confirmed: Notebook / Identical.md").waitFor();
   await page.getByText("No matching local Git copy.", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
+  // A known create refusal can leave an unreadable name, never overwrite it.
+  const blocked = path.join(notebook, "Busy.md");
+  await symlink("missing-target", blocked);
+  await newDraft("Busy", "A separate draft\n");
+  await page.getByRole("button", { name: "Create file", exact: true }).click();
+  await page.getByText("That name is taken.", { exact: false }).waitFor();
+  assert.equal(await readlink(blocked), "missing-target");
+  assert(await page.getByRole("button", { name: "Create file", exact: true }).isDisabled());
+  await page.getByLabel("File name").fill("Available");
+  await page.getByRole("button", { name: "Create file", exact: true }).click();
+  await page.getByText("File saved: Notebook / Available.md").waitFor();
+  assert.equal(await readFile(path.join(notebook, "Available.md"), "utf8"), "A separate draft\n");
+  assert.equal(await readlink(blocked), "missing-target");
   await page.getByRole("button", { name: "Close", exact: true }).click();
 
   // A request that never reaches the server is checked before an explicit retry.
@@ -346,6 +366,6 @@ if (process.argv.includes("--serve")) {
   }
   assert.deepEqual(assetErrors, []);
   assert.deepEqual(pageErrors, []);
-  await writeFile(path.join(out, "result.json"), JSON.stringify({ ok: true, sourceCommit: execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { env, encoding: "utf8" }).trim(), fixture: { host: "127.0.0.1", port: 3979, database }, counts, cases: ["offline reopen", "exact bytes", "Git on/off", "lost reply", "matching conflict", "competing edit", "uncertain reopen", "missing attempt checked before retry", "late acknowledgement", "two tabs", "deliberate discard", "quota", "rotation", "malformed", "denied storage", "disabled recovery", "lab CSP", "CSRF", "no-store", "inert content", "HEAD/index unchanged"], assetErrors, pageErrors }, null, 2));
+  await writeFile(path.join(out, "result.json"), JSON.stringify({ ok: true, sourceCommit: execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { env, encoding: "utf8" }).trim(), fixture: { host: "127.0.0.1", port: 3979, production, database: "life_on_rails_test" }, counts, cases: ["offline reopen", "exact bytes", "Git on/off", "lost reply", "matching conflict", "competing edit", "unreadable name", "uncertain reopen", "missing attempt checked before retry", "late acknowledgement", "two tabs", "deliberate discard", "quota", "rotation", "malformed", "denied storage", "disabled recovery", "lab CSP", "CSRF", "no-store", "inert content", "HEAD/index unchanged"], assetErrors, pageErrors }, null, 2));
   console.log(`Notebook browser evidence: ${out}`);
 });

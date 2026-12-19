@@ -106,6 +106,8 @@ export function NotebookCapture({ store, source, recoveryStatus, onClose, onOpen
 
   async function confirm(attempt: CaptureText, result: { id: string; git: keyof typeof gitMessages }, checked: boolean) {
     if (!active.current) return;
+    setNotice("");
+    setConflict("");
     setSaved({ ...result, name: filename(attempt.name), checked });
     const confirmedRevision = revision.current;
     if (same(current.current, attempt)) {
@@ -127,15 +129,24 @@ export function NotebookCapture({ store, source, recoveryStatus, onClose, onOpen
     await checkpoint();
     setNotice("The earlier text is saved. Your newer edit is still a draft.");
   }
-  async function check(attempt: CaptureText) {
+  async function check(attempt: CaptureText, refused = false) {
+    // An exclusive create refusal proves we did not publish. A lost reply
+    // does not, so that attempt must stay available for another check.
+    const unknown = async (message: string) => {
+      if (!active.current) return;
+      if (!refused) { setNotice(message); return; }
+      setConflict(filename(attempt.name));
+      update({ ...current.current, pending: undefined });
+      await checkpoint();
+      setNotice("That name is taken. The existing file couldn’t be checked and was left untouched. Choose a new file name.");
+    };
     try {
       const result = await checkNotebookFileFn({ data: attempt });
       if (!active.current) return;
-      if (result.error) { setNotice(errors[result.error]); return; }
+      if (result.error) return unknown(errors[result.error]);
       if (result.match === "match") { await confirm(attempt, result, true); return; }
       if (result.match === "uncertain") {
-        setNotice("Can’t verify that file yet. Keep the draft and check again when the file can be read.");
-        return;
+        return unknown("Can’t verify that file yet. Keep the draft and check again when the file can be read.");
       }
       update({ ...current.current, pending: undefined });
       await checkpoint();
@@ -143,7 +154,7 @@ export function NotebookCapture({ store, source, recoveryStatus, onClose, onOpen
         setConflict(filename(attempt.name));
         setNotice("That file has different text. It was left untouched. Choose a new file name for your draft.");
       } else setNotice("No file found for that attempt. Your draft is here. Create file when you’re ready.");
-    } catch { setNotice("Couldn’t verify the save. Keep the draft and use Check save after reconnecting."); }
+    } catch { await unknown("Couldn’t verify the save. Keep the draft and use Check save after reconnecting."); }
   }
   async function submit() {
     if (busy) return;
@@ -158,7 +169,7 @@ export function NotebookCapture({ store, source, recoveryStatus, onClose, onOpen
       try {
         const result = await createNotebookFileFn({ data: attempt });
         if (!active.current) return;
-        if (result.error === "conflict") await check(attempt);
+        if (result.error === "conflict") await check(attempt, true);
         else if (result.error) {
           update({ ...current.current, pending: undefined });
           await checkpoint();

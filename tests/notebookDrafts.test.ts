@@ -135,3 +135,22 @@ test("failed browser locks retain the recovered source instead of erasing anothe
   expect(storage.getItem(source.id)).toBe(source.encoded);
   original.close();
 });
+
+test("discard immediately after recovery waits for the new session lock", async () => {
+  const { store, key, storage } = await setup();
+  const original = store.session();
+  await original.checkpoint(draft, original.changed());
+  original.close();
+  const [source] = (await store.read()).drafts;
+  const delayed = new TestLocks();
+  const deferred = new NotebookDrafts(key, "opaque", storage, {
+    request: async (name: string, options: unknown, action?: (lock: unknown) => unknown) => {
+      // Web Locks grants the request asynchronously, after the click handler.
+      await Promise.resolve();
+      return delayed.request(name, options, action);
+    },
+  } as unknown as LockManager);
+  const recovered = deferred.session(source);
+  await recovered.discard();
+  expect(storage.length).toBe(0);
+});
