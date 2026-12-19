@@ -128,3 +128,4 @@ and 28 archive checks passed in isolated databases, as did typecheck.
 ### Responses
 
 - 1-2x5g.1: fixed in a70f814e8fcf9d8b01b5fe43ecd76b171757f676
+- 1-2x5g.2: fixed in a70f814e8fcf9d8b01b5fe43ecd76b171757f676
