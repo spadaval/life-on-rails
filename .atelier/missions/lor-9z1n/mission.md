@@ -66,3 +66,4 @@ or retire the previous workspace.
 
 - 1-lc7c.1: fixed in 8e8cff8627bfc84af19a67d86f5d5ee713edad0c
 - 1-lc7c.2: fixed in 8e8cff8627bfc84af19a67d86f5d5ee713edad0c
+- 1-ycg3.1: fixed in eecf615615003aeca06655331b60102b460489e0
