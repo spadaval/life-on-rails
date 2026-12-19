@@ -63,6 +63,29 @@ operator setting. Do not place a key in a repository or browser storage.
 
 ## Result
 
+A completed device checkpoint survived a tab close after offline typing.
+Reopening did not write a file. A lost reply triggered one check and no
+repeat create. A different file kept both texts. A refused unreadable
+name allowed a new name. Independent probes preserved the branch,
+unstaged edits and the exact index, including a staged deletion,
+a conflict and a live index lock. The optional local capture ref held
+only the requested file bytes.
+
+Both items passed on the second review. From first submission to approval
+lor-f4wz took 21 minutes and lor-kmdc took 19 minutes. Review caught
+a bundled path check, damaged refs and stale save notices. Independent
+acceptance also found a missing no-input handler in the transport test.
+The reviewed fix in lor-ofar passed all 425 unit tests and typecheck.
+The [browser trial](../../../tests/notebook-capture.browser.mjs) passed
+22 cases in development and against a production build with 12 creates,
+seven verification requests and no script, stylesheet or page errors.
+See [setup and recovery](../../../docs/notebook-capture.md).
+
+The trial used fictional files. Both settings remain optional and
+default off. No cold offline startup, cross-device recovery or cloud
+backup is implied. Keep the same folder, origin, secret and browser
+storage to recover drafts. A capture ref is local to that clone.
+
 ## Plan responses
 
 - 1-u47o.1: fixed in 880d55782d121021afbb6f99b6042c6f5fe0ecbc
