@@ -24,11 +24,16 @@ function fixture(scenario = "ok") {
   const stub = (name: string, body: string) =>
     writeFileSync(path.join(home, name), "#!/bin/bash\nset -eu\n" + body, { mode: 0o755 });
   writeFileSync(path.join(home, "calls"), "");
+  if (scenario === "moved") stub("node", `
+    if [[ $2 == role ]]; then rmdir "$HOME/new workspace"; fi
+    exec /usr/bin/node "$@"
+  `);
   stub("lor", `
     echo "$* $LOR_THREAD" >> "$HOME/calls"
     scenario=$(cat "$HOME/scenario")
     case "$*" in
       "work reserve")
+        echo "reserve from $PWD" >> "$HOME/calls"
         if [[ $scenario == refused ]]; then exit 6; fi
         if [[ $scenario == empty ]]; then echo '{"work":null}'; else
           echo '{"work":{"title":"A fictional task","id":"t1","version":2}}'; fi ;;
@@ -41,6 +46,7 @@ function fixture(scenario = "ok") {
     echo "$* $PWD" >> "$HOME/calls"
     /usr/bin/env > "$HOME/child-env"
     cat > "$HOME/prompt"
+    if [[ $(cat "$HOME/scenario") == refused-launch ]]; then exit 9; fi
     echo '{"threadId":"thread1"}'
   `);
   stub("codex", `
@@ -155,6 +161,33 @@ it.each([...jobs, "run-agent"])("%s refuses invalid paths/configuration before a
     expect(run.stderr).toContain("cannot read assistant configuration");
     expect(run.calls).toBe("");
   }
+});
+
+it("enters the selected directory before a reservation can leave the queue", () => {
+  const f = fixture("moved");
+  const run = f.run("work", { LOR_ASSISTANT_DIR: f.destination });
+  expect(run.status).not.toBe(0);
+  expect(run.stderr).toContain(f.destination);
+  expect(run.calls).toBe("");
+  expect(run.prompt).toBe("");
+});
+
+it("reserves from the same workspace that receives the worker", () => {
+  const f = fixture();
+  const run = f.run("work", { LOR_ASSISTANT_DIR: f.destination });
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.calls).toContain(`reserve from ${f.destination}`);
+  expect(run.calls).toContain(`--wait - ${f.destination}`);
+  expect(run.calls).toContain("work interrupted t1");
+  expect(run.prompt).toContain("work begin t1 --version 2");
+});
+
+it("reports a failed launch against the version that was reserved", () => {
+  const run = fixture("refused-launch").run("work");
+  expect(run.status, run.stderr).toBe(9);
+  expect(run.calls).toContain("work interrupted t1");
+  expect(run.calls).toContain("T3 exit 9). --version 2 runner:work");
+  expect(run.calls.match(/work reserve/g)).toHaveLength(1);
 });
 
 it.each(["empty", "refused"])("starts no worker on an %s reservation", (scenario) => {
