@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readdir, readlink } from "node:fs/promises";
+import { link, lstat, open, readdir, readlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import { env } from "./env.js";
 
@@ -99,17 +99,28 @@ export function createNotebookFile(input: { name: string; body: string }) {
     if (!input.body.trim() || /[\p{Cs}\0]/u.test(input.body)) return { error: "body" } as const;
     if (Buffer.byteLength(input.body) > maxBytes) return { error: "large" } as const;
 
-    // No existence check followed by a write. O_EXCL refuses existing files,
-    // dangling symlinks and the loser of two simultaneous saves alike.
-    const file = await open(path.join(directory, name), "wx", 0o600).catch((err) => {
-      if (err.code === "EEXIST") return null;
-      throw err;
-    });
-    if (!file) return { error: "conflict" } as const;
+    // Keep partial writes out of the Markdown namespace. Both names are
+    // relative to the same pinned directory. link publishes the complete
+    // file only if the name is free, even for a dangling symlink or a race.
+    // A crash before unlink can leave a hidden temp name. If both names
+    // exist, the reader ignores that inode until the extra link is removed.
+    const staged = path.join(directory, `.lor-${randomUUID()}.tmp`);
+    const file = await open(staged, "wx", 0o600);
     try {
-      await file.writeFile(input.body);
+      try {
+        await file.writeFile(input.body);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      try {
+        await link(staged, path.join(directory, name));
+      } catch (err) {
+        if (err instanceof Error && "code" in err && err.code === "EEXIST") return { error: "conflict" } as const;
+        throw err;
+      }
     } finally {
-      await file.close();
+      await unlink(staged);
     }
     return { id: fileId(name) };
   });
