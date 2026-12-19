@@ -61,3 +61,7 @@ contact a provider, send messages, install units, edit the live agent page
 or retire the previous workspace.
 
 ## Result
+
+## Plan responses
+
+- 1-lc7c.1: fixed in 8e8cff8627bfc84af19a67d86f5d5ee713edad0c
