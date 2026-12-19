@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { env } from "../src/server/env.js";
-import { createNotebookFile, getNotebookFiles, notebookFilesEnabled } from "../src/server/notebookFiles.js";
+import { checkNotebookFile, createNotebookFile, getNotebookFiles, notebookFilesEnabled } from "../src/server/notebookFiles.js";
 
 vi.mock("node:fs/promises", async (original) => ({ ...await original<typeof fs>() }));
-vi.mock("../src/server/env.js", () => ({ env: { LOR_NOTEBOOK_DIR: "" } }));
+vi.mock("../src/server/env.js", () => ({ env: { LOR_NOTEBOOK_DIR: "", LOR_NOTEBOOK_GIT_ROOT: "" } }));
 
 let fixture: string;
 let dir: string;
@@ -49,7 +49,7 @@ test("index contains names only, and a stable link reads exactly one Markdown bo
   expect(await readFile(path.join(dir, "春 & summer.MD"), "utf8")).toBe(body);
   expect((await stat(path.join(dir, "春 & summer.MD"))).mode & 0o777).toBe(0o600);
   const modified = expect.any(String);
-  const file = { ...created, name: "春 & summer.MD", modified };
+  const file = { id: created.id, name: "春 & summer.MD", modified };
   expect(await getNotebookFiles()).toEqual({ files: [file], note: null });
   expect(await getNotebookFiles(created.id)).toEqual({ files: [file], note: { ...file, body } });
   await writeFile(path.join(dir, "春 & summer.MD"), "Edited outside LoR");
@@ -142,4 +142,38 @@ test("refuses empty or oversized capture and reports unreadable files separately
   expect(await getNotebookFiles(created.id)).toMatchObject({ note: { error: "encoding" } });
   await rm(filename);
   expect(await getNotebookFiles(created.id)).toEqual({ files: [], note: { error: "missing" } });
+});
+
+test("an exact check confirms bytes without creating, retrying, echoing or attributing a file", async () => {
+  expect(await checkNotebookFile(draft)).toEqual({ match: "missing" });
+  const created = await createNotebookFile(draft);
+  expect(created).toMatchObject({ git: "off" });
+  expect(await checkNotebookFile({ ...draft, name: "  Garden.md  " })).toEqual({ match: "match", id: (created as { id: string }).id, git: "off" });
+  expect(await createNotebookFile(draft)).toEqual({ error: "conflict" });
+  expect(await checkNotebookFile({ ...draft, body: draft.body.replaceAll("\n", "\r\n") })).toEqual({ match: "mismatch" });
+  await fs.rename(path.join(dir, "Garden.md"), path.join(dir, "Renamed.md"));
+  expect(await checkNotebookFile(draft)).toEqual({ match: "missing" });
+  expect(await readdir(dir)).toEqual(["Renamed.md"]);
+});
+
+test("exact checks refuse links, hidden paths and unreadable or malformed bodies", async () => {
+  const outside = path.join(fixture, "outside.md");
+  await writeFile(outside, draft.body);
+  await symlink(outside, path.join(dir, "Garden.md"));
+  expect(await checkNotebookFile(draft)).toEqual({ match: "uncertain" });
+  await rm(path.join(dir, "Garden.md"));
+  await link(outside, path.join(dir, "Garden.md"));
+  expect(await checkNotebookFile(draft)).toEqual({ match: "uncertain" });
+  await rm(path.join(dir, "Garden.md"));
+  await symlink(path.join(fixture, "missing"), path.join(dir, "Garden.md"));
+  expect(await checkNotebookFile(draft)).toEqual({ match: "uncertain" });
+  for (const name of ["../outside", ".hidden", "/absolute", "a\\b"]) {
+    expect(await checkNotebookFile({ ...draft, name })).toEqual({ error: "name" });
+  }
+  await rm(path.join(dir, "Garden.md"));
+  for (const bytes of [Buffer.from([0xff]), Buffer.alloc(1024 * 1024 + 1, "a")]) {
+    await writeFile(path.join(dir, "Garden.md"), bytes);
+    expect(await checkNotebookFile(draft)).toEqual({ match: "uncertain" });
+  }
+  expect(await readFile(outside, "utf8")).toBe(draft.body);
 });

@@ -11,7 +11,7 @@ for p in $(pgrep -f 'scripts/serve.mjs' || true); do
 done
 sleep 1
 DATABASE_URL='postgres:///life_on_rails_test?host=/var/run/postgresql' LOR_PORT=3857 LOR_OWNER_LOGIN= \
-  LOR_NO_JOBS=1 LOR_NOTEBOOK_DIR= LOR_TRMNL_BIND= LOR_CF_ACCESS_TEAM= LOR_CF_ACCESS_AUD= LOR_LAN_BACKUP_BIND= LOR_CHANNEL_KEY= LOR_CHANNEL_THREAD= \
+  LOR_NO_JOBS=1 LOR_NOTEBOOK_DIR= LOR_NOTEBOOK_GIT_ROOT= LOR_TRMNL_BIND= LOR_CF_ACCESS_TEAM= LOR_CF_ACCESS_AUD= LOR_LAN_BACKUP_BIND= LOR_CHANNEL_KEY= LOR_CHANNEL_THREAD= \
   nohup "${HOME}/.local/opt/node/bin/node" scripts/serve.mjs > /tmp/lor-ui-server.log 2>&1 &
 for _ in $(seq 1 40); do
   curl -sf -o /dev/null http://127.0.0.1:3857/health && { echo "ui server up on :3857"; exit 0; }

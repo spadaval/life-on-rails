@@ -4,6 +4,7 @@ import { constants } from "node:fs";
 import { link, lstat, open, readdir, readlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import { env } from "./env.js";
+import { notebookGit } from "./notebookGit.js";
 
 const maxBytes = 1024 * 1024;
 
@@ -91,13 +92,20 @@ export function getNotebookFiles(id?: string) {
   });
 }
 
+function captureInput(input: { name: string; body: string }) {
+  const base = input.name.trim();
+  const name = /\.md$/i.test(base) ? base : `${base}.md`;
+  if (!validName(name)) return { error: "name" } as const;
+  if (!input.body.trim() || /[\p{Cs}\0]/u.test(input.body)) return { error: "body" } as const;
+  if (Buffer.byteLength(input.body) > maxBytes) return { error: "large" } as const;
+  return { name };
+}
+
 export function createNotebookFile(input: { name: string; body: string }) {
   return inNotebook(async (directory) => {
-    const base = input.name.trim();
-    const name = /\.md$/i.test(base) ? base : `${base}.md`;
-    if (!validName(name)) return { error: "name" } as const;
-    if (!input.body.trim() || /[\p{Cs}\0]/u.test(input.body)) return { error: "body" } as const;
-    if (Buffer.byteLength(input.body) > maxBytes) return { error: "large" } as const;
+    const parsed = captureInput(input);
+    if (parsed.error) return { error: parsed.error };
+    const { name } = parsed;
 
     // Keep partial writes out of the Markdown namespace. Both names are
     // relative to the same pinned directory. link publishes the complete
@@ -122,6 +130,24 @@ export function createNotebookFile(input: { name: string; body: string }) {
     } finally {
       await unlink(staged);
     }
-    return { id: fileId(name) };
+    return { id: fileId(name), git: await notebookGit(directory, name, input.body, true) };
+  });
+}
+
+// An explicit read-only reconciliation after a lost reply. Names are resolved
+// from the listing, through the same bounded reader as a normal file read.
+export function checkNotebookFile(input: { name: string; body: string }) {
+  return inNotebook(async (directory) => {
+    const parsed = captureInput(input);
+    if (parsed.error) return { error: parsed.error };
+    const selected = (await listFiles(directory)).find((file) => file.name === parsed.name);
+    if (!selected) {
+      const present = (await readdir(directory)).includes(parsed.name);
+      return { match: present ? "uncertain" : "missing" } as const;
+    }
+    const note = await readNote(path.join(directory, selected.name)).catch(() => ({ error: "unreadable" }));
+    if ("error" in note) return { match: "uncertain" } as const;
+    if (note.body !== input.body) return { match: "mismatch" } as const;
+    return { match: "match", id: selected.id, git: await notebookGit(directory, selected.name, input.body, false) } as const;
   });
 }
