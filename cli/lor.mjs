@@ -248,6 +248,7 @@ function plan(positionals, flags) {
       };
     case "mail":
       if (b === "pending") return { method: "GET", path: "/mail/pending" };
+      if (b === "notify-held") return { method: "POST", path: "/mail/notify-held", body: write({}) };
       if (b === "begin") {
         need(c, "<gmail_id>...");
         return { method: "POST", path: "/mail/begin", body: write({ gmail_ids: positionals.slice(2) }) };

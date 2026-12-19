@@ -31,7 +31,7 @@ import { createPage, pageHistory, readPage, searchPages, updatePage } from "../m
 import { SEARCH_KINDS, search } from "../memory/search.js";
 import "../memory/worldSections.js";
 import { markMailHandled, pendingMail } from "../mail/wake.js";
-import { beginMailRun, mailEffect, releaseMail } from "../mail/effects.js";
+import { beginMailRun, mailEffect, notifyHeldMail, releaseMail } from "../mail/effects.js";
 import { beginWork, captureWork, reportWork, reserveWork, workList } from "../work.js";
 import { messageHistory, postInbox, sendMessage } from "../channel/channel.js";
 import { whatsappChannel } from "../channel/client.js";
@@ -329,7 +329,13 @@ route("GET", /^\/mail\/pending$/, async () => pendingMail(sql, { quietS: env.LOR
 
 const MailDone = z.object({ observation_ids: z.array(Uuid).min(1), thread: Thread });
 
-route("POST", /^\/mail\/done$/, async ({ body }) => markMailHandled(sql, MailDone.parse(body).observation_ids));
+route("POST", /^\/mail\/done$/, async ({ body }) => {
+  const d = MailDone.parse(body);
+  return markMailHandled(sql, d.observation_ids, d.thread);
+});
+
+route("POST", /^\/mail\/notify-held$/, async ({ body }) =>
+  notifyHeldMail(sql, z.object({ thread: Thread }).parse(body).thread));
 
 route("POST", /^\/mail\/begin$/, async ({ body }) => {
   const d = z.object({ gmail_ids: z.array(z.string().min(1)).min(1), thread: Thread }).parse(body);

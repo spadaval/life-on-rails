@@ -3,7 +3,7 @@
 // what is due (`lor mail pending`) and, once it has handled it, says so
 // (`lor mail done`). Rows leave the queue only then.
 import type { Sql, Tx } from "../../db/client.js";
-import { mailRecovery, type MailRecovery } from "./effects.js";
+import { mailRecovery, refuseMailModel, type MailRecovery } from "./effects.js";
 
 export interface WakeConfig {
   quietS: number;
@@ -79,14 +79,28 @@ export async function pendingMail(db: Sql, cfg: WakeConfig, now = new Date()): P
 }
 
 /** Take handled arrivals off the queue. A thread that got another message meanwhile stays, with only the new one. */
-export async function markMailHandled(db: Sql, observationIds: string[]): Promise<{ removed: number }> {
+export async function markMailHandled(db: Sql, observationIds: string[], thread = "runner:mail"): Promise<{ removed: number; held?: string[] }> {
   return db.begin(async (tx) => {
-    const before = (await tx<{ n: number }[]>`SELECT coalesce(sum(cardinality(observation_ids)), 0)::int AS n FROM wake_queue`)[0]!.n;
-    await tx`
-      UPDATE wake_queue SET observation_ids = ARRAY(SELECT unnest(observation_ids) EXCEPT SELECT unnest(${observationIds}::uuid[]))
-      WHERE observation_ids && ${observationIds}::uuid[]`;
+    await refuseMailModel(tx, thread);
+    // Use the same arrival locks as effect reservation. The timer cannot
+    // clear an uncertain external send, even if the final reply says handled.
+    const arrivals = await tx<{ id: string; gmail_id: string }[]>`SELECT id, payload->>'gmail_id' AS gmail_id
+      FROM observation WHERE source = 'gmail' AND id = ANY(${observationIds}::uuid[])
+      ORDER BY payload->>'gmail_id' FOR UPDATE`;
+    const held = thread === "runner:mail"
+      ? (await mailRecovery(tx, arrivals)).filter(r => r.effects.some(e => e.state === "uncertain")).map(r => r.observation_id)
+      : [];
+    const done = arrivals.map(a => a.id).filter(id => !held.includes(id));
+    const [result] = await tx<{ removed: number }[]>`
+      WITH matched AS (
+        SELECT gmail_thread_id, observation_ids FROM wake_queue WHERE observation_ids && ${done}::uuid[] FOR UPDATE
+      ), updated AS (
+        UPDATE wake_queue q SET observation_ids = ARRAY(
+          SELECT id FROM unnest(m.observation_ids) id WHERE id <> ALL(${done}::uuid[])
+        ) FROM matched m WHERE q.gmail_thread_id = m.gmail_thread_id
+        RETURNING cardinality(m.observation_ids) - cardinality(q.observation_ids) AS removed
+      ) SELECT coalesce(sum(removed), 0)::int AS removed FROM updated`;
     await tx`DELETE FROM wake_queue WHERE cardinality(observation_ids) = 0`;
-    const after = (await tx<{ n: number }[]>`SELECT coalesce(sum(cardinality(observation_ids)), 0)::int AS n FROM wake_queue`)[0]!.n;
-    return { removed: before - after };
+    return held.length ? { removed: result!.removed, held } : result!;
   });
 }

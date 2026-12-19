@@ -5,6 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { sql } from "../../src/db/client.js";
+import { localYmd } from "../../src/shared/localTime.js";
+import { getChanges } from "../../src/server/memory/changes.js";
+import { dayTimeline } from "../../src/server/memory/timeline.js";
+import { agentLog } from "../../src/server/memory/agentLog.js";
 import { handleApi } from "../../src/server/api/v1.js";
 import { recordObservation } from "../../src/server/observations.js";
 import { readInbox, sendFlags } from "../../src/server/channel/channel.js";
@@ -111,7 +115,9 @@ dbDescribe("mail effects through the real CLI, API and database", () => {
     const [abc, def] = await queue("abc", "def");
     expect(await cli("first", "message", "Fictional reminder", "--mail", "abc")).toMatchObject({ code: 0 });
     await cli("reader", "mail", "pending");
-    await cli("reader", "mail", "pending");
+    expect((await readInbox(sql)).messages.map(m => m.text)).toEqual(["Fictional reminder"]);
+    expect(await cli("runner:mail", "mail", "notify-held")).toMatchObject({ code: 0 });
+    expect(await cli("runner:mail", "mail", "notify-held")).toMatchObject({ code: 0 });
     expect((await readInbox(sql)).messages.filter(m => m.text.includes("Automatic replay is held"))).toHaveLength(1);
     expect(await cli("operator", "mail", "retry", abc!)).toMatchObject({ code: 2 });
     expect(await cli("operator", "mail", "retry", abc!, "--note", "Inspected the stopped run; remaining action is safe")).toMatchObject({ code: 0, data: { released: 1 } });
@@ -125,8 +131,33 @@ dbDescribe("mail effects through the real CLI, API and database", () => {
     expect(await cli("late-run", "message", "Late replay", "--mail", "abc")).toMatchObject({ code: 6 });
   });
 
-  it("holds an ambiguous real WhatsApp transport call without assuming transport idempotency", async () => {
+  it("inspecting an active run is read-only and the model cannot acknowledge or release its own work", async () => {
+    const [id] = await queue("abc");
+    expect(await cli("model", "mail", "begin", "abc")).toMatchObject({ code: 0 });
+    expect(await cli("model", "message", "Normal alert", "--mail", "abc")).toMatchObject({ code: 0 });
+    expect((await cli("operator", "mail", "pending")).data.recovery).toHaveLength(1);
+    expect(await cli("model", "mail", "retry", id!, "--note", "Assume it is safe")).toMatchObject({ code: 6 });
+    expect(await cli("model", "mail", "done", id!)).toMatchObject({ code: 6 });
+    expect(await cli("model", "mail", "notify-held")).toMatchObject({ code: 6 });
+    expect(await cli("runner:mail", "mail", "done", id!)).toMatchObject({ code: 0, data: { removed: 1 } });
+    expect(await cli("runner:mail", "mail", "notify-held")).toMatchObject({ code: 0 });
+    expect((await readInbox(sql)).messages.map(m => m.text)).toEqual(["Normal alert"]);
+  });
+
+  it("keeps run IDs and receipts out of the change feed and timeline without hiding the real log", async () => {
+    const since = new Date(Date.now() - 1000);
     await queue("abc");
+    await cli("model", "mail", "begin", "abc");
+    expect(await cli("model", "message", "Normal alert", "--mail", "abc")).toMatchObject({ code: 0 });
+    const log = await agentLog(sql, { thread: "model", text: "Checked the forecast" });
+    const change = (await getChanges(sql, since)).results.find(g => g.kind === "observation:agent");
+    expect(change).toMatchObject({ count: 1, items: [{ id: log.id }] });
+    const timeline = await dayTimeline(sql, localYmd(env.LOR_TZ, new Date()));
+    expect(timeline.filter(row => row.source === "agent").map(row => row.id)).toEqual([log.id]);
+  });
+
+  it("holds an ambiguous real WhatsApp transport call without assuming transport idempotency", async () => {
+    const [abc, other] = await queue("abc", "def");
     const oldKey = env.LOR_CHANNEL_KEY, oldThread = env.LOR_CHANNEL_THREAD;
     env.LOR_CHANNEL_KEY = "fictional-key";
     env.LOR_CHANNEL_THREAD = "fictional-inbox";
@@ -142,10 +173,14 @@ dbDescribe("mail effects through the real CLI, API and database", () => {
     try {
       expect((await cli("first", "message", "Fictional external reminder", "--whatsapp", "--mail", "abc")).code).not.toBe(0);
       expect(accepted).toBe(1);
-      expect((await cli("reader", "mail", "pending")).data).toMatchObject({ due: false, recovery: [{ gmail_id: "abc", effects: [{ state: "uncertain" }] }] });
+      expect((await cli("reader", "mail", "pending")).data).toMatchObject({ due: true, recovery: [{ gmail_id: "abc", effects: [{ state: "uncertain" }] }] });
       expect(await cli("second", "message", "Fictional external reminder", "--whatsapp", "--mail", "abc")).toMatchObject({ code: 6 });
       expect(await cli("first", "message", "Fictional external reminder", "--whatsapp", "--mail", "abc")).toMatchObject({ code: 6 });
       expect(accepted).toBe(1);
+      // A successful model turn can say "handled" after a failed tool call.
+      expect(await cli("runner:mail", "mail", "done", abc!, other!)).toMatchObject({ data: { removed: 1, held: [abc] } });
+      expect((await cli("operator", "mail", "pending")).data.recovery).toMatchObject([{ gmail_id: "abc" }]);
+      expect(await cli("operator", "mail", "done", abc!)).toMatchObject({ data: { removed: 1 } });
     } finally { env.LOR_CHANNEL_KEY = oldKey; env.LOR_CHANNEL_THREAD = oldThread; }
   });
 
@@ -259,9 +294,10 @@ const scenario = readFileSync(process.env.HOME+'/scenario','utf8');
 console.log(JSON.stringify({type:'thread.started',thread_id:'fictional-session'}));
 if (scenario === 'no-effect') process.exit(42);
 const args = ['message', 'Fictional runner reminder'];
+if (scenario === 'uncertain-handled') args.push('--whatsapp');
 if (scenario !== 'missing-provenance') args.push('--mail',scenario === 'handle-def' ? 'def' : 'abc');
 const result = spawnSync('lor', args, {stdio:['ignore','ignore','inherit'],env:process.env});
-if (result.status !== 0) process.exit(result.status ?? 1);
+if (result.status !== 0 && scenario !== 'uncertain-handled') process.exit(result.status ?? 1);
 if (scenario === 'crash-after-effect') process.exit(42);
 const output = process.argv[process.argv.indexOf('--output-last-message')+1];
 writeFileSync(output, 'handled: '+(scenario === 'handle-def' ? 'def' : 'abc')+' unknown');
@@ -284,6 +320,7 @@ console.log(JSON.stringify({type:'turn.completed'}));
     expect((await cli("reader", "mail", "pending")).data).toMatchObject({ due: false, recovery: [{ gmail_id: "abc" }] });
     expect(await f.run()).toMatchObject({ code: 0 });
     expect(f.launches()).toHaveLength(2);
+    expect((await readInbox(sql)).messages.filter(m => m.text.includes("Automatic replay is held"))).toHaveLength(1);
   });
 
   it.each(["no-effect", "missing-provenance"])("the actual runner retries %s work because it made no effect", async scenario => {
@@ -294,6 +331,25 @@ console.log(JSON.stringify({type:'turn.completed'}));
     f.set("success");
     expect(await f.run()).toMatchObject({ code: 0 });
     expect(await sql`SELECT * FROM wake_queue`).toHaveLength(0);
+  });
+
+  it("keeps a lost delivery queued when the model still names it as handled", async () => {
+    await queue("abc");
+    const oldKey = env.LOR_CHANNEL_KEY, oldThread = env.LOR_CHANNEL_THREAD;
+    env.LOR_CHANNEL_KEY = "fictional-key";
+    env.LOR_CHANNEL_THREAD = "fictional-inbox";
+    await sql`INSERT INTO sync_cursor (name, token) VALUES ('channel_recipient', 'fictional-recipient')`;
+    const send = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("lost reply after acceptance"));
+    try {
+      const f = runner("uncertain-handled");
+      expect((await f.run()).code).toBe(0);
+      expect((await readInbox(sql)).messages).toHaveLength(0);
+      expect(await f.run()).toMatchObject({ code: 0, err: expect.stringContaining("abc held for recovery") });
+      expect(f.launches()).toHaveLength(1);
+      expect(send).toHaveBeenCalledOnce();
+      expect((await readInbox(sql)).messages).toHaveLength(1);
+      expect((await cli("reader", "mail", "pending")).data.recovery).toMatchObject([{ gmail_id: "abc", effects: [{ state: "uncertain" }] }]);
+    } finally { env.LOR_CHANNEL_KEY = oldKey; env.LOR_CHANNEL_THREAD = oldThread; }
   });
 
   it("the actual runner holds a successful message when the acknowledgement command fails", async () => {

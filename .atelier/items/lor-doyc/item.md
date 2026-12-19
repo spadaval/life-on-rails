@@ -44,39 +44,27 @@ an audited reason. Multiple effects in the original run remain possible;
 an uncertain send stops even that run. Existing final-reply and batch-ID
 acknowledgement rules, in-app delivery and quiet flags are preserved.
 
-Evidence:
+The tests now cover two additional failure modes found in review. A
+successful model turn named a delivery after the transport lost its
+reply. The timer kept it queued while removing a different completed
+arrival. Polling during a healthy run produced no inbox notice. Only the
+next serialized timer checks for remaining holds before starting a model.
+Registered runs cannot release or acknowledge arrivals. Operator recovery
+continues to record the reason for a retry. Internal receipts no longer
+displace log entries in the timeline or changes feed.
 
-- Before implementation, the new real-CLI/API/DB regression failed: after
-  posting the message for `abc` without acknowledgement, pending mail still
-  returned both `abc` and `def`, rather than leaving only `def` runnable.
-- `pnpm test --maxWorkers=2`: 388 tests passed in 42 files.
-- Latest affected DB run (mail replay, mail, channel, assistant workspace,
-  world, work and device): 84 tests passed in seven files. The replay suite
-  includes actual mail scripts and CLI, receipt-write rollback, concurrent
-  writes, reflags, distinct Gmail IDs, multiple effects, a missing
-  provenance refusal, no-effect retry and failed acknowledgement.
-- External-send fixtures exercise the actual WhatsApp transport code.
-  Every request is accepted afresh, without a retry key or delivery lookup.
-  Tests lose a reply, lose a later part's reply, and exit a server process
-  with code 42 immediately after acceptance. Fresh processes still find
-  the durable hold, even without an outbound channel observation.
-- Full DB run: 269 passed; three demo cases refused the required
-  `mail_replay_test` database because their existing guard accepts only
-  `life_on_rails_test`. That safety guard was left intact. These are
-  environment refusals, not a changed mail expectation.
-- `pnpm typecheck` and `git diff --check` passed.
+At baseline, a fresh process saw both arrivals even after writing one
+message. With these changes, the same run holds the affected ID and the
+unaffected one stays runnable. Tests use the actual CLI, API, runner
+scripts and a fictional transport. A lost reply, a partial multipart
+delivery and termination after acceptance all preserved the hold.
 
-All app and DB test commands used the prepared disposable database at
-`postgres:///mail_replay_test?host=/tmp/os-routing.6wpTxXxx/pg-socket`, with
-both URLs set, that `PGHOST`, `LOR_ENV_FILE=/dev/null` and `LOR_NO_JOBS=1`.
-Only fictional data and offline transports were used. No migration, heavy
-build, live role edit, real mail/message or service change was needed.
-The spec and `docs/mail-recovery.md` document the behavior and recovery.
+All 277 database tests passed against an isolated local socket cluster,
+including the demo cases with their existing database guard. All 388 unit
+tests passed. Typecheck, shell syntax, diff and record checks passed.
+No real mailbox or service was used. See [mail recovery](../../../docs/mail-recovery.md).
 
-Remaining limits: this is a durable replay hold, not exactly-once external
-delivery. Recovery can require inspecting the earlier session and actual
-recipient conversation. Arbitrary tools outside the protected LoR paths,
-and historical effects without mail provenance, have no receipt. The same
-original run may intentionally make several local effects for one Gmail
-ID; fresh attempts are blocked. Independent review is pending with the
-parent thread. Nothing was pushed or merged.
+Caller-supplied thread IDs distinguish workflows. They do not authenticate
+a second principal. External delivery can still need inspection. The
+original run can intentionally take multiple actions. Historical effects
+and writes outside these LoR commands have no new receipts.

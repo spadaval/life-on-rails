@@ -102,7 +102,7 @@ export async function mailEffect<T extends { id: string }>(
 
 export interface MailRecovery { gmail_id: string; observation_id: string; effects: MailEffect[] }
 
-export async function mailRecovery(db: Sql, arrivals: { id: string; gmail_id: string }[]): Promise<MailRecovery[]> {
+export async function mailRecovery(db: Tx, arrivals: { id: string; gmail_id: string }[]): Promise<MailRecovery[]> {
   if (!arrivals.length) return [];
   const rows = await db<{ payload: Receipt }[]>`SELECT payload FROM observation
     WHERE id = ANY(${arrivals.map(o => stableId("mail-effects", o.gmail_id))}::uuid[])`;
@@ -111,19 +111,42 @@ export async function mailRecovery(db: Sql, arrivals: { id: string; gmail_id: st
     const effects = rows.find(r => r.payload.gmail_id === arrival.gmail_id)?.payload.effects.filter(e => !e.released) ?? [];
     if (!effects.length) continue;
     held.push({ gmail_id: arrival.gmail_id, observation_id: arrival.id, effects });
-    const now = clockNow();
-    await recordObservation(db, {
-      id: stableId("mail-recovery", effects[0]!.id), source: "channel", device: "app", title: "Mail recovery needed", tStart: now,
-      payload: { kind: "channel", direction: "out", thread: "runner:mail", text:
-        `Mail ${arrival.gmail_id} has a recorded message or task change but no acknowledgement. Automatic replay is held. Inspect the earlier run and any WhatsApp delivery before resuming. Recovery details: lor mail pending.`, file: null, intent_id: null },
-    });
   }
   return held;
+}
+
+/** The serialized timer calls this before starting the next model. Merely
+ * inspecting the queue while a healthy run finishes must never post an alert. */
+export async function notifyHeldMail(db: Sql, thread: string): Promise<{ notified: number }> {
+  if (thread !== "runner:mail") throw new Refused("mail-runner-only", "only the mail timer announces held arrivals");
+  return db.begin(async tx => {
+    const arrivals = await tx<{ id: string; gmail_id: string }[]>`SELECT o.id, o.payload->>'gmail_id' AS gmail_id
+      FROM observation o WHERE o.source = 'gmail'
+      AND o.id IN (SELECT unnest(observation_ids) FROM wake_queue)
+      ORDER BY o.payload->>'gmail_id' FOR UPDATE`;
+    let notified = 0;
+    for (const hold of await mailRecovery(tx, arrivals)) {
+      const notice = await recordObservation(tx, {
+        id: stableId("mail-recovery", hold.effects[0]!.id), source: "channel", device: "app", title: "Mail recovery needed", tStart: clockNow(),
+        payload: { kind: "channel", direction: "out", thread, text:
+          `Mail ${hold.gmail_id} has a recorded message or task change but no acknowledgement. Automatic replay is held. Inspect the earlier run and any WhatsApp delivery before resuming. Recovery details: lor mail pending.`, file: null, intent_id: null },
+      });
+      if (notice.inserted) notified++;
+    }
+    return { notified };
+  });
+}
+
+export async function refuseMailModel(db: Tx, thread: string): Promise<void> {
+  const [run] = await db`SELECT 1 FROM observation WHERE id = ${stableId("mail-run", thread)}`;
+  if (run) throw new Refused("mail-run-active", "a mail run cannot release or acknowledge queued arrivals");
 }
 
 /** An operator has inspected the effects. Retain their history and the reason. */
 export async function releaseMail(db: Sql, observationId: string, thread: string, note: string): Promise<{ released: number }> {
   return db.begin(async tx => {
+    await refuseMailModel(tx, thread);
+    if (thread === "runner:mail") throw new Refused("mail-retry-manual", "only an operator may release mail for retry");
     const [arrival] = await tx<{ payload: { gmail_id: string } }[]>`SELECT payload FROM observation WHERE id = ${observationId} AND source = 'gmail' FOR UPDATE`;
     if (!arrival) throw new BadInput("not a Gmail observation");
     await lockArrival(tx, arrival.payload.gmail_id);

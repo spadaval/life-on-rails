@@ -21,7 +21,8 @@ export interface TimelineRow {
 export async function dayTimeline(db: Tx, date: Ymd): Promise<TimelineRow[]> {
   const { start, end } = localDayBounds(env.LOR_TZ, date);
   const rows = await db<{ id: string; ids: string[] | null; t_start: Date; source: string; title: string | null; detail: string | null; bulk: boolean }[]>`
-    WITH day AS (SELECT * FROM observation WHERE t_start >= ${start} AND t_start < ${end})
+    WITH day AS (SELECT * FROM observation WHERE t_start >= ${start} AND t_start < ${end}
+      AND (source <> 'agent' OR coalesce(kind, '') NOT IN ('mail_run', 'mail_effects')))
     SELECT id, NULL::uuid[] AS ids, t_start, source,
            CASE WHEN kind = 'launch' THEN coalesce(title, url) ELSE title END AS title,
            CASE WHEN kind = 'launch'

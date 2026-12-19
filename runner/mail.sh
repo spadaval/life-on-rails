@@ -9,9 +9,14 @@ here=$(dirname "$(readlink -f "$0")")
 # when called directly; pin this launch to the directory we just checked.
 LOR_ASSISTANT_DIR=$(node "$here/launch.mjs" directory)
 export LOR_ASSISTANT_DIR
+# Serialize manual invocations with the timer. Only the next run can infer
+# that a recorded effect is missing its final acknowledgement.
+exec 9>>"$HOME/.lor-assistant-mail.lock"
+flock -n -E 75 9 || { rc=$?; [ "$rc" = 75 ] && exit 0; exit "$rc"; }
 pending=$(lor mail pending)
-# The server also posts one recovery notice in the app. Keep the timer's
-# journal useful when every pending arrival is held and no model is launched.
+if jq -e '.recovery | length > 0' <<<"$pending" >/dev/null; then
+  LOR_THREAD=runner:mail lor mail notify-held >/dev/null
+fi
 jq -r '.recovery[]? | "mail \(.gmail_id) held for recovery; inspect lor mail pending"' <<<"$pending" >&2
 [ "$(jq -r .due <<<"$pending")" = true ] || exit 0
 mapfile -t gmail_ids < <(jq -r '.messages[].gmail_id' <<<"$pending")

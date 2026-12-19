@@ -2,14 +2,19 @@
 
 A mail run can write a message or flag and die before its final `handled:`
 reply. The next timer tick holds that Gmail ID instead of repeating its
-effects. Other arrivals continue normally. The app receives one recovery
-notice, and the timer journal names the held ID.
+effects. Other arrivals continue normally. The next timer run posts one
+recovery notice per hold to the app and names the held ID in its journal.
+The runner uses `flock` to keep two invocations from running together
+under the same home directory. A busy timer exits before inspecting mail.
 
 `lor mail pending` lists runnable mail in `messages` and `observation_ids`.
 Its `recovery` list includes each held Gmail ID, its observation ID and
 effect history: the writing thread, operation, timestamp, state and, when
 available, the resulting message or task ID. Recovery is visible even when
-`due` is false. Listing mail never acknowledges it.
+`due` is false. Listing mail never posts a notice or acknowledges it. A
+healthy run can have an effect in that list until its final acknowledgement.
+The timer calls `lor mail notify-held` before starting the next model,
+while it holds the lock.
 
 1. Confirm the earlier run has stopped. Find its `run codex:… session …`
    entry in `journalctl --user -u assistant-mail`. The effect's `thread`
@@ -47,6 +52,13 @@ which made no effect remains retryable. Local write failures roll back
 their receipt; a WhatsApp preflight failure before sending creates none.
 The original run can make multiple effects for one ID, but after an
 uncertain send even that run must stop and inspect.
+
+The server refuses retry and acknowledgement from a registered mail
+session. Even if the final reply names an uncertain delivery, the runner's
+acknowledgement leaves its ID in `held` and removes only the other handled
+arrivals. Only a separate operator session should clear it after inspection.
+Thread IDs signal which workflow made a request. They are supplied by the
+caller and do not authenticate a separate user. Keep the agent token private.
 
 Only LoR message/task paths with mail provenance are covered. Commands
 outside those paths, such as an agent sending mail directly with another
