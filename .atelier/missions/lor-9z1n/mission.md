@@ -69,3 +69,7 @@ or retire the previous workspace.
 - 1-ycg3.1: fixed in eecf615615003aeca06655331b60102b460489e0
 - 1-ycg3.2: fixed in eecf615615003aeca06655331b60102b460489e0
 - 1-ycg3.3: fixed in eecf615615003aeca06655331b60102b460489e0
+
+## Authorization
+
+- Go-ahead from human for the plan at c390605969d8f8dc3217f999b15707cb75466408, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-19T17:42:22.583Z: just implement the thing.
