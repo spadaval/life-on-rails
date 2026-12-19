@@ -104,3 +104,7 @@ serving/client activation and consumer/browser comparisons remain lor-sknk.
 The operator API refuses a missing adapter and the disposable adapter refuses
 non-test databases. Neither is an installation switch for the running app.
 Submitted for independent review; no child agent, push or merge was performed.
+
+### Responses
+
+- 1-9eks.1: fixed in 610c833c0496f17428cd0a57edd2245ee517b026
