@@ -32,7 +32,7 @@ survive the rehearsal. The default stays where it is.
 - Run the real brief, nightly, queued work and headless mail scripts with
   synthetic inputs and recording substitutes for external commands.
   Test the default, a configured directory and restoration. Verify the
-  selected role, one launch per accepted job, no launch on refusal and
+  selected role, one launch per accepted job, no launch on a refused reservation and
   no secret from unrelated configuration in the recorded environment.
 - Exercise a busy inbox thread, a refused reservation, mail and a restart
   with outbound delivery disabled. Check stable routing, acknowledgements
@@ -49,8 +49,8 @@ Extend the existing runner and channel fixtures first. Deliver one opt-in
 workspace selection for the four jobs and the server launch helper, with
 explicit role instructions at launch. Keep the existing channel thread
 separate. Account for consumers of the agent page and job outputs.
-Separate work owns retrying partially handled mail (lor-doyc), changes to
-the message transport, migrating page storage and a live switch.
+Separate work owns partially handled mail (lor-doyc), inbox replay after
+acceptance (lor-wny6), migrating page storage and a live switch.
 
 ## Authority
 

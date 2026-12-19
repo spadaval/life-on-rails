@@ -23,10 +23,12 @@ without relying on ambient instructions in the destination.
 
 ## Ready for review
 
-- [ ] Tests drive the four scripts and the server's new-thread helper with the default, a directory with spaces set only in the operator env file and a restored default after removing that key. A process override wins over the file. An invalid destination fails without launching elsewhere, consuming a ticket or acknowledging mail. Unrelated secrets stay out of child environments.
-- [ ] The agent page remains authoritative. A queued worker still begins with its versioned reservation check. No work starts if refused. Check the recorded prompts, including a destination with no role files. The launchers leave the destination untouched. Document that an existing project can still supply its own instructions.
-- [ ] In one no-delivery rehearsal with the new directory set, a busy inbox still receives exactly one send to LOR_CHANNEL_THREAD, with no new thread for that message, while a new job starts in the configured workspace. Also cover mock mail, refusal, restart and rollback. Count accepted launches and acknowledgements, including a completed request presented again. Distinguish transport acceptance from effects and report unproven crash windows.
-- [ ] Update the product spec and operating guidance with configuration, relevant readers and writers, drain, verification and rollback. Record focused runner, channel and database test results and the typecheck in the Report.
+- [ ] Drive the four scripts and server launcher with a default, a directory with spaces set only in the env file, process precedence and restoration (absent and empty). Follow the path rules in decisions.md. Check child environments for unrelated credentials. Validate the server path on launch without breaking startup.
+- [ ] Check an invalid destination before reserving work or the no-mail exit. No worker starts on empty or refused reservation. Separately test a failed versioned begin in the database. A worker prompt starts with that claim and stops on refusal.
+- [ ] Verify an explicit agent-page prompt on every new launch, including the server helper. The launchers write no role files and work in a destination without any.
+- [ ] Run real t3Handoff against a recording LOR_T3_BIN with a busy inbox across switch, restart and rollback. Keep a single send per app reply on LOR_CHANNEL_THREAD and create no thread for it. In the same rehearsal start a job in the configured directory.
+- [ ] With outbound delivery disabled, present a recorded external message ID, completed work ticket and acknowledged mail batch again after restart. Count handoffs and acknowledgements. Distinguish fresh app sends and ambiguous crash windows from durable receipts.
+- [ ] Update .env.example, the product spec and operating guidance with the timer and server reload boundaries, destination instructions, readers, writers, drain, verification and rollback. Report focused runner, channel and test database checks and the typecheck.
 
 ## Scope
 

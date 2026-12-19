@@ -27,7 +27,7 @@ message but before `receive` recorded it produced two acceptances on
 restart and only one observation. A further replay after the record was
 durable produced none. Changing directories cannot fix this gap.
 A duplicate on the same thread can still have effects. Track this separately
-in lor-wny6 and retain lor-doyc for a mail run that acted before it died.
+in lor-wny6 (filed on backlog/inbox-acceptance) and retain lor-doyc for a mail run that acted before it died.
 
 ## When is it safe to switch?
 
@@ -36,3 +36,24 @@ restoration with no replay. Running two sets can process different tickets
 at the same time. A new launch directory and a new source of instructions
 are separate decisions. A live switch needs the owner's direction and
 evidence of continuity through the outstanding delivery cases.
+
+## How do the launchers agree?
+
+An explicitly empty setting restores the old default. An absent process
+key allows the file setting to apply. An absent default env file uses the
+existing default. Report an unreadable or broken explicit configuration.
+Treat the chosen path literally. Require an accessible absolute directory,
+including spaces, with no shell expansion. Resolve directory symlinks to
+the same physical destination. Never silently fall back on a bad value.
+Validate at launch so a missing folder cannot take the inbox server down.
+
+A mail run checks the setting before the no-mail exit. A work run checks
+it before reservation. Empty or refused reservations start no worker.
+A refused claim after launch is different. The worker must stop before
+doing the assignment. The server and timer child environments must keep
+unrelated credentials out of the launched processes.
+
+A completed channel event with a stable external ID, completed work ticket
+and acknowledged mail batch should stay settled after restart. Dashboard
+and app replies have no retry key. Test their route, send each once and
+never replay them as part of a directory switch.
