@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-9z1n
 title: Keep the assistant inbox and queued jobs intact when its workspace moves
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
@@ -61,6 +61,26 @@ contact a provider, send messages, install units, edit the live agent page
 or retire the previous workspace.
 
 ## Result
+
+At d35f3376, all four jobs and the server launch helper accepted the
+same directory from the env file. A process override won. Clearing the
+setting restored the previous directory. Each launch selected the
+assistant role and kept the current agent page, work claim and inbox.
+
+Independent acceptance repeated 35 runner and channel checks and 30
+PostgreSQL checks with synthetic data and outbound delivery off. Seven
+test handoffs kept one busy inbox address. One accepted work item and
+one mail batch ran in the destination. Completed work and acknowledged
+mail did not run again after restart or restoration. Empty and refused
+reservations launched nothing. A stale worker could not begin. Typecheck,
+runner syntax and repository checks passed. See [the rehearsal](../../../tests/db/assistantWorkspace.test.ts)
+and [operator steps](../../../docs/assistant-workspace.md).
+
+A crash before a receipt can still duplicate an external handoff
+(lor-wny6), and a partial mail effect can precede acknowledgement
+(lor-doyc). In-app replies have no retry ID. This verified the opt-in
+launcher and rollback. It did not switch live services or replace any
+instructions.
 
 ## Plan responses
 
