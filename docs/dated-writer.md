@@ -247,8 +247,8 @@ It creates only selected bodies, missing parent directories and private
 `.git/lor-dated-files/` state (0700, files 0600). It does not open the index,
 advance HEAD or any unrelated ref, initialize Git, run hooks or contact a
 remote. Existing ordinary files with equal bytes are adopted. Symlinks,
-hardlinks, non-regular files, unsafe prefixes, different destination bytes
-and directories moved during an operation refuse. CRLF, a UTF-8 BOM and a
+unrelated hardlinks, non-regular files, unsafe prefixes, different destination
+bytes and directories moved during an operation refuse. CRLF, a UTF-8 BOM and a
 missing final newline survive. A normal editor rename is accepted; an
 inode change by itself is not a draft.
 
@@ -256,8 +256,11 @@ Every replacement prepares and fsyncs the new bytes and journal first.
 It then moves the actual destination to a uniquely named private `.draft`
 and verifies those displaced bytes. An exclusive hardlink installs the
 new file without replacing a new arrival; its temporary second link is
-removed before acknowledgment. Restart recognizes that exact inode pair
-if interrupted. The two directory entries and the state file are fsynced.
+removed before acknowledgment, only while both paths still identify that
+inode. Restart, read-only status and backup recognize only the two links
+named by the pending journal, with matching device/inode and a link count
+of two. A third link, an unrelated pair or a symlink still refuses. The two
+directory entries and the state file are fsynced.
 The adapter retains displaced files and unused prepared `.next` files;
 there is no automatic cleanup or retention limit. These files are recovery
 copies, not editable originals. A conflict stops SQL advancement while
@@ -323,10 +326,26 @@ should finish publishing, use its exact `observed` fingerprint:
 "${OP[@]}" reconcile "${FLAGS[@]}"
 ```
 
-Resolution authorizes only the observed saved digests under the publisher
-lock. It keeps every displaced file and finishes through the normal writer;
-a further unknown arrival refuses again. An intervening failed reconcile
-can add a recovery copy, so inspect again before resolution. To use an
+`resolve-files` records approval only; it does not reconcile or advance SQL.
+Resolution authorizes the observed visible, displaced and current candidate
+digests under the publisher lock. If the pending note is missing, it also
+records explicit permission to recreate that destination. This is the
+recovery path for a file removed before displacement: inspect its missing
+status, resolve that fingerprint, then reconcile. A missing file outside a
+pending publication still needs the verified copy described above.
+
+A rename or in-place editor save after link creation, including just after
+the staging link is removed, stops publication without acknowledging SQL.
+Inspect and resolve it with the same two commands. An altered candidate
+requires approval too. Reconciliation retains surviving drafts and re-stages
+a missing or changed candidate from the verified immutable Git body under
+a fresh UUID. It fsyncs the new candidate and journals its name before
+linking it; it never overwrites a surviving `.next` file. If interrupted
+again, resume with `files-status` and `reconcile`.
+
+Reconciliation keeps every displaced file; a further unknown arrival
+refuses again. An intervening failed reconcile can add a recovery copy,
+so inspect again before resolution. To use an
 editor draft instead, first finish the Git publication, copy the selected
 recovery draft to the visible file, inspect its difference against the new
 base, then import with that version/digest and a new operation ID. Never
@@ -371,7 +390,9 @@ drained:
    every name is relative, has no traversal and is in a dated directory
    (`days/` or `weeks/` under the recorded prefix), `.git/lor-dated-files/`, or the exact marker path. Create directories
    0700 and files exclusively with 0600; refuse symlink components and existing
-   destinations. Do not apply backup paths to an existing owner's vault.
+   destinations. The two entries of a pending staging pair restore as
+   independent regular files with identical bytes; recreating the hardlink
+   is unnecessary. Do not apply backup paths to an existing owner's vault.
 4. Compare the restored SQL rows, revision, baseline, sessions, file and
    recovery digests. For this deliberate offline relocation only, update
    `lor_dated_writer.control.repository` to the new canonical vault path in
@@ -392,9 +413,13 @@ pre-migrated local `*_test` databases. In addition to the source and target
 environment above, set `LOR_DATED_BACKUP_URL` to the third disposable restore
 copy. `pnpm test:dated-writer` covers editor renames with/without ownership,
 new-file refusal, missing files, attribution, dirty-index interruption at
-seven file/Git/SQL boundaries plus the pre-ref journal, both replacement race windows, directory
-moves, a changing backup, and full isolated restore of a killed process's
-displaced draft plus another note's owned saved draft. Topic suites remain
+eight file/Git/SQL boundaries plus the pre-ref journal, rename and in-place
+saves after linking and unlinking, explicit missing-destination recovery,
+refusal of competing edits after approval, another kill during candidate
+re-staging, and rejection of unrelated hardlinks and symlinks. It also covers
+directory moves, a changing backup, and full isolated restore of both a
+displaced draft and an attached staging pair, each alongside another note's
+owned saved draft. Topic suites remain
 sequential regressions. These are process-loss tests; no power-cut hardware
 test, network filesystem, live data, deployment or client/browser activation
 was exercised.

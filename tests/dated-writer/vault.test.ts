@@ -23,6 +23,7 @@ const agent = { via: "agent" as const, sourceRef: "fictional" };
 const options = (extra: Partial<DatedOptions> = {}): DatedOptions => ({ databaseUrl: sourceUrl, repository, prefix: "Journal", files: createDatedFiles({ repository, prefix: "Journal" }), ...extra });
 const file = (s = slug) => path.join(repository, "Journal", s + ".md");
 const snap = (sql: postgres.Sql) => sql.begin(tx => readSnapshot(tx));
+async function bodies() { const s = await snap(db); return s.versions.filter(v => v.page_id === s.pages.find(p => p.slug === slug)!.id).map(v => v.body); }
 async function clean(sql: postgres.Sql) {
   await sql`DROP SCHEMA IF EXISTS lor_dated_writer CASCADE`; await sql`DROP SCHEMA IF EXISTS lor_topic_trial CASCADE`;
   await sql`TRUNCATE public.page, public.page_version`;
@@ -32,9 +33,9 @@ async function activate(extra: Partial<DatedOptions> = {}) {
   const opts = options(extra), plan = await DatedWriter.inspect(opts); return track(DatedWriter.activate(opts, plan.members, plan.pin, DATED_CONFIRMATION));
 }
 async function editor(body: string, s = slug) { const next = file(s) + ".editor-temp"; await writeFile(next, body); await rename(next, file(s)); }
-async function killAt(point: string, race = false) {
+async function killAt(point: string, race = false, recover = false) {
   const worker = fork(path.resolve("tests/dated-writer/vault-worker.ts"), [], { execArgv: ["--import", import.meta.resolve("tsx")],
-    env: { ...process.env, LOR_DATED_REPOSITORY: repository, LOR_DATED_POINT: point, LOR_DATED_RACE: race ? "1" : "0" }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    env: { ...process.env, LOR_DATED_REPOSITORY: repository, LOR_DATED_POINT: point, LOR_DATED_RACE: race ? "1" : "0", LOR_DATED_RECOVER: recover ? "1" : "0" }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
   workers.push(worker); let diagnostic = ""; worker.stderr!.on("data", b => { diagnostic += b; });
   await new Promise<void>((resolve, reject) => { worker.once("message", () => resolve()); worker.once("error", reject); worker.once("exit", () => reject(new Error(diagnostic || "worker missed boundary"))); });
   const exited = once(worker, "exit"); worker.kill("SIGKILL"); await exited;
@@ -133,7 +134,7 @@ it("shows unowned drafts and missing files, refuses new external dates, and neve
   expect(await readFile(file(external), "utf8")).toBe("Keep new external original");
 });
 
-it.each(["after-prepare", "after-displace", "after-link", "after-file-state", "after-ref", "after-files", "after-commit"])("recovers a killed process at %s with a dirty index", async point => {
+it.each(["after-prepare", "after-displace", "after-link", "after-unlink", "after-file-state", "after-ref", "after-files", "after-commit"])("recovers a killed process at %s with a dirty index", async point => {
   await activate(); await writeFile(path.join(repository, "dirty.md"), "Staged draft");
   await git(path.join(repository, ".git"), ["--work-tree=" + repository, "add", "dirty.md"]);
   const index = await readFile(path.join(repository, ".git/index")); await writeFile(path.join(repository, "dirty.md"), "Unstaged draft");
@@ -142,6 +143,97 @@ it.each(["after-prepare", "after-displace", "after-link", "after-file-state", "a
   await expect(reopened.update({ slug, base: 1, body: "App publication after interruption.", ...agent }, "interrupted-app")).rejects.toMatchObject({ code: "already-published" });
   expect(await pageHistory(db, slug)).toHaveLength(2); expect(await readFile(path.join(repository, ".git/index"))).toEqual(index);
   expect(await readFile(path.join(repository, "dirty.md"), "utf8")).toBe("Unstaged draft");
+});
+
+it.each([
+  ["after-link", "rename"], ["after-link", "in-place"],
+  ["after-unlink", "rename"], ["after-unlink", "in-place"],
+])("resolves an editor %s save by %s without losing either original", async (point, save) => {
+  let armed = false, raced = false;
+  const draft = "Late editor draft.\r\n", body = "Published app original.";
+  const files = createDatedFiles({ repository, prefix: "Journal" }, async p => {
+    if (armed && !raced && p === point) { raced = true; if (save === "rename") await editor(draft); else await writeFile(file(), draft); }
+  });
+  const w = await activate({ files }); armed = true;
+  await expect(w.update({ slug, base: 1, body, ...agent }, "late-race")).rejects.toMatchObject({ code: "publication-pending" });
+  expect(raced).toBe(true);
+  const status = await datedFileStatus(options());
+  expect(status.notes.find(n => n.slug === slug)).toMatchObject({ published: body, draft });
+  expect(await pageHistory(db, slug)).toHaveLength(1);
+  await resolveDatedFiles(options(), status.observed, FILE_RESOLUTION);
+  await track(DatedWriter.open(options()));
+  expect(await readFile(file(), "utf8")).toBe(body);
+  const recovered = await datedFileStatus(options());
+  expect(recovered.state?.pending).toBeUndefined();
+  expect(recovered.recovery.map(r => r.body)).toContain(draft);
+  expect(await pageHistory(db, slug)).toHaveLength(2);
+  // Choosing the saved editor draft is a new retained version against the published base.
+  await editor(draft);
+  const reopened = await track(DatedWriter.open(options()));
+  await reopened.importFile(slug, 2, draft, fileDigest(draft), "late-race-import");
+  expect(await bodies()).toEqual([original, body, draft]);
+});
+
+it.each(["after-prepare", "before-displace"])("explicitly resolves a destination removed at %s", async point => {
+  let armed = false, removed = false;
+  const files = createDatedFiles({ repository, prefix: "Journal" }, async p => {
+    if (armed && !removed && p === point) { removed = true; await rm(file()); }
+  });
+  const w = await activate({ files }); armed = true;
+  await expect(w.update({ slug, base: 1, body: "Publication with a missing destination.", ...agent }, "missing-race")).rejects.toMatchObject({ code: "publication-pending" });
+  await expect(DatedWriter.open(options())).rejects.toThrow("missing");
+  const status = await datedFileStatus(options());
+  expect(status.notes.find(n => n.slug === slug)?.status).toBe("missing");
+  await resolveDatedFiles(options(), status.observed, FILE_RESOLUTION);
+  await track(DatedWriter.open(options()));
+  expect(await readFile(file(), "utf8")).toBe("Publication with a missing destination.");
+  expect(await bodies()).toEqual([original, "Publication with a missing destination."]);
+});
+
+it("retains an altered candidate and refuses a new draft after resolution", async () => {
+  await activate(); await killAt("after-link");
+  await writeFile(file(), "First in-place editor draft.");
+  const first = await datedFileStatus(options());
+  await resolveDatedFiles(options(), first.observed, FILE_RESOLUTION);
+  await editor("Second editor rename draft.");
+  await expect(DatedWriter.open(options())).rejects.toThrow("conflicts");
+  const second = await datedFileStatus(options());
+  expect(second.recovery.map(r => r.body)).toEqual(expect.arrayContaining(["First in-place editor draft.", "Second editor rename draft."]));
+  await expect(resolveDatedFiles(options(), first.observed, FILE_RESOLUTION)).rejects.toThrow("changed");
+  await resolveDatedFiles(options(), second.observed, FILE_RESOLUTION);
+  await track(DatedWriter.open(options()));
+  expect(await readFile(file(), "utf8")).toBe("App publication after interruption.");
+  expect((await datedFileStatus(options())).recovery.map(r => r.body)).toEqual(expect.arrayContaining(["First in-place editor draft.", "Second editor rename draft."]));
+});
+
+it.each(["after-link", "after-unlink"])("recovers a crash while re-staging the candidate lost or changed at %s", async point => {
+  await activate(); await killAt(point); await writeFile(file(), "Saved after process loss.");
+  const before = await datedFileStatus(options());
+  await resolveDatedFiles(options(), before.observed, FILE_RESOLUTION);
+  await killAt("after-restage", false, true);
+  const pending = await datedFileStatus(options());
+  expect(pending.state?.pending?.next).not.toBe(before.state?.pending?.next);
+  expect(pending.recovery.map(r => r.body)).toContain("Saved after process loss.");
+  await track(DatedWriter.open(options()));
+  expect(await readFile(file(), "utf8")).toBe("App publication after interruption.");
+  expect((await datedFileStatus(options())).recovery.map(r => r.body)).toContain("Saved after process loss.");
+});
+
+it.each(["third-link", "unrelated-visible", "unrelated-candidate", "visible-symlink", "candidate-symlink"])("refuses %s in the pending pair during status, backup and recovery", async kind => {
+  await activate(); await killAt("after-link");
+  const pending = JSON.parse(await readFile(path.join(repository, ".git/lor-dated-files/state.json"), "utf8")).pending;
+  const next = path.join(repository, ".git/lor-dated-files", pending.next + ".next"), outside = path.join(temp, "outside.md");
+  if (kind === "third-link") await link(file(), outside);
+  else {
+    await writeFile(outside, "Unrelated fictional draft.");
+    const changed = kind.includes("candidate") ? next : file(); await rm(changed);
+    if (kind.endsWith("symlink")) await symlink(outside, changed); else await link(outside, changed);
+  }
+  const bytes = await readFile(outside);
+  await expect(datedFileStatus(options())).rejects.toThrow();
+  await expect(backupDatedVault(options(), path.join(temp, "refused-backup"))).rejects.toThrow();
+  await expect(DatedWriter.open(options())).rejects.toThrow();
+  expect(await readFile(outside)).toEqual(bytes);
 });
 
 it.each(["before-displace", "before-link"])("retains both drafts when an editor rename races %s", async point => {
@@ -176,15 +268,20 @@ it("refuses a moved directory at the mutation boundary without writing its repla
   expect((await datedFileStatus(options())).recovery.map(r => r.body)).toContain(original);
 });
 
-it("restores a private backup containing a displaced race, files, SQL and pinned Git in isolation, then reverses", async () => {
+it.each(["after-displace", "after-link"])("restores a private backup killed at %s, with files, SQL and pinned Git in isolation, then reverses", async point => {
   const w = await activate(), baseline = (await w.status()).baseline!;
   await w.update({ slug: week, base: 1, body: "Later app week.", ...agent }, "later-week");
   await w.beginSession(week, 2, "backup-session"); await editor("Saved owned week draft.", week);
-  await killAt("after-displace", true);
+  await killAt(point, point === "after-displace");
+  const stateFile = path.join(repository, ".git/lor-dated-files/state.json"), stateBefore = await readFile(stateFile);
   const savedStatus = await datedFileStatus(options()), sqlBefore = await snap(db), destination = path.join(temp, "private-backup");
+  if (point === "after-link") expect((await stat(file())).nlink).toBe(2);
   await writeFile(path.join(repository, "Journal/other.md"), "Unrelated original");
   await symlink("other.md", path.join(repository, "Journal/shortcut.md"));
   await backupDatedVault(options(), destination); expect((await stat(destination)).mode & 0o077).toBe(0);
+  expect(await readFile(stateFile)).toEqual(stateBefore);
+  expect((await datedFileStatus(options())).observed).toBe(savedStatus.observed);
+  expect(await snap(db)).toEqual(sqlBefore);
   await exec("pg_restore", ["--dbname", backupUrl, "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", path.join(destination, "database.dump")]);
   const restored = path.join(temp, "restored-vault"); await mkdir(restored);
   await git(null, ["init", "--template=", "--initial-branch=restored", restored]);
@@ -200,7 +297,7 @@ it("restores a private backup containing a displaced race, files, SQL and pinned
   await resolveDatedFiles(restoredOptions, status.observed, FILE_RESOLUTION);
   const rw = await track(DatedWriter.open(restoredOptions)); expect(await readFile(path.join(restored, "Journal", slug + ".md"), "utf8")).toBe("App publication after interruption.");
   expect((await rw.status()).baseline).toBe(baseline);
-  expect((await datedFileStatus(restoredOptions)).recovery.map(r => r.body)).toContain("Displaced draft to restore.");
+  expect((await datedFileStatus(restoredOptions)).recovery.map(r => r.body)).toContain(point === "after-displace" ? "Displaced draft to restore." : original);
   expect((await rw.status()).sessions).toMatchObject([{ slug: week, version: 2, id: "backup-session" }]);
   await rw.importFile(week, 2, "Saved owned week draft.", fileDigest("Saved owned week draft."), "restored-file-import");
   const frozen = (await rw.status()).projected; await rw.reverse();

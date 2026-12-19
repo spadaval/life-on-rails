@@ -72,25 +72,44 @@ displaced copies. The unchanged writer interface and complete editing,
 resolution, backup, isolated restore and reversal sequence are in
 `docs/dated-writer.md` for lor-sknk.
 
-Validation: `pnpm test:dated-writer` passed 49 checks, `pnpm test:topic-writer`
+Round-one findings 1–3 are fixed. Rename and in-place saves after link
+creation or just after staging-link removal remain inspectable and can be
+resolved without losing the Git publication or editor draft. Recovery
+re-stages missing or altered candidates from the verified Git body under a
+fresh journaled UUID, retaining surviving candidates. Unknown candidate
+bytes require approval, and another edit after approval refuses again.
+The pending journal now records explicit permission to recreate an observed
+missing destination. Status and backup accept only the journal's proven
+two-link inode pair; third links, unrelated hardlinks and symlinks refuse.
+The API is unchanged, with no retry or automatic merge.
+
+Validation: `pnpm test:dated-writer` passed 65 checks, `pnpm test:topic-writer`
 passed 25, `pnpm test:topic-memory` passed 21, and `pnpm typecheck` passed.
-The three backup checks also passed after changing artifact hashing to
-stream the SQL dump. Only fictional vaults and the three assigned dedicated,
-pre-migrated disposable databases were used, with explicit URLs, the env
+`atelier check` and `git diff --check` passed. Seven focused regressions
+failed against the original implementation before the fixes. Only fictional
+vaults and the three assigned dedicated, pre-migrated disposable databases
+were used, with explicit URLs, the env
 file disabled and jobs/boot disabled. The suites ran sequentially and did
 not run migrations.
 
 Evidence includes BOM/CRLF/no-final-newline materialization; dirty index and
 unrelated refs/paths; rename saves with and without sessions; clean no-op,
 release, missing files, stale base/digest and new-file refusal; file
-attribution without UI amend; continued writes to another note; seven killed
-process boundaries; both external replacement windows; moved-directory
-refusal; and an independent full SQL/bundle/files restore. That restore
-retains a draft displaced immediately before SIGKILL and another note's
-owned saved draft, then reconciles, imports and reverses while preserving
-unrelated database pages. A separate test proves the backup includes a
-journaled candidate before the ref advances, without creating another ref.
+attribution without UI amend; continued writes to another note; eight killed
+process boundaries; a second kill while re-staging a missing or altered
+candidate; early and late editor races; explicit missing-file resolution;
+and moved-directory refusal. Independent full SQL/bundle/files restores
+cover both a displaced draft and a still-attached staging pair, each with
+another note's owned saved draft. Read-only status and backup preserve the
+source files, journal and SQL. Both restores reconcile, import and reverse
+while preserving unrelated database pages. A separate test proves the backup
+includes a journaled candidate before the ref advances, without creating another ref.
 A changing capture is retained as incomplete and cannot be certified.
+
+The CLI approval-only return and the backup's restriction to the two dated
+directories from `707da461` are preserved with their tests. That commit also
+fixes optional finding 4. The parent thread will integrate newer main
+changes and arrange a fresh independent review.
 
 Limits: Linux /proc, directory fsync and a single local filesystem are
 required. Writers must be drained for backup/restore; no protocol sees an

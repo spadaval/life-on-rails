@@ -1,5 +1,5 @@
 // Linux local vault adapter. All mutations are relative to held directory descriptors.
-import { constants } from "node:fs";
+import { constants, type BigIntStats } from "node:fs";
 import { open, lstat, realpath, mkdir, rename, link, unlink, readdir, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID, createHash } from "node:crypto";
@@ -11,7 +11,8 @@ import { Refused } from "../src/server/errors.js";
 export const FILE_RESOLUTION = "retain all drafts and finish the published file";
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const pendingSchema = z.object({ slug: z.string().refine(validDatedSlug), revision: z.string().regex(/^[a-f0-9]{40}$/),
-  expected: digest.nullable(), target: digest, next: z.string().uuid(), captures: z.array(z.string().uuid()), approved: z.array(digest) }).strict();
+  expected: digest.nullable(), target: digest, next: z.string().uuid(), captures: z.array(z.string().uuid()), approved: z.array(digest),
+  missingApproved: z.boolean().optional() }).strict();
 const stateSchema = z.object({ format: z.literal(1), prefix: z.string(), revision: z.string().regex(/^(?:[a-f0-9]{40})?$/),
   synced: z.record(z.string().refine(validDatedSlug), digest), pending: pendingSchema.optional() }).strict();
 type State = z.infer<typeof stateSchema>;
@@ -20,14 +21,24 @@ function check(ok: unknown, message: string): asserts ok { if (!ok) throw new Re
 const fdPath = (h: FileHandle) => `/proc/${process.pid}/fd/${h.fd}`;
 const byteDigest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const decode = (bytes: Buffer) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-async function regular(file: string): Promise<Buffer | null> {
+const sameInode = (a: BigIntStats, b: BigIntStats) => a.isFile() && b.isFile() && a.dev === b.dev && a.ino === b.ino;
+async function linkedPair(file: string, other: string) {
+  try { const a = await lstat(file, { bigint: true }), b = await lstat(other, { bigint: true });
+    return sameInode(a, b) && a.nlink === 2n && b.nlink === 2n;
+  } catch (e) { if (absent(e)) return false; throw e; }
+}
+// Only callers holding the pending journal may name its other link. All other reads stay single-link.
+async function regular(file: string, other?: string): Promise<Buffer | null> {
   let h: FileHandle;
   try { h = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
   catch (e) { if (absent(e)) return null; throw e; }
   try {
-    const before = await h.stat({ bigint: true }); check(before.isFile() && before.nlink === 1n, "ordinary single-link file required");
+    const before = await h.stat({ bigint: true });
+    const paired = before.nlink === 2n && other !== undefined && await linkedPair(file, other) && sameInode(before, await lstat(other, { bigint: true }));
+    check(before.isFile() && (before.nlink === 1n || paired), "ordinary single-link file or journaled link pair required");
     const bytes = await h.readFile(), after = await h.stat({ bigint: true });
-    check(before.size === after.size && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs, "file changed while reading");
+    check(before.size === after.size && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs &&
+      (!paired || await linkedPair(file, other!)), "file changed while reading");
     return bytes;
   } finally { await h.close(); }
 }
@@ -98,9 +109,16 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
     stable(): Promise<void>; save(): Promise<void>; destination(slug: string): Promise<{ dir: FileHandle; file: string } | null> };
   const hash = (b: Buffer | null) => b === null ? null : byteDigest(b);
   function context(c: FileContext) { check(c.repository === repository && c.prefix === prefix, "file context differs"); }
+  async function prepare(s: Scope, body: string) {
+    const id = randomUUID(), next = `${fdPath(s.privateDir!)}/${id}.next`;
+    const h = await open(next, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    try { await h.writeFile(body, "utf8"); await h.sync(); } finally { await h.close(); }
+    await s.privateDir!.sync(); return id;
+  }
   async function complete(s: Scope, c: FileContext) {
     const p = s.state.pending!;
-    check(p.revision === c.revision && c.snapshot.pages.some(q => q.slug === p.slug && fileDigest(q.body) === p.target), "pending file differs from publication");
+    const published = c.snapshot.pages.find(q => q.slug === p.slug);
+    check(p.revision === c.revision && published && fileDigest(published.body) === p.target, "pending file differs from publication");
     const dest = (await s.destination(p.slug))!, base = fdPath(s.privateDir!);
     const allowed = [p.expected, p.target, ...p.approved];
     // Captures are journaled before the rename. Missing means that rename never happened.
@@ -108,12 +126,12 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       const bytes = await regular(`${base}/${id}.draft`);
       if (bytes) check(allowed.includes(hash(bytes)), "displaced draft conflicts; inspect files-status and explicitly resolve");
     }
-    // link() below has one recoverable two-link window; recognize only our own staged inode.
-    const next = `${base}/${p.next}.next`;
-    try {
-      const a = await lstat(next, { bigint: true }), b = await lstat(dest.file, { bigint: true });
-      if (a.isFile() && b.isFile() && a.dev === b.dev && a.ino === b.ino && a.nlink === 2n) { await unlink(next); await s.privateDir!.sync(); }
-    } catch (e) { if (!absent(e)) throw e; }
+    let next = `${base}/${p.next}.next`;
+    const prepared = await regular(next, dest.file);
+    check(prepared === null || allowed.includes(hash(prepared)), "prepared draft conflicts; inspect files-status and explicitly resolve");
+    // An in-place save changes both links. Require approval before detaching its duplicate.
+    // A rename save leaves an independent candidate, which must remain recoverable.
+    if (await linkedPair(next, dest.file)) { await unlink(next); await s.privateDir!.sync(); await boundary?.("after-unlink"); }
     let current = await regular(dest.file);
     if (hash(current) !== p.target) {
       if (current !== null) {
@@ -123,11 +141,18 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         await dest.dir.sync(); await s.privateDir!.sync(); await boundary?.("after-displace"); await s.stable();
         current = await regular(`${base}/${id}.draft`);
         check(current !== null && allowed.includes(hash(current)), "displaced draft conflicts; inspect files-status and explicitly resolve");
-      } else check(p.expected === null || (await Promise.all(p.captures.map(id => regular(`${base}/${id}.draft`)))).some(b => b !== null), "published file is missing; retain the draft and resolve");
-      check(hash(await regular(next)) === p.target, "prepared file missing or changed");
+      } else check(p.expected === null || p.missingApproved || (await Promise.all(p.captures.map(id => regular(`${base}/${id}.draft`)))).some(b => b !== null), "published file is missing; inspect files-status and explicitly resolve");
+      const candidate = await regular(next);
+      check(candidate === null || allowed.includes(hash(candidate)), "prepared draft conflicts; inspect files-status and explicitly resolve");
+      if (hash(candidate) !== p.target) {
+        // Git is immutable. Keep any surviving candidate, and journal a fresh name before use.
+        p.next = await prepare(s, published.body); await s.save(); next = `${base}/${p.next}.next`;
+        await boundary?.("after-restage");
+      }
       await s.stable(); await boundary?.("before-link");
       await link(next, dest.file); await dest.dir.sync(); await boundary?.("after-link");
-      await unlink(next); await s.privateDir!.sync();
+      check(hash(await regular(next, dest.file)) === p.target && hash(await regular(dest.file, next)) === p.target, "installed file changed");
+      if (await linkedPair(next, dest.file)) { await unlink(next); await s.privateDir!.sync(); await boundary?.("after-unlink"); }
     }
     check(hash(await regular(dest.file)) === p.target, "installed file changed");
     s.state.synced[p.slug] = p.target; delete s.state.pending; await s.save(); await boundary?.("after-file-state");
@@ -141,8 +166,9 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       await scope(false, async s => {
         check(fingerprint(s.state) === fingerprint(status.state), "pending publication changed");
         const p = s.state.pending!;
-        p.approved = [...new Set([...p.approved, ...status.recovery.filter(r => p.captures.some(id => r.file.endsWith(`/${id}.draft`))).map(r => r.digest),
+        p.approved = [...new Set([...p.approved, ...status.recovery.filter(r => r.file.endsWith(`/${p.next}.next`) || p.captures.some(id => r.file.endsWith(`/${id}.draft`))).map(r => r.digest),
           ...status.notes.filter(n => n.slug === p.slug && n.digest !== null).map(n => n.digest!)])];
+        p.missingApproved = status.notes.some(n => n.slug === p.slug && n.status === "missing");
         await s.save();
       });
     },
@@ -159,10 +185,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         check(!s.state.revision || c.changed.includes(p.slug), "file state differs from previous publication");
         const prior = c.previous?.pages.find(q => q.slug === p.slug);
         check(!prior || !s.state.synced[p.slug] || s.state.synced[p.slug] === fileDigest(prior.body), "file base differs");
-        const id = randomUUID(), next = `${fdPath(s.privateDir!)}/${id}.next`;
-        const h = await open(next, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-        try { await h.writeFile(p.body, "utf8"); await h.sync(); } finally { await h.close(); }
-        await s.privateDir!.sync();
+        const id = await prepare(s, p.body);
         s.state.pending = { slug: p.slug, revision: c.revision, expected: prior ? fileDigest(prior.body) : null, target, next: id, captures: [], approved: [] };
         await s.save(); await boundary?.("after-prepare"); await complete(s, c);
       }
@@ -195,6 +218,7 @@ export async function captureDatedVault({ repository, prefix }: VaultOptions) {
   const held: { h: FileHandle; name: string; id: string }[] = [];
   const id = (s: { dev: bigint; ino: bigint }) => `${s.dev}:${s.ino}`;
   const files = new Map<string, Buffer>();
+  const pair = new Map<string, string>();
   async function directory(name: string): Promise<FileHandle | null> {
     const existing = held.find(d => d.name === name); if (existing) return existing.h;
     const parentName = path.posix.dirname(name), parent = name ? await directory(parentName === "." ? "" : parentName) : null;
@@ -210,15 +234,29 @@ export async function captureDatedVault({ repository, prefix }: VaultOptions) {
       const relative = `${name}/${child}`, file = `${fdPath(h)}/${child}`;
       const stat = await lstat(file);
       if (stat.isDirectory()) await walk(relative);
-      else { const bytes = await regular(file); check(bytes !== null, "file disappeared during capture"); files.set(relative, bytes); }
+      else { const bytes = await regular(file, pair.get(relative)); check(bytes !== null, "file disappeared during capture"); files.set(relative, bytes); }
     }
   }
   try {
+    const privateDir = await directory(".git/lor-dated-files");
+    const stateBytes = privateDir ? await regular(`${fdPath(privateDir)}/state.json`) : null;
+    if (stateBytes) {
+      const state = stateSchema.parse(JSON.parse(decode(stateBytes))); check(state.prefix === prefix, "file prefix differs");
+      if (state.pending) {
+        const p = state.pending, dir = await directory(`${prefix}/${p.slug.split("/")[0]}`);
+        if (dir) {
+          pair.set(`${prefix}/${p.slug}.md`, `${fdPath(privateDir!)}/${p.next}.next`);
+          pair.set(`.git/lor-dated-files/${p.next}.next`, `${fdPath(dir)}/${p.slug.split("/")[1]}.md`);
+        }
+      }
+    }
     // The prefix can be a shared folder. Only the two dated directories
     // and our own recovery state belong to this writer.
     await walk(`${prefix}/days`);
     await walk(`${prefix}/weeks`);
     await walk(".git/lor-dated-files");
+    check(stateBytes === null ? !files.has(".git/lor-dated-files/state.json") :
+      stateBytes.equals(files.get(".git/lor-dated-files/state.json") ?? Buffer.alloc(0)), "file state changed during capture");
     const gitDir = await directory(".git"); check(gitDir, "ordinary vault required");
     const marker = await regular(`${fdPath(gitDir)}/lor-dated-writer.json`); check(marker, "dated marker missing");
     files.set(".git/lor-dated-writer.json", marker);
