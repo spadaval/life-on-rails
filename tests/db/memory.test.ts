@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { handleApi } from "../../src/server/api/v1.js";
 import { BadInput, NotFound, Refused } from "../../src/server/errors.js";
+import { withClock } from "../../src/server/clock.js";
 import { getChanges } from "../../src/server/memory/changes.js";
 import { getContext } from "../../src/server/memory/context.js";
 import { entityForEmail, showEntity, upsertEntity } from "../../src/server/memory/entities.js";
@@ -221,15 +222,17 @@ dbDescribe("search, context, changes", () => {
   });
 
   it("changes reports what was recorded after a time, keyed on arrival", async () => {
-    const since = new Date(Date.now() - 1000);
+    const [{ since }] = await sql<[{ since: Date }]>`SELECT date_trunc('milliseconds', clock_timestamp()) - interval '1 ms' AS since`;
     // An old event recorded just now still counts.
     await sql`INSERT INTO observation (id, t_start, t_end, device, source, title)
       VALUES (gen_random_uuid(), now() - interval '3 days', now() - interval '3 days', 'buildbot', 'agent', 'filed the invoice')`;
     await createPage(sql, { slug: "topics/c", title: "C", body: "x\n", ...agent });
-    const changes = await getChanges(sql, since);
+    // Set the upper bound after both microsecond-precision writes.
+    const [{ until }] = await sql<[{ until: Date }]>`SELECT date_trunc('milliseconds', clock_timestamp()) + interval '1 ms' AS until`;
+    const changes = await withClock(until, () => getChanges(sql, since));
     expect(changes.results.map((g) => g.kind).sort()).toEqual(["observation:agent", "page"]);
     expect(changes.results.find((g) => g.kind === "page")!.items[0]!.id).toBe("topics/c");
-    expect((await getChanges(sql, new Date(Date.now() + 1000))).results).toEqual([]);
+    expect((await withClock(until, () => getChanges(sql, new Date(+until + 1000)))).results).toEqual([]);
   });
 });
 

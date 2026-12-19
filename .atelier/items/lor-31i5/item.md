@@ -18,6 +18,37 @@ created_at: 2026-12-19T19:30:46.378Z
 
 ## Goal
 
+The database suite at ab2fcb12 sometimes loses the visible agent log in
+the mail recovery check. PostgreSQL can store an arrival later than the
+millisecond returned by the next JavaScript clock read. Prove the real
+log appears once and only once and internal receipts never appear.
+
 ## Ready for review
 
+- [x] Put the two internal receipts and the agent log on the same day.
+      Prove both the feed and timeline hide only the receipts.
+- [x] Check adjacent windows across a fractional millisecond with the
+      boundary returned by the API. Keep the existing page and late
+      observation test independent of elapsed wall time.
+- [x] Run the affected tests and the complete database suite against a
+      disposable cluster. Keep timeouts and production behavior unchanged.
+
 ## Scope
+
+Test fixtures and assertions only. Use the existing per-request clock
+and real database timestamps without sleeps or retries.
+
+## Report
+
+The real CLI and API still create the message, run and effect receipt.
+The test places those internal records on a fixed boundary and the log
+406 microseconds later, reproducing an arrival observed between two JS
+clock ticks. The first response hides the two records, the next response
+includes the log once, and the third excludes it. The timeline shows the
+same log on the same day. The late event and page test takes its bounds
+from the database before and after the inserts.
+
+The mail and memory suites passed all 39 tests. The complete database
+suite passed 277 tests on an isolated local cluster. Typecheck passed.
+Production code and timeouts did not change. The independent failure of
+the Notebook transport unit fixture on this base is tracked in lor-ofar.
