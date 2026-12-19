@@ -72,3 +72,4 @@ and writes outside these LoR commands have no new receipts.
 ### Responses
 
 - 1-qo13.1: fixed in b52247d4c6bf49c11a749ac4cae6f2e8231a7280
+- 1-qo13.2: fixed in b52247d4c6bf49c11a749ac4cae6f2e8231a7280
