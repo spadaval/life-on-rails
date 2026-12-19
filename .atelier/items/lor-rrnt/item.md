@@ -28,15 +28,15 @@ newer state and spare the owner a second decision.
 
 ## Ready for review
 
-- [ ] Reproduce the late successful read over a real answer, then show the
+- [x] Reproduce the late successful read over a real answer, then show the
       accepted row stays ready, the other question stays open, and one POST
       gave the worker one answer. Check the assistant list and any other
       mounted consumer of the same read.
-- [ ] Test out-of-order success and failure. A superseded error must not
+- [x] Test out-of-order success and failure. A superseded error must not
       replace a good refresh. Keep error recovery, focus, polling and
       cross-surface refresh after mutations. Include a repeatable regression
       test and the UI verification evidence.
-- [ ] Run unit tests, typecheck and repository checks. Keep versioned
+- [x] Run unit tests, typecheck and repository checks. Keep versioned
       conflicts and the current question owner intact.
 
 ## Scope
@@ -44,3 +44,28 @@ newer state and spare the owner a second decision.
 Fix the ordering of reads from /device/assistant in the LoR web client.
 Leave delivery, question identity, writes, other apps and polling cadence
 alone. Use fictional data only. No release or live configuration changes.
+
+## Report
+
+An old Assistant read can no longer reopen an answered question. Each
+`useAssistantData` instance accepts data, errors and loading completion only
+from its latest started refresh. Cleanup invalidates pending reads across
+effect restarts. The shared hook fixes the queue, navigation badge and
+Status together without changing writes or the 60-second polling cadence.
+
+The portable `assistant-ordering` flow in `scripts/ui-check.mjs` reproduced
+the bug on Vite before the fix: two real focus GET snapshots arrived after
+Answer & queue and replaced Ready. It passes after the fix, with one POST,
+one answer in the worker's stored history, the other question still open,
+and the navigation count intact. It also checks both success/error arrival
+orders, Retry recovery, polling and Status. The six HTTP 503 console
+messages in that flow are intentional fixtures. Browser logs and before/after
+screenshots are supplied to the lead outside Git.
+
+Validation passed: 425 unit tests, typecheck, all eight database work tests
+(including stale versions, worker ownership and unanswered questions), the
+standard Assistant desktop/phone flow, the new ordering flow, and the
+verify-lor asset regression. `atelier check` and `git diff --check` passed.
+All UI checks used Vite on the assigned loopback port and the supplied
+disposable database. The lead owns production-build evidence; this branch
+was not built for production, pushed, merged or deployed.

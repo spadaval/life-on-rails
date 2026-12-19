@@ -18,7 +18,7 @@ node $V help
 
 stdout is JSON. Exit codes: 0 ok, 1 failed, 2 usage, 3 refused.
 `references/features/` says, for each area, how to reach it, how to drive it
-and what result proves it works: `goals` (tasks included), `people`, `notes`, `today`
+and what result proves it works: `assistant`, `goals` (tasks included), `people`, `notes`, `today`
 (the web screens), `api` and `launcher`. Read the file for the area you changed.
 
 ## Safety

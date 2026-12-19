@@ -331,18 +331,22 @@ export function useAssistantData(options?: { pollMs?: number; silent?: boolean }
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
+  const latestRead = useRef(0);
 
   const refresh = useCallback(
     async (): Promise<AssistantSnapshot | null> => {
+      // Focus, polling and post-action refreshes can overlap. Only the latest
+      // started read may publish data or an error, even if an older one finishes last.
+      const read = ++latestRead.current;
       try {
         const next = await fetchAssistant();
-        if (!mounted.current) return null;
+        if (!mounted.current || read !== latestRead.current) return null;
         setData(next);
         setError(null);
         setLoading(false);
         return next;
       } catch (err) {
-        if (!mounted.current) return null;
+        if (!mounted.current || read !== latestRead.current) return null;
         if (!silent) setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
         return null;
@@ -361,6 +365,8 @@ export function useAssistantData(options?: { pollMs?: number; silent?: boolean }
     const id = pollMs > 0 ? setInterval(() => void refresh(), pollMs) : null;
     return () => {
       mounted.current = false;
+      // Also invalidate reads across effect restarts, when mounted becomes true again.
+      latestRead.current++;
       window.removeEventListener(ASSISTANT_CHANGED, onChanged);
       window.removeEventListener("focus", onFocus);
       if (id) clearInterval(id);
