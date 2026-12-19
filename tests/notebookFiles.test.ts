@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import * as fs from "node:fs/promises";
 import { link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { env } from "../src/server/env.js";
 import { createNotebookFile, getNotebookFiles, notebookFilesEnabled } from "../src/server/notebookFiles.js";
 
+vi.mock("node:fs/promises", async (original) => ({ ...await original<typeof fs>() }));
 vi.mock("../src/server/env.js", () => ({ env: { LOR_NOTEBOOK_DIR: "" } }));
 
 let fixture: string;
@@ -54,12 +56,38 @@ test("index contains names only, and a stable link reads exactly one Markdown bo
   expect(await getNotebookFiles(created.id)).toMatchObject({ note: { body: "Edited outside LoR" } });
 });
 
+test("a short write never exposes a partial note or blocks a retry with the intact draft", async () => {
+  const open = fs.open;
+  const spy = vi.spyOn(fs, "open").mockImplementation(async (filename, flags, mode) => {
+    const file = await open(filename, flags, mode);
+    if (flags === "wx") {
+      const write = file.writeFile.bind(file);
+      vi.spyOn(file, "writeFile").mockImplementationOnce(async () => {
+        await write(draft.body.slice(0, 4));
+        expect(await getNotebookFiles()).toEqual({ files: [], note: null });
+        throw Object.assign(new Error("out of space"), { code: "ENOSPC" });
+      });
+    }
+    return file;
+  });
+  try {
+    expect(await createNotebookFile(draft)).toEqual({ error: "unavailable" });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await readdir(dir)).toEqual([]);
+  expect(await createNotebookFile(draft)).toHaveProperty("id");
+  expect(await readFile(path.join(dir, "Garden.md"), "utf8")).toBe(draft.body);
+});
+
 test("only one simultaneous capture wins and an existing file cannot be replaced", async () => {
   const results = await Promise.all([draft.body, "Other"].map((body) => createNotebookFile({ name: draft.name, body })));
   expect(results.filter((result) => "id" in result)).toHaveLength(1);
   expect(results).toContainEqual({ error: "conflict" });
   expect(await createNotebookFile({ ...draft, name: "Garden.md" })).toEqual({ error: "conflict" });
   expect(await readFile(path.join(dir, "Garden.md"), "utf8")).toBe("id" in results[0]! ? draft.body : "Other");
+  expect(await readdir(dir)).toEqual(["Garden.md"]);
+  expect((await stat(path.join(dir, "Garden.md"))).nlink).toBe(1);
 });
 
 test("rejects traversal, absolute, hidden, ambiguous and malformed names", async () => {
