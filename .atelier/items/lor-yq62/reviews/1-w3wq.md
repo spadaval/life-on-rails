@@ -73,6 +73,7 @@ Reversing the tie-breaker to `b.name.localeCompare(a.name)` and keeping `path.ba
 ## Finding 4: Useful: `pg_dump` inherits ambient `PG*` environment variables instead of matching `localDatabase()`
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: b6f33a7a isolates pg_dump from ambient PG variables. Ordinary and dated backup tests pass with hostile defaults.
 
 `withBackupLock` (`scripts/dated-backup.ts:19-21`) parses `databaseUrl` via `localDatabase()` (defaulting `port` to `5432` and `username` to `userInfo().username`) and verifies the connection via `checkConnection()`. However, `scripts/backup-postgres.ts:42` and `scripts/dated-backup.ts:68` invoke `exec("pg_dump", ["--dbname", databaseUrl, "--snapshot", snapshot!.id, ...])` with the inherited `process.env` and without pinning `--port` or `--username` (unlike `archiveGit` in `scripts/page-archive.ts:142`).
 
