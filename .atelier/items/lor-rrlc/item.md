@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-rrlc
 title: Let Notes compare and autosave again after a stale save and failed head read
-status: open
+status: building
 mission: null
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A7a95d650-aa4b-465a-a13f-c04bb28884d5
 ready: null
 trivial: null
 caused_by: null
