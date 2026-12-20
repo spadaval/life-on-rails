@@ -100,7 +100,15 @@ the boundary without changing production code, shared files or ownership.
   checkpoint preserves separate pending-attempt and newer unsent bytes
   without creating page history or resubmitting.
 
-Validation: 90 distinct serial tests passed: 17 new focused checks, 28
+Review exposed an early configuration read through three imports, including
+the clock. All three now load after fixture validation. With a sentinel env
+file in place of /dev/null, both database suites refused before loading it.
+The three-database trial has a separate Vitest configuration and file pattern.
+The original archive command passed all 34 checks with no backup or application
+URL set. Both server launch checks received fictional database and token values
+to strip from the child environment.
+
+In total 90 distinct serial tests passed, including 17 new focused checks, 28
 existing archive checks, 6 socket checks and 39 existing draft/file/Git
 checks. `pnpm typecheck` and `git diff --check` pass. Reproduction commands
 and the ownership matrix are in the companion document. Used only the
