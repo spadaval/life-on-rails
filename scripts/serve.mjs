@@ -67,14 +67,20 @@ const apiFromLoopbackOnly = (request, next) => {
   return next();
 };
 
-serve({ hostname, port, fetch, middleware: [apiFromLoopbackOnly, lab, assets], silent: true, gracefulShutdown: false });
+// srvx starts binding asynchronously. Only its ready promise confirms that
+// this process owns the port. A missing primary listener must fail startup.
+await serve({ hostname, port, fetch, middleware: [apiFromLoopbackOnly, lab, assets], silent: true, gracefulShutdown: false }).ready();
 console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", msg: "listening", hostname, port }));
 
 const say = (level, msg, extra) => console.log(JSON.stringify({ ts: new Date().toISOString(), level, msg, ...extra }));
 
 if (owner) {
-  serve({ hostname: "127.0.0.1", port: servePort, fetch, middleware: [tailscaleGate(owner), lab, assets], silent: true, gracefulShutdown: false });
-  say("info", "listening (owner only)", { hostname: "127.0.0.1", port: servePort });
+  try {
+    await serve({ hostname: "127.0.0.1", port: servePort, fetch, middleware: [tailscaleGate(owner), lab, assets], silent: true, gracefulShutdown: false }).ready();
+    say("info", "listening (owner only)", { hostname: "127.0.0.1", port: servePort });
+  } catch (err) {
+    say("error", "owner listener not started", { err: String(err?.message ?? err) });
+  }
 }
 
 // cloudflared's own listener, so a request can never choose which proof of
@@ -86,7 +92,7 @@ if (cfTeam && cfAud) {
   try {
     const { verify } = accessVerifier({ team: cfTeam, aud: cfAud });
     const gate = cloudflareGate({ verify, owner, serviceId: (process.env.LOR_CF_ACCESS_SERVICE_ID || "").trim() });
-    serve({ hostname: "127.0.0.1", port: cfPort, fetch, middleware: [gate, lab, assets], silent: true, gracefulShutdown: false });
+    await serve({ hostname: "127.0.0.1", port: cfPort, fetch, middleware: [gate, lab, assets], silent: true, gracefulShutdown: false }).ready();
     say("info", "listening (cloudflare access)", { hostname: "127.0.0.1", port: cfPort });
   } catch (err) {
     say("error", "cloudflare listener not started", { err: String(err?.message ?? err) });
@@ -102,7 +108,7 @@ if (lanBind) {
   try {
     const safeBind = assertLanBind(lanBind);
     const lanFetch = lanBackup({ token: (process.env.LOR_LAN_BACKUP_TOKEN || "").trim(), forward: fetch });
-    serve({ hostname: safeBind, port: lanPort, fetch: lanFetch, silent: true, gracefulShutdown: false });
+    await serve({ hostname: safeBind, port: lanPort, fetch: lanFetch, silent: true, gracefulShutdown: false }).ready();
     say("info", "listening (lan backup)", { hostname: safeBind, port: lanPort });
   } catch (err) {
     say("error", "lan backup listener not started", { err: String(err?.message ?? err) });
@@ -124,6 +130,10 @@ if (trmnlBind) {
     const body = request.method === "POST" ? await request.text() : undefined;
     return app.fetch(new Request(url, { method: request.method, headers: request.headers, body }));
   };
-  serve({ hostname: trmnlBind, port: trmnlPort, fetch: trmnlFetch, silent: true, gracefulShutdown: false });
-  console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", msg: "listening (trmnl)", hostname: trmnlBind, port: trmnlPort }));
+  try {
+    await serve({ hostname: trmnlBind, port: trmnlPort, fetch: trmnlFetch, silent: true, gracefulShutdown: false }).ready();
+    console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", msg: "listening (trmnl)", hostname: trmnlBind, port: trmnlPort }));
+  } catch (err) {
+    say("error", "trmnl listener not started", { err: String(err?.message ?? err) });
+  }
 }
