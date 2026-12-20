@@ -185,3 +185,4 @@ and combined owner exercise belong to the final item.
 ### Responses
 
 - 1-3cp9.1: fixed in f23ac0e398bf9c3b6f4435885b4f78540e6e6ab6
+- 1-3cp9.2: fixed in f23ac0e398bf9c3b6f4435885b4f78540e6e6ab6
