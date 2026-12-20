@@ -92,3 +92,7 @@ a product change, spending, credential access or possible data loss.
 - 1-vxqg.3: fixed in 0b40c0655e3b4931deb799040825b2debf1c0933
 - 1-vxqg.4: fixed in 0b40c0655e3b4931deb799040825b2debf1c0933
 - 1-vxqg.5: fixed in 0b40c0655e3b4931deb799040825b2debf1c0933
+
+## Authorization
+
+- Go-ahead from human for the plan at 7f1eaac0a95b4b3419b46884ac68238543ada7fa, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-20T12:52:15.418Z: just implement the thing.
