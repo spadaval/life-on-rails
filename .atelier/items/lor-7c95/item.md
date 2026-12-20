@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-7c95
 title: Restore the reviewed additions, earlier topic backups and later SQL edits without either source
-status: in_review
+status: approved
 mission: lor-ovu6
 labels: []
 priority: medium
