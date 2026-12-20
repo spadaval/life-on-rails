@@ -530,11 +530,25 @@ JavaScript evaluator import `/tests/dated-writer/browser-checks.mjs`:
 1. On a missing Review week call `installReplyLoss()`, type and save the first
    draft. After its synthetic dropped reply, type a second draft and retry.
    `checkReviewRetry(secondDraft)` asserts identical original request bytes,
-   base and ID and exact later textarea text. Save again and check one page,
+   base and ID and exact later textarea text. `checkEarlierDraftSaved(secondDraft)`
+   requires the explicit earlier-draft notice and an enabled Save button, so the
+   receipt cannot imply that later typing was saved. Save again and check one page,
    its UI amend history, and the second body through GET `/pages/<week>`.
 2. Publish a competing API edit after typing another Review draft. Refresh
    focus, save, and check the stale refusal. Compare the current note, choose
    the new base and save; `checkWeekDraft(draft)` asserts exact preservation.
+   Also reproduce the reverted-draft case: start at v1, publish v2 elsewhere,
+   get a stale refusal, compare, then restore the textarea to the original v1
+   bytes before choosing the v2 base. `checkComparisonDraft(v1Body)` checks
+   the draft stays dirty and focus returns to it. Dispatch focus and check
+   the same bytes remain, then save them against v2.
+   On another missing week, type an incorrect draft, disconnect storage, save
+   and observe a known refusal. Type the corrected draft, reconnect, save and
+   assert GET returns the corrected bytes on the first successful save.
+   Repeat with a missing published file (`file-draft`), a non-regular file
+   destination (`file-unverified`), and a file session refusal. Explicit server
+   refusals release the old attempt; transport losses
+   and `publication-pending` alone preserve it.
 3. Open the day in Notes. Start its file session, save an external file draft,
    and type a browser draft. Focus and save must refuse without changing
    either draft. Disconnect the disposable repository, focus, and type a
@@ -542,7 +556,14 @@ JavaScript evaluator import `/tests/dated-writer/browser-checks.mjs`:
    document bytes, rather than its decorated DOM text. Check saved file bytes
    independently. Review's `checkWeekUnavailable(text)` also preserves its
    textarea while disabling Save. The past Today route reports unavailable;
-   a synthetic current brief and unrelated page still work.
+   a synthetic current brief and unrelated page still work. Freshly open ordinary
+   Notes and brief URLs while disconnected, including an old ordinary version;
+   edit and save the ordinary note. `checkScopedNotes(slug)` requires an explicit
+   dated outage without a missing-page/empty-vault claim. Check the index,
+   `view=graph` (`checkScopedNotes(slug, true)`), history and backlinks omit the
+   dated subset. After a mounted dated editor becomes unavailable, its draft
+   stays mounted while cached dated index/history/graph/connection rows disappear.
+   A fresh dated URL must report unavailable without claiming it is missing.
 4. Reconnect, inspect/import the external draft with the explicit digest/base
    and operation ID, then reread Notes in place. Compare any overlapping edits
    before choosing. Check both texts survive in the saved body and history.
@@ -571,6 +592,18 @@ only synthetic token and explicit dated settings. Check `/health`, API first
 create/read/update/history, Today, Review and Notes, their JS/CSS assets, the
 missing-token 401, unavailable storage, and ordinary mode after reversal.
 Repeat without the dated settings on the active synthetic database to prove
-refusal. Do not serve a production bundle against owner configuration or data.
+refusal. Repeat with wrong/partial dated settings and an explicit disposable
+`DATABASE_URL`: startup must complete, ordinary API/Notes/brief reads and edits
+must work, dated reads/writes must refuse, and Notes must exclude stale dates
+from index, graph, history and backlinks. Run the Review refusal/corrected-draft,
+reverted comparison base and lost-reply/newer-typing cases above in the bundle.
+
+A missing explicit `DATABASE_URL` must never open a dated writer. Test that case
+only with the isolated module replacements in `tests/dated-writer/boot.test.ts`;
+never unset it on an executable fixture or production bundle, since the ordinary
+configuration default names the live database. The mock proves boot remains
+available with wrong/partial settings and never constructs a dated pool. Keep
+the production database allowlist and launcher guards intact.
+Do not serve a production bundle against owner configuration or data.
 Record build commit and commands separately before adoption; a final build
 must include any later UI fixes as well as the writer wiring.

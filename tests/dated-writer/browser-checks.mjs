@@ -41,3 +41,24 @@ export async function checkNotesDraft(expected, unavailable = false) {
   if (unavailable) check(/unavailable|could not be verified/.test(document.body.innerText), 'unavailable state displayed');
   return { case: 'notes-draft', draft, unavailable };
 }
+
+export function checkEarlierDraftSaved(expected) {
+  checkWeekDraft(expected);
+  check(document.body.innerText.includes('Earlier draft saved. Your newer text is still unsaved'), 'earlier receipt cannot claim newer text saved');
+  check(![...document.querySelectorAll('[data-section="note"] button')].find(b => b.textContent.trim() === 'Save note').disabled, 'newer draft can be saved');
+  return { case: 'earlier-receipt', draft: expected, newerDraftUnsaved: true };
+}
+export function checkComparisonDraft(expected) {
+  checkWeekDraft(expected);
+  check(![...document.querySelectorAll('[data-section="note"] button')].find(b => b.textContent.trim() === 'Save note').disabled, 'reverted draft remains dirty against new comparison base');
+  check(document.activeElement === document.querySelector('textarea[aria-label="Week note"]'), 'comparison returns focus to editor');
+  return { case: 'comparison-base', draft: expected, dirty: true };
+}
+export function checkScopedNotes(slug, graph = false) {
+  const text = document.body.innerText;
+  check(text.includes('Dated pages unavailable'), 'scoped outage is explicit');
+  check(!text.includes('Could not find ' + slug), 'unavailable date is not reported missing');
+  check(!text.includes('Your first note will appear here'), 'ordinary index is retained');
+  if (graph) check(![...document.querySelectorAll('[data-slug]')].some(n => /^(days|weeks)\//.test(n.dataset.slug)), 'stale dates excluded from graph');
+  return { case: 'scoped-notes', slug, graph, scoped: true };
+}

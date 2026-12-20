@@ -249,7 +249,7 @@ describe("dated enrollment and reusable publisher", () => {
     const restored = await track(DatedWriter.open(restoredOptions));
     const ids = (await restored.status()).members.map(p => p.id);
     expect(await snapshot(target, ids)).toEqual(await snapshot(source, ids));
-    await expect(updatePage(target, { slug: "days/2026-12-01", base: 5, body: "Bypass", ...agent })).rejects.toMatchObject({ code: "55000" });
+    await expect(updatePage(target, { slug: "days/2026-12-01", base: 5, body: "Bypass", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     await restored.reverse(); await DatedWriter.removeGuards(restoredOptions, DATED_CONFIRMATION);
     await DatedWriter.restoreGuards(restoredOptions, DATED_CONFIRMATION);
     expect((await target`SELECT active FROM lor_dated_writer.control`)[0]!.active).toBe(false);
@@ -268,7 +268,7 @@ describe("dated enrollment and reusable publisher", () => {
       "UPDATE public.page_version SET page_id = '00000000-0000-4000-8000-000000000012' WHERE page_id = '00000000-0000-4000-8000-000000000011'",
       "TRUNCATE public.page, public.page_version",
     ]) await expect(source.unsafe(query)).rejects.toMatchObject({ code: "55000" });
-    await expect(updatePage(source, { slug: "days/2026-12-01", base: 4, body: "Old client", ...agent })).rejects.toMatchObject({ code: "55000" });
+    await expect(updatePage(source, { slug: "days/2026-12-01", base: 4, body: "Old client", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     await updatePage(source, { slug: "briefs/2026-12-01", base: 1, body: "Watch fictional birds.\n", ...agent });
     await writer.ensureFresh();
     await source`ALTER TABLE public.page DISABLE TRIGGER lor_dated_guard`;

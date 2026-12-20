@@ -18,10 +18,6 @@ declare global {
 }
 
 async function start(): Promise<void> {
-  if ((env.LOR_DATED_MODE || env.LOR_DATED_REPOSITORY || env.LOR_DATED_PREFIX) && !process.env.DATABASE_URL) {
-    log("error", "dated serving requires an explicit DATABASE_URL");
-    process.exit(1);
-  }
   try {
     await sql`SELECT 1`;
     await ensureSeed(sql);

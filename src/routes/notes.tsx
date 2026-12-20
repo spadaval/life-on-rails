@@ -49,10 +49,22 @@ function Notes() {
   const loaded = Route.useLoaderData();
   const search = Route.useSearch();
   const verified = useRef({ slug: search.slug, data: loaded });
-  if (!loaded.unavailable) verified.current = { slug: search.slug, data: loaded };
-  const data = loaded.unavailable && verified.current.slug === search.slug ? verified.current.data : loaded;
+  if (!loaded.unavailable || verified.current.slug !== search.slug) verified.current = { slug: search.slug, data: loaded };
+  // Retain only an already mounted head editor. Index, graph, history and
+  // connections always use the scoped result, never a cached dated projection.
+  const prior = verified.current.data.page;
+  const retained = loaded.unavailable && !search.view && search.version === undefined && verified.current.slug === search.slug &&
+    /^(days|weeks)\//.test(search.slug ?? "") && prior?.view.version === prior?.view.head_version ? prior : null;
+  const data = retained ? { ...loaded, page: { ...retained, history: [], backlinks: [], missing: [], diff: null } } : loaded;
   const router = useRouter();
   const navigate = useNavigate({ from: "/notes" });
+  // Refresh the mixed index and connections as well as LiveBody's head.
+  // Otherwise an unavailable head leaves cached dated metadata on screen.
+  useEffect(() => {
+    const refresh = () => { void router.invalidate(); };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [router]);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const noteDraft = useLocation({ select: (location) => location.state.noteDraft });
@@ -90,7 +102,7 @@ function Notes() {
   return (
     <div className="space-y-5 pb-4">
       {loaded.unavailable ? <p role="status">Dated pages unavailable. {loaded.unavailable} Any open draft remains here.</p> : null}
-      <PageHead title="Notebook" sub={`${data.pages.length} pages in LoR`}>
+      <PageHead title="Notebook" sub={`${data.pages.length} ${loaded.unavailable ? "available " : ""}pages in LoR`}>
         <GlobalActions />
       </PageHead>
 
@@ -281,13 +293,13 @@ function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (s
         />
       ) : (
         <div className={`min-w-0 space-y-4 ${f ? "hidden lg:block" : ""}`}>
-          {slug ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
+          {slug && !(data.unavailable && /^(days|weeks)\//.test(slug)) ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
           <Panel title="Recently changed" aside={
             <label className="flex cursor-pointer items-center gap-2 py-1">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Started by me
             </label>
           }>
-          {!recent.length ? <Empty>{mine ? "No pages started by you yet." : "Your first note will appear here."}</Empty> : null}
+          {!recent.length ? <Empty>{mine ? "No pages started by you yet." : data.unavailable ? "No ordinary pages available." : "Your first note will appear here."}</Empty> : null}
           <ul>
             {recent.map((p) => (
               <li key={p.slug} className="border-t border-line first:border-t-0">

@@ -457,6 +457,9 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
   const [saving, setSaving] = useState(false);
   const [comparison, setComparison] = useState<{ version: number; body: string } | null>(null);
   const saved = useRef(r.note.body);
+  const latestBody = useRef(body);
+  latestBody.current = body;
+  const editor = useRef<HTMLTextAreaElement>(null);
   const attempt = useRef<{ base: number | null; body: string; id: string } | null>(null);
   const dirty = body !== saved.current;
   // Refresh a clean view only. An unavailable loader never substitutes empty
@@ -479,6 +482,7 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
         placeholder="Anything worth keeping about this week. Optional."
         value={body}
         onChange={(e) => setBody(e.target.value)}
+        ref={editor}
         aria-label="Week note"
       />
       {r.note.unavailable ? <p role="status">Week note unavailable. {r.note.unavailable} Your text stays here.</p> : null}
@@ -490,7 +494,7 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
       {comparison ? <div className="mt-2 text-small">
         <p>Published version {comparison.version}. Your next save replaces this text; your draft stays in the editor.</p>
         <pre className="whitespace-pre-wrap">{comparison.body}</pre>
-        <button className="btn btn-secondary btn-sm" onClick={() => { setBase(comparison.version); setComparison(null); setError(null); }}>Use this version as base</button>
+        <button className="btn btn-secondary btn-sm" onClick={() => { saved.current = comparison.body; setBase(comparison.version); setComparison(null); setError(null); editor.current?.focus(); }}>Use this version as base</button>
       </div> : null}
       <div className="mt-2 flex items-center gap-2">
         <button
@@ -505,15 +509,24 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
               const request = attempt.current ?? { base, body, id: crypto.randomUUID() };
               attempt.current = request;
               const res = await saveWeekNoteFn({ data: { week: r.week.from, base: request.base, body: request.body, operation_id: request.id } });
+              if (res.status !== "saved") {
+                if (res.status === "refused") attempt.current = null;
+                setError(["file-session", "file-draft", "file-unverified"].includes(res.code)
+                  ? `This note has a file edit to review. Keep your text here and run lor-journal review ${r.note.slug} locally.`
+                  : ["stale-base", "page-exists"].includes(res.code)
+                    ? "The note changed elsewhere since this page opened. Your text is still here. Compare the current note before saving again."
+                    : res.message);
+                return;
+              }
               saved.current = request.body;
               attempt.current = null;
               setBase(res.version);
-              onSaved("Saved the week's note.");
+              onSaved(latestBody.current === request.body ? "Saved the week's note." : "Earlier draft saved. Your newer text is still unsaved; save it next.");
               await router.invalidate();
             } catch (e) {
-              const m = e instanceof Error ? e.message : String(e);
-              if (/not \d+|stale|exists|session|draft/.test(m)) attempt.current = null;
-              setError(/file session|saved draft|files-status|file step|published file/i.test(m) ? `This note has a file edit to review. Keep your text here and run lor-journal review ${r.note.slug} locally.` : /not \d+|stale|exists/.test(m) ? "The note changed elsewhere since this page opened. Your text is still here. Compare the current note before saving again." : m);
+              // No structured server outcome arrived. Publication may have
+              // happened, so retry exactly the attempted bytes and operation ID.
+              setError(e instanceof Error ? e.message : String(e));
             } finally {
               setSaving(false);
             }

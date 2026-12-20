@@ -165,7 +165,11 @@ route("GET", /^\/pages\/(.+)$/, async ({ params, query }) => {
   return readPage(sql, slug, intParam(query, "version"));
 });
 
+// The nightly CLI has always sent --mail as mail_id on page writes. Accept
+// that known context field while refusing typos that would drop a receipt.
+const PageMail = z.string().min(1).nullish();
 const CreatePage = z.object({
+  mail_id: PageMail,
   operation_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/).optional(),
   slug: z.string(),
   title: z.string(),
@@ -177,7 +181,8 @@ const CreatePage = z.object({
 });
 
 route("POST", /^\/pages$/, async ({ body }) => {
-  const d = CreatePage.parse(body);
+  const parsed = CreatePage.parse(body);
+  const d = (await selectedPageWriter(sql, parsed.slug) ? CreatePage.strict() : CreatePage).parse(body);
   return createPage(sql, {
     slug: d.slug,
     title: d.title,
@@ -191,6 +196,7 @@ route("POST", /^\/pages$/, async ({ body }) => {
 });
 
 const UpdatePage = z.object({
+  mail_id: PageMail,
   operation_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/).optional(),
   base: z.number().int().optional(),
   body: z.string().optional(),

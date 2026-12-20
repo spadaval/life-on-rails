@@ -63,91 +63,97 @@ outbound delivery, operator activation or changes to unrelated writers.
 
 ## Report
 
-Days and weeks now share the explicitly configured Git writer through ordinary
-page creates, updates and verified reads. Startup resumes an activated
-installation and creates no guards or enrollment. Direct handlers and jobs-off
-fixtures use the same boundary. Empty settings on an ordinary installation
-preserve SQL behavior. Missing settings on an active installation, partial
-configuration, disconnected storage and stale commands after reversal refuse
-affected access; briefs and unrelated page commands remain usable.
+Ordinary Notes now remains readable and editable when dated storage or settings
+refuse verification. Notes reports the unavailable subset and excludes dated
+rows from the list, graph, history and connections. A previously mounted dated
+head editor keeps its draft, while its surrounding metadata refreshes on focus.
+A fresh dated URL says unavailable rather than missing. No cached dated index
+is reused as a fresh result. Non-regular file refusals use the same scoped view.
 
-Today verifies its past-day page separately from its timeline and current
-brief. Review keeps its textarea, merge base and original operation ID through
-focus, unavailable reads, stale saves and lost replies, including later typing.
-Its comparison action recovers a stale draft without reload. Notes retains its
-mounted editor when its mixed loader refuses. Imported versions and history
-say "the file editor". File refusals keep the browser text and name
-`lor-journal review <actual dated slug>`; UI destinations are relative only.
-The CLI and POST accept first-create operation IDs, with legacy slug-unique
-create behavior preserved. The runbook, product spec, env example and agent
-skill document the switch and reversal. Disposable launchers clear dated
-settings. No owner installation was activated.
+Review now receives structured saved, refused and publication-pending outcomes.
+A known pre-publication refusal releases the attempted payload so the next save
+uses current typing. A lost transport reply or pending publication retains the
+original bytes and operation ID. Confirming an earlier draft explicitly says
+newer typing is unsaved. Comparing a newer head updates both its version and
+saved-body baseline and returns focus to the editor, preserving a draft that
+matches the former base across the next focus refresh.
+
+Incorrect dated settings no longer terminate ordinary boot. Dated serving still
+requires an explicit matching `DATABASE_URL` before opening its pool or vault.
+The implicit-default boot cases replace the entire client module with mocks;
+they never connect to the ordinary live default. Existing database and launcher
+safety checks remain intact. Malformed daily and weekly slugs return bad-input
+before SQL writes. Both topic and dated SQL ownership guards translate to a
+clean refusal at application create/update boundaries; direct SQL still fails
+with SQLSTATE 55000. Dated POST rejects unsafe unknown fields. The existing
+nightly `mail_id` context remains accepted for create/update, legacy creates
+still use slug uniqueness, and ordinary callers keep their existing behavior.
+
+Local `main` (including lor-pyzf) was merged into this branch with `git merge
+--no-ff main`. The real `lor-journal` facade was used for browser file claims,
+review, import and release. Findings 1-fkxc.1 through .5 are addressed, including
+the deferred strict-create finding. No review finding is rebutted or left for
+later.
 
 ### Validation
 
-All checks run serially with `LOR_ENV_FILE=/dev/null LOR_NO_JOBS=1` and only the
-assigned local disposable databases. Socket/repository/evidence locations stay
-outside Git. Exact reusable commands:
+All tests use `LOR_ENV_FILE=/dev/null LOR_NO_JOBS=1`. The dated/topic suites use
+only the assigned pre-migrated source, restore and backup databases, with
+`LOR_TEST_SKIP_BOOT=1`, explicit matching source variables and the assigned
+socket. No migrations ran on those three databases. The ordinary database suite
+uses only the separate `life_on_rails_test` database on its assigned system
+socket; migrations and resets are allowed there.
 
-- `pnpm test:dated-writer`: 71 tests in the full suite. The final focused
-  `pnpm exec vitest run --config vitest.dated-writer.config.ts tests/dated-writer/clients.test.ts`
-  passes 7 client tests after adding the explicit missing-database refusal
-  and a first legacy create through the actual CLI (72 distinct dated cases). Dedicated pre-migrated source, rebuild and
-  backup copies; no migrations. Set `DATABASE_URL`, `LOR_TEST_DATABASE_URL`,
-  `LOR_DATED_SOURCE_URL`, `LOR_TOPIC_SOURCE_URL` to the source;
-  `LOR_DATED_TARGET_URL`, `LOR_TOPIC_TARGET_URL`, `LOR_TOPIC_REBUILD_URL` to the
-  rebuild copy; `LOR_DATED_BACKUP_URL` to the third copy; set the assigned
-  `PGHOST` and `LOR_TEST_SKIP_BOOT=1`.
-- `pnpm test:topic-writer`: 27 tests; `pnpm test:topic-memory`: 21 tests with
-  the same dedicated targets, sequentially.
+- `pnpm test:dated-writer`: 91 tests, including lor-pyzf, five mock-only implicit
+  boot cases, wrong/partial explicit boot settings, secondary-pool/raw SQL
+  guards, malformed dates through API/CLI/direct helpers, strict create typos,
+  valid legacy CLI mail context, ordinary callers, scoped Notes, known weekly
+  refusals, pending publication and corrected retry bytes. The final focused
+  `clients.test.ts` rerun also passes all 10 cases after checking that the
+  ordinary-only fallback preserves the separate topic trial's freshness gate.
+- `pnpm test:topic-writer`: 27 tests.
+- `pnpm test:topic-memory`: 21 tests.
 - `pnpm test --maxWorkers=1 --no-file-parallelism`: 425 tests.
-- `pnpm typecheck`: passes.
-- `pnpm test:db`: 294 tests pass. Use only the separately assigned `life_on_rails_test` socket
-  URL for both database variables and its `PGHOST`, with `LOR_TEST_SKIP_BOOT`
-  unset and all dated settings empty. Its two Review shape expectations were
-  updated to assert ordinary `destination:null` and `unavailable:null`.
-- `git diff --check` and `atelier check`.
+- `pnpm test:db`: 294 tests.
+- `pnpm typecheck`, `git diff --check` and `atelier check`.
 
-Real client trials cover the actual nightly CLI on loopback 3983, authenticated
-POST/PUT/GET handlers, first-create lost replies with/without operation IDs,
-competing creates, day JSON bytes versus trimmed Markdown, first Review save at
-an ISO week-year boundary, UI amend/history/revert/take-back, both link
-directions, searches, changes and recent context. Boot workers check inactive,
-unactivated, active and unconfigured installations with jobs off. The real
-adapter/core trials cover the complete documented drain, frozen inventory,
-independent restore, final delta, later app/file edits, new dates, interrupted
-publication, rebuild, fresh backup/restore, reversal and later SQL edit. They
-compare retained rows/provenance, ownership, controls and body/recovery bytes,
-along with unrelated refs, index and working files.
+The focused Vite browser fixture on loopback 3979 was driven through T3 preview
+with real text/button input. Its committed assertions and the repeatable
+sequence are in `tests/dated-writer/browser-checks.mjs` and
+`docs/dated-writer.md`. The trials proved the exact review reproductions:
+corrected bytes after a refused save; a reverted v1 draft compared against v2,
+then focus and save; byte-identical lost-reply retries and the earlier-draft
+notice; and current typing after a file refusal. Notes trials proved a second
+mounted offline draft, no cached dated metadata after focus, fresh ordinary
+Notes reads/edits and old versions, brief reads, a graph containing only ordinary
+nodes, fresh dated history refusing without a missing-page claim, and past
+Today reporting unavailable. A simultaneous browser/external draft was imported
+with `lor-journal`, explicitly kept on both sides of the clash, and saved with
+both texts intact. A later mounted offline draft also saved after recovery.
+The fixture process and both preview tabs were closed before the suites reused
+the databases. Synthetic browser assertions and suite logs were retained under
+the private local evidence directory handed to the coordinator, outside Git.
 
-Browser setup is `pnpm exec tsx tests/dated-writer/browser-fixture.ts prepare`,
-then `LOR_AGENT_TOKEN=synthetic-token pnpm exec tsx tests/dated-writer/browser-fixture.ts serve`
-with the printed synthetic repository and the explicit serving settings. It
-uses loopback 3979 and the source copy, never migrations. T3's shared preview
-browser drives real keyboard/button input. Assertions in
-`tests/dated-writer/browser-checks.mjs` check exact CodeMirror/textarea bytes
-and identical serialized Review retries. The trial proved stale Review
-comparison/recovery, a lost first reply with a second draft, simultaneous
-claimed editor and browser drafts through focus/disconnect, a second browser
-edit while unavailable, preserved external bytes and recovery of both texts
-into one saved note. Page consumers agree after restart and exact rebuild.
-Past Today reports unavailable while a current synthetic brief and unrelated
-page reads work; the phone and wall brief functions also retain the LoR brief
-during the dated disconnect. Notes author and history labels, actual
-slug recovery guidance and no absolute path exposure were checked at desktop
-and phone width. Private screenshots/JSON and command logs were handed to the
-coordinator outside Git. Fixture processes and preview tabs were closed.
+The full writer/vault suites repeat the original frozen inventory, drain,
+independent SQL restore, final delta, later app/file edits, interrupted
+publication, exact rebuild, fresh backup/restore and reversal trials. They
+compare retained rows/provenance, controls, ownership, references and exact
+body/recovery bytes; a later ordinary SQL edit leaves the frozen Git ref alone.
+The existing day JSON versus trimmed Markdown, first weekly ISO-year boundary
+save, history/amend/revert/take-back, search/context/changes and independent
+brief-reader checks remain covered.
 
-### Production and residual limits
+### Production verification still owed
 
-No heavy build, deployment, live data, outbound send, push, merge or second
-agent was used. The coordinator reported a successful first boat bundle and
-isolated production HTTP/browser trials; final production verification must
-use this submitted tree, including the later author/guidance UI fixes. The
-runbook's Production bundle gate lists the exact bundle dependencies and
-repeatable `scripts/serve.mjs` HTTP/UI checks with explicit synthetic settings,
-missing credentials/configuration, disconnected storage and ordinary reversal.
-Independent review and the final production check belong to the coordinator
-before adoption. Process-loss tests do not prove a hardware power-cut or
-network-filesystem guarantee. Unsaved external editor buffers remain outside
-any file protocol. No cleanup of preserved originals is part of the switch.
+The coordinator owns boat and the final production bundle. Rebuild from this
+submitted tree, then repeat the expanded Production bundle gate in
+`docs/dated-writer.md`: scoped Notes during disconnect and wrong/partial explicit
+settings, corrected Review saves after refusal, reverted comparison bases and
+lost replies with later typing. Never unset `DATABASE_URL` on an executable
+fixture or bundle to simulate the ordinary default; use the mock-only boot
+suite for that case. No heavy build, production data, service configuration,
+outbound delivery, push, merge onto main, or delegated agent was used here.
+Independent round-two review and the coordinator's production verification
+remain before adoption. The prior hardware power-cut, network-filesystem and
+unsaved external-buffer limits are unchanged. No preserved originals were
+cleaned up.

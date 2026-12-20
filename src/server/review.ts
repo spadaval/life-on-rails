@@ -627,6 +627,19 @@ export async function saveWeekNote(db: Sql, weekOf: Ymd, base: number | null, bo
   }
 }
 
+/** Domain refusals are known outcomes. Only pending publication and lost
+ * transport replies keep the original request for an identified retry. */
+export async function saveWeekNoteOutcome(...args: Parameters<typeof saveWeekNote>) {
+  try { return { status: "saved" as const, ...await saveWeekNote(...args) }; }
+  catch (err) {
+    if (err instanceof Refused || err instanceof BadInput) return {
+      status: err instanceof Refused && err.code === "publication-pending" ? "pending" as const : "refused" as const,
+      code: err instanceof Refused ? err.code : "bad-input", message: err.message,
+    };
+    throw err;
+  }
+}
+
 async function readWeekNote(db: Tx, slug: string) {
   try {
     return await withPageRead(db, async (tx) => {

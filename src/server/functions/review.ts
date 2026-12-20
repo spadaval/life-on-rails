@@ -4,7 +4,7 @@ import { sql } from "../../db/client.js";
 import { localTimeOnDay } from "../../shared/localTime.js";
 import { addCheckin, removeCheckin, updateCheckin } from "../checkins.js";
 import { env } from "../env.js";
-import { saveWeekNote, weeklyReview } from "../review.js";
+import { saveWeekNoteOutcome, weeklyReview } from "../review.js";
 
 const ui = { via: "ui" as const };
 const Ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -35,4 +35,4 @@ export const removeCheckinFn = createServerFn({ method: "POST" })
 /** The week's note; see `saveWeekNote`. */
 export const saveWeekNoteFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ week: Ymd, base: z.number().int().nullable(), body: z.string(), operation_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/).optional() }).parse(d))
-  .handler(async ({ data }) => saveWeekNote(sql, data.week, data.base, data.body, ui, data.operation_id));
+  .handler(async ({ data }) => saveWeekNoteOutcome(sql, data.week, data.base, data.body, ui, data.operation_id));

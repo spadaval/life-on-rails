@@ -17,7 +17,7 @@ import { search } from "../../src/server/memory/search.js";
 import { createPage, readPage, updatePage, pageHistory, pageAuthors, revertPage, takeBackVersion, setInDigest } from "../../src/server/memory/pages.js";
 import { pageWriter, registerPageWriter } from "../../src/server/memory/client.js";
 import { closeDatedServing, initializeDatedServing } from "../../src/server/memory/datedServing.js";
-import { saveWeekNote, weeklyReview } from "../../src/server/review.js";
+import { saveWeekNote, saveWeekNoteOutcome, weeklyReview } from "../../src/server/review.js";
 import { deviceHome } from "../../src/server/device.js";
 import { briefLine, wallOne } from "../../src/server/trmnl/device.js";
 import { DatedWriter, prepareDatedRepository, DATED_CONFIRMATION, validDatedSlug } from "../../scripts/dated-writer.js";
@@ -142,8 +142,10 @@ it("uses actual nightly CLI creates and POST receipts, legacy uniqueness and cre
     expect((await cli(args)).code).toBe(6); // dropped successful reply, same request
     expect((await cli(["day", "2026-12-02"])).text).toContain("Synthetic nightly.");
     const legacyArgs = args.slice(0, -2); legacyArgs[2] = "days/2026-12-06";
-    expect((await cli(legacyArgs)).code).toBe(0);
+    expect((await cli([...legacyArgs, "--mail", "synthetic-mail-context"])).code).toBe(0);
     expect((await cli(legacyArgs)).code).toBe(6);
+    const malformedArgs = [...legacyArgs]; malformedArgs[2] = "days/2026-02-30";
+    expect((await cli(malformedArgs)).code).toBe(2);
     expect((await pageHistory(sql, "days/2026-12-06")).length).toBe(1);
     expect((await pageHistory(sql, "days/2026-12-02")).length).toBe(1);
     const request = { slug: "days/2026-12-03", title: "POST", body: "Synthetic POST", operation_id: "post-create" };
@@ -165,11 +167,17 @@ it("refuses missing/partial configuration, unclaimed or owned drafts and disconn
   env.LOR_DATED_MODE = ""; env.LOR_DATED_REPOSITORY = ""; env.LOR_DATED_PREFIX = "";
   expect((await api("GET", "/pages/" + slug)).data.error.code).toBe("topic-writer-unavailable");
   expect((await put({ base: 1, body: "older unconfigured process" })).status).toBe(409);
+  const scopedMissing = await getNotes(sql, { slug: "notes/control", graph: true });
+  expect(scopedMissing.unavailable).toBeTruthy();
+  expect(scopedMissing.page?.view.body).toContain("Synthetic control");
+  expect(scopedMissing.pages.some(p => validDatedSlug(p.slug))).toBe(false);
   env.LOR_DATED_MODE = "git";
   env.LOR_DATED_PREFIX = "/synthetic/private-prefix";
   expect((await weeklyReview(sql, "2026-12-01")).note.destination).toBeNull();
   expect((await api("GET", "/pages/" + slug)).status).toBe(409);
   expect((await api("GET", "/pages/briefs/2026-12-01")).status).toBe(200);
+  const scopedPartial = await getNotes(sql, { slug: "briefs/2026-12-01" });
+  expect(scopedPartial.unavailable).toBeTruthy(); expect(scopedPartial.page?.view.body).toBe("Watch synthetic clouds.\n");
   env.LOR_DATED_REPOSITORY = repository; env.LOR_DATED_PREFIX = "Journal";
   await readPage(sql, slug);
   await w.beginSession(slug, 1, "synthetic-editor");
@@ -179,7 +187,21 @@ it("refuses missing/partial configuration, unclaimed or owned drafts and disconn
   await rename(repository, repository + "-offline");
   try {
     expect((await api("GET", "/day?date=2026-12-01")).status).toBe(409);
-    await expect(getNotes(sql, { slug })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    const hidden = await getNotes(sql, { slug, graph: true });
+    expect(hidden.unavailable).toBeTruthy(); expect(hidden.page).toBeNull();
+    expect(hidden.pages.map(p => p.slug)).toEqual(["briefs/2026-12-01", "notes/control"]);
+    expect(Object.keys(hidden.layout!)).toEqual(["briefs/2026-12-01", "notes/control"]);
+    expect(hidden.pages.flatMap(p => p.links)).not.toContain(slug);
+    const ordinary = await getNotes(sql, { slug: "notes/control", graph: true });
+    expect(ordinary.page?.view.body).toContain("Synthetic control");
+    expect(ordinary.page?.backlinks).toEqual([]);
+    expect(ordinary.page?.missing).not.toContain(slug);
+    expect(ordinary.page?.history).toHaveLength(1);
+    expect((await getNotes(sql, { slug, version: 1 })).page).toBeNull();
+    await updatePage(sql, { slug: "notes/control", base: 1, body: "Ordinary edit during outage", ...agent });
+    expect((await getNotes(sql, { slug: "notes/control", version: 1 })).page?.view.body).toContain("Synthetic control");
+    expect((await getNotes(sql, { slug: "notes/control" })).page?.view.body).toBe("Ordinary edit during outage");
+    expect((await getNotes(sql, { slug: "briefs/2026-12-01" })).page?.view.body).toBe("Watch synthetic clouds.\n");
     await expect(getChanges(sql, new Date("2025-01-01"))).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     await expect(getContext(sql)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     const review = await weeklyReview(sql, "2026-12-01"); expect(review.note.unavailable).toBeTruthy();
@@ -187,7 +209,7 @@ it("refuses missing/partial configuration, unclaimed or owned drafts and disconn
     const now = new Date("2026-12-01T18:00Z");
     expect((await deviceHome(now, { read: async () => null })).brief).toBe("Watch synthetic clouds.");
     expect((await wallOne(now))?.text).toBe("Watch synthetic clouds.");
-    await updatePage(sql, { slug: "notes/control", base: 1, body: "Still ordinary", ...agent });
+    await updatePage(sql, { slug: "notes/control", base: 2, body: "Still ordinary", ...agent });
     expect((await api("GET", "/pages/notes/control")).status).toBe(200);
     expect((await put({ base: 1, body: "Synthetic browser second draft" })).status).toBe(409);
   } finally { await rename(repository + "-offline", repository); }
@@ -195,6 +217,17 @@ it("refuses missing/partial configuration, unclaimed or owned drafts and disconn
   await w.importFile(slug, 1, draft, fileDigest(draft), "external-draft");
   expect((await readPage(sql, slug)).body).toBe(draft);
   expect((await readPage(sql, slug)).via).toBe("file");
+  await rename(file(), file() + "-missing");
+  await mkdir(file()); // A non-regular destination cannot verify even the read projection.
+  try {
+    const ordinary = await getNotes(sql, { slug: "notes/control", graph: true });
+    expect(ordinary.unavailable).toMatch(/missing|file/i);
+    expect(ordinary.page?.view.body).toBe("Still ordinary");
+    expect(ordinary.pages.some(p => validDatedSlug(p.slug))).toBe(false);
+    expect((await getNotes(sql, { slug, version: 1 })).page).toBeNull();
+    expect(await saveWeekNoteOutcome(sql, "2021-01-11", null, "Refused before publication", { via: "ui" }, "missing-file"))
+      .toMatchObject({ status: "refused", code: "file-unverified" });
+  } finally { await rm(file(), { recursive: true }); await rename(file() + "-missing", file()); }
 });
 
 it("reconciles a post-publication loss at the ordinary client boundary without replaying append", async () => {
@@ -207,17 +240,25 @@ it("reconciles a post-publication loss at the ordinary client boundary without r
   expect((await readPage(sql, slug)).body).toContain("Synthetic durable append");
   expect((await put({ append: "Synthetic durable append", operation_id: "durable-append" })).data.error.code).toBe("already-published");
   expect((await pageHistory(sql, slug)).length).toBe(2);
+  fail = true;
+  expect(await saveWeekNoteOutcome(sql, "2021-01-11", null, "Pending week", { via: "ui" }, "pending-week"))
+    .toMatchObject({ status: "pending", code: "publication-pending" });
+  expect(await saveWeekNoteOutcome(sql, "2021-01-11", null, "Pending week", { via: "ui" }, "pending-week"))
+    .toMatchObject({ status: "saved", version: 1 });
 });
 
 it("boots with jobs off, opens only an activated installation and refuses an old or reversed process", async () => {
-  const boot = async (configured: boolean) => {
+  const boot = async (configured: boolean, settings: Record<string, string> = {}) => {
     const r = await exec(process.execPath, ["--import", "tsx", "tests/dated-writer/serving-worker.ts"], { env: {
-      ...process.env, LOR_DATED_MODE: configured ? "git" : "", LOR_DATED_REPOSITORY: configured ? repository : "", LOR_DATED_PREFIX: configured ? "Journal" : "",
+      ...process.env, LOR_DATED_MODE: configured ? "git" : "", LOR_DATED_REPOSITORY: configured ? repository : "", LOR_DATED_PREFIX: configured ? "Journal" : "", ...settings,
     } });
     return JSON.parse(r.stdout.trim().split("\n").at(-1)!);
   };
   expect(await boot(false)).toMatchObject({ registered: false, installed: false, result: original });
   expect(await boot(true)).toMatchObject({ registered: false, installed: false, result: "topic-writer-unavailable" });
+  for (const settings of [{ LOR_DATED_MODE: "off", LOR_DATED_PREFIX: "" }, { LOR_DATED_PREFIX: "Journal", LOR_DATED_MODE: "" }, { LOR_DATED_MODE: "git", LOR_DATED_PREFIX: "" }]) {
+    expect(await boot(false, settings)).toMatchObject({ registered: false, installed: false, result: "topic-writer-unavailable", control: "Synthetic control [[days/2026-12-01]]." });
+  }
   const w = await activate();
   expect(await boot(true)).toMatchObject({ registered: true, installed: true, result: original });
   expect(await boot(false)).toMatchObject({ registered: false, installed: true, result: "topic-writer-unavailable" });
@@ -284,4 +325,51 @@ it("refuses a missing database selection before consulting a pool or the vault",
     await expect(initializeDatedServing()).rejects.toMatchObject({ code: "topic-writer-unavailable", message: "dated serving requires an explicit matching DATABASE_URL" });
     expect(begin).not.toHaveBeenCalled();
   } finally { process.env.DATABASE_URL = previous; begin.mockRestore(); }
+});
+
+
+it("rejects malformed dates and unsafe unknown create fields, keeps legacy context and ordinary callers", async () => {
+  // Ordinary SQL installations retain their existing optional context contract.
+  expect((await api("POST", "/pages", { slug: "notes/legacy", title: "Legacy", body: "ordinary", mail_id: "synthetic-mail", extra_context: true })).status).toBe(200);
+  await activate();
+  for (const malformed of ["days/2026-02-30", "days/2026-2-01", "weeks/2025-w53", "weeks/2026-w00", "days/note"]) {
+    const r = await api("POST", "/pages", { slug: malformed, title: "Bad date", body: "must not exist" });
+    expect(r).toMatchObject({ status: 400, data: { error: { code: "bad-input" } } });
+    await expect(createPage(sql, { slug: malformed, title: "Bad", body: "bad", ...agent })).rejects.toHaveProperty("name", "BadInput");
+  }
+  const input = { slug: "days/2026-12-07", title: "Legacy context", body: "valid", mail_id: "synthetic-mail", entity_id: null, intent_id: null, note: null };
+  for (const field of ["operationId", "bodyy", "entityId"]) {
+    expect((await api("POST", "/pages", { ...input, [field]: "typo" })).status).toBe(400);
+  }
+  expect((await sql`SELECT count(*)::int AS n FROM page WHERE slug = ${input.slug}`)[0]!.n).toBe(0);
+  expect((await api("POST", "/pages", input)).status).toBe(200);
+  expect((await api("POST", "/pages", input)).data.error.code).toBe("page-exists");
+  expect((await api("PUT", "/pages/" + input.slug, { base: 1, body: "legacy update", mail_id: "synthetic-mail" })).status).toBe(200);
+  expect((await api("POST", "/pages", { slug: "notes/active-ordinary", title: "Ordinary", body: "valid", extra_context: true })).status).toBe(200);
+});
+
+it("translates dated guards on secondary pools while raw SQL and future dates stay protected", async () => {
+  await activate();
+  const other = connect(url, 1);
+  try {
+    await expect(updatePage(other, { slug, base: 1, body: "bypass", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    await expect(createPage(other, { slug: "days/2026-12-08", title: "Bypass", body: "bypass", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    await expect(other`UPDATE page SET body = 'bypass' WHERE slug = ${slug}`).rejects.toMatchObject({ code: "55000", message: "enrolled page requires the Git writer" });
+    expect((await readPage(sql, slug)).body).toBe(original);
+    expect(await other`SELECT slug FROM page WHERE slug = 'days/2026-12-08'`).toHaveLength(0);
+  } finally { await other.end(); }
+});
+
+it("returns structured weekly refusals, then accepts corrected bytes after recovery", async () => {
+  await activate();
+  await rename(repository, repository + "-offline");
+  try {
+    expect(await saveWeekNoteOutcome(sql, "2021-01-11", null, "Old mistake", { via: "ui" }, "refused-attempt"))
+      .toMatchObject({ status: "refused", code: "topic-writer-unavailable" });
+  } finally { await rename(repository + "-offline", repository); }
+  expect(await saveWeekNoteOutcome(sql, "2021-01-11", null, "Corrected draft", { via: "ui" }, "corrected-attempt"))
+    .toMatchObject({ status: "saved", version: 1 });
+  expect((await readPage(sql, "weeks/2021-w02")).body).toBe("Corrected draft");
+  expect(await saveWeekNoteOutcome(sql, "2021-01-11", 2, "Stale", { via: "ui" }, "stale"))
+    .toMatchObject({ status: "refused", code: "stale-base" });
 });
