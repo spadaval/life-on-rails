@@ -69,3 +69,4 @@ expanding membership and changing assistant authority are separate decisions.
 - 1-mu2s.4: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
 - 1-du5q.1: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
 - 1-du5q.2: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
+- 1-du5q.3: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
