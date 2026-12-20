@@ -19,44 +19,84 @@ export async function checkGuardDraft(goodSlug) {
   const status = () => document.querySelector('[aria-live="polite"]')?.textContent ?? "";
   const button = label => [...document.querySelectorAll("button")].find(b => b.textContent.trim() === label);
   const realFetch = window.fetch.bind(window);
-  let release, arrived = false, writes = 0;
-  const barrier = new Promise(resolve => { release = resolve; });
+  const writes = [];
+  const earlier = "Earlier attempted draft\n";
+  const draft = "Latest mounted ordinary draft 雪\nTyped while the refused reply was held.\n";
+  const actionable = () => status().startsWith("Not saved.") && status().includes("missing installation metadata") &&
+    status().includes("separate copy") && button("Try saving again");
   window.fetch = async (input, init) => {
     const request = new Request(input instanceof Request ? input : new URL(input, location.href), init);
     assert(new URL(request.url).origin === location.origin, "external fetch refused");
-    const save = request.method === "POST" && new URL(request.url).pathname.startsWith("/_serverFn/");
+    const encoded = new URL(request.url).pathname.split("/_serverFn/")[1];
+    const fn = encoded ? JSON.parse(atob(encoded)).export : "";
+    const save = request.method === "POST" && fn.startsWith("savePageFn_");
+    let entry;
+    if (save) {
+      entry = {};
+      entry.barrier = new Promise(resolve => { entry.release = resolve; });
+      writes.push(entry);
+      entry.input = await request.clone().text();
+    }
     const response = await realFetch(input, init);
-    if (save && ++writes === 1) {
-      await response.clone().text(); // Real guard refusal, before delivery to the mounted editor.
-      arrived = true;
-      await barrier;
+    if (entry) {
+      try {
+        // Read every complete wire reply before delivering it to the mounted editor.
+        entry.evidence = await window.decodeGuardSave(writes.indexOf(entry), entry.input, await response.clone().text());
+        entry.httpStatus = response.status;
+      } catch (err) { entry.error = err.message; }
+      entry.arrived = true;
+      await entry.barrier;
+      entry.delivered = true;
     }
     return response;
   };
-  const draft = "Latest mounted ordinary draft 雪\nTyped while the refused reply was held.\n";
+  const arrive = async index => {
+    await until(() => writes[index - 1]?.arrived, `save ${index} response did not arrive`);
+    const entry = writes[index - 1];
+    assert(!entry.error, `save ${index} evidence could not be decoded: ${entry.error}`);
+    assert(writes.length === index, `save ${index} overlapped another write`);
+    const { request, reply } = entry.evidence;
+    assert(request.slug === "notes/control" && request.base === 4, `save ${index} targeted a different page or base`);
+    assert(request.body === (index === 1 ? earlier : draft), `save ${index} did not submit ${index === 1 ? "earlier" : "latest"} draft`);
+    assert(entry.httpStatus === 200 && reply.status === "refused" && reply.code === "page-guard-damaged",
+      `save ${index} did not return page-guard-damaged refusal`);
+    assert(typeof reply.message === "string" && reply.message.includes("missing installation metadata") &&
+      reply.message.includes("separate copy"), `save ${index} refusal was not actionable`);
+    assert(!/lor_(topic|dated)_writer|42P01|SELECT|\/tmp\//.test(JSON.stringify(reply)), `save ${index} exposed SQL or paths`);
+    await until(() => status().startsWith("Saving"), `save ${index} did not clear the earlier status`);
+    assert(!actionable(), `save ${index} reused an earlier refusal before delivery`);
+    return entry;
+  };
+  const deliver = async (entry, index) => {
+    entry.release();
+    await until(() => entry.delivered && actionable(), `save ${index} did not show its new actionable refusal`);
+    assert(status().includes(entry.evidence.reply.message), `save ${index} showed a different refusal`);
+    assert(!/lor_(topic|dated)_writer|42P01|SELECT|\/tmp\//.test(status()), "SQL or paths exposed");
+    assert(text() === draft && document.querySelector(".cm-content") === node && EditorView.findFromDOM(node) === editor,
+      `save ${index} replaced the latest mounted draft`);
+  };
   try {
     await window.damageGuard();
-    type("Earlier attempted draft\n");
+    type(earlier);
     await until(() => button("Save now"), "draft did not become editable");
     button("Save now").click();
-    await until(() => arrived, "guard did not refuse the save");
-    type(draft); release();
-    await until(() => status().includes("missing installation metadata"), "actionable refusal was not shown");
-    assert(status().includes("Not saved") && status().includes("separate copy"), "save outcome or recovery action missing");
-    assert(!/lor_(topic|dated)_writer|42P01|SELECT|\/tmp\//.test(status()), "SQL or paths exposed");
-    assert(text() === draft && document.querySelector(".cm-content") === node, "latest mounted draft was replaced");
+    const first = await arrive(1);
+    type(draft);
+    await deliver(first, 1);
     window.dispatchEvent(new Event("focus"));
     // A completed, unchanged-head reread moves this dirty draft from error
     // back to unsaved. The old retry button alone would not prove a read ran.
     await until(() => button("Save now"), "focus reread did not settle");
     assert(text() === draft && document.querySelector(".cm-content") === node, "focus discarded draft");
     (button("Try saving again") ?? button("Save now")).click();
-    await until(() => writes === 2 && status().includes("Not saved"), "manual retry did not refuse");
+    await deliver(await arrive(2), 2);
     const link = [...document.querySelectorAll("a[href]")].find(a => new URL(a.href).searchParams.get("slug") === goodSlug);
     assert(link, "healthy page navigation missing"); link.click();
-    await until(() => writes === 3 && status().includes("Not saved"), "navigation did not verify the dirty save");
+    await deliver(await arrive(3), 3);
     assert(new URL(location.href).searchParams.get("slug") === "notes/control", "navigation discarded a refused draft");
     assert(text() === draft && document.querySelector(".cm-content") === node, "navigation replaced the mounted draft");
-    return { passed: true, writes, exactDraft: text(), status: status() };
-  } finally { release(); window.fetch = realFetch; }
+    assert(writes.length === 3, "expected exactly three Notes saves");
+    return { passed: true, writes: writes.length, saves: writes.map(e => ({ ...e.evidence, httpStatus: e.httpStatus })),
+      exactDraft: text(), status: status() };
+  } finally { for (const entry of writes) entry.release(); window.fetch = realFetch; }
 }
