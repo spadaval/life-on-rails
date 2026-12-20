@@ -105,6 +105,15 @@ Missing or ambiguous metadata, unknown providers/options, escaped `E'...'`
 literals and database-metadata output exceeding the 1 MiB inspection limit
 refuse. Do not bypass a refusal by editing the dump or rebuilding its inventory.
 
+The database's default `TABLESPACE` is storage metadata, so the locale check
+accepts its unquoted or quoted identifier and ignores it. The restore loads
+into the already provisioned database without `--create`; it neither creates
+the source tablespace nor copies its location. A source database using a
+named default tablespace can therefore restore into ordinary storage without
+that source tablespace or directory. This support covers the database default
+only. Explicit per-object tablespace placement is not remapped or guaranteed;
+the existing dump and restore flags are unchanged.
+
 ### Provision a replacement database with the source locale
 
 Inspect only a trusted, verified dump, on a private terminal. The output can
@@ -236,9 +245,14 @@ creates its own disposable PG18 cluster in a fresh owner-only temporary
 directory, with Unix sockets and no TCP listener. It provisions ordinary
 owners, proves different generated search vectors in libc C and C.UTF-8,
 checks both restore formats before writes, round-trips full rows and original
-matched fingerprints, exercises builtin/ICU and split libc metadata, and
+matched fingerprints after removing the source's named default tablespace
+and directory, exercises builtin/ICU and split libc metadata, and
 stops and removes its cluster afterward. It never provisions or elevates a
-role on the supplied fixture cluster.
+role on the supplied fixture cluster. Tablespace trials cover unquoted and
+quoted names, including an embedded quote. Malformed declarations and locale
+mismatches are also injected into the read-only inspection output to verify
+refusal before either restore target changes; actual dumps and target catalog
+versions are checked separately in the same disposable cluster.
 
 The typed interfaces in `scripts/page-backup.ts` are `verifyPageBackup(source)`,
 `restorePageBackup(source, {databaseUrl, repository}, RESTORE_CONFIRMATION)`

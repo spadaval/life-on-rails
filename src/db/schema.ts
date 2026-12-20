@@ -558,6 +558,19 @@ export const pageVersion = pgTable(
   (t) => [primaryKey({ columns: [t.pageId, t.version] })],
 );
 
+// Durable acceptance evidence, independent of page replacement or amended history.
+// No foreign keys: deleting a page or version must never erase a receipt.
+export const noteReceipt = pgTable("note_receipt", {
+  operationId: uuid("operation_id").primaryKey(),
+  inboxId: uuid("inbox_id").notNull(),
+  requestDigest: text("request_digest").notNull(),
+  acceptedVersion: integer("accepted_version").notNull(),
+  acceptedAt: ts("accepted_at").notNull().defaultNow(),
+}, t => [
+  check("note_receipt_digest", sql`${t.requestDigest} ~ '^[0-9a-f]{64}$'`),
+  check("note_receipt_version", sql`${t.acceptedVersion} > 0`),
+]);
+
 // ---- Mail: notifications, not a mirror ----
 
 // One row: where the last check got to, and the health of the push path.

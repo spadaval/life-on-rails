@@ -21,7 +21,10 @@ type Next = () => Response | Promise<Response>;
 export type Gate = (request: Request, next: Next) => Response | Promise<Response>;
 
 const text = (status: number, body: string) => new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
-const forbidden = () => text(403, "forbidden\n");
+const forbidden = (request?: Request) => request && new URL(request.url).pathname === "/device/notes/v1"
+  ? Response.json({ error: { code: "forbidden", message: "Use the LoR app to make this change." } },
+    { status: 403, headers: { "Cache-Control": "no-store" } })
+  : text(403, "forbidden\n");
 const notFound = () => text(404, "not found\n");
 
 /**
@@ -70,7 +73,7 @@ export function tailscaleGate(owner: string): Gate {
   const want = owner.trim().toLowerCase();
   return (request, next) => {
     const login = (request.headers.get("tailscale-user-login") || "").trim().toLowerCase();
-    if (!want || login !== want) return forbidden();
+    if (!want || login !== want) return forbidden(request);
     const { pathname } = new URL(request.url);
     if (isBackupPath(pathname)) return forbidden();
     if (isApiPath(pathname)) return notFound();
@@ -248,7 +251,7 @@ export function cloudflareGate(opts: { verify: (token: string) => Promise<Access
     const token = request.headers.get("cf-access-jwt-assertion") || "";
     const claims = token ? await opts.verify(token) : null;
     const who = claims && accessIdentity(claims, opts.owner, opts.serviceId);
-    if (!who) return forbidden();
+    if (!who) return forbidden(request);
     if (isApiPath(pathname)) return notFound();
     if (who.kind === "service" && !isDevicePath(pathname)) return forbidden();
     request.headers.delete("tailscale-user-login");

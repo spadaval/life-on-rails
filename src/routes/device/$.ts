@@ -7,6 +7,7 @@ import { z } from "zod";
 import { deviceCapture, deviceHabit, deviceHome, devicePeople, deviceSearch, deviceState, deviceTask, deviceTasks, deviceTimer, ingest, receiveWhatsappBackup } from "../../server/device.js";
 import { BadInput, NotFound, Refused } from "../../server/errors.js";
 import { errorMessage, log } from "../../server/log.js";
+import { handleNoteRequest } from "../../server/noteCapture.js";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -17,6 +18,7 @@ const loginOf = (request: Request) => request.headers.get("tailscale-user-login"
 async function handle(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/device/, "");
+  if (path === "/notes" || path.startsWith("/notes/")) return handleNoteRequest(request, sql);
   try {
     if (path === "/assistant") {
       if (request.method === "GET") {
@@ -68,5 +70,10 @@ async function handle(request: Request): Promise<Response> {
 }
 
 export const Route = createFileRoute("/device/$")({
-  server: { handlers: { GET: ({ request }) => handle(request), POST: ({ request }) => handle(request) } },
+  server: { handlers: {
+    GET: ({ request }) => handle(request), POST: ({ request }) => handle(request),
+    PUT: ({ request }) => handle(request), PATCH: ({ request }) => handle(request),
+    DELETE: ({ request }) => handle(request), HEAD: ({ request }) => handle(request),
+    OPTIONS: ({ request }) => handle(request),
+  } },
 });
