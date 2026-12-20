@@ -12,7 +12,7 @@ const enc = encodeURIComponent;
  * Pages are plain markdown with two conventions the server does not parse:
  * [[slug]] links and footnote citations. Turn both into links for reading.
  */
-export function linkify(source: string): string {
+export function linkify(source: string, unavailable?: (slug: string) => boolean): string {
   const lines = source.split("\n").map((line) => {
     const def = /^\[\^([^\]\s]+)\]:\s*(.*)$/.exec(line);
     if (!def) return line;
@@ -24,7 +24,7 @@ export function linkify(source: string): string {
       .replace(/^url:(\S+)/, (_m, url: string) => `[${url}](${url})`);
     return `[^${key}]: ${target}`;
   });
-  return replaceWikiLinks(lines.join("\n"), (slug, label) => `[${label ?? slug}](/notes?slug=${enc(slug)})`);
+  return replaceWikiLinks(lines.join("\n"), (slug, label) => unavailable?.(slug) ? label ?? slug : `[${label ?? slug}](/notes?slug=${enc(slug)})`);
 }
 
 /** Sources fold away under the page: they are for checking, not reading. */
@@ -36,7 +36,7 @@ function foldSources(html: string): string {
     .replace(/<\/section>\s*$/, "</details>");
 }
 
-export function Markdown({ source }: { source: string }) {
-  const html = useMemo(() => foldSources(md.render(linkify(source))), [source]);
+export function Markdown({ source, unavailable }: { source: string; unavailable?: (slug: string) => boolean }) {
+  const html = useMemo(() => foldSources(md.render(linkify(source, unavailable))), [source, unavailable]);
   return <div className="prose-lor" dangerouslySetInnerHTML={{ __html: html }} />;
 }

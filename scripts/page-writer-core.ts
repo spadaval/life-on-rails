@@ -14,7 +14,7 @@ import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, checkCo
   readSnapshot, validateSnapshot, type Snapshot } from "./page-archive.js";
 
 import { TOPIC_CONFIRMATION, validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
-import { admissionDigest, TopicAdmission, validateTopicTransition, discoverTopicEvidence, topicPath, validInstalledTopicSlug, validateSelection, makeAdmission, ADMISSION_CONFIRMATION, sortTopicMembers, type AdmissionSelection, type TopicAdmissionEvidence } from "./topic-admission.js";
+import { admissionDigest, TopicAdmission, validateTopicTransition, discoverTopicEvidence, readWriterControls, topicPath, validInstalledTopicSlug, validateSelection, makeAdmission, ADMISSION_CONFIRMATION, sortTopicMembers, type AdmissionSelection, type TopicAdmissionEvidence } from "./topic-admission.js";
 import { WriterGit } from "./writer-git.js";
 import { DATED_REF, DATED_CONFIRMATION, validDatedSlug, fingerprint, type DatedMode, type FileSession, type FileContext } from "./dated-contract.js";
 
@@ -256,43 +256,84 @@ export class PageWriter {
     if (this.mode) requireThat((await this.marker().catch(unavailable)).heads.at(-1) === value, "private ref changed outside the publisher");
     return value;
   }
-  private async verifyRef(expected?: string | null): Promise<string | null> {
+  private verifyRef(expected?: string | null) {
+    return PageWriter.privateRevision(this.repo, this.privateRef, expected);
+  }
+  private static async privateRevision(repo: string, privateRef: string, expected?: string | null): Promise<string | null> {
     // for-each-ref omits a dangling symbolic ref. Check the loose reference too,
     // and never let a symlinked refs directory redirect the publisher's writes.
     for (const dir of ["refs", "refs/lor"]) {
-      try { requireThat((await lstat(`${this.repo}/${dir}`)).isDirectory(), "unsafe private ref directory"); }
+      try { requireThat((await lstat(`${repo}/${dir}`)).isDirectory(), "unsafe private ref directory"); }
       catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
     }
     let loose: FileHandle | undefined;
     try {
-      loose = await open(`${this.repo}/${this.privateRef}`, constants.O_RDONLY | constants.O_NOFOLLOW);
+      loose = await open(`${repo}/${privateRef}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       requireThat((await loose.stat()).isFile(), "unsafe private ref file");
       requireThat(/^[a-f0-9]{40}\n?$/.test(await loose.readFile("utf8")), "symbolic or malformed private ref");
     } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
     finally { await loose?.close(); }
-    const lines = (await git(this.repo, ["for-each-ref", "--format=%(refname) %(objectname) %(symref)", this.privateRef]))
+    const lines = (await git(repo, ["for-each-ref", "--format=%(refname) %(objectname) %(symref)", privateRef]))
       .toString().trim().split("\n").filter(Boolean);
     requireThat(lines.length <= 1, "unexpected private ref inventory");
     let value: string | null = null;
     if (lines.length) {
       const match = /^(\S+) ([a-f0-9]{40})$/.exec(lines[0]!);
-      requireThat(match && match[1] === this.privateRef, "symbolic or unexpected private ref");
+      requireThat(match && match[1] === privateRef, "symbolic or unexpected private ref");
       value = match[2]!;
     }
     if (expected !== undefined) requireThat(value === expected, "private ref changed before publication");
     return value;
   }
-  private async marker(): Promise<Marker> {
-    const handle = await open(`${this.repo}/${this.markerName}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  /** Read only the IDs and slugs that can veto a conflicting SQL row.
+   * A prepared admission lives in the marker before its ref is advanced.
+   * Neither source can grant ownership or authorize a recovery here. */
+  static async topicRefClaims(repository: string) {
+    requireThat(path.isAbsolute(repository) && await realpath(repository) === repository, "canonical vault required");
+    const dir = await open(path.join(repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+      const repo = `/proc/${process.pid}/fd/${dir.fd}`;
+      const read = async (revision: string) => {
+        const manifest = Manifest.parse(JSON.parse((await git(repo, ["cat-file", "blob", revision + ":.lor/manifest.json"])).toString("utf8")));
+        requireThat(manifest.format === "lor-installed-topic-writer-1", "unexpected topic ref");
+        return manifest;
+      };
+      const marker = await PageWriter.readMarkerFile(repo, "lor-topic-writer.json").catch(() => null);
+      // Inspect both records independently. A malformed ref or unreadable
+      // tip must not hide the child which the marker has already prepared.
+      const recorded = marker?.format === 2 ? marker.heads : [];
+      let head: string | null = null;
+      try { head = await PageWriter.privateRevision(repo, TOPIC_REF); }
+      catch (error) { if (!recorded.length) throw error; }
+      const revisions = new Set(head ? [head, ...recorded] : recorded);
+      if (!revisions.size) return null;
+      let identity: Pick<z.infer<typeof Manifest>, "installation" | "prefix"> | undefined;
+      const members = new Map<string, Member>();
+      for (const revision of revisions) {
+        const manifest = await read(revision).catch(() => null);
+        if (!manifest) continue;
+        if (revision !== head && (!marker || manifest.installation !== marker.id || manifest.prefix !== marker.prefix)) continue;
+        identity ??= { installation: manifest.installation, prefix: manifest.prefix };
+        for (const { id, slug } of manifest.pages) members.set(id + ":" + slug, { id, slug });
+      }
+      requireThat(identity, "no readable topic revision");
+      return { head, ...identity, members: [...members.values()] };
+    } finally { await dir.close(); }
+  }
+  private static async readMarkerFile(repo: string, name: string) {
+    const handle = await open(`${repo}/${name}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const stat = await handle.stat();
       requireThat(stat.isFile() && stat.nlink === 1, "invalid publisher marker");
-      const marker = Marker.parse(JSON.parse(await handle.readFile("utf8")));
-      requireThat(marker.prefix === this.mode?.prefix && marker.format === (this.opts.topic ? 2 : 1) && marker.database === (this.opts.topic ? fingerprint(localDatabase(this.opts.topic.restore?.databaseUrl ?? this.opts.databaseUrl)) : undefined) &&
-        (!this.opts.topic || marker.repository === (this.opts.topic.restore?.repository ?? this.opts.repository) &&
-          (this.opts.topic.restore || marker.gitIdentity === `${this.identity.dev}:${this.identity.ino}`) && marker.originDatabase) && (!this.markerId || marker.id === this.markerId), "dated marker changed");
-      return marker;
+      return Marker.parse(JSON.parse(await handle.readFile("utf8")));
     } finally { await handle.close(); }
+  }
+  private async marker(): Promise<Marker> {
+    const marker = await PageWriter.readMarkerFile(this.repo, this.markerName);
+    requireThat(marker.prefix === this.mode?.prefix && marker.format === (this.opts.topic ? 2 : 1) && marker.database === (this.opts.topic ? fingerprint(localDatabase(this.opts.topic.restore?.databaseUrl ?? this.opts.databaseUrl)) : undefined) &&
+      (!this.opts.topic || marker.repository === (this.opts.topic.restore?.repository ?? this.opts.repository) &&
+        (this.opts.topic.restore || marker.gitIdentity === `${this.identity.dev}:${this.identity.ino}`) && marker.originDatabase) && (!this.markerId || marker.id === this.markerId), "dated marker changed");
+    return marker;
   }
   private async allowPublication(previous: string | null, revision: string) {
     const marker = await this.marker().catch(unavailable);
@@ -365,7 +406,7 @@ export class PageWriter {
       requireThat(!trial?.present, "trial control cannot coexist with installed ownership");
     }
     if (this.mode) {
-      const rows = await tx`SELECT * FROM ${tx.unsafe(this.schema + ".control")}`;
+      const rows = await readWriterControls(tx, this.schema);
       const c = rows[0];
       requireThat(rows.length === 1 && c && (this.opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === this.markerId && c.prefix === this.mode.prefix &&
         (!this.opts.topic || c.database_identity === this.databaseIdentity), "guard format or installation differs");
@@ -415,6 +456,32 @@ export class PageWriter {
   static async connectForCoordinator(opts: CoreOptions): Promise<PageWriter> {
     requireThat(opts.dated || opts.topic, "installed publisher required");
     return this.connect(opts).catch(unavailable);
+  }
+  /** Prove the approved prefix and its only possible pending suffix.
+   * Reads of unrelated pages must never advance this publication. */
+  async checkPendingForServing(tx: postgres.TransactionSql) {
+    const proof = await this.topicEvidence(tx);
+    requireThat(proof.pending && proof.control.active && proof.control.projected === proof.pending.parent &&
+      proof.control.baseline, "expected an active reservation");
+    const chain = await this.chain(proof.pending.parent, proof.control.baseline);
+    await this.checkAdmissionHistory(tx, chain);
+    await this.admissionCandidate(proof.pending, chain.get(proof.pending.parent)!);
+  }
+  /** Read-only membership proof when the SQL inventory cannot be trusted.
+   * A prepared child counts as a claim. Never settle it from this path. */
+  async topicHistoryScope(tx: postgres.TransactionSql) {
+    requireThat(this.opts.topic, "installed topics required");
+    await checkConnection(tx, localDatabase(this.opts.databaseUrl));
+    await this.location();
+    const marker = await this.marker(), current = await this.verifyRef(), head = marker.heads.at(-1);
+    requireThat(marker.baseline && head && current && marker.heads.includes(current), "unverified publisher head");
+    const chain = await this.chain(head, marker.baseline);
+    const latest = chain.get(head)!;
+    requireThat(marker.heads.length === 1 || latest.parent === marker.heads[0], "unrelated prepared edit");
+    const initial = chain.get(marker.baseline)!.snapshot;
+    requireThat(initial.pages.every(p => validTopicSlug(p.slug)), "expected original topics");
+    return { marker, members: members(latest.snapshot), pin: fingerprint(initial), revisions: new Set(chain.keys()),
+      original: marker.heads.length === 1 && [...chain.values()].every(state => !state.admission) };
   }
   /** Trusted coordinator hook; caller acquires ALL selected locks before calling either group. */
   async prepareRead(tx: postgres.TransactionSql): Promise<string[]> {
@@ -486,6 +553,9 @@ export class PageWriter {
     // Operator paths (resume, cancel and file resolution) also need the same
     // pinned baseline as ordinary reads, even while a reservation is pending.
     if (proof.control.baseline) requireThat((await this.marker()).baseline === proof.control.baseline, "pinned enrollment differs");
+    // A queued mutation can have been selected before the first admission.
+    // Upgrade the same adapter under the lock, retaining its directory identities.
+    if (proof.format === 3) this.mode!.files.requireAuthoredProtection?.();
     await verifyTopicProtection(this.opts.repository, this.mode!.prefix, [], proof.format === 3);
     if (proof.control.active) {
       const expected = sortTopicMembers([...proof.settled, ...(proof.pending?.additions.map(({id,slug}) => ({id,slug})) ?? [])]);
@@ -575,7 +645,7 @@ export class PageWriter {
         }
         const plan = await writer.admissionPlan(tx,approval.additions,approval.operationId);
         requireThat(isDeepStrictEqual(plan,approval), "admission review changed; inspect again");
-        const [c] = await tx`SELECT * FROM lor_topic_writer.control`;
+        const [c] = await readWriterControls(tx, "lor_topic_writer");
         const evidence: TopicAdmissionEvidence = proof.evidence ?? {format:1,installation:writer.markerId!,baseline:c!.baseline,
           enrollmentPin:c!.enrollment_pin,initial:proof.settled,settled:proof.settled,records:[],pending:null};
         evidence.pending = approval;
@@ -874,7 +944,7 @@ export class PageWriter {
     requireThat(!trace?.trial, "trial schema cannot be an installation");
     try { await lstat(`${this.repo}/lor-topic-rehearsal`); requireThat(false, "trial repository cannot be an installation"); }
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-    const rows = await tx`SELECT * FROM lor_dated_writer.control`;
+    const rows = await readWriterControls(tx, "lor_dated_writer");
     const c = rows[0], prefix = this.opts.topic.prefix;
     requireThat(rows.length === 1 && c?.active && c.repository === this.opts.repository && c.prefix !== prefix &&
       !c.prefix.startsWith(prefix + "/") && !prefix.startsWith(c.prefix + "/"), "active same-checkout journal and disjoint prefixes required");
@@ -1067,7 +1137,7 @@ export class PageWriter {
     try {
       await writer.lock(async tx => {
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
-        const [c] = await tx`SELECT * FROM ${tx.unsafe(writer.schema + ".control")} FOR UPDATE`;
+        const [c] = await readWriterControls(tx, writer.schema, true);
         requireThat(c && (opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === writer.markerId && c.repository === opts.repository && c.prefix === writer.mode!.prefix && (!opts.topic || c.database_identity === writer.databaseIdentity),
           "restored control does not identify this installation");
         requireThat((await writer.marker()).baseline === c.baseline && c.baseline, "restore needs the matching pinned Git baseline");
@@ -1108,7 +1178,7 @@ export class PageWriter {
     await checkConnection(tx, localDatabase(this.opts.databaseUrl)).catch(unavailable);
     await this.location().catch(unavailable);
     await this.guards(tx, true).catch(unavailable);
-    const [c] = await tx`SELECT * FROM lor_topic_writer.control FOR UPDATE`;
+    const [c] = await readWriterControls(tx, "lor_topic_writer", true);
     requireThat(c?.repository === this.opts.repository, "matching installation required");
     requireThat((c.baseline === null) === (c.projected === null), "partial SQL installation pointers refused");
     const proof = await this.topicEvidence(tx);
@@ -1323,7 +1393,7 @@ export class PageWriter {
   /** Only after reverse; removes this rehearsal's triggers/control without touching pages or Git. */
   async teardown(): Promise<void> {
     await this.lock(async (tx) => {
-      const [c] = await tx`SELECT * FROM ${tx.unsafe(this.schema + ".control")} FOR UPDATE`;
+      const [c] = await readWriterControls(tx, this.schema, true);
       if (this.mode) requireThat(c && (this.opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === this.markerId && c.prefix === this.mode.prefix && (!this.opts.topic || c.database_identity === this.databaseIdentity), "dated installation differs");
       requireThat(c && !c.active && c.repository === this.opts.repository, "reverse before removing trial guards");
       if (this.opts.topic) {

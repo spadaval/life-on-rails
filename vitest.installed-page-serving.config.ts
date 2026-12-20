@@ -6,5 +6,5 @@ const source = process.env.LOR_TOPIC_SOURCE_URL ?? "", target = process.env.LOR_
 if (source !== process.env.DATABASE_URL || source !== process.env.LOR_TEST_DATABASE_URL ||
   [source, target].map(localDatabase).some((t, i) => t.database !== ["wiki_catalog_source_test", "wiki_catalog_recovery_test"][i] || t.host !== process.env.PGHOST || t.port !== 5432))
   throw Error("explicit isolated source/target required");
-export default defineConfig({ test: { include: ["tests/installed-page-serving/*.trial.ts"],
+export default defineConfig({ test: { include: ["tests/installed-page-serving/*.trial.ts", "tests/installed-page-serving/*.test.ts"],
   fileParallelism: false, maxWorkers: 1, testTimeout: 60_000, hookTimeout: 30_000 } });
