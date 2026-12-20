@@ -19,6 +19,36 @@ created_at: 2026-12-20T12:30:46.540Z
 
 ## Goal
 
+A matched restore must prove which subject is current independently
+of the original approval. Follow the
+[evidence contract](../../missions/lor-lg93/decisions.md#evidence-and-compatibility)
+before rebinding a checkout.
+
 ## Ready for review
 
+- [ ] Capture the scheduled command with active SQL 4 and matched
+  format 3, including an initial cancellation and the complete ordered
+  link history. Keep existing dated and both older matched sets
+  readable. Inventory operational rows, phone receipts, protected trees,
+  author sessions, drafts and both histories in one snapshot.
+- [ ] Restore to a new empty database and absent vault with both sources
+  unavailable. Exercise a merge at a pending ordinary save, replay and
+  later admission. Verify the original origin, current mapping, all
+  retained versions and SQL inventory before any rebind. Prove a later
+  save on a relocated copy preserves the current link.
+- [ ] Refuse pending admissions, missing transitions, inconsistent
+  digests, impossible forks, wrong kind, table or incarnation, duplicate
+  bindings, stale locale, nonempty destinations and damaged guards.
+  Test a self-consistent stored checksum with bad semantic evidence.
+  Capture refusal must neither complete an adoption nor rotate backups.
+- [ ] Reverse the group on a copy. Change SQL text and links, then restore
+  again with the sources denied. Verify later SQL survives and the
+  archived map stays frozen. Refuse Git-only rebuild with a subject
+  history. Run backup followed directly by archive on disposable
+  fixtures and document commands and recovery limits.
+
 ## Scope
+
+Preserve the existing distinct guarantees for active and reversed
+writers. Do not invent a current subject by matching labels, provision
+operational rows from Git or change the live timer.

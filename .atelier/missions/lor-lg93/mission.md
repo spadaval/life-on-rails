@@ -14,12 +14,68 @@ created_at: 2026-12-20T11:04:41.995Z
 
 ## Why
 
+A second contact for the same person can disappear in a merge. Its
+note must survive even when both contacts had one. A project with a
+history can be archived, while deleting a project without history can
+detach the note. The [earlier recovery controls](../../items/lor-6a6z/item.md#report)
+also restored a UUID on the wrong kind of subject. A valid foreign
+key alone cannot tell a worker that the note is about its task.
+
 ## Outcome
+
+An author can edit a reviewed subject note in Notes or Markdown, then
+rename, merge, archive or delete the subject with the same effects as
+today. Readers see the right current link and latest saved text, or a
+clear refusal if that cannot be established. Restoring earlier wording
+does not recreate a contact or reattach a detached note. A full system
+restore returns the links and wording together as of its capture.
 
 ## Success criteria
 
+- Keep the existing histories, page identity, text, retained versions,
+  authors, timestamps, drafts, receipts and earlier approvals. Admit
+  existing subject pages only by an explicit checked list. A competing
+  save or change of subject either wins before review takes effect or
+  cannot change the reservation.
+- Exercise two renames, both entity merge cases, a project archive and
+  a history-free delete. Compare the actual links, waiting tasks,
+  context and card previews with ordinary SQL behavior. Change no
+  version for a link change. Interrupt a page edit around a merge and
+  recover the latest text with the new link exactly once.
+- Prove older installations still work. A cold or warm failure cannot
+  show stale text, submit a change to an unverified subject, leak
+  hidden page names or select a different task's pages. Keep unrelated
+  operational work and independent journal use available.
+- Recover the scheduled backup in an isolated environment with both sources
+  unavailable. Test a different kind and a different incarnation with
+  the same UUID. Reverse on a copy. Keep later SQL edits and links
+  through another restore. Compare a production build, command line
+  and API with the same evidence.
+
 ## Scope
 
+1. [Verify a subject and protect its note before publishing the first editable file](../../items/lor-6t5f/item.md).
+2. [Keep both notes when two contacts merge and preserve the page when a project disappears](../../items/lor-w0fa/item.md).
+3. [Show only verified note text on task, project, people and Notes screens](../../items/lor-zhbr/item.md).
+4. [Restore the latest subject links with the text and reject a reused UUID](../../items/lor-yjyb/item.md).
+5. [Prove the shipped editor, worker context and restore agree after a merge](../../items/lor-s1cj/item.md).
+
+The first item waits for the [unbound release](../../items/lor-ylym/item.md).
+Its checked interfaces let operations and serving proceed in parallel.
+Recovery also needs the link operations. Final acceptance needs all four.
+
+Use the [decisions](decisions.md#decisions) with the installed publisher
+from [reviewed admission](../lor-ovu6/mission.md). Leave new-page
+creation, auto-import, contact matching, the capture inbox, roles,
+digest policy and generated pages alone. This work changes neither
+who a worker is nor which pages the worker is allowed to see.
+
 ## Authority
+
+Use isolated fictional data, private test homes and jobs disabled.
+Build reviewed public source only on the build host. No messages, live data,
+external sync, device access, live deployment or publishing page
+history. Keep operational records in PostgreSQL. Stop for a decision on
+a product change, spending, credential access or possible data loss.
 
 ## Result

@@ -102,3 +102,204 @@ Reconcile, verify bindings, close sessions and resolve drafts before reversal.
 Restore inactive history without overwriting later SQL edits or links. Git
 alone cannot distinguish transfer from detachment. Refuse group rebuild before
 writing if subject admissions exist. Allow isolated text and history extraction.
+
+## Decisions
+
+### Keep mutable links in SQL
+
+Admit selected existing pages to the installed topic publisher. Give
+them the same `authored/<slug>.md` paths and review commands as other
+additions. Use one ref and one reversal boundary. A separate publisher
+would make two guards compete for one page. An export cannot accept
+edits. Permanently fixing a live link in Git would block a merge or
+revive an obsolete relationship after recovery.
+
+Keep the [existing selection](../lor-ovu6/decisions.md) for unbound
+notes intact. The new, separate selection requires an ID, slug, purpose
+`subject-note` and expected subject for each page. One subject per page.
+Limit this first group to an entity of kind person or org, or an intent
+of type project. Keep exact paths, exclusions, subject-table checks,
+non-digest eligibility and all reserved families. Refuse an unbound
+page, an ambiguous row, a changed subject, or a duplicate subject within
+a selection. Never infer ownership from a prefix.
+
+For an approved subject, preserve:
+
+- Original installation UUID and origin database identity, page ID
+  and slug, subject table, UUID, kind and the subject's exact creation
+  instant in UTC at microsecond precision. Require the real subject
+  row before reservation. Do not use a JavaScript Date for this pin.
+- The name or title as review evidence. Recheck the displayed label
+  before reserving. After reservation a contact sync or normal rename
+  may change the label without breaking identity. Never infer a merge
+  from a matching name, email address or external contact ID.
+- Full reviewed page snapshot, including the original non-null link,
+  digest flag, retained versions, provenance and timestamps. This
+  belongs to the immutable approval. An old approval cannot decide
+  the current link.
+
+A newly created row with the same UUID but a different creation time is
+a different subject. This detects replacement, wrong kind and partial
+restores. An administrator who can forge every witness, or repurpose a
+row in place without changing any identity field, is outside the trust
+boundary. A coherent old backup proves only its own snapshot.
+
+### Admit text on the existing history
+
+Use a distinct `lor-subject-admission-1` approval in the existing marked
+membership transition. Bind the operation ID, identity, immutable
+review, path observations, prior membership, current subject revision
+and parent. Revalidate in the reservation transaction. Inspect and
+compare under the existing drain requirement. Take the topic advisory
+lock before dated, then subject rows in stable table and UUID order,
+then page and version locks. Review real query paths for lock inversion.
+Do not admit while an older transaction, editor or job is still running.
+
+Store both live binding columns as null in the Git page projection for
+these IDs only. Derive the authorized IDs from validated completions,
+plus the exact candidate during approval. Check actual SQL bindings
+against independent evidence **before** normalizing a snapshot. Require
+all other fields and earlier pages to be exact. Apply the same rule to
+ordinary edits, imports, receipts, pending publication, projection
+replay, reversal and comparison during recovery. Never insert or clear
+a live link as part of publishing text. Refuse a missing SQL page
+rather than manufacture a link. Leave older snapshot rules strict.
+
+Keep the existing reserve, cancel, resume and replay boundaries.
+In particular, reject an altered approval or stale cancellation,
+keep membership and identity guarded after reservation, and refuse
+automatic completion of a pending admission. A rename after reservation
+can change only the label. Record the initial binding when the child is
+projected. Prior exact replays return the original result even after
+further admissions, transfer, detachment or another interrupted save.
+A first cancellation remains in the new SQL format with zero completed
+subject additions. Later unbound admissions must keep that format and
+all earlier evidence.
+
+### Verify each link change in the operational transaction
+
+Keep the original page guard on the full row. Add one narrow internal
+link operation called only from [mergeEntities](../../../src/server/memory/entities.ts)
+and [deleteIntent](../../../src/server/intents.ts). At the start of the
+operation, serialize with the topic advisory lock, then lock and check
+the subjects and their actual pages. Use the same SQL transaction
+and connection, including for inspection. Preserve the normal
+uninstalled path. An inactive installation must not take over or
+overwrite links again.
+
+- For the same kind of entity, transfer the source page when the kept
+  subject lacks one. When both have a page, clear only the source
+  binding and preserve both pages. Carry out the existing operational
+  updates and observation once. Exercise enrolled, ordinary and mixed
+  pairs. Do not change page wording, version, edit time or provenance.
+- Archive a project with history as today. For a permitted physical
+  delete, clear the reviewed page link before the foreign key can do
+  so. Preserve other reasons to refuse deletion. Keep a detached page
+  editable at its original slug, without automatic rebinding.
+- Require verified installation and current SQL evidence under lock
+  for a change to a member. Refuse pending subject changes or missing,
+  stale or conflicting evidence before deleting or changing anything.
+  If a current Git save is ahead, keep its publication and the
+  operational transaction independent. Never read text back from the
+  disk draft. A replay of the save must use the **new** link. Make no
+  change to either ref during a pure merge.
+- Compute the expected source identity and transaction outcome before
+  deleting the old subject. Append one guarded SQL transition and
+  advance the control digest in the same transaction as the page link
+  and operational rows. A transfer names the verified successor.
+  A detachment records why, with the retained subject and page for
+  the two-page case. Verify the exact affected row count, unchanged
+  non-binding columns and link after mutation. Localize any privileged
+  writer setting to this statement and restore it before other work.
+  Never give the calling pool or later statements an exemption.
+  Refuse an arbitrary reassignment, text update, digest change or
+  direct linked deletion through ordinary SQL.
+
+For a detached result the evidence includes the source subject and a
+null current subject. A two-page merge also names the kept subject and
+its page, which need not be enrolled. Check those at the time of the
+operation. They may themselves change later. A merge or delete that
+does not change a member binding does not append a transition.
+
+### Evidence and compatibility
+
+Keep SQL controls 2 and 3 and their original validators. At the first
+subject reservation, upgrade atomically from either verified format to
+SQL control 4 with a strict constraint, existing disk marker and file
+state format 2, and singleton admission row format 2. Preserve the
+original enrollment pin, all earlier approvals and cancellations, both
+exclusions and all receipts. Use the existing admission digest over
+the complete evidence. Share validation between online reads, status,
+recovery, serving discovery, guards, helper and backup.
+
+Include an ordered list of link changes. Bind each to the installation,
+original completed approval, page ID, exact previous and resulting
+identity or explicit detachment and the next contiguous revision.
+Derive the current map by replay from the approved subjects. Reject
+cycles, impossible kinds, forks, gaps, duplicate targets, reuse after
+detachment or changes to a cancelled or still reserved page. Check
+the current map against page IDs, slugs, real SQL subject rows and
+uniqueness while active. Historical subjects can legitimately have
+disappeared. Guard verification and repair must recognize format 4
+without blessing inconsistent metadata.
+
+Capture format 4 only in a matched `lor-page-backup-3` set. Retain
+dated-only restores and both earlier matched formats. Use the same
+database snapshot for links, independent approval evidence, operational
+rows, full SQL inventory and text projection. Prove the stored origins,
+current revision and link identities after restoring and **before**
+rebinding local installation locations. Preserve admission history
+through a prepared ordinary edit. A pending admission blocks backup
+and reversal. On reversal verify the last active map and move the
+group together. Keep the archived record frozen. Subsequent SQL edits
+and new bindings are authoritative. An inactive restore verifies the
+archived evidence and the later SQL snapshot separately.
+
+A Git-only rebuild cannot prove the latest binding. Refuse it before any
+writes when a subject admission is present. A text-only export cannot
+authorize writing subjects into an operational database. A cancelled
+first addition leaves no Git child. Only a matched set can recover
+that cancellation, as with the preceding format.
+
+### Select readers from verified membership
+
+Treat a subject slug as a possible member even if its row currently
+has a link. Remove the prior bound-row exception where a subject
+installation is possible. A missing membership row or an empty cache
+proves nothing. Keep the separate treatment of excluded roots, reserved
+families, positively excluded digest rows and the journal. Under a
+single missing setting or marker, let intact SQL evidence identify
+unselected siblings. Withhold possible members on contradictory or
+missing evidence. Use the same locks and transaction for selection
+and omission. Preserve existing mixed Notes behavior and draft recovery.
+Confirm a detached page stays with its publisher.
+
+Audit all SQL projections and direct joins. Cover [task context,
+intent detail and project cards](../../../src/server/graph.ts),
+[People](../../../src/server/people.ts), entity lookups, Notes, search,
+recent pages, changes, API, CLI, helper, roles and journal surfaces.
+Do not return an unavailable note's text, slug, excerpt, path, link,
+version or title derived from the note. Keep operational cards and
+directory facts available. Preserve any existing opaque reference to
+an intent or person in the operational result. Never read stale
+attachment text for an assistant.
+
+A task's page selection remains `agent`, the task's own page, the
+pages bound to its direct parents of any type and its waiting entity.
+If a required page is unavailable or that selection cannot be
+established, refuse the requested task context with an actionable
+error. [The worker](../../../runner/work.sh) requests that context
+after launch. Keep the launch contract and standing role intact. Keep
+unrelated tasks available. Names, prefixes, transitive parents and
+digest flags must not expand task selection.
+
+### Integration
+
+Keep the explicit subject operation inaccessible outside isolated
+tests until its operational, reader and recovery paths all work.
+Refuse intermediate format 4 traces on all affected paths, including
+jobs-off callers, partial settings, startup, backup and cached
+coordinators. No intermediate release should run on a subject
+installation. Replace each temporary refusal with its final behavior
+and prove this on an assembled production build. Use distinct fixtures
+for both database-only history and real process interruptions.
