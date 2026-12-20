@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-u1zs
 title: Verify both histories through ordinary readers, outages and topic reversal
-status: building
+status: in_review
 mission: lor-kpru
 labels: []
 priority: medium
