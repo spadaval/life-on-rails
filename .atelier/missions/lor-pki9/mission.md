@@ -78,3 +78,4 @@ recovery route working until the replacement is proven.
 
 - 1-iaxr.1: fixed in 86a38108c17217c977ee29bdfd3f82b11b5721d7
 - 1-iaxr.2: fixed in 86a38108c17217c977ee29bdfd3f82b11b5721d7
+- 1-iaxr.3: fixed in 86a38108c17217c977ee29bdfd3f82b11b5721d7
