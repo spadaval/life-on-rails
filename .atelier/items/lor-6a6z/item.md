@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-6a6z
 title: Prove which remaining wiki and role records can be restored without changing authority
-status: in_review
+status: changes_requested
 mission: lor-kpru
 labels: []
 priority: medium
