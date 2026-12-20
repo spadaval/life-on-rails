@@ -17,6 +17,8 @@ try {
     else { if (flags.size !== 3) throw Error("usage"); await api.validatePageBackup(source, options); }
   }
   process.stdout.write(`page backup ${command} ok\n`);
-} catch {
-  process.stderr.write("page backup refused: verify arguments, complete set and empty private restore targets; see docs/page-backup.md\n"); process.exitCode = 1;
+} catch (error) {
+  process.stderr.write(error?.code === "page-backup-locale-refused"
+    ? "page backup refused: dump encoding or locale is unsupported or differs from the target; inspect the trusted dump and provision a compatible empty database; see docs/page-backup.md\n"
+    : "page backup refused: verify arguments, complete set and empty private restore targets; see docs/page-backup.md\n"); process.exitCode = 1;
 }
