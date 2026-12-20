@@ -72,14 +72,19 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
   check(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix), "clean relative prefix required");
   // Remember directories across calls, but hold descriptors only for the duration of a call.
   const identities = new Map<string, string>();
-  async function scope<T>(install: FileContext | false | "prepare", fn: (s: Scope) => Promise<T>, rebind = false) {
+  async function scope<T>(install: FileContext | false | "prepare", fn: (s: Scope) => Promise<T>,
+    { rebind = false, verify = [] }: { rebind?: boolean; verify?: string[] } = {}) {
+    // A read-only scan can verify all its visible paths together. Writes
+    // still verify each destination when it is about to be touched.
+    const batch = new Set(verify);
+    const protect = () => verifyTopicProtection(repository, prefix, verify, options.expanded);
     const create = !!install;
     const held: { relative: string; handle: FileHandle; identity: string }[] = [];
     let savedDirectories: Record<string, string> | undefined;
     const identity = (s: { dev: bigint; ino: bigint }) => `${s.dev}:${s.ino}`;
     try {
       check(await realpath(repository) === repository, "vault moved");
-      if (topic) await verifyTopicProtection(repository, prefix, [], options.expanded);
+      if (topic) await protect();
       async function directory(relative: string, make = create): Promise<FileHandle | null> {
         const cached = held.find(d => d.relative === relative); if (cached) return cached.handle;
         const parent = relative ? await directory(path.posix.dirname(relative) === "." ? "" : path.posix.dirname(relative), make) : null;
@@ -104,7 +109,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         return handle;
       }
       async function stable() {
-        if (topic) await verifyTopicProtection(repository, prefix, [], options.expanded);
+        if (topic) await protect();
         check(await realpath(repository) === repository, "vault moved");
         for (const d of held) check(identity(await lstat(path.join(repository, d.relative), { bigint: true })) === d.identity, "vault directory moved");
       }
@@ -141,7 +146,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       }
       async function destination(slug: string) {
         check(validSlug(slug), "valid publisher path required");
-        if (topic) await verifyTopicProtection(repository, prefix, [slug]);
+        if (topic && !batch.has(slug)) await verifyTopicProtection(repository, prefix, [slug]);
         const dir = await directory(path.posix.dirname(topic ? topicPath(prefix, slug) : `${prefix}/${slug}.md`));
         if (!dir) return null;
         check(!privateDir || (await privateDir.stat()).dev === (await dir.stat()).dev, "same-filesystem vault required");
@@ -220,7 +225,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         check(dest && await regular(dest.file) !== null, "missing working file in relocated topic copy");
       }
       await s.save();
-    }, true); },
+    }, { rebind: true }); },
     async resolve(observed, confirmation, revision?: string) {
       check(confirmation === FILE_RESOLUTION, "explicit file resolution confirmation required");
       const status = await datedFileStatus(options);
@@ -250,7 +255,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       check(!s.state.revision && !s.state.pending, "file adapter already installed");
       for (const p of c.snapshot.pages) { const dest = await s.destination(p.slug), bytes = dest ? await regular(dest.file) : null;
         check(bytes === null || decode(bytes) === p.body, "destination has an unrelated draft"); }
-    }); },
+    }, { verify: topic ? c.snapshot.pages.map(p => p.slug) : [] }); },
     async install(c) { context(c); await scope(c, async s => {
       // A stale ref can name the last completed revision while the synchronized
       // hashes already belong to its successor. Never rewrite those as old files.
@@ -275,7 +280,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       for (const p of c.snapshot.pages) {
         const dest = await s.destination(p.slug); if (dest) await regular(dest.file); }
       // Missing/changed visible files are drafts. Reads remain possible; writable refuses them.
-    }); },
+    }, { verify: topic ? c.snapshot.pages.map(p => p.slug) : [] }); },
     async writable(c, slug) { context(c); await scope(false, async s => {
       if (c.sessions.some(q => q.slug === slug)) throw new Refused("file-session", "file session owns this note");
       const dest = await s.destination(slug), bytes = dest ? await regular(dest.file) : null, p = c.snapshot.pages.find(q => q.slug === slug);
@@ -365,9 +370,9 @@ export async function captureDatedVault(options: VaultOptions) {
     const revision = (await git(fdPath(gitDir), ["rev-parse", topic ? "refs/lor/topic-pages" : "refs/lor/dated-pages"])).toString().trim();
     const manifest = JSON.parse((await git(fdPath(gitDir), ["show", `${revision}:.lor/manifest.json`])).toString());
     const published = new Map<string, string>();
+    if (topic) await verifyTopicProtection(repository, prefix, manifest.pages.map((p: { slug: string }) => p.slug), expanded);
     for (const p of manifest.pages) {
       check(validSlug(p.slug), "invalid manifest path");
-      if (topic) await verifyTopicProtection(repository, prefix, [p.slug]);
       published.set(p.slug, (await git(fdPath(gitDir), ["show", `${revision}:${topic ? topicPath(prefix,p.slug) : `${prefix}/${p.slug}.md`}`])).toString("utf8"));
     }
     check(await realpath(repository) === repository, "vault moved during capture");
