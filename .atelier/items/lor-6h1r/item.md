@@ -71,7 +71,7 @@ bytes. Import releases only the selected topic's session. A competing app save,
 a newer file save, missing/invalid/unsafe files, unenrolled topics, missing
 guards, reversal and ambiguous pending recovery refuse without replacing a
 draft. Observation uses the installed API and can resume durable publication
-metadata; it does not approve or complete pending file installation. Recovery
+metadata. It does not approve or complete pending file installation. Recovery
 remains an explicit operator decision. The test resolves retained racing copies
 from another directory, finishes the already-published file, then deliberately
 reviews and imports the retained variant. Both variants remain in history or
@@ -85,23 +85,21 @@ opening and gains only a later author-helper link. The journal helper, shared
 publisher, application settings/startup/UI, backup and package scripts are
 unchanged.
 
-Validation used only fictional fixtures on the assigned PostgreSQL 18 Unix
-socket cluster, the designated source and recovery databases, private HOME and
-disabled env/jobs/boot. Tests ran serially with one worker, using the supplied
-Node 22 and PostgreSQL tool PATH. The complete installed writer suite passed
-60 checks, including 14 new helper checks. The original journal helper passed
-11 checks, and all 443 pure checks passed across 49 files. TypeScript,
-launcher syntax, whitespace and Atelier checks passed.
-The helper suite exercises a discarded successful reply and a fresh-process
-retry, exact saved bytes, nested targets, changed acknowledgements, a save
-between observation and the writer's locked verification, app/file conflicts,
-session conflicts, journal draft/session/ref/index preservation, new SQL topics,
-and interruptions at both publication boundaries.
+The first review found that the helper could report a clean base while SQL
+still held an older version. I reproduced that after file publication and
+after an interrupted SQL projection. The installed operator now reports
+whether its locked observation agrees across Git, SQL and file records.
+Every author command checks this before accepting a base. The same check
+covers review of a missing or invalid file. The launcher also refuses a
+missing explicit settings file even if the shell supplies all four settings.
+Both cases failed before the fix in `f65e620f`.
 
-No build, independent review, push, merge or live operation was performed.
-Independent review and the integrated production build and owner exercise
-remain with the delegating lead and lor-b29s.
-
-### Responses
-
-- 1-13wo.1: fixed in f65e620f1d86da2038f86d93b7d9ac2abd3ca493
+On PostgreSQL 18 with a disposable socket cluster, the serial suites passed
+16 helper tests, 46 installed writer tests, 11 journal helper tests and 443
+unit tests. TypeScript, launcher syntax, whitespace and Atelier checks passed.
+The helper tests cover a discarded successful reply and a fresh-process
+retry, exact saved bytes, nested targets, changed acknowledgements, competing
+app and file saves, sessions, journal isolation, new SQL topics and all four
+publication interruptions. The updated operator and helper still need a
+second review. The integrated build and browser rehearsal belong to
+`lor-b29s`. No live workspace or database was used.
