@@ -104,3 +104,7 @@ APK location and SHA-256 are supplied privately, outside the repository.
 No device was used. Actual stop/reopen, proxy fault delivery and matched
 restore remain the separate `lor-nkfp` rehearsal. No live data, services,
 settings, credentials, backup, publisher, merge or push were touched.
+
+### Responses
+
+- 1-r5r4.1: fixed in ead77c89de0b1ddf294748c00d08f13681c3c2f0
