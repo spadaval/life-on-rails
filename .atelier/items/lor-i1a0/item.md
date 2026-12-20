@@ -25,23 +25,23 @@ restart or a later edit.
 ## Ready for review
 
 - [ ] Pin the old duplicate with the remaining-wiki fixture. Exercise the
-  new route through the real device gate, request validators and SQL.
-  Demonstrate that an older router rejects the new endpoint without calling
-  capture. Keep the former device capture contract intact.
-- [ ] Document the exact check, save, refusal and receipt shapes. Include
-  matching request digest examples with Unicode, newlines and embedded
-  punctuation. Reject changed inputs, malformed IDs, a moved inbox, an
-  unconfirmed instance and unsupported actions. Return no note text or
-  sensitive errors.
+  real device gate, request validators and SQL. Prove that unknown routes,
+  actions and wrong methods cannot invoke capture. Keep the former capture
+  contract intact.
+- [ ] Publish the exact check, save, refusal and receipt shapes. Include
+  common digest vectors with Unicode, newlines and punctuation. Reject
+  malformed or changed requests. Verify no-store and fixed safe errors,
+  including malformed JSON and SQL failures.
 - [ ] Prove with independent pools that simultaneous same-ID requests
   produce one append and one receipt. Drop a reply, restart, retrieve the
   original version after further edits and submit two identical Notes under
   distinct IDs. Compare the actual body, history, via and source_ref.
   Inject errors between writes and confirm neither side committed.
-- [ ] Exercise a selected writer, a damaged guard and a SQL failure without
-  bypassing ownership. Check legacy Task and Ask and the untouched older
-  Note path. Demonstrate a missing receipt across an instance change cannot
-  trigger an unconfirmed write.
+- [ ] After changing instance_id, check and resubmit an accepted request
+  using the old instance. Return the original receipt. Reject a missing
+  receipt with a stale instance or changed inbox. Verify writer selection,
+  damaged guards and SQL rollback. Keep Task, HTTP Ask and the older Note
+  path working.
 - [ ] Apply the additive migration to fresh and previously populated
   disposable databases. Run typechecking, relevant server, device and
   existing capture tests. Document preserving receipts on rollback, page

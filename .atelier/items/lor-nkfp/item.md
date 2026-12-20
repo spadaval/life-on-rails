@@ -24,14 +24,15 @@ Verify what the backup and older builds can recover.
 
 ## Ready for review
 
-- [ ] Run a real test APK against an isolated service and record the steps,
-  submission counts and surviving text after process loss. Verify no
-  automatic send, correct original receipt after restart, a distinct second
-  save and preservation of later drafts.
-- [ ] Restore a matched set offline, compare the operational tables and
-  resolve the original acceptance. Repeat from an earlier set with missing
-  evidence and test rollback to an older endpoint. Keep the earlier writer
-  offline.
+- [ ] Run the isolated test APK through a test-only loopback proxy. Drop a
+  committed reply with the sheet still open, then retry. Repeat with
+  process loss. Count calls, operation IDs and appends, preserving later
+  drafts. Verify no automatic send, the original receipt after restart and
+  a distinct second save.
+- [ ] Restore a matched set offline and resolve the original acceptance.
+  Compare operational rows. Repeat from an earlier set with missing
+  evidence. Prove an actual pre-change router rejects this protocol without
+  writing anything. Keep the source service offline during restore.
 - [ ] Provide repeatable instructions and evidence for all success
   criteria. Distinguish device, browser, mocked transport, server and
   database checks. Report the old-client and physical-device limits.
@@ -39,7 +40,7 @@ Verify what the backup and older builds can recover.
 ## Scope
 
 Own the [cross-process verification](../../missions/lor-7oif/decisions.md#verification-spans-the-two-processes)
-and recovery instructions. Use a separate package identity or a
-dedicated clean emulator and isolated storage. No personal settings,
+and recovery instructions. Use the separate test package
+and isolated storage. No personal settings,
 notification delivery or in-place downgrade. Leave the emulator's
 existing accounts and apps untouched.

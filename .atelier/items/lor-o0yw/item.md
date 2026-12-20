@@ -24,18 +24,25 @@ silently change who receives the Note.
 
 ## Ready for review
 
-- [ ] Drive the published protocol with the existing server settings and
-  auth. Check the same wire examples as the server. Old servers, redirects,
-  changed destination, wrong generation or missing receipt preserve the
-  attempt. No legacy fallback.
-- [ ] Test interruptions around every storage and send boundary, stale
-  completions, a fold or recreation, a new sheet, a changed and undone
-  draft, and an explicit later Note. Reopening alone cannot contact the
-  Note endpoint.
-- [ ] Use the existing sheet, with an accessible action for each recovery
-  state. Exercise slow, ambiguous and accepted replies while typing. Check
-  Task and Ask still work. Verify private storage and sanitized errors. Run
-  Android and shared UI tests on the designated build host.
+- [ ] Use the published protocol, access gate and common digest vectors.
+  Validate limits, device and settings before freezing. Only a matching
+  receipt can clear a submission, even if instance_id changed. With missing
+  evidence on a new instance require explicit review. Block changed origin,
+  label or inbox, redirects and older servers. Never fall back.
+- [ ] Retry in the still-open sheet after a dropped response. Verify the
+  same bytes and UUID, including when the user changed and undid the text.
+  Test a fold, new sheet, failed durable commit, late callback and
+  interruption at every storage and send boundary. Reopening alone cannot
+  contact the Note endpoint.
+- [ ] Exercise the sheet with a separate Note draft and sending state.
+  Verify accessible recovery actions, private storage and safe errors. Test
+  shared text, mode changes, Task and Ask during a pending Note and a later
+  intentional Note. Run Android and shared UI tests on the designated build
+  host.
+- [ ] Provide an isolated test APK for lor-nkfp. Verify its merged
+  manifest, unique ID, loopback-only configuration, absence of Home and
+  boot registration and disabled collectors. Check the release
+  configuration stays unchanged.
 
 ## Scope
 

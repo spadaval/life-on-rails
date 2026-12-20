@@ -40,7 +40,8 @@ it returned. A backup restores that evidence alongside the inbox.
   with fictional data. Prove the new path commits one append and one
   matching receipt across concurrent requests, a dropped response, a
   fresh server process and a later edit. Exercise different text under
-  one ID and the same text under two IDs.
+  one ID and the same text under two IDs. Check a retry with the sheet
+  still open, including after later typing.
 - Run the phone unit and shared UI tests. With a real test app, stop its
   process after acceptance and before delivery of the reply. Reopen it,
   observe no send, check the original Note explicitly and keep later
