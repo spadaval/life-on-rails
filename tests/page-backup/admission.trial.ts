@@ -13,6 +13,8 @@ import { createPage, updatePageInTransaction } from "../../src/server/memory/pag
 import { readSnapshot, localDatabase } from "../../scripts/page-archive.js";
 import { restorePageBackup, verifyPageBackup, validatePageBackup, RESTORE_CONFIRMATION } from "../../scripts/page-backup.js";
 
+import { requireBackupTargets } from "./targets.js";
+
 const offline = vi.hoisted(() => ({ names: [] as string[], attempts: 0 }));
 vi.mock("postgres", async original => {
   const actual = await original<{ default: typeof import("postgres") }>();
@@ -36,6 +38,7 @@ vi.mock("node:child_process", async original => {
   return { ...actual, execFile };
 });
 const exec = promisify(execFile), source = process.env.LOR_TOPIC_SOURCE_URL!, recovery = process.env.LOR_TOPIC_TARGET_URL!, backup = process.env.LOR_BACKUP_TARGET_URL!;
+requireBackupTargets(source, recovery, backup, process.env.PGHOST);
 const project = "projects/observatory", draft = "drafts/walks/coast";
 const phoneReceipt = "00000000-0000-4000-8000-000000000021";
 let db: postgres.Sql, target: postgres.Sql, spare: postgres.Sql, f: Awaited<ReturnType<typeof fixture>>, home: string;
@@ -213,6 +216,54 @@ it("captures first cancellation and its authored drafts, refuses stale resume, a
   expect((await Topic.admissionStatus(opts)).format).toBe(3);
 });
 
+it("checks empty directory paths against the actual destination before writing", async () => {
+  await admit();
+  const extra = path.join("Wiki/authored", ...Array(4).fill("x".repeat(180)));
+  await mkdir(path.join(f.options.repository, extra), { recursive: true });
+  const set = await capture();
+  expect((await metadata(set)).topicDirectories).toContain(extra);
+  const parent = path.join(f.root, ...Array(16).fill("y".repeat(220)));
+  await mkdir(parent, { recursive: true });
+  const opts = options(path.relative(f.root, path.join(parent, "vault")));
+  expect(Buffer.byteLength(path.join(opts.repository, extra))).toBeGreaterThanOrEqual(4096);
+  expect(Buffer.byteLength(opts.repository)).toBeLessThan(3800);
+  await expect(restorePageBackup(set, opts, RESTORE_CONFIRMATION)).rejects.toThrow("destination limit");
+  await expect(stat(opts.repository)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await target`SELECT count(*)::int AS n FROM public.page`).toMatchObject([{ n: 0 }]);
+});
+
+it("requires a usable singleton key after cancellation on the source and restored copy", async () => {
+  const a = await approval();
+  await expect(Topic.approveAdmission({ ...f.options, boundary: async p => {
+    if (p === "after-reservation") throw Error("stopped");
+  } }, a, ADMISSION_CONFIRMATION)).rejects.toThrow("stopped");
+  await Topic.cancelAdmission(f.options, a);
+  const set = await capture(), prior = await readdir(output());
+  const row = await db`SELECT * FROM lor_topic_writer.admission`;
+  await db`ALTER TABLE lor_topic_writer.admission DROP CONSTRAINT admission_pkey`;
+  expect(await db`SELECT * FROM lor_topic_writer.admission`).toEqual(row);
+  await expect(run()).rejects.toThrow("backup refused");
+  const after = await readdir(output());
+  expect(prior.every(n => after.includes(n))).toBe(true);
+  for (const name of after.filter(n => !prior.includes(n)))
+    await expect(stat(path.join(output(), name, "COMPLETE.json"))).rejects.toMatchObject({ code: "ENOENT" });
+
+  await rename(f.options.repository, f.options.repository + "-offline");
+  offline.names = [localDatabase(source).database];
+  const opts = options();
+  await restorePageBackup(set, opts, RESTORE_CONFIRMATION);
+  await target`ALTER TABLE lor_topic_writer.admission DROP CONSTRAINT admission_pkey`;
+  await expect(validatePageBackup(set, opts)).rejects.toThrow("admission singleton key");
+  await target`ALTER TABLE lor_topic_writer.admission ADD PRIMARY KEY (format)`;
+  await expect(validatePageBackup(set, opts)).rejects.toThrow("admission singleton key");
+  await target`ALTER TABLE lor_topic_writer.admission DROP CONSTRAINT admission_pkey`;
+  await target`ALTER TABLE lor_topic_writer.admission ADD PRIMARY KEY (singleton) DEFERRABLE`;
+  await expect(validatePageBackup(set, opts)).rejects.toThrow("admission singleton key");
+  await target`ALTER TABLE lor_topic_writer.admission DROP CONSTRAINT admission_pkey`;
+  await target`ALTER TABLE lor_topic_writer.admission ADD CONSTRAINT another_name PRIMARY KEY (singleton)`;
+  await expect(validatePageBackup(set, opts)).resolves.toMatchObject({ valid: true });
+});
+
 it.each(["pending", "missing-evidence", "digest", "member", "constraint", "history", "directories", "unsafe-empty-directory", "exclusion"])("scheduled capture rejects %s without success or rotation", async kind => {
   const good = await capture(), complete = await readFile(path.join(good,"COMPLETE.json"));
   for(let n=0;n<8;n++) await writeFile(path.join(output(),`lor-20260101T00000${n}.dump`),"old dump");
@@ -268,9 +319,16 @@ it.each(["file", "empty-directory"])("rejects a moving expanded %s capture and r
   await writeFile(path.join(bin,"pg_dump"),'#!/bin/bash\ngate=$(dirname "$0")/..\nprintf ready > "$gate/gate-ready"\nread -r signal < "$gate/gate-release"\nexec /usr/lib/postgresql/18/bin/pg_dump "$@"\n',{mode:0o700});
   const arrived=readFile(ready,"utf8"),running=run(source,f.options.repository,true,{PATH:bin+":"+process.env.PATH});
   const result=running.then(()=>"unexpected success",()=>"refused"); await arrived;
-  if(kind==="file") await writeFile(file(project),"Moving authored editor draft");
-  else await mkdir(path.join(f.options.repository,"Wiki/authored/unrecognized/empty"),{recursive:true});
-  await writeFile(release,"go\n"); expect(await result).toBe("refused");
+  try {
+    await expect(db.begin(tx => tx`LOCK TABLE lor_topic_writer.admission IN ROW EXCLUSIVE MODE NOWAIT`))
+      .rejects.toMatchObject({ code: "55P03" });
+    if(kind==="file") await writeFile(file(project),"Moving authored editor draft");
+    else await mkdir(path.join(f.options.repository,"Wiki/authored/unrecognized/empty"),{recursive:true});
+  } finally {
+    await writeFile(release,"go\n");
+    await result;
+  }
+  expect(await result).toBe("refused");
   expect(await readFile(path.join(good,"COMPLETE.json"))).toEqual(saved);
   const partial=(await readdir(output())).find(n=>path.join(output(),n)!==good)!;
   await expect(stat(path.join(output(),partial,"COMPLETE.json"))).rejects.toMatchObject({code:"ENOENT"});

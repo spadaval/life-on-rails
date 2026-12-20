@@ -64,23 +64,21 @@ async function sqlInventory(tx: postgres.TransactionSql) {
   }
   return inventory;
 }
-async function control(tx: postgres.TransactionSql, topic: boolean): Promise<GroupControl> {
+async function control(tx: postgres.TransactionSql, topic: boolean) {
   const schema = topic ? "lor_topic_writer" : "lor_dated_writer";
   await tx`LOCK TABLE ${tx.unsafe(schema + ".control")}, ${tx.unsafe(schema + ".member")} IN SHARE MODE`;
   const rows = await tx`SELECT * FROM ${tx.unsafe(schema + ".control")}`;
   check(rows.length === 1 && (topic ? [2, 3].includes(rows[0]?.format) : rows[0]?.format === 1), "invalid writer control");
-  if (topic) {
-    const proof = await discoverTopicEvidence(tx);
-    check(!proof.pending, "pending admission cannot be captured");
-  }
+  if (topic && rows[0]!.format === 3) await tx`LOCK TABLE lor_topic_writer.admission IN SHARE MODE`;
+  const proof = topic ? await discoverTopicEvidence(tx) : undefined;
+  check(!proof?.pending, "pending admission cannot be captured");
   controlSchema.parse(rows[0]);
-  return rows[0] as GroupControl;
+  return { row: rows[0] as GroupControl, admission: proof?.evidence };
 }
 async function verified(tx: postgres.TransactionSql, options: BackupOptions, topic: boolean) {
-  const c = await control(tx, topic);
+  const { row: c, admission } = await control(tx, topic);
   check(c.repository === options.repository && c.prefix === options.prefix, "writer settings differ");
   check(!c.active || await (topic ? topicGuardsEnabled : datedGuardsEnabled)(tx), "active guards differ");
-  const admission = topic ? (await discoverTopicEvidence(tx)).evidence : undefined;
   const capture = topic ? await captureTopicVault({ ...options, expanded: c.format === 3 }) : await captureDatedVault(options);
   const history = await verifyHistory(options.repository, options.prefix, capture, c, topic, admission);
   if (topic) {
@@ -204,8 +202,9 @@ async function readSet(source: string): Promise<SetInfo> {
   const listing = await exec("pg_restore", ["--list", path.join(source, matched ? "dated/database.dump" : "database.dump")], { env: { PATH: process.env.PATH, LANG: "C.UTF-8" } });
   check(!/\bSCHEMA - lor_topic_trial\b/.test(listing.stdout) && (matched || !/\bSCHEMA - lor_topic_writer\b/.test(listing.stdout)), "SQL needs the complete matched set");
   check(/\bSCHEMA - lor_dated_writer\b/.test(listing.stdout) && (!matched || /\bSCHEMA - lor_topic_writer\b/.test(listing.stdout)), "required writer schema missing");
+  let topicFiles: Map<string, Buffer> | undefined;
   if (matched) {
-    const topicFiles = decodeFiles(await privateRead(path.join(source, "topic-files.json")), m.topic.prefix, true);
+    topicFiles = decodeFiles(await privateRead(path.join(source, "topic-files.json")), m.topic.prefix, true);
     const marker = JSON.parse(topicFiles.get(markerName(true))!.toString()), state = parseDatedFileState(topicFiles.get(stateName(true))!, m.topic.prefix, true);
     if (m.format === "lor-page-backup-2") validateTopicEvidence({ control: m.topic, members: m.admission.settled, admission: m.admission,
       marker, fileState: state, recoveryFormat: m.format });
@@ -218,7 +217,7 @@ async function readSet(source: string): Promise<SetInfo> {
     check(tables.includes("lor_topic_writer.admission") === (m.format === "lor-page-backup-2"), "SQL admission schema differs");
   }
   return { matched, source, dated: d, metadata: m, datedFiles,
-    ...(matched ? { topicFiles: decodeFiles(await privateRead(path.join(source, "topic-files.json")), m.topic.prefix, true) } : {}) };
+    ...(topicFiles ? { topicFiles } : {}) };
 }
 async function populate(info: SetInfo, repository: string) {
   await mkdir(repository, { mode: 0o700 }); check(await realpath(repository) === repository, "canonical fresh vault required");
@@ -289,7 +288,8 @@ export async function restorePageBackup(source: string, options: RestoreOptions,
   if (info.matched) check(fingerprint(target) !== fingerprint(info.metadata.database) && options.repository !== info.metadata.repository, "independent restore required");
   check(path.isAbsolute(options.repository) && path.resolve(options.repository) === options.repository &&
     await realpath(path.dirname(options.repository)) === path.dirname(options.repository), "new canonical absolute vault required");
-  for (const name of [...info.datedFiles.keys(), ...(info.topicFiles?.keys() ?? [])])
+  const directories = info.metadata.format === "lor-page-backup-2" ? info.metadata.topicDirectories : [];
+  for (const name of [...info.datedFiles.keys(), ...(info.topicFiles?.keys() ?? []), ...directories])
     check(Buffer.byteLength(path.join(options.repository, name)) < 4096, "restored file path exceeds the destination limit");
   try { await lstat(options.repository); check(false, "fresh absent vault required"); }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
@@ -310,15 +310,15 @@ export async function restorePageBackup(source: string, options: RestoreOptions,
       "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction", dump], { env: { PATH: process.env.PATH, LANG: "C.UTF-8" } });
     // Verify original controls and the entire captured SQL inventory before rebinding this copy.
     await withBackupLock(options.databaseUrl, async tx => {
-      const d = await control(tx, false);
+      const { row: d } = await control(tx, false);
       check(d.prefix === info.dated.prefix && d.baseline === info.dated.baseline && d.projected === info.dated.projected, "restored dated control differs");
       if (info.matched) {
-        const t = await control(tx, true);
+        const { row: t } = await control(tx, true);
         check(isDeepStrictEqual(d, info.metadata.dated) && isDeepStrictEqual(t, info.metadata.topic) &&
           isDeepStrictEqual(await sqlInventory(tx), info.metadata.inventory), "restored SQL inventory differs");
       }
       for (const topic of info.matched ? [false, true] : [false]) {
-        const c = topic ? await control(tx, true) : d;
+        const c = topic ? (await control(tx, true)).row : d;
         check(!c.active || await (topic ? topicGuardsEnabled : datedGuardsEnabled)(tx), "restored active guards differ");
         const history = await verifyHistory(options.repository, c.prefix, { revision: topic ? info.metadata.topicRevision : info.dated.revision,
           files: topic ? info.topicFiles! : info.datedFiles }, c, topic, topic ? info.metadata.admission : undefined, info.metadata.format);

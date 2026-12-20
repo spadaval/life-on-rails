@@ -19,14 +19,20 @@ The SQL and disk versions are independent. Older sets keep their existing
 metadata and restore behavior. Format 2 matched sets add strict `admission`
 evidence and `topicDirectories` to the top-level `COMPLETE.json`. The SQL dump
 contains the matching admission singleton, control digest and member rows.
+Capture locks the admission table with the controls. Both capture and
+restore check the immediate primary key on the singleton column. The next
+admission needs that key even if the first operation was cancelled.
 The original baseline, enrollment pin, installation identity, complete sparse
 versions, admission approvals and cancelled operations remain intact. Completed
 admissions require matching typed Git transitions; a self-consistent Git
 manifest alone cannot authorize membership.
 
-The additional directory list preserves constrained empty directories discovered
-under both topic trees, including directories never used by a publication. It
-contains relative names, not source directory identities. Saved publisher file
+Under `topics/` and `authored/`, every directory segment must match
+`[a-z0-9-]+`. An uppercase letter, space or underscore in a directory name
+stops capture. Preserve unrecognized drafts before changing any paths.
+The directory list includes empty directories, even those never used by a
+publication. Restore checks these relative paths against the length limit
+at the destination before creating the vault. Saved publisher file
 state retains its own identities and is rebound only on the new copy. Unrecognized
 files and displaced `.draft`/`.next` bytes are retained as unpublished data.
 
