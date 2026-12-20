@@ -183,3 +183,4 @@ integrations using these shared contracts.
 ### Responses
 
 - 1-hgb6.1: fixed in 12e5bef3942c503bcb16070ac7498f74e777f5f7
+- 1-hgb6.2: fixed in 12e5bef3942c503bcb16070ac7498f74e777f5f7
