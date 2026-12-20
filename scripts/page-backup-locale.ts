@@ -14,14 +14,19 @@ type DatabaseLocale = { encoding: string; provider: string; collate: string; cty
 export function parseDumpLocale(sql: string): DatabaseLocale {
   // Accept only pg_dump's declaration grammar, including quoted identifiers/literals.
   // An escaped (E'...') literal or an unknown option refuses instead of guessing.
-  const declarations = [...sql.matchAll(/^CREATE DATABASE (?:"(?:[^"]|"")*"|[a-z_][a-z0-9_$]*) WITH((?:\s+[A-Z_]+\s*=\s*(?:'(?:[^']|'')*'|[a-z0-9_]+))+);$/gm)];
+  const identifier = String.raw`(?:"(?:[^"]|"")*"|[a-z_][a-z0-9_$]*)`;
+  const value = String.raw`(?:'(?:[^']|'')*'|${identifier}|[0-9][a-z0-9_]*)`;
+  const declarations = [...sql.matchAll(new RegExp(String.raw`^CREATE DATABASE ${identifier} WITH((?:\s+[A-Z_]+\s*=\s*${value})+);$`, "gm"))];
   need(declarations.length === 1);
   const options = new Map<string, string>();
-  for (const [, key, raw] of declarations[0]![1]!.matchAll(/([A-Z_]+)\s*=\s*('(?:[^']|'')*'|[a-z0-9_]+)/g)) {
+  for (const [, key, raw] of declarations[0]![1]!.matchAll(new RegExp(String.raw`([A-Z_]+)\s*=\s*(${value})`, "g"))) {
     need(key && raw && !options.has(key));
+    // TABLESPACE is an identifier, not a locale literal. Validate before ignoring
+    // this storage-only option; all other values retain their original grammar.
+    need(key === "TABLESPACE" ? raw !== '""' && new RegExp(`^${identifier}$`).test(raw) : /^(?:'(?:[^']|'')*'|[a-z0-9_]+)$/.test(raw));
     options.set(key, raw.startsWith("'") ? raw.slice(1, -1).replaceAll("''", "'") : raw);
   }
-  need([...options.keys()].every(k => ["TEMPLATE", "ENCODING", "LOCALE_PROVIDER", "LOCALE", "LC_COLLATE", "LC_CTYPE", "BUILTIN_LOCALE", "ICU_LOCALE", "ICU_RULES"].includes(k)));
+  need([...options.keys()].every(k => ["TEMPLATE", "ENCODING", "LOCALE_PROVIDER", "LOCALE", "LC_COLLATE", "LC_CTYPE", "BUILTIN_LOCALE", "ICU_LOCALE", "ICU_RULES", "TABLESPACE"].includes(k)));
   need(options.get("TEMPLATE") === "template0" && options.get("ENCODING"));
   const provider = options.get("LOCALE_PROVIDER") ?? "libc";
   need(["libc", "builtin", "icu"].includes(provider));
