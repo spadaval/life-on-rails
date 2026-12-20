@@ -37,7 +37,7 @@ export const Route = createFileRoute("/notes")({
 type Data = Awaited<ReturnType<typeof getNotesFn>>;
 type Page = Data["pages"][number];
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-const unavailablePage = (data: Data, slug: string) => data.unavailableGroups.topics.includes(slug) || (data.unavailableGroups.dated && /^(days|weeks)\//.test(slug));
+const unavailablePage = (data: Data, slug: string) => (data.unavailableGroups.topicNamespace && slug.startsWith("topics/")) || data.unavailableGroups.topics.includes(slug) || (data.unavailableGroups.dated && /^(days|weeks)\//.test(slug));
 
 /** Folders whose pages are dated: newest first, and folded away unless open. */
 const DATED = new Set(["days", "weeks", "briefs"]);
@@ -96,7 +96,7 @@ function Notes() {
   return (
     <div className="space-y-5 pb-4">
       {data.unavailableGroups.dated ? <p role="status">Dated pages unavailable. Keep any open draft here until the journal reconnects. Other available pages can still be edited.</p> : null}
-      {data.unavailableGroups.topics.length ? <p role="status">Topic pages unavailable. Keep any open draft here until the topic repository reconnects. Other available pages can still be edited.</p> : null}
+      {data.unavailableGroups.topicNamespace || data.unavailableGroups.topics.length ? <p role="status">Topic pages unavailable. Keep any open draft here until the topic repository reconnects. Other available pages can still be edited.</p> : null}
       <PageHead title="Notebook" sub={`${data.pages.length} ${data.unavailable ? "available " : ""}pages in LoR`}>
         <GlobalActions />
       </PageHead>
@@ -205,7 +205,7 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
   else if (editor.current?.view.slug !== slug) editor.current = null;
   const prior = editor.current;
   const data = slug && unavailablePage(loaded, slug) && prior
-    ? { ...loaded, page: { ...prior, history: [], backlinks: [], missing: [], authors: [], diff: null } }
+    ? { ...loaded, page: { ...prior, destination: null, fileCommand: null, history: [], backlinks: [], missing: [], authors: [], diff: null } }
     : loaded;
   const current = data.page?.view.slug ?? null;
   const [filter, setFilter] = useState("");
@@ -418,6 +418,7 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
               </>
             ) : null}
           </p>
+          {page.fileCommand ? <p className="mb-4 text-small text-mute">A file save stays a draft. Review it locally with <code>{page.fileCommand}</code> before importing it.</p> : null}
           {!isHead ? (
             <div className="row-sel mb-4 flex flex-wrap items-center justify-between gap-2 rounded-sm px-3 py-2 text-body">
               <span>You are looking at an old version.</span>
@@ -530,11 +531,12 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
 }
 
 type View = NonNullable<Data["page"]>["view"];
-/** Keep operator diagnostics private; point a dated draft at the owner's local review. */
+/** File saves remain drafts; give each group its own local review command. */
 function pageSaveProblem(err: unknown, slug: string): string {
   const message = err instanceof Error ? err.message : String(err);
-  if (/^(days|weeks)\//.test(slug) && /file session|saved draft|files-status|file step|published file/i.test(message)) {
-    return `This note has a file edit to review. Keep your text here and run lor-journal review ${slug} locally.`;
+  if (/^(days|weeks|topics)\//.test(slug) && /file session|saved draft|files-status|file step|published file|file edit/i.test(message)) {
+    const helper = slug.startsWith("topics/") ? "lor-topic" : "lor-journal";
+    return `This note has a file edit to review. Keep your text here and run ${helper} review ${slug} locally.`;
   }
   return message;
 }

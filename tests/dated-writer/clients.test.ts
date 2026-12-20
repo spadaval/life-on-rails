@@ -15,6 +15,7 @@ import { getChanges } from "../../src/server/memory/changes.js";
 import { getContext } from "../../src/server/memory/context.js";
 import { search } from "../../src/server/memory/search.js";
 import { createPage, readPage, updatePage, pageHistory, pageAuthors, revertPage, takeBackVersion, setInDigest } from "../../src/server/memory/pages.js";
+import { installPageServing } from "../../src/server/memory/pageServing.js";
 import { pageWriter, registerPageWriter } from "../../src/server/memory/client.js";
 import { closeDatedServing, initializeDatedServing } from "../../src/server/memory/datedServing.js";
 import { saveWeekNote, saveWeekNoteOutcome, weeklyReview } from "../../src/server/review.js";
@@ -84,7 +85,7 @@ it("routes clients through one day/week writer, preserves every consumer, contro
   const before = await views();
   const w = await activate();
   const switched = await views();
-  expect(switched).toEqual({ ...before, notes: { ...before.notes, page: { ...before.notes.page, destination: "Journal/" + slug + ".md" } } });
+  expect(switched).toEqual({ ...before, notes: { ...before.notes, page: { ...before.notes.page, destination: "Journal/" + slug + ".md", fileCommand: "lor-journal review " + slug } } });
   expect(pageWriter(sql, slug)).toBe(pageWriter(sql, "weeks/2027-w01"));
   expect(pageWriter(sql, "briefs/2026-12-01")).toBeUndefined();
   expect(switched.day.page).toBe(original);
@@ -113,7 +114,7 @@ it("routes clients through one day/week writer, preserves every consumer, contro
   await expect(readPage(sql, slug)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   await closeDatedServing(); env.LOR_DATED_MODE = ""; env.LOR_DATED_REPOSITORY = ""; env.LOR_DATED_PREFIX = "";
   const reversed = await views();
-  expect(reversed).toEqual({ ...latest, notes: { ...latest.notes, page: { ...latest.notes.page, destination: null } } });
+  expect(reversed).toEqual({ ...latest, notes: { ...latest.notes, page: { ...latest.notes.page, destination: null, fileCommand: null } } });
   expect(await sql.begin(tx => readSnapshot(tx))).toEqual(snap);
   await updatePage(sql, { slug, base: 6, body: "Later ordinary database edit", ...agent });
   expect((await git(path.join(repository, ".git"), ["rev-parse", "refs/lor/dated-pages"])).toString().trim()).toBe(ref);
@@ -221,12 +222,12 @@ it("refuses missing/partial configuration, unclaimed or owned drafts and disconn
   await mkdir(file()); // A non-regular destination cannot verify even the read projection.
   try {
     const ordinary = await getNotes(sql, { slug: "notes/control", graph: true });
-    expect(ordinary.unavailable).toMatch(/missing|file/i);
+    expect(ordinary.unavailable).toMatch(/unavailable/i);
     expect(ordinary.page?.view.body).toBe("Still ordinary");
     expect(ordinary.pages.some(p => validDatedSlug(p.slug))).toBe(false);
     expect((await getNotes(sql, { slug, version: 1 })).page).toBeNull();
     expect(await saveWeekNoteOutcome(sql, "2021-01-11", null, "Refused before publication", { via: "ui" }, "missing-file"))
-      .toMatchObject({ status: "refused", code: "file-unverified" });
+      .toMatchObject({ status: "refused", code: "topic-writer-unavailable" });
   } finally { await rm(file(), { recursive: true }); await rename(file() + "-missing", file()); }
 });
 
@@ -286,7 +287,7 @@ it("keeps actual page consumers identical after restart and exact rebuild on the
   const targetUrl = process.env.LOR_DATED_TARGET_URL!;
   const cfg = localDatabase(targetUrl);
   if (targetUrl === url || !cfg.database.endsWith("_test")) throw Error("distinct disposable target required");
-  const target = connect(targetUrl, 1); let targetChecked = false; let rebuilt: DatedWriter | undefined; let stop: (() => void) | undefined;
+  const target = connect(targetUrl, 1); let targetChecked = false; let rebuilt: DatedWriter | undefined; let targetServing: ReturnType<typeof installPageServing> | undefined;
   try {
     await target.begin(tx => checkConnection(tx, cfg)); targetChecked = true;
     await target`DROP SCHEMA IF EXISTS lor_dated_writer CASCADE`; await target`DROP SCHEMA IF EXISTS lor_topic_trial CASCADE`;
@@ -301,13 +302,13 @@ it("keeps actual page consumers identical after restart and exact rebuild on the
       }
     }
     rebuilt = await DatedWriter.rebuild({ ...options(), databaseUrl: targetUrl }, baseline, DATED_CONFIRMATION);
-    stop = registerPageWriter(target, rebuilt, validDatedSlug);
+    targetServing = installPageServing(target, { ...env, DATABASE_URL: targetUrl });
     expect(await target.begin(tx => readSnapshot(tx))).toEqual(snapshot);
     expect(await consume(target)).toEqual(expected);
     await expect(updatePage(target, { slug, base: 1, body: original + "Synthetic later edit.\n", ...agent }, "rebuild-edit"))
       .rejects.toMatchObject({ code: "already-published", detail: { version: 2 } });
   } finally {
-    stop?.(); await rebuilt?.close();
+    await targetServing?.close(); await rebuilt?.close();
     if (targetChecked) { await target`DROP SCHEMA IF EXISTS lor_dated_writer CASCADE`; await target`TRUNCATE page, page_version`; }
     await target.end();
   }

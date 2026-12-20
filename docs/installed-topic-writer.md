@@ -1,11 +1,11 @@
 # Install existing topics beside a journal
 
 The installed operator publishes a frozen set of existing topics without moving
-or converting the journal. This is the first item of mission lor-pki9. **Do not
-use this intermediate release for a live installation.** Normal application
-mixed/topic reads refuse active installed topics, and the scheduled backup refuses
-both production and trial topic schemas before writing or rotating anything.
-Serving, matched backup/restore and author commands belong to the dependent items.
+or converting the journal. Live adoption requires verified matching backups and
+verified deliberate file imports. The [mission release item](../.atelier/items/lor-b29s/item.md)
+records integrated acceptance status. Application readers verify both groups
+through one serving registration; installation, recovery and author commands
+retain their independent operator checks.
 
 The operator never loads the application's env file, chooses a default database
 or repository, starts jobs, registers an app writer, or installs on startup.
@@ -188,3 +188,97 @@ handles for the three named synthetic databases and the explicitly selected
 Unix socket. The suite uses fresh private repositories and fake HOME directories,
 process kills and exact-byte comparisons. Existing dated, trial, archive,
 mixed-writer, memory and pure suites must continue to pass serially.
+
+
+## Serving and editing in Notes
+
+After explicit activation, set `LOR_TOPIC_MODE=git`,
+`LOR_TOPIC_REPOSITORY` to the canonical checkout and `LOR_TOPIC_PREFIX` to
+its recorded relative prefix. Keep the independent dated settings. Boot,
+jobs-off requests and direct handlers all discover SQL ownership. Startup
+never creates or repairs guards, installs ownership or imports a file draft.
+Mixed readers lock topics then dates and repair both projections in one SQL
+transaction. An exact topic operation opens only topics; an exact dated
+operation opens only the journal.
+
+Missing, partial, contradictory or disconnected settings make that group
+unavailable. Notes keeps healthy groups and ordinary notes usable, removing
+unavailable rows, links, backlinks, missing-link suggestions, graph nodes,
+history and destinations. Other mixed readers refuse. Unknown membership
+excludes the whole namespace. A verified missing, unenrolled topic remains
+an ordinary SQL create; an unavailable topic cannot be recreated.
+
+A dropped SQL control or member table with surviving triggers is structural
+damage, distinct from missing settings or a disconnected marker. The existing
+trigger can reject an unrelated save with SQLSTATE `42P01` because its metadata
+table is missing. The refused transaction changes neither the ordinary page nor
+its history. Healthy scoped reads remain available, but the application never
+bypasses, replaces or repairs that trigger. Stop writers and recover the complete
+matching SQL metadata and guards on an isolated copy, verify both groups and
+ordinary writes there, then follow the operator restore procedure. A missing
+member inventory cannot be reconstructed by guessing from current slugs. Preserve
+the damaged source and all drafts until the verified copy is ready. Missing
+settings or markers with intact SQL still permit healthy group and ordinary saves.
+
+Notes shows a relative Markdown destination and `lor-topic review <slug>`
+only at a verified enrolled head. Journal pages use `lor-journal review`.
+A file save remains a draft. A competing browser save refuses and retains
+its own text; review and import are deliberate operator actions. A mounted
+dirty editor survives focus and refused saves. Navigation waits for its
+pending save; an unresolved save keeps it mounted. Leaving a clean page and
+returning during an outage cannot reopen cached text or a numbered version.
+Cached destinations are removed as soon as the group becomes unavailable.
+
+After reversal use `LOR_TOPIC_MODE=off` with both matching locations, or
+leave all three settings unset for SQL serving. Newer SQL is never replaced
+by the frozen topic history. A partial pair, mismatched pair or `git` mode
+against inactive ownership refuses. Scheduled recovery still requires the
+inactive installation's matching locations; its rules are separate.
+
+### Synthetic serving checks and production UI inputs
+
+With the three assigned schema-ready synthetic URLs, an empty env file,
+private synthetic HOME and disabled jobs, run:
+
+```sh
+node node_modules/vitest/vitest.mjs run --config vitest.installed-page-serving.config.ts
+node node_modules/typescript/bin/tsc --noEmit
+```
+
+The dedicated config validates the exact source and recovery names and
+socket before loading the app. The suite runs serially with one worker.
+It covers first-read reconciliation, injected rollback between repairs,
+concurrent saves, per-group outages and settings, fresh-process boot and
+direct handlers, partial restores, inactive settings, current destinations,
+reader/API/loopback CLI receipts and draft conflicts. Launcher checks execute
+the actual environment assignments with fictional operator sentinels, without
+starting their services or builds.
+
+For the integrated production browser exercise, the assigned UI owner can
+run `node --import tsx tests/installed-page-serving/browser-fixture.ts` with
+that same isolated environment. This explicitly resets only the assigned
+source's page fixtures. Retain the printed root and start the independently
+built server with its printed environment. The fixture contains two nested
+topics, a journal day and an ordinary note, each at v4 with v1 history.
+Nothing is automatically deleted by this fixture command.
+
+Exercise these states on `/notes?slug=topics%2Fairship`:
+
+- Type in CodeMirror, focus away and back, then refuse a save by moving only
+  `.git/lor-topic-writer.json` within the printed disposable root. The draft
+  stays mounted and the destination disappears. Restore the identical marker
+  and use Try saving again. Repeat with only the dated marker, then both.
+- Open the healthy day and ordinary note during each outage. Navigate away
+  from a clean topic and return, including `version=1`; neither cached text
+  nor a create action should appear until verification succeeds.
+- Write a separate disk draft to `Wiki/topics/airship.md`. Reads retain the
+  published body, browser saves refuse with the topic review command, and
+  the disk bytes stay unchanged. Resolve deliberately through the operator.
+- Use `tests/notes-reread.browser.mjs`'s existing delivery barriers for stale
+  bases, a lost reply while typing, focus, manual retry and navigation. They
+  control delivery of real responses and must not bypass the actual writer.
+
+These source tests do not claim a production build or browser result. Those
+results belong to the integrated owner exercise. Remove only the printed
+fixture root after stopping its readers; keep the original installation out
+of every command.

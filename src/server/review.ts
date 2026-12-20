@@ -12,7 +12,7 @@ import { type Checkin, listCheckins } from "./checkins.js";
 import { clockNow } from "./clock.js";
 import { env } from "./env.js";
 import { BadInput, Refused } from "./errors.js";
-import { datedDestination, withPageRead, selectedPageWriter } from "./memory/client.js";
+import { pageDestination, withPageRead, selectedPageWriter } from "./memory/client.js";
 import { createPage, updatePage } from "./memory/pages.js";
 import { type Graph, type GraphNode, type ProjectCard, getGraph, getProjectCards } from "./graph.js";
 import { type HabitDay, type Week, habitWeeks } from "./history.js";
@@ -538,7 +538,7 @@ export async function weeklyReview(db: Tx, weekOf?: Ymd, now = clockNow()): Prom
     neglected,
     next_steps,
     patterns: { ...patterns, entries: entries.length, window: { from: patternFrom, to: week.to } },
-    note: { slug: weekNoteSlug(week.from), version: note.version ?? null, body: note.body, destination: datedDestination(weekNoteSlug(week.from)), unavailable: note.unavailable },
+    note: { slug: weekNoteSlug(week.from), version: note.version ?? null, body: note.body, destination: note.destination, unavailable: note.unavailable },
     today,
     now_hm: localHm(tz, now),
   };
@@ -644,10 +644,10 @@ async function readWeekNote(db: Tx, slug: string) {
   try {
     return await withPageRead(db, async (tx) => {
       const [p] = await tx<{ head_version: number; body: string }[]>`SELECT head_version, body FROM page WHERE slug = ${slug}`;
-      return { version: p?.head_version ?? null, body: p?.body ?? "", unavailable: null as string | null };
+      return { version: p?.head_version ?? null, body: p?.body ?? "", destination: p ? pageDestination(tx, slug)?.path ?? null : null, unavailable: null as string | null };
     }, slug);
   } catch (err) {
     if (!(err instanceof Refused)) throw err;
-    return { version: null, body: "", unavailable: err.message };
+    return { version: null, body: "", destination: null, unavailable: err.message };
   }
 }
