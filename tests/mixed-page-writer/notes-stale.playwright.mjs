@@ -18,7 +18,9 @@ assert(database.pathname.endsWith('_test') && database.searchParams.get('host') 
 assert.equal(process.env.LOR_AGENT_TOKEN, 'fictional-rrlc-token');
 const modulePath = process.env.LOR_PLAYWRIGHT_MODULE;
 assert(modulePath && path.isAbsolute(modulePath), 'set LOR_PLAYWRIGHT_MODULE to the installed Playwright module');
-const { chromium } = await import(pathToFileURL(modulePath).href);
+const loaded = await import(pathToFileURL(modulePath).href);
+const chromium = loaded.chromium ?? loaded.default?.chromium;
+assert(chromium, 'expected a Playwright module exporting chromium');
 const browser = await chromium.launch({ headless: true });
 try {
   for (const slug of ['notes/control', fixture.topicSlug, fixture.daySlug]) {

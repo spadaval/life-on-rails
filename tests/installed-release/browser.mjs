@@ -1,0 +1,340 @@
+// Run from the synthetic release fixture after building the application.
+// The browser sees the shipped routes, with no fixture-specific code in the app.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+export async function browserChecks({ app, origin, playwright, executablePath, outage, read, history, saveShot, mode, missing = [], fileConflict }) {
+  const loaded = await import(pathToFileURL(playwright).href);
+  const chromium = loaded.chromium ?? loaded.default?.chromium;
+  assert(chromium, 'Provide the installed Playwright entry module');
+  const server = readFileSync(app + '/dist/server/server.js', 'utf8');
+  const names = new Map();
+  for (const [, hash, method] of server.matchAll(/"([a-f0-9]{64})":\s*\{\s*functionName:\s*"(\w+?)_createServerFn_handler"/g))
+    names.set(hash, method);
+  for (const name of ['savePageFn', 'getNotesFn', 'pageHeadFn']) {
+    assert([...names.values()].includes(name), 'Missing shipped handler ' + name);
+  }
+  const handler = url => names.get(new URL(url).pathname.split('/_serverFn/')[1]);
+  const checks = [], failures = [];
+  const site = new URL(origin);
+  assert.equal(site.hostname, '127.0.0.1');
+  assert.equal(site.protocol, 'http:');
+  assert.equal(site.origin, origin);
+  const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
+  const topic = 'topics/airship', journal = 'days/2026-12-01', ordinary = 'notes/control';
+  const cases = [['topic', topic, journal], ['journal', journal, topic]];
+  const notice = which => which === 'topic' ? 'Topic pages unavailable' : 'Dated pages unavailable';
+  const go = async (page, slug, suffix = '') => {
+    const response = await page.goto(origin + '/notes?slug=' + encodeURIComponent(slug) + suffix, { waitUntil: 'domcontentloaded' });
+    assert.equal(response?.status(), 200);
+  };
+  const current = page => page.evaluate(() => document.querySelector('.cm-content')?.cmTile?.root?.view?.state.doc.toString());
+  const painted = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const editor = page => page.locator('.cm-content').first();
+  const nav = (page, name) => page.locator('nav[aria-label="Show"]').getByText(name, { exact: true }).click();
+  const saved = page => page.getByText('Saved', { exact: true }).first().waitFor();
+  const refused = page => page.getByText(/^Not saved\./).first().waitFor();
+  const retry = page => page.getByRole('button', { name: /^(Try saving again|Save now)$/ }).click();
+  const requests = new WeakMap();
+  async function settle(page) {
+    const pending = requests.get(page);
+    const until = Date.now() + 20_000;
+    do {
+      await painted(page);
+      if (Date.now() > until) throw Error('Application reads did not settle');
+    } while (pending.size);
+  }
+  async function create(width = 1240) {
+    const page = await browser.newPage({ viewport: { width, height: 840 }, serviceWorkers: 'block' });
+    const pending = new Set();
+    requests.set(page, pending);
+    page.on('request', r => { if (handler(r.url())) pending.add(r); });
+    page.on('requestfinished', r => pending.delete(r));
+    page.on('requestfailed', r => pending.delete(r));
+    page.setDefaultTimeout(20_000);
+    page.on('pageerror', () => failures.push('uncaught'));
+    page.on('response', r => {
+      if (['stylesheet', 'script'].includes(r.request().resourceType()) && !r.ok()) failures.push('asset');
+    });
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin || ['blob:', 'data:'].includes(url.protocol)) return route.continue();
+      failures.push('unexpected origin');
+      return route.abort();
+    });
+    return page;
+  }
+  async function mounted(page, slug) {
+    await go(page, slug);
+    await editor(page).waitFor();
+    await page.waitForFunction(() => !!document.querySelector('.cm-content')?.cmTile?.root?.view);
+    assert.equal(await current(page), (await read(slug)).body.replace(/\r\n?/g, '\n'));
+    await page.evaluate(() => {
+      const node = document.querySelector('.cm-content');
+      window.originalEditor = { node, view: node.cmTile.root.view };
+    });
+  }
+  async function edit(page, body) {
+    await editor(page).click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText(body);
+    await unchanged(page, body);
+  }
+  async function unchanged(page, body) {
+    assert.equal(await page.evaluate(() => {
+      const node = document.querySelector('.cm-content');
+      return !!node && window.originalEditor.node === node && node.cmTile.root.view === window.originalEditor.view;
+    }), true, 'The mounted editor was replaced');
+    assert.equal(await current(page), body);
+  }
+  async function focus(page, body, absent = []) {
+    const settled = ['getNotesFn', 'pageHeadFn'].map(name =>
+      page.waitForResponse(r => handler(r.url()) === name).then(async response => {
+        await response.finished();
+        await response.body();
+      }));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await Promise.all(settled);
+    for (const [group] of cases) {
+      await page.getByText(notice(group), { exact: false }).first().waitFor({ state: absent.includes(group) ? 'visible' : 'hidden' });
+    }
+    await painted(page);
+    await unchanged(page, body);
+  }
+  const restore = async () => { for (const [name] of cases) await outage(name, false); };
+  try {
+    const destination = async (page, slug, enabled) => {
+      const [prefix, command] = slug.startsWith('topics/') ? ['Wiki', 'lor-topic'] : ['Journal', 'lor-journal'];
+      const text = await page.locator('body').innerText();
+      assert.equal(text.includes(prefix + '/' + slug + '.md'), enabled, 'verified destination for ' + slug);
+      assert.equal(text.includes(command + ' review ' + slug), enabled, 'local file command for ' + slug);
+    };
+    if (mode === 'cold') {
+      for (const [group, slug] of cases) {
+        const page = await create();
+        if (missing.includes(group)) {
+          await go(page, slug);
+          await page.getByText(notice(group), { exact: false }).first().waitFor();
+          await painted(page);
+          assert.equal(await editor(page).count(), 0);
+          assert.equal(await page.locator('a[href*="version="]').count(), 0);
+          assert(!(await page.locator('body').innerText()).includes('Could not find '));
+          await destination(page, slug, false);
+          await nav(page, 'Graph');
+          await page.getByText('Nothing selected', { exact: true }).waitFor();
+          await page.locator('svg g[data-slug="' + ordinary + '"]').waitFor();
+          assert.equal(await page.locator('svg g[data-slug="' + slug + '"]').count(), 0);
+        } else {
+          await mounted(page, slug);
+          await destination(page, slug, true);
+          const body = 'Cold restart edits ' + group + ' ☁';
+          await edit(page, body);
+          await saved(page);
+          assert.equal((await read(slug)).body, body);
+        }
+        await settle(page);
+        await page.close();
+      }
+      const page = await create(390);
+      await mounted(page, ordinary);
+      const body = 'Ordinary cold SQL edit ' + missing.join(' ');
+      await edit(page, body);
+      await saved(page);
+      assert.equal((await read(ordinary)).body, body);
+      await settle(page);
+      await page.close();
+      assert.deepEqual(failures, []);
+      return { missing, ordinaryEditable: true };
+    }
+    if (mode === 'conflict') {
+      const page = await create();
+      await mounted(page, topic);
+      await destination(page, topic, true);
+      assert((await current(page)).includes('Published from a text editor'));
+      const published = (await read(topic)).body;
+      const prior = await history(topic);
+      const draft = 'In the browser: keep this paragraph. ☁';
+      await fileConflict('write', published);
+      await edit(page, draft);
+      await refused(page);
+      await unchanged(page, draft);
+      const warning = await page.getByText(/^Not saved\./).first().innerText();
+      assert(warning.includes('lor-topic review ' + topic));
+      assert(!warning.includes('lor-journal'));
+      assert.equal((await read(topic)).body, published);
+      assert.deepEqual(await history(topic), prior);
+      await saveShot(page, 'web-and-file');
+      // The fixture author keeps both drafts outside the checkout and chooses the published version.
+      await fileConflict('keep', published, await current(page));
+      await settle(page);
+      await page.close();
+      assert.deepEqual(failures, []);
+      return { webDraftPreserved: true, diskDraftPreserved: true, version: prior[0] };
+    }
+    for (const [group, slug] of cases) {
+      const other = group === 'journal' ? 'topic' : 'journal';
+      const page = await create();
+      await mounted(page, slug);
+      await destination(page, slug, true);
+      const before = await history(slug);
+      const body = 'Keep both lines for ' + group + ' ☁\n\nEven when offline  café e\u0301!';
+      await outage(group, true);
+      await edit(page, body);
+      await refused(page);
+      await focus(page, body, [group]);
+      assert(!(await page.locator('a[href*="version="]').count()));
+      assert(!(await page.locator('body').innerText()).includes('Could not find '));
+      await destination(page, slug, false);
+      await saveShot(page, group + '-retained');
+      await outage(other, true);
+      await focus(page, body, ['topic', 'journal']);
+      await saveShot(page, group + '-double');
+      const saving = page.waitForResponse(r => handler(r.url()) === 'savePageFn');
+      await nav(page, 'Graph');
+      await (await saving).finished();
+      await refused(page);
+      assert.equal(new URL(page.url()).searchParams.get('slug'), slug);
+      assert(!new URL(page.url()).searchParams.has('view'));
+      await unchanged(page, body);
+      await outage(other, false);
+      await focus(page, body, [group]);
+      await outage(group, false);
+      await focus(page, body, []);
+      await destination(page, slug, true);
+      assert.deepEqual(await history(slug), before);
+      await retry(page);
+      await saved(page);
+      assert.equal((await read(slug)).body, body);
+      const after = await history(slug);
+      assert.equal(after[0], before[0] + 1);
+      checks.push({ group, retained: true, doubleOutage: true, blockedNav: true, before, after });
+      await settle(page);
+      await page.close();
+    }
+    for (const [group, slug, healthy] of cases) {
+      await outage(group, true);
+      const page = await create(390);
+      await mounted(page, healthy);
+      const body = 'A working page beside an outage, ' + group + ' ☁';
+      await edit(page, body);
+      await saved(page);
+      assert.equal((await read(healthy)).body, body);
+      await settle(page);
+      await go(page, slug);
+      await page.getByText(notice(group), { exact: false }).first().waitFor();
+      await painted(page);
+      assert.equal(await editor(page).count(), 0);
+      assert.equal(await page.locator('a[href*="version="]').count(), 0);
+      await nav(page, 'Graph');
+      await page.waitForURL(u => u.searchParams.get('view') === 'graph');
+      await painted(page);
+      // Navigation keeps the selection in the URL even when the node is omitted.
+      await page.getByText('Nothing selected', { exact: true }).waitFor();
+      await page.locator('svg g[data-slug="' + healthy + '"]').waitFor();
+      await page.locator('svg g[data-slug="' + ordinary + '"]').waitFor();
+      assert.equal(await page.locator('svg g[data-slug="' + slug + '"],aside a[href*="version="]').count(), 0);
+      await nav(page, 'Pages');
+      await page.waitForURL(u => !u.searchParams.has('view'));
+      await painted(page);
+      assert.equal(await editor(page).count(), 0);
+      await go(page, slug, '&version=1');
+      await page.getByText(notice(group), { exact: false }).first().waitFor();
+      assert.equal(await editor(page).count(), 0);
+      const text = await page.locator('body').innerText();
+      assert(!text.includes('Could not find ') && !text.includes('Keep both lines for'));
+      await settle(page);
+      await page.close();
+      await restore();
+      checks.push({ group, unaffectedEdit: true, omitted: true });
+    }
+    for (const [group] of cases) await outage(group, true);
+    {
+      const page = await create(390);
+      await mounted(page, ordinary);
+      const body = 'Ordinary SQL note with both repositories disconnected ☁';
+      await edit(page, body);
+      await saved(page);
+      assert.equal((await read(ordinary)).body, body);
+      await saveShot(page, 'ordinary-double');
+      await nav(page, 'Graph');
+      await page.waitForURL(u => u.searchParams.get('view') === 'graph');
+      await painted(page);
+      await page.locator('svg g[data-slug="' + ordinary + '"]').waitFor();
+      await page.locator('svg g[data-slug="briefs/2026-12-01"]').waitFor();
+      assert.equal(await page.locator('svg g[data-slug^="topics/"],svg g[data-slug^="days/"],svg g[data-slug^="weeks/"]').count(), 0);
+      await settle(page);
+      await page.close();
+      checks.push({ ordinary: true, doubleOutage: true });
+    }
+    await restore();
+    for (const [group, slug] of cases) {
+      for (const recoverBy of ['retry', 'focus']) for (const scenario of ['unchanged', 'undo', 'continue']) {
+        console.log('Lost reply', group, recoverBy, scenario);
+        const page = await create();
+        await mounted(page, slug);
+        const before = await history(slug);
+        const original = await current(page);
+        let accepted, release;
+        const pending = new Promise((resolve, reject) => { accepted = { resolve, reject }; });
+        const hold = new Promise(resolve => { release = resolve; });
+        const calls = [];
+        await page.route('**/_serverFn/**', async route => {
+          const req = route.request();
+          if (handler(req.url()) !== 'savePageFn') return route.fallback();
+          calls.push(req.postData());
+          if (calls.length > 1) return route.fallback();
+          try {
+            const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+            assert.equal(response.status(), 200);
+            await response.body();
+            accepted.resolve();
+            await hold;
+          } catch (error) { accepted.reject(error); }
+          return route.abort('failed');
+        });
+        const body = 'Accepted first, no reply for ' + group + ' ' + scenario + ' ☁';
+        const finalBody = scenario === 'unchanged' ? body : scenario === 'undo' ? original : 'Newer typing ' + body;
+        try {
+          await edit(page, body);
+          let deadline;
+          try {
+            await Promise.race([pending, new Promise((_, reject) => {
+              deadline = setTimeout(() => reject(Error('The real save never arrived')), 20_000);
+            })]);
+          } finally { clearTimeout(deadline); }
+          assert.equal((await read(slug)).body, body);
+          assert.equal((await history(slug))[0], before[0] + 1);
+          if (scenario === 'undo') {
+            await page.keyboard.press('Control+z');
+            await unchanged(page, original);
+          } else if (scenario === 'continue') await edit(page, finalBody);
+        } finally { release(); }
+        await refused(page);
+        assert.equal(calls.length, 1);
+        if (recoverBy === 'focus') {
+          // Focus can settle a lost reply if the server already has the submitted bytes.
+          await focus(page, finalBody);
+        } else {
+          await retry(page);
+        }
+        await saved(page);
+        const first = recoverBy === 'retry' ? 2 : 1;
+        if (recoverBy === 'retry') assert.equal(calls[0], calls[1]);
+        assert.match(calls[0], /operationId/);
+        assert.equal(calls.length, first + Number(scenario !== 'unchanged'));
+        if (scenario !== 'unchanged') assert.notEqual(calls[0], calls.at(-1));
+        const after = await history(slug);
+        assert.equal(after[0], before[0] + (scenario === 'unchanged' ? 1 : 2));
+        assert.equal((await read(slug)).body, finalBody);
+        checks.push({ group, recoverBy, scenario, posts: calls.length, before, after });
+        await settle(page);
+        await page.close();
+      }
+    }
+    assert.deepEqual(failures, []);
+    return checks;
+  } finally {
+    try { await browser.close(); } finally { await restore(); }
+  }
+}
