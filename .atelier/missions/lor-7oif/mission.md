@@ -82,6 +82,31 @@ risking data loss.
 
 ## Result
 
+The [server](../../items/lor-i1a0/item.md#report) now commits an inbox
+append and its receipt together. An exact retry gets the same result.
+The [Android client](../../items/lor-o0yw/item.md#report) keeps the
+submitted words and later draft separate, even through a process stop.
+The older client still has no request identity.
+
+The [emulator trial](../../items/lor-nkfp/item.md#report) made 15 checks
+and four save attempts. One transaction rolled back. The three accepted
+Notes included two deliberate saves of the same words. A lost reply and
+an app restart caused no duplicate append or lost draft. Reopening sent
+nothing. A different address blocked both retry and status lookup.
+
+With the source offline, the earlier restore required inbox review.
+The later restore returned the original third receipt. All 37 tables
+matched their respective snapshots after relocation. The
+[repeatable test](../../../tests/note-recovery/README.md) passed again
+with the admission checks on `edf61a15` using the scripted driver.
+The emulator ran the Android and server inputs at `8152d0d3`.
+
+The inbox stays in SQL. Apply the additive migration before using the
+new client. Keep one serving process. [Reconcile old attempts](../../../docs/phone-note-capture.md)
+before retrying across an older restore. A page archive cannot recover
+these receipts. The trials used fictional data and an isolated package.
+They did not upgrade a live client or prove recovery of a lost phone.
+
 ## Plan responses
 
 - 1-aecb.1: fixed in c22e34af35c14ddc69e441d39cf97677a5c037be
