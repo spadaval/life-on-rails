@@ -285,31 +285,51 @@ export class PageWriter {
     if (expected !== undefined) requireThat(value === expected, "private ref changed before publication");
     return value;
   }
-  /** With no marker we cannot open or recover a writer. A remaining published
-   * tip can still contradict older SQL. Return only claims, never page bodies. */
+  /** Read only the IDs and slugs that can veto a conflicting SQL row.
+   * A prepared admission lives in the marker before its ref is advanced.
+   * Neither source can grant ownership or authorize a recovery here. */
   static async topicRefClaims(repository: string) {
     requireThat(path.isAbsolute(repository) && await realpath(repository) === repository, "canonical vault required");
     const dir = await open(path.join(repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
     try {
       const repo = `/proc/${process.pid}/fd/${dir.fd}`, head = await PageWriter.privateRevision(repo, TOPIC_REF);
-      if (!head) return null;
-      const manifest = Manifest.parse(JSON.parse((await git(repo, ["cat-file", "blob", head + ":.lor/manifest.json"])).toString("utf8")));
-      requireThat(manifest.format === "lor-installed-topic-writer-1", "unexpected topic ref");
-      return { head, prefix: manifest.prefix, installation: manifest.installation,
-        members: manifest.pages.map(({ id, slug }) => ({ id, slug })) };
+      const read = async (revision: string) => {
+        const manifest = Manifest.parse(JSON.parse((await git(repo, ["cat-file", "blob", revision + ":.lor/manifest.json"])).toString("utf8")));
+        requireThat(manifest.format === "lor-installed-topic-writer-1", "unexpected topic ref");
+        return manifest;
+      };
+      const marker = await PageWriter.readMarkerFile(repo, "lor-topic-writer.json").catch(() => null);
+      const recorded = marker?.format === 2 ? marker.heads.at(-1) : undefined;
+      const tip = head ?? recorded;
+      if (!tip) return null;
+      const manifest = await read(tip);
+      const members = manifest.pages.map(({id, slug}) => ({id, slug}));
+      if (recorded && recorded !== tip) {
+        // Damage to one record must not erase the claims of the other.
+        const candidate = await read(recorded).catch(() => null);
+        if (candidate && marker && candidate.installation === marker.id && candidate.prefix === marker.prefix) {
+          for (const {id, slug} of candidate.pages) {
+            if (!members.some(m => m.id === id && m.slug === slug)) members.push({id, slug});
+          }
+        }
+      }
+      return { head, prefix: manifest.prefix, installation: manifest.installation, members };
     } finally { await dir.close(); }
   }
-  private async marker(): Promise<Marker> {
-    const handle = await open(`${this.repo}/${this.markerName}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  private static async readMarkerFile(repo: string, name: string) {
+    const handle = await open(`${repo}/${name}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const stat = await handle.stat();
       requireThat(stat.isFile() && stat.nlink === 1, "invalid publisher marker");
-      const marker = Marker.parse(JSON.parse(await handle.readFile("utf8")));
-      requireThat(marker.prefix === this.mode?.prefix && marker.format === (this.opts.topic ? 2 : 1) && marker.database === (this.opts.topic ? fingerprint(localDatabase(this.opts.topic.restore?.databaseUrl ?? this.opts.databaseUrl)) : undefined) &&
-        (!this.opts.topic || marker.repository === (this.opts.topic.restore?.repository ?? this.opts.repository) &&
-          (this.opts.topic.restore || marker.gitIdentity === `${this.identity.dev}:${this.identity.ino}`) && marker.originDatabase) && (!this.markerId || marker.id === this.markerId), "dated marker changed");
-      return marker;
+      return Marker.parse(JSON.parse(await handle.readFile("utf8")));
     } finally { await handle.close(); }
+  }
+  private async marker(): Promise<Marker> {
+    const marker = await PageWriter.readMarkerFile(this.repo, this.markerName);
+    requireThat(marker.prefix === this.mode?.prefix && marker.format === (this.opts.topic ? 2 : 1) && marker.database === (this.opts.topic ? fingerprint(localDatabase(this.opts.topic.restore?.databaseUrl ?? this.opts.databaseUrl)) : undefined) &&
+      (!this.opts.topic || marker.repository === (this.opts.topic.restore?.repository ?? this.opts.repository) &&
+        (this.opts.topic.restore || marker.gitIdentity === `${this.identity.dev}:${this.identity.ino}`) && marker.originDatabase) && (!this.markerId || marker.id === this.markerId), "dated marker changed");
+    return marker;
   }
   private async allowPublication(previous: string | null, revision: string) {
     const marker = await this.marker().catch(unavailable);

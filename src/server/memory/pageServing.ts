@@ -10,7 +10,7 @@ import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } 
 import { createDatedFiles } from "../../../scripts/dated-files.js";
 import { validDatedSlug, fingerprint } from "../../../scripts/dated-contract.js";
 import { discoverTopicEvidence, readWriterControls, validateTopicEvidence, possibleTopicMember, validAdditionSlug, topicPath, type TopicMember } from "../../../scripts/topic-admission.js";
-import { checkConnection, localDatabase } from "../../../scripts/page-archive.js";
+import { ArchiveRefusal, checkConnection, localDatabase } from "../../../scripts/page-archive.js";
 
 type Group = "topics" | "dated";
 type Scope = { topics: boolean; dated: boolean };
@@ -113,12 +113,20 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     if (group === "topics") rememberTopics(result);
     return result;
   }
+  // A partial configuration can still point to a surviving private
+  // history. Collect its claims even without a usable prefix or marker.
+  async function retainClaims(found: Discovery, repository: string) {
+    const tip = await PageWriter.topicRefClaims(repository).catch(() => null);
+    if (tip) found.members = [...found.members, ...tip.members];
+    return false;
+  }
   // Prove just the original scope, even when a missing guard table or row
   // prevents ordinary verification. The topic group itself stays withheld.
   async function originalScope(tx: import("postgres").TransactionSql, found: Discovery) {
     const [mode, configuredRepository, configuredPrefix] = values("topics");
     const repository = found.control?.repository ?? configuredRepository, prefix = found.control?.prefix ?? configuredPrefix;
-    if (!repository || !prefix) return false;
+    if (!repository) return false;
+    if (!prefix) return retainClaims(found, repository);
     return tx.savepoint(async q => {
       const [trace] = await q`SELECT to_regclass('lor_topic_writer.control') IS NOT NULL AS control,
         to_regclass('lor_topic_writer.member') IS NOT NULL AS member,
@@ -148,13 +156,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           c.marker === marker.id && c.baseline === marker.baseline && c.prefix === prefix && c.repository === repository &&
           c.database_identity === marker.database && c.enrollment_pin === pin && revisions.has(c.projected);
       } finally { await publisher.close(); }
-    }).catch(async () => {
-      // The marker can itself be damaged. A surviving tip still claims
-      // its page IDs, even though it can never widen serving permissions.
-      const tip = await PageWriter.topicRefClaims(repository).catch(() => null);
-      if (tip) found.members = [...found.members, ...tip.members];
-      return false;
-    });
+    }).catch(() => retainClaims(found, repository));
   }
   async function checkDiskInventory(tx: import("postgres").TransactionSql, found: Discovery, retire: (writer: PageWriter) => void) {
     if (!found.inventory) {
@@ -252,9 +254,16 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     // ID. Missing storage cannot make an unrelated root unavailable.
     const repositories = new Set<string>();
     if (config.LOR_TOPIC_REPOSITORY) repositories.add(config.LOR_TOPIC_REPOSITORY);
+    let identity: string | undefined;
     if (trace.installed) {
+      // The application accepts additional URL options. Only use the
+      // control's disk location when the stricter publisher URL matches.
+      try { identity = fingerprint(localDatabase(config.DATABASE_URL)); }
+      catch (error) { if (!(error instanceof ArchiveRefusal)) throw error; }
+    }
+    if (identity) {
       const [location] = await probe`SELECT to_jsonb(c)->>'repository' AS path FROM lor_topic_writer.control c
-        WHERE to_jsonb(c)->>'database_identity'=${fingerprint(localDatabase(config.DATABASE_URL))}`;
+        WHERE to_jsonb(c)->>'database_identity'=${identity}`;
       if (location?.path) repositories.add(location.path);
     }
     for (const repository of repositories) {

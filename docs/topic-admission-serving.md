@@ -69,10 +69,16 @@ A pool that loses or replaces its registration during discovery refuses
 the request. The default pool checks that the coordinator it initialized
 remains registered even while shutdown drains an edit. A page moved to
 an excluded root or reserved slug can still have an enrolled ID. Check
-for that conflict using the caller's connection and the private topic
-ref. The Git check can veto an ID after an older SQL restore or a missing
-topic schema. It cannot authorize an edit. Unrelated pages do not take the
-topic lock.
+for that conflict using the caller's connection, the private topic ref
+and any prepared child in the marker. A repository can still identify a
+claimed page after an older SQL restore, a missing schema or the loss of
+the prefix setting. The check can refuse an edit. Only the full publisher
+can authorize one. Unrelated pages do not take the topic lock.
+
+Some connection options work in the application but are unsupported by
+the publisher. In that case, keep the installed group unavailable. A
+configured repository can still identify a conflicting ID. A normal
+inbox save can use its existing SQL transaction.
 
 If a cached publisher changes, release the advisory locks
 before closing its pool. An earlier save can still be waiting on that
@@ -146,7 +152,8 @@ LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all
 ```
 
 The admission browser runner resets only the assigned source fixtures. It uses Vite with
-`.env` loading disabled, strict loopback port 3985, a fresh home/profile and
+file watching and `.env` loading disabled, strict loopback port 3985, a fresh
+home/profile and
 requests restricted to that origin. A busy port is a failure. The runner asserts that the first unavailable save
 leaves SQL and Git unchanged with zero receipts, and that retry adds exactly
 one version and receipt. In the conflict run, a second client saves before
