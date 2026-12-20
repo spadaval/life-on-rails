@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-quzl
 title: Keep unrelated notes available when the reviewed files are offline
-status: in_review
+status: changes_requested
 mission: lor-ovu6
 labels: []
 priority: medium
