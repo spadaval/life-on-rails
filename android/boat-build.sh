@@ -46,7 +46,8 @@ INNER="source ~/lor-env.sh; D=~/w/$NAME/android; mkdir -p \$D;
   rm -rf \$D/app/build/intermediates/merged_manifests \$D/app/build/outputs/apk \$D/app/build/reports/tests \$D/app/build/test-results \$D/homecore/build/test-results \$D/homecore/build/reports/tests \$D/homecore/build/dist;
   { tar xzf ~/src-$RUN.tgz -C ~/w/$NAME && rm ~/src-$RUN.tgz && cd \$D && echo sdk.dir=\$ANDROID_HOME > local.properties &&
   ./gradlew --console=plain $TASKS; } > ~/build-$RUN.log 2>&1;
-  rc=\$?; mkdir -p ~/stage-$RUN/homecore; cd \$D/app/build 2>/dev/null && cp -r --parents \$(ls -d outputs/apk/debug outputs/apk/noteRehearsal intermediates/merged_manifests reports/tests test-results 2>/dev/null) ~/stage-$RUN/ 2>/dev/null;
+  rc=\$?; mkdir -p ~/stage-$RUN/homecore; cd \$D/app/build 2>/dev/null && cp -r --parents \$(ls -d outputs/apk/debug outputs/apk/noteRehearsal reports/tests test-results 2>/dev/null) ~/stage-$RUN/ 2>/dev/null;
+  if [ -d \$D/app/build/intermediates/merged_manifests ]; then cp -r \$D/app/build/intermediates/merged_manifests ~/stage-$RUN/ || exit 1; fi;
   [ -d \$D/homecore/build/test-results ] && cp -r \$D/homecore/build/test-results ~/stage-$RUN/homecore/;
   if [ -d \$D/homecore/build/dist/wasmJs/productionExecutable ]; then cp -r \$D/homecore/build/dist/wasmJs/productionExecutable ~/stage-$RUN/lab;
   elif [ -d \$D/homecore/build/dist/wasmJs/developmentExecutable ]; then cp -r \$D/homecore/build/dist/wasmJs/developmentExecutable ~/stage-$RUN/lab; fi;

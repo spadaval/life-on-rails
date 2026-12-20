@@ -35,33 +35,13 @@ android/mac-build.sh "$PWD" "$out" :app:testNoteRehearsalUnitTest \
 
 The second command creates a new `out` as well.
 
-The later operator supplies a loopback proxy that counts `/device/notes/v1`
-checks and saves and controls reply delivery after the real server commits.
-Forward its dedicated fixture port to the emulator's `127.0.0.1`, then
-configure that address using **Note rehearsal > Configure fixture**.
-Keep the fixture server's jobs and boot disabled, its operator env disabled,
-and HOME and SQL fixture private. Never forward a live service port.
-Use the T3 Code device tools (`device_list`, `device_open`, then its bound
-`agent-device` command) for opening the app, entering text, tapping and
-observing the screen. The implementation item performs no device actions.
-
-Start **Open Quick Capture**, select **Note**, type `Fictional original A`,
-and tap **Save note**. Withhold the first save reply after the SQL commit.
-Type `Fictional newer B` into **Note draft** while the request is pending.
-Test an independent process stop/reopen and a fold separately. Opening,
-selecting Note, reconnecting and changing settings must add zero Note
-requests. **Original submitted Note** must still show A and **Note draft** B.
-**Check status** sends only the original operation UUID. A matching receipt
-clears A and preserves B, even after the server restarts or the inbox changes.
-An explicit retry at the same server instance uses the exact frozen request.
-A new Save after confirmation mints a new UUID, even with identical words.
-
-Also withhold before server acceptance, restart the server and check again.
-Missing evidence requires **I reviewed the inbox**, then **Retry after inbox review**. A changed inbox UUID blocks the retry. Old servers,
-redirects, generic success and altered receipts must preserve the submission
-and never call `/device/capture`. Task, legacy HTTP Ask and direct T3 Ask keep
-their existing contracts. Changing the configured address or device label
-must block even a check until the original identity is restored.
+Follow [the cross-process rehearsal](../tests/note-recovery/README.md)
+for the loopback ports, exact fictional words and all 19 requests.
+Check the counts independently of the Android screen. Only a matching
+receipt can resolve the submitted attempt. The phone should retain
+newer typing through a refused check, sheet dismissal or process stop.
+Changing the configured origin or device label blocks contact until
+the original identity is restored.
 
 Incoming text is offered by **Use incoming text**. Switching
 modes never copies Task/Ask text into Note storage. Pending Note work must
