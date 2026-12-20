@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-zxxk
 title: Adopt a frozen topic history beside an active journal and reverse the latest edits
-status: in_review
+status: approved
 mission: lor-pki9
 labels: []
 priority: medium
