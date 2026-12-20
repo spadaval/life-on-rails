@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-rrlc
 title: Let Notes compare and autosave again after a stale save and failed head read
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
