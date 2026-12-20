@@ -8,6 +8,7 @@ import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } 
 import { createDatedFiles } from "../../../scripts/dated-files.js";
 import { validDatedSlug } from "../../../scripts/dated-contract.js";
 import { validTopicSlug } from "../../../scripts/topic-contract.js";
+import { refuseTopicExtension, possibleTopicMember } from "../../../scripts/topic-admission.js";
 import { fingerprint } from "../../../scripts/dated-contract.js";
 import { checkConnection, localDatabase } from "../../../scripts/page-archive.js";
 
@@ -110,6 +111,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       // Both locks precede every control, membership and page access.
       if (scope.topics) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
       if (scope.dated) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
+      if (scope.topics) await refuseTopicExtension(tx);
       const verified = new Map<Group, Discovery>();
       try {
         const selected = [];
@@ -120,7 +122,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           // even while that installation's marker or settings are unavailable.
           const membership = known.get(group);
           const ordinaryTopic = group === "topics" && exact !== undefined && found.active &&
-            membership?.signature === found.signature && !membership.members.includes(exact);
+            (found.control?.format === 2 && !exact.startsWith("topics/") || membership?.signature === found.signature && !membership.members.includes(exact));
           selected.push({ group, found, writer: ordinaryTopic ? undefined : await handle(tx, group, found) });
         }
         for (const { group, found, writer } of selected) {
@@ -139,7 +141,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       }, () => reader(tx, verified));
     }) as T;
   }
-  const scopeFor = (slug?: string): Scope => ({ topics: slug === undefined || slug.startsWith("topics/"), dated: slug === undefined || dateNamespace(slug) });
+  const scopeFor = (slug?: string): Scope => ({ topics: slug === undefined || possibleTopicMember(slug), dated: slug === undefined || dateNamespace(slug) });
   const owns = (slug: string) => (dateNamespace(slug) && active.get("dated")) || (slug.startsWith("topics/") && (topicNamespace || topicSlugs.includes(slug)));
   function selectedHandle(group: Group) {
     open();

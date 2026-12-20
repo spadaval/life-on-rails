@@ -5,6 +5,8 @@ import { fileDigest } from "./dated-contract.js";
 import { TOPIC_CONFIRMATION } from "./topic-contract.js";
 import { Refused } from "../src/server/errors.js";
 export { TOPIC_CONFIRMATION, topicDatabase, topicExclusion, verifyTopicProtection } from "./topic-contract.js";
+export { validateTopicEvidence, discoverTopicEvidence, validateTopicTransition, topicPath, validAdditionSlug, possibleTopicMember, ADMISSION_CONFIRMATION } from "./topic-admission.js";
+export type { TopicAdmission, TopicAdmissionEvidence, AdmissionSelection } from "./topic-admission.js";
 export { FILE_RESOLUTION } from "./dated-files.js";
 export type { Member } from "./page-writer-core.js";
 export interface TopicOptions { databaseUrl: string; repository: string; prefix: string; boundary?: CoreOptions["boundary"]; fileBoundary?: (point: string) => Promise<void> }
@@ -30,6 +32,13 @@ export const InstalledTopicWriter = {
   activate: (options: TopicOptions, members: Member[], pin: string, confirmation: string) => {
     const core = topicCoreOptions(options); core.topic = { ...core.topic!, enrollmentPin: pin, confirmation }; return PageWriter.enroll(core, members);
   },
+  inspectAdmission: (options: TopicOptions, selection: import("./topic-admission.js").AdmissionSelection[], operationId: string) => PageWriter.inspectAdmission(topicCoreOptions(options), selection, operationId),
+  approveAdmission: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission, confirmation: string) => PageWriter.approveAdmission(topicCoreOptions(options), approval, confirmation),
+  admissionStatus: (options: TopicOptions) => PageWriter.admissionStatus(topicCoreOptions(options)),
+  resumeAdmission: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission) => PageWriter.resumeAdmission(topicCoreOptions(options), approval),
+  cancelAdmission: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission) => PageWriter.cancelAdmission(topicCoreOptions(options), approval),
+  admissionFilesStatus: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission) => PageWriter.admissionFiles(topicCoreOptions(options),approval,() => datedFileStatus({...options,group:"topic"})),
+  resolveAdmissionFiles: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission, observed: string, confirmation: string) => PageWriter.admissionFiles(topicCoreOptions(options),approval,() => createTopicFiles(options).resolve(observed,confirmation)),
   open: (options: TopicOptions) => PageWriter.open(topicCoreOptions(options)),
   rebuild: (options: TopicOptions, baseline: string, confirmation: string, restore?: { databaseUrl: string; repository: string }) => {
     const core = topicCoreOptions(options); core.topic = { ...core.topic!, confirmation, restore }; return PageWriter.rebuild(core, baseline);

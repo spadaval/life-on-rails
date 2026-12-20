@@ -3,7 +3,7 @@ import { isDeepStrictEqual as equal } from "node:util";
 import { z } from "zod";
 import type postgres from "postgres";
 import { ArchivePage, ArchiveVersion, validateSnapshot, type Snapshot } from "./page-archive.js";
-import { fingerprint as serializedFingerprint } from "./dated-contract.js";
+import { validDatedSlug, fingerprint as serializedFingerprint } from "./dated-contract.js";
 import { validTopicSlug } from "./topic-contract.js";
 import { Refused } from "../src/server/errors.js";
 
@@ -49,9 +49,9 @@ export type TopicAdmissionEvidence = z.infer<typeof TopicAdmissionEvidence>;
 function need(ok: unknown, message: string): asserts ok { if (!ok) throw new Refused("topic-evidence-invalid", message); }
 export const topicMembers = (s: Snapshot): TopicMember[] => s.pages.map(({ id, slug }) => ({ id, slug }));
 export const sortTopicMembers = <T extends TopicMember>(rows: T[]): T[] => [...rows].sort((a,b) => a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-function inventory(rows: TopicMember[]) {
+function inventory(rows: TopicMember[], valid = validInstalledTopicSlug) {
   need(rows.length && equal(rows, sortTopicMembers(rows)) && new Set(rows.map(p => p.id)).size === rows.length &&
-    new Set(rows.map(p => p.slug)).size === rows.length && rows.every(p => validInstalledTopicSlug(p.slug)), "invalid canonical topic inventory");
+    new Set(rows.map(p => p.slug)).size === rows.length && rows.every(p => valid(p.slug)), "invalid canonical topic inventory");
 }
 export function validateSelection(input: unknown): AdmissionSelection[] {
   const rows = z.array(AdmissionSelection).min(1).parse(input);
@@ -74,12 +74,23 @@ export function validateAdmission(input: unknown): TopicAdmission {
 export function makeAdmission(input: Omit<TopicAdmission, "pin">) { return validateAdmission({ ...input, pin: fingerprint(input) }); }
 export interface TopicEvidenceControl { format: number; marker: string; baseline: string | null; enrollment_pin?: string; admission_digest?: string | null }
 /** SQL versions are independent of marker/file versions. Also used by offline recovery. */
-export function validateTopicEvidence(input: { control: TopicEvidenceControl; members: TopicMember[]; admission?: unknown;
-  marker?: { format: number; id: string; baseline: string | null }; fileState?: { format: number }; recoveryFormat?: string }) {
+interface TopicEvidenceInput { control: TopicEvidenceControl; members: TopicMember[]; admission?: unknown; group?: "topic" | "dated";
+  marker?: { format: number; id: string; baseline: string | null }; fileState?: { format: number }; recoveryFormat?: string | number }
+type TopicEvidence = { format: 2 | 3; settled: TopicMember[]; pending: TopicAdmission | null; evidence: TopicAdmissionEvidence | undefined };
+type DatedEvidence = { format: 1; settled: TopicMember[]; pending: null; evidence: undefined };
+export function validateTopicEvidence(input: TopicEvidenceInput & { group: "dated" }): DatedEvidence;
+export function validateTopicEvidence(input: TopicEvidenceInput & { group?: "topic" }): TopicEvidence;
+export function validateTopicEvidence(input: TopicEvidenceInput): TopicEvidence | DatedEvidence {
   const { control: c, members, marker, fileState, recoveryFormat } = input;
-  inventory(members);
-  need(!marker || marker.format === 2 && marker.id === c.marker && marker.baseline === c.baseline, "SQL and disk installation differ");
-  need(!fileState || fileState.format === 2, "topic disk state must remain format 2");
+  const dated = input.group === "dated", diskFormat = dated ? 1 : 2;
+  inventory(members,dated ? validDatedSlug : validInstalledTopicSlug);
+  need(!marker || marker.format === diskFormat && marker.id === c.marker && marker.baseline === c.baseline, "SQL and disk installation differ");
+  need(!fileState || fileState.format === diskFormat, "disk state format differs from publisher group");
+  if (dated) {
+    need(c.format === 1 && input.admission === undefined && c.admission_digest === undefined &&
+      (recoveryFormat === undefined || [1,"lor-page-backup-1","lor-page-backup-2"].includes(recoveryFormat)),"dated storage formats differ");
+    return {format:1,settled:members,pending:null,evidence:undefined};
+  }
   if (c.format === 2) {
     need(input.admission === undefined && c.admission_digest === undefined && members.every(p => validTopicSlug(p.slug)) &&
       (!recoveryFormat || recoveryFormat === "lor-page-backup-1"), "legacy topic evidence differs");
@@ -112,6 +123,9 @@ export async function discoverTopicEvidence(tx: postgres.TransactionSql) {
   const controls = await tx`SELECT * FROM lor_topic_writer.control`;
   need(controls.length === 1, "one topic control required");
   const control = controls[0]!;
+  const checks = await tx`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+    WHERE conrelid = 'lor_topic_writer.control'::regclass AND contype = 'c' AND convalidated`;
+  need(checks.some(c => c.definition === `CHECK ((format = ${control.format}))`), "strict SQL format constraint missing or altered");
   const rows = await tx<TopicMember[]>`SELECT id, slug FROM lor_topic_writer.member ORDER BY slug COLLATE "C", id`;
   const [trace] = await tx`SELECT to_regclass('lor_topic_writer.admission') IS NOT NULL AS present`;
   let admission: unknown;

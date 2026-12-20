@@ -7,6 +7,7 @@ import { WriterGit } from "./writer-git.js";
 import { fingerprint, fileDigest, validDatedSlug } from "./dated-contract.js";
 import { validTopicSlug } from "./topic-contract.js";
 import { Manifest, Marker, verifyTopicHistory } from "./page-writer-core.js";
+import { topicPath, validInstalledTopicSlug, validateTopicTransition, validateTopicEvidence, discoverTopicEvidence } from "./topic-admission.js";
 import { parseDatedFileState } from "./dated-files.js";
 
 export function requireBackup(ok: unknown, message = "page backup differs"): asserts ok {
@@ -17,7 +18,7 @@ const manifestSchema = Manifest;
 export type BackupManifest = z.infer<typeof manifestSchema>;
 export type GroupCapture = { revision: string; files: Map<string, Buffer> };
 export type GroupControl = { repository: string; prefix: string; marker: string; format: number; baseline: string; projected: string; active: boolean;
-  database_identity?: string; enrollment_pin?: string };
+  database_identity?: string; enrollment_pin?: string; admission_digest?: string };
 const members = (s: Snapshot) => s.pages.map(({ id, slug }) => ({ id, slug }));
 
 /** Scheduled capture and offline decoding must accept the same relative paths. */
@@ -25,7 +26,7 @@ export function checkBackupPath(name: string, prefix: string, topic: boolean) {
   const parts = name.split("/"), group = topic ? "topic" : "dated";
   const privateFile = name === `.git/lor-${group}-writer.json` ||
     (parts.length === 3 && parts[0] === ".git" && parts[1] === `lor-${group}-files`);
-  const visible = topic ? name.startsWith(prefix + "/topics/")
+  const visible = topic ? (name.startsWith(prefix + "/topics/") || name.startsWith(prefix + "/authored/"))
     : name.startsWith(prefix + "/days/") || name.startsWith(prefix + "/weeks/");
   requireBackup((privateFile || visible) && !name.includes("\0") && !name.includes("\\") &&
     Buffer.byteLength(name) < 4096 && Buffer.from(name).toString("utf8") === name &&
@@ -33,11 +34,11 @@ export function checkBackupPath(name: string, prefix: string, topic: boolean) {
     "unsafe captured path");
 }
 
-export async function verifyHistory(repository: string, prefix: string, capture: GroupCapture, control: GroupControl, topic: boolean) {
+export async function verifyHistory(repository: string, prefix: string, capture: GroupCapture, control: GroupControl, topic: boolean, admission?: unknown) {
   for (const name of capture.files.keys()) checkBackupPath(name, prefix, topic);
   const repo = repository + "/.git", store = new WriterGit(repo);
   const marker = Marker.parse(JSON.parse(capture.files.get(`.git/lor-${topic ? "topic" : "dated"}-writer.json`)!.toString()));
-  requireBackup(control.format === (topic ? 2 : 1) && marker.format === control.format && marker.id === control.marker && marker.prefix === prefix &&
+  requireBackup((topic ? [2,3].includes(control.format) : control.format === 1) && marker.format === (topic ? 2 : 1) && marker.id === control.marker && marker.prefix === prefix &&
     marker.baseline === control.baseline && oid.safeParse(control.baseline).success && oid.safeParse(control.projected).success &&
     Array.isArray(marker.heads) && marker.heads.length >= 1 && marker.heads.length <= 2 && marker.heads.every((h: unknown) => oid.safeParse(h).success) &&
     marker.heads.includes(capture.revision), "installation, marker or candidate inventory differs");
@@ -53,8 +54,8 @@ export async function verifyHistory(repository: string, prefix: string, capture:
       m.installation === (topic ? marker.id : undefined) && m.database === (topic ? marker.originDatabase : undefined), "history identity differs");
     const expected = new Set([".lor/manifest.json"]);
     const pages = m.pages.map(p => {
-      requireBackup((topic ? validTopicSlug : validDatedSlug)(p.slug) && !p.in_digest && !p.entity_id && !p.intent_id, "invalid enrolled page");
-      const name = `${prefix}/${p.slug}.md`; expected.add(name); requireBackup(files.has(name), "missing body");
+      requireBackup((topic ? validInstalledTopicSlug : validDatedSlug)(p.slug) && !p.in_digest && !p.entity_id && !p.intent_id, "invalid enrolled page");
+      const name = topic ? topicPath(prefix,p.slug) : `${prefix}/${p.slug}.md`; expected.add(name); requireBackup(files.has(name), "missing body");
       return { ...p, body: files.get(name)! };
     });
     const versions = m.versions.map(v => {
@@ -65,6 +66,7 @@ export async function verifyHistory(repository: string, prefix: string, capture:
     });
     requireBackup(files.size === expected.size && [...files.keys()].every(n => expected.has(n)), "extra history paths");
     const snapshot = validateSnapshot({ pages, versions });
+    requireBackup(!m.admission || topic && m.parent, "admission only belongs to an installed direct child");
     requireBackup(new Set(m.receipts.map(r => r.id)).size === m.receipts.length && m.receipts.every(r => pages.some(p => p.id === r.page_id && p.slug === r.request.slug && p.head_version >= r.version)), "invalid receipts");
     requireBackup(new Set(m.sessions.map(s => s.id)).size === m.sessions.length && new Set(m.sessions.map(s => s.slug)).size === m.sessions.length &&
       m.sessions.every(s => pages.some(p => p.slug === s.slug && p.head_version === s.version)), "invalid sessions");
@@ -83,6 +85,7 @@ export async function verifyHistory(repository: string, prefix: string, capture:
     chain.reverse();
     for (let i = 1; i < chain.length; i++) {
       const a = chain[i - 1]!, b = chain[i]!;
+      if (topic) { validateTopicTransition({snapshot:a.snapshot,...a.manifest},{snapshot:b.snapshot,...b.manifest},marker.id,verifyTopicHistory); continue; }
       requireBackup((topic ? isDeepStrictEqual(members(a.snapshot), members(b.snapshot)) : members(a.snapshot).every(p => b.snapshot.pages.some(q => q.id === p.id && q.slug === p.slug))) &&
         isDeepStrictEqual(b.manifest.receipts.slice(0, a.manifest.receipts.length), a.manifest.receipts), "membership or receipts changed");
       verifyTopicHistory(a.snapshot, b.snapshot);
@@ -92,6 +95,19 @@ export async function verifyHistory(repository: string, prefix: string, capture:
   if (marker.heads.length === 2) requireBackup(states.get(marker.heads[1]!)?.manifest.parent === marker.heads[0], "publication candidates are not ordered neighbors");
   if (topic) requireBackup(fingerprint(states.get(control.baseline)!.snapshot) === control.enrollment_pin, "topic enrollment pin differs");
   const prior = states.get(control.projected)!;
+  if (!topic) validateTopicEvidence({group:"dated",control,members:members(prior.snapshot),marker,
+    fileState:parseDatedFileState(capture.files.get(".git/lor-dated-files/state.json")!,prefix,false)});
+  if (topic) {
+    const proof = validateTopicEvidence({control,members:members(prior.snapshot),admission,marker,
+      fileState:parseDatedFileState(capture.files.get(".git/lor-topic-files/state.json")!,prefix,true)});
+    requireBackup(!proof.pending,"pending admission cannot be captured");
+    requireBackup(!proof.evidence || isDeepStrictEqual(proof.evidence.initial,members(states.get(control.baseline)!.snapshot)),"initial evidence differs from baseline");
+    const actual = [...states].filter(([,s]) => s.manifest.admission).map(([child,s]) => ({approval:s.manifest.admission!,child}));
+    const expected = proof.evidence?.records.filter(r => r.child) ?? [];
+    requireBackup(!proof.evidence || proof.evidence.records.every(r => states.has(r.approval.parent) &&
+      isDeepStrictEqual(members(states.get(r.approval.parent)!.snapshot),r.approval.priorMembers)),"approval parents differ from captured history");
+    requireBackup(actual.length === expected.length && actual.every(r => expected.some(e => e.child === r.child && isDeepStrictEqual(e.approval,r.approval))),"history lacks independent admission authority");
+  }
   const history = { marker, prior, head: states.get(capture.revision)!, states };
   verifyFileState(prefix, capture, control, history, topic);
   return history;
@@ -129,6 +145,6 @@ function verifyFileState(prefix: string, capture: GroupCapture, control: GroupCo
     requireBackup(p.target === after[p.slug] && p.expected === (before[p.slug] ?? null) &&
       state.synced[p.slug] === before[p.slug] && new Set(p.captures).size === p.captures.length, "pending file digests differ");
   }
-  if (topic) for (const name of ["", ".git", ".git/lor-topic-files", ...history.head.snapshot.pages.map(p => `${prefix}/${p.slug.slice(0, p.slug.lastIndexOf("/"))}`)])
+  if (topic) for (const name of ["", ".git", ".git/lor-topic-files", ...history.head.snapshot.pages.map(p => topicPath(prefix,p.slug).slice(0,topicPath(prefix,p.slug).lastIndexOf("/")))])
     requireBackup(Object.hasOwn(state.directories!, name), "incomplete topic directory inventory");
 }

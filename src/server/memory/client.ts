@@ -1,6 +1,7 @@
 // One publisher per pool. Serving configuration opens only an explicitly activated writer.
 // Keep this independent of a writer implementation so dated files can use it too.
 import { sql, type Sql, type Tx } from "../../db/client.js";
+import { refuseTopicExtension, possibleTopicMember } from "../../../scripts/topic-admission.js";
 import { Refused } from "../errors.js";
 import type { CreatePageInput, PageView, UpdatePageInput, UpdateResult } from "./pages.js";
 
@@ -61,7 +62,10 @@ export function requireOperationWriter(operationId: string | undefined): void {
 
 /** Direct handlers and jobs-off processes discover ownership through the same registration. */
 export async function initializePageWriter(db: Tx, slug?: string): Promise<void> {
-  if (!("begin" in db) || db !== sql) return;
+  if (!("begin" in db)) return;
+  // Temporary rollout gate also covers old registrations and jobs-off/custom pools.
+  if (slug === undefined || possibleTopicMember(slug)) await (db as Sql).begin(async tx => { await tx`SELECT pg_advisory_xact_lock(190027,1)`; await refuseTopicExtension(tx); });
+  if (db !== sql) return;
   const existing = clients.get(db);
   if (existing) {
     if (!existing.writer.managesAllReads && (slug === undefined || slug.startsWith("topics/"))) {
