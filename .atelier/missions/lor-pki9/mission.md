@@ -97,6 +97,14 @@ journal at version 18, with 23 retained versions, the weekly draft and
 session, and both displaced drafts. The [interruption checks](../../items/lor-6fm8/item.md#report)
 also cover two consecutive stopped saves.
 
+The production exercise first ran before the guard change. The four
+missing-table browser checks ran separately on a Vite development
+server. I then repeated `bash tests/installed-release/trial.sh` with a
+production build from `8ef6fec5` and the release scripts at `1d43bb3c`.
+The build inputs matched `10ada486`. All 15 phases passed. Only the
+durations in the two status reports differed. This rerun did not inject
+missing tables into the production build.
+
 The [runbook](../../../docs/installed-page-release.md) uses fictional
 data and calls the scheduled command directly. It establishes neither
 timer dispatch nor a live installation. Use matching PostgreSQL locales
