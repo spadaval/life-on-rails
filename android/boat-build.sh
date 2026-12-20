@@ -23,7 +23,7 @@ TASKS=${*:-assembleDebug testDebugUnitTest testReleaseUnitTest :homecore:allTest
 NAME=$(basename "$ROOT")-$(echo "$ROOT" | sha1sum | cut -c1-8)
 RUN=$NAME-$$-$RANDOM
 mkdir -p "$OUT"
-rm -rf "$OUT/outputs" "$OUT/reports" "$OUT/test-results" "$OUT/homecore" "$OUT/lab" "$OUT/build.log"
+rm -rf "$OUT/merged_manifests" "$OUT/outputs" "$OUT/reports" "$OUT/test-results" "$OUT/homecore" "$OUT/lab" "$OUT/build.log"
 TGZ=$(mktemp --suffix=.tgz)
 PID=
 # On any exit: kill the remote job if it may still run, and remove this run's files on the VM.
@@ -43,7 +43,7 @@ boat scp "$TGZ" "$B:/home/user/src-$RUN.tgz" >/dev/null
 INNER="source ~/lor-env.sh; D=~/w/$NAME/android; mkdir -p \$D;
   find \$D -mindepth 1 -maxdepth 1 ! -name .gradle ! -name .kotlin ! -name build ! -name app ! -name homecore -exec rm -rf {} +;
   for m in app homecore; do [ -d \$D/\$m ] && find \$D/\$m -mindepth 1 -maxdepth 1 ! -name build -exec rm -rf {} +; done;
-  rm -rf \$D/app/build/outputs/apk \$D/app/build/reports/tests \$D/app/build/test-results \$D/homecore/build/test-results \$D/homecore/build/reports/tests \$D/homecore/build/dist;
+  rm -rf \$D/app/build/intermediates/merged_manifests \$D/app/build/outputs/apk \$D/app/build/reports/tests \$D/app/build/test-results \$D/homecore/build/test-results \$D/homecore/build/reports/tests \$D/homecore/build/dist;
   { tar xzf ~/src-$RUN.tgz -C ~/w/$NAME && rm ~/src-$RUN.tgz && cd \$D && echo sdk.dir=\$ANDROID_HOME > local.properties &&
   ./gradlew --console=plain $TASKS; } > ~/build-$RUN.log 2>&1;
   rc=\$?; mkdir -p ~/stage-$RUN/homecore; cd \$D/app/build 2>/dev/null && cp -r --parents \$(ls -d outputs/apk/debug outputs/apk/noteRehearsal intermediates/merged_manifests reports/tests test-results 2>/dev/null) ~/stage-$RUN/ 2>/dev/null;

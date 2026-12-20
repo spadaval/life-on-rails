@@ -30,7 +30,7 @@ SAFE=$(basename "$ROOT" | tr -cd 'A-Za-z0-9._-' | cut -c1-32)
 NAME=${SAFE:-repo}-$(printf '%s' "$ROOT" | sha1sum | cut -c1-8)
 RUN=lor-run-$NAME-$$-$RANDOM
 mkdir -p "$OUT"
-rm -rf "$OUT/outputs" "$OUT/reports" "$OUT/test-results" "$OUT/homecore" "$OUT/lab" "$OUT/build.log"
+rm -rf "$OUT/merged_manifests" "$OUT/outputs" "$OUT/reports" "$OUT/test-results" "$OUT/homecore" "$OUT/lab" "$OUT/build.log"
 T=$(mktemp -d)
 SENT=
 # On any exit: stop the remote job if it may still run, and remove this run's files on the Mac.
@@ -79,7 +79,7 @@ for m in app homecore; do
     find "$D/$m" -mindepth 1 -maxdepth 1 ! -name build -exec rm -rf {} +
   fi
 done
-rm -rf "$D/app/build/outputs/apk" "$D/app/build/reports/tests" "$D/app/build/test-results" \
+rm -rf "$D/app/build/intermediates/merged_manifests" "$D/app/build/outputs/apk" "$D/app/build/reports/tests" "$D/app/build/test-results" \
   "$D/homecore/build/test-results" "$D/homecore/build/reports/tests" "$D/homecore/build/dist"
 set +e
 (

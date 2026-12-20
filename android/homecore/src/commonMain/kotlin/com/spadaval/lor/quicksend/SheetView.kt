@@ -119,7 +119,6 @@ fun QuickSendSheet(ui: SheetUi, on: SheetActions) {
     var attach by rememberSaveable(ui.opened) { mutableStateOf(true) }
     var failure by rememberSaveable(ui.opened) { mutableStateOf<String?>(null) }
     var retiring by rememberSaveable(ui.opened, ui.note.operation) { mutableStateOf(false) }
-    var reviewing by rememberSaveable(ui.opened, ui.note.operation) { mutableStateOf(false) }
     val note = mode == CaptureMode.NOTE
     val ask = mode == CaptureMode.ASK
     val capture = ui.shot
@@ -172,13 +171,14 @@ fun QuickSendSheet(ui: SheetUi, on: SheetActions) {
                     Text("Recovery uses these original words. Your draft above is separate.", style = SmallText)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton("Check status", enabled = !ui.note.busy) { on.note.check() }
-                        if (!ui.note.reviewRequired) ActionButton("Retry submitted Note", enabled = !ui.note.busy) { on.note.retry() }
+                        if (ui.note.review == null) ActionButton("Retry submitted Note", enabled = !ui.note.busy) { on.note.retry() }
                     }
-                    if (ui.note.reviewRequired) {
+                    ui.note.review?.let { review ->
+                        var reviewing by remember(ui.opened, review) { mutableStateOf(false) }
                         ActionButton("I reviewed the inbox", enabled = !ui.note.busy) { reviewing = true }
                         if (reviewing) {
                             Text("A missing receipt after restart cannot prove the original was not saved. Retry only after reviewing the inbox.", style = SmallText)
-                            ActionButton("Retry after inbox review", enabled = !ui.note.busy) { reviewing = false; on.note.reviewedRetry() }
+                            ActionButton("Retry after inbox review", enabled = !ui.note.busy) { reviewing = false; on.note.reviewedRetry(review) }
                         }
                     }
                     ActionButton("Remove phone copy", enabled = !ui.note.busy) { retiring = true }

@@ -25,7 +25,7 @@ class Notes(
     private var dirty = false
     private var busy = false
     private var message: String? = null
-    private var reviewInstance: String? = null
+    private var review: NoteReview? = null
     private val _ui = MutableStateFlow(NoteUi())
     val ui = _ui.asStateFlow()
     init {
@@ -35,7 +35,7 @@ class Notes(
         }
         publish()
     }
-    private fun publish() { _ui.value = NoteUi(record.draft, record.pending?.text, busy, message, reviewInstance != null, loadFailed || dirty, record.pending?.operation) }
+    private fun publish() { _ui.value = NoteUi(record.draft, record.pending?.text, busy, message, review, loadFailed || dirty, record.pending?.operation) }
     private fun commit(next: NoteRecord): Boolean {
         if (loadFailed) return false
         return try { storage.write(next); record = next; dirty = false; true } catch (_: Exception) {
@@ -54,13 +54,15 @@ class Notes(
     fun retire(operation: String? = record.pending?.operation) {
         if (busy || loadFailed || operation == null || record.pending?.operation != operation) return
         // UI requires a separate confirmation and explains that a server save cannot be undone.
-        if (commit(record.copy(pending = null))) { reviewInstance = null; message = "Phone copy removed. A server save, if any, remains." }
+        if (commit(record.copy(pending = null))) { review = null; message = "Phone copy removed. A server save, if any, remains." }
         publish()
     }
     fun save() = act(new = true, send = true)
     fun check() = act(new = false, send = false)
     fun retry() = act(new = false, send = true)
-    fun reviewedRetry() = act(new = false, send = true, reviewed = reviewInstance)
+    fun reviewedRetry(confirmed: NoteReview) {
+        if (confirmed === review) act(new = false, send = true, reviewed = confirmed.instance)
+    }
 
     private fun finish(receipt: NoteReceipt) {
         val p = record.pending ?: return
@@ -69,13 +71,14 @@ class Notes(
         if (!commit(record.copy(pending = p.copy(receipt = receipt), accepted = receipt))) return
         val draft = if (record.generation == p.generation) "" else record.draft
         if (commit(record.copy(pending = null, draft = draft))) {
-            reviewInstance = null
+            review = null
             message = "Note saved."
         }
     }
     private fun act(new: Boolean, send: Boolean, reviewed: String? = null) {
         if (busy || loadFailed) return
         busy = true
+        review = null
         publish()
         scope.launch {
             try {
@@ -103,11 +106,10 @@ class Notes(
                     "The inbox is missing or changed. Keep the submitted Note; it cannot be resent here."
                 }
                 if (p.maySend && p.instance != checked.instance && reviewed != checked.instance) {
-                    reviewInstance = checked.instance
+                    review = NoteReview(checked.instance)
                     message = "No receipt was found after a server restart. Review the inbox before deciding whether to retry the original Note."
                     return@launch
                 }
-                reviewInstance = null
                 if (!send) {
                     message = "No receipt found. Retry submitted Note sends the original words and keeps your newer draft."
                     return@launch

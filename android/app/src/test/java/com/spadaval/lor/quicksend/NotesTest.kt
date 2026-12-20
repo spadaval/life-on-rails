@@ -4,6 +4,7 @@ import com.spadaval.lor.net.ServerSettings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
@@ -115,11 +116,26 @@ class NotesTest {
         server.receipt = null
         server.currentInstance = "00000000-0000-4000-8000-000000000401"
         n.retry(); runCurrent()
-        assertTrue(n.ui.value.reviewRequired); assertEquals(1, server.sends.size)
-        n.check(); runCurrent(); assertEquals(1, server.sends.size)
+        val firstReview = requireNotNull(n.ui.value.review)
+        assertEquals(1, server.sends.size)
+        server.currentInstance = "00000000-0000-4000-8000-000000000402"
+        n.check(); runCurrent()
+        val currentReview = requireNotNull(n.ui.value.review)
+        assertNotSame(firstReview, currentReview)
+        val checks = server.checks
+        n.reviewedRetry(firstReview); runCurrent()
+        assertEquals(checks, server.checks)
+        assertEquals(1, server.sends.size)
         server.loseReply = false
-        n.reviewedRetry(); runCurrent()
-        assertEquals(server.currentInstance, disk.saved.accepted?.let { server.currentInstance })
+        n.reviewedRetry(currentReview); runCurrent()
+        assertEquals(2, server.sends.size)
+        val replay = JSONObject(server.sends.last())
+        assertEquals(server.currentInstance, replay.getString("instance_id"))
+        assertEquals(operation, replay.getString("operation_id"))
+        assertEquals(inbox, replay.getString("inbox_id"))
+        assertEquals("Original", replay.getString("text"))
+        assertEquals("fictional-phone", replay.getString("device"))
+        assertEquals(server.receipt, disk.saved.accepted)
         assertNull(n.ui.value.submitted)
         server.receipt = null; server.loseReply = true
         n.edit("second"); n.save(); runCurrent()

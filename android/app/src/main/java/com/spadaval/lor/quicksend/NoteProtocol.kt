@@ -2,6 +2,7 @@ package com.spadaval.lor.quicksend
 
 import com.spadaval.lor.net.ServerSettings
 import org.json.JSONObject
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
@@ -65,6 +66,19 @@ interface NoteTransport {
     fun save(pending: PendingNote): NoteReceipt
 }
 
+// InputStream.readNBytes requires Android 13. Keep the same byte limit on API 31 and 32.
+internal fun readNoteReply(input: InputStream): ByteArray {
+    val buffer = ByteArray(16_385)
+    var size = 0
+    while (size < buffer.size) {
+        val count = input.read(buffer, size, buffer.size - size)
+        if (count == -1) return buffer.copyOf(size)
+        require(count > 0)
+        size += count
+    }
+    throw IllegalArgumentException("Note reply too large")
+}
+
 class NoteHttp(private val settings: ServerSettings, private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) : NoteTransport {
     override fun check(operation: String): NoteCheck {
         val j = request(JSONObject().put("protocol", 1).put("action", "check").put("operation_id", operation))
@@ -99,8 +113,7 @@ class NoteHttp(private val settings: ServerSettings, private val open: (URL) -> 
             c.setFixedLengthStreamingMode(bytes.size)
             c.outputStream.use { it.write(bytes) }
             require(c.responseCode == 200) { "Note result unavailable" }
-            val bytesIn = c.inputStream.use { it.readNBytes(16_385) }
-            require(bytesIn.size <= 16_384)
+            val bytesIn = c.inputStream.use(::readNoteReply)
             return JSONObject(bytesIn.toString(Charsets.UTF_8))
         } finally { c.disconnect() }
     }

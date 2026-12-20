@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -52,6 +53,18 @@ class NoteProtocolTest {
             assertEquals(op, j.getString("operation_id"))
         }
     }
+    @Test fun fragmentedRepliesStopAtTheFirstByteAboveTheLimit() {
+        val payload = ByteArray(16_384) { (it % 253).toByte() }
+        fun fragmented(bytes: ByteArray) = object : ByteArrayInputStream(bytes) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, minOf(len, 13))
+        }
+        assertArrayEquals(payload, readNoteReply(fragmented(payload)))
+        assertEquals(0, readNoteReply(fragmented(byteArrayOf())).size)
+        val oversize = fragmented(payload + ByteArray(4))
+        assertThrows(IllegalArgumentException::class.java) { readNoteReply(oversize) }
+        assertEquals(3, oversize.available())
+    }
+
     @Test fun strictReceiptFieldsAndRequestRoundtrip() {
         val p = PendingNote(op, "雪\r\n\"quoted\"", "fictional-phone", "https://fictional.example:443", 2, inbox, instance, true)
         val r = NoteReceipt(op, inbox, NoteProtocol.digest(inbox, p.text, p.device), 8, "2026-12-20T12:00:00.000Z")
