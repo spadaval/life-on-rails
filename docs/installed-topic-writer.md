@@ -2,10 +2,11 @@
 
 The installed operator publishes a frozen set of existing topics without moving
 or converting the journal. Live adoption requires verified matching backups and
-verified deliberate file imports. The [mission release item](../.atelier/items/lor-b29s/item.md)
-records integrated acceptance status. Application readers verify both groups
-through one serving registration; installation, recovery and author commands
-retain their independent operator checks.
+verified deliberate file imports. Repeat the [production exercise](installed-page-release.md)
+before changing ownership. The [release report](../.atelier/items/lor-b29s/item.md#report)
+records the tested revision. Application readers use one serving registration
+for both groups. Installation, recovery and author commands have separate
+operator checks.
 
 The operator never loads the application's env file, chooses a default database
 or repository, starts jobs, registers an app writer, or installs on startup.
