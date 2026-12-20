@@ -91,3 +91,4 @@ direction, spending, credential access or possible data loss.
 - 1-qy27.3: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
 - 1-qy27.4: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
 - 1-qy27.5: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
+- 2-vliz.10: fixed in 1f45ecea0cff1a609009cf42a35a53dea684bc57
