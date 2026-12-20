@@ -18,8 +18,8 @@ export const DatedWriter = {
     return PageWriter.enroll(config, members);
   },
   open: (opts: DatedOptions) => PageWriter.open(core(opts)),
-  rebuild: (opts: DatedOptions, baseline: string, confirmation: string) => {
-    const config = core(opts); config.dated = { ...config.dated!, confirmation };
+  rebuild: (opts: DatedOptions, baseline: string, confirmation: string, resolution?: { observed: string; confirmation: string }) => {
+    const config = core(opts); config.dated = { ...config.dated!, confirmation, rebuildResolution: resolution };
     return PageWriter.rebuild(config, baseline);
   },
 };
