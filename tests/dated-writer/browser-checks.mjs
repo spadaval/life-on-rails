@@ -62,3 +62,8 @@ export function checkScopedNotes(slug, graph = false) {
   if (graph) check(![...document.querySelectorAll('[data-slug]')].some(n => /^(days|weeks)\//.test(n.dataset.slug)), 'stale dates excluded from graph');
   return { case: 'scoped-notes', slug, graph, scoped: true };
 }
+export function checkUnavailableReturn(slug) {
+  const result = checkScopedNotes(slug);
+  check(!document.querySelector('.cm-content'), 'return from Graph cannot mount an unavailable dated head');
+  return { ...result, case: 'dated-return-after-graph' };
+}

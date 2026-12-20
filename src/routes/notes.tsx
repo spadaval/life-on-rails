@@ -46,16 +46,8 @@ function writer(via?: string) {
 }
 
 function Notes() {
-  const loaded = Route.useLoaderData();
+  const data = Route.useLoaderData();
   const search = Route.useSearch();
-  const verified = useRef({ slug: search.slug, data: loaded });
-  if (!loaded.unavailable || verified.current.slug !== search.slug) verified.current = { slug: search.slug, data: loaded };
-  // Retain only an already mounted head editor. Index, graph, history and
-  // connections always use the scoped result, never a cached dated projection.
-  const prior = verified.current.data.page;
-  const retained = loaded.unavailable && !search.view && search.version === undefined && verified.current.slug === search.slug &&
-    /^(days|weeks)\//.test(search.slug ?? "") && prior?.view.version === prior?.view.head_version ? prior : null;
-  const data = retained ? { ...loaded, page: { ...retained, history: [], backlinks: [], missing: [], diff: null } } : loaded;
   const router = useRouter();
   const navigate = useNavigate({ from: "/notes" });
   // Refresh the mixed index and connections as well as LiveBody's head.
@@ -101,8 +93,8 @@ function Notes() {
 
   return (
     <div className="space-y-5 pb-4">
-      {loaded.unavailable ? <p role="status">Dated pages unavailable. {loaded.unavailable} Any open draft remains here.</p> : null}
-      <PageHead title="Notebook" sub={`${data.pages.length} ${loaded.unavailable ? "available " : ""}pages in LoR`}>
+      {data.unavailable ? <p role="status">Dated pages unavailable. Keep any open draft here until the journal reconnects. Other pages are still available.</p> : null}
+      <PageHead title="Notebook" sub={`${data.pages.length} ${data.unavailable ? "available " : ""}pages in LoR`}>
         <GlobalActions />
       </PageHead>
 
@@ -200,8 +192,18 @@ function LinkList({ title, pages, graph = false }: { title: string; pages: { slu
   );
 }
 
-function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (slug: string, label: string | null) => void }) {
+function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFollow: (slug: string, label: string | null) => void }) {
   const { history, slug, version } = Route.useSearch();
+  // Keep only this mounted editor alive during an outage. Graph and history
+  // navigation must never reopen an unavailable head from a previous view.
+  const editor = useRef<Data["page"]>(null);
+  if (version !== undefined || !/^(days|weeks)\//.test(slug ?? "")) editor.current = null;
+  else if (!loaded.unavailable) editor.current = loaded.page;
+  else if (editor.current?.view.slug !== slug) editor.current = null;
+  const prior = editor.current;
+  const data = loaded.unavailable && prior
+    ? { ...loaded, page: { ...prior, history: [], backlinks: [], missing: [], diff: null } }
+    : loaded;
   const current = data.page?.view.slug ?? null;
   const [filter, setFilter] = useState("");
   const [mine, setMine] = useState(false);

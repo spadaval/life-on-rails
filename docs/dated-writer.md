@@ -661,6 +661,11 @@ JavaScript evaluator import `/tests/dated-writer/browser-checks.mjs`:
    `view=graph` (`checkScopedNotes(slug, true)`), history and backlinks omit the
    dated subset. After a mounted dated editor becomes unavailable, its draft
    stays mounted while cached dated index/history/graph/connection rows disappear.
+   In a separate trial, open a clean dated page, disconnect storage and focus the
+   window. Its existing editor should remain visible. Choose Graph, wait for the
+   editor to unmount and go back to Pages for the same slug while still offline.
+   Run `checkUnavailableReturn(slug)`. No cached copy should reopen. Reconnect
+   and focus to read the current version again.
    A fresh dated URL must report unavailable without claiming it is missing.
 4. Reconnect, inspect/import the external draft with the explicit digest/base
    and operation ID, then reread Notes in place. Compare any overlapping edits
