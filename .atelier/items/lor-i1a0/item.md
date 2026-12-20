@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-i1a0
 title: Commit one inbox append and its phone Note receipt together
-status: open
+status: building
 mission: lor-7oif
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A273dfb6e-0fed-4c84-9bfd-f97b1cc6f9d0
 ready: null
 trivial: null
 caused_by: null
