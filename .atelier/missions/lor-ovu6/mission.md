@@ -87,3 +87,4 @@ direction, spending, credential access or possible data loss.
 - 1-7m8d.3: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
 - 1-7m8d.4: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
 - 1-qy27.1: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
+- 1-qy27.2: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
