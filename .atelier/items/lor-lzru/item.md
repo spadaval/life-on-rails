@@ -17,15 +17,32 @@ created_at: 2026-12-20T08:43:06.770Z
 
 ## Goal
 
-Taken from deferred finding lor-b4lp/1-kv13.1, in .atelier/items/lor-b4lp/reviews/1-kv13.md:
-
-> Finding 1: Useful: Non-default database TABLESPACE in CREATE DATABASE is rejected as a locale error
-> Recommendation: defer
->
-> In PG 18.7, `pg_dump --format=custom --no-owner --no-acl` (the exact flags used in `scripts/dated-backup.ts`) emits `TABLESPACE = <name>` inside `CREATE DATABASE ... WITH ...;` whenever the source database uses a non-default tablespace (and `pg_restore --no-tablespaces` does not strip it from the archived `DATABASE` declaration). Before this change, `restorePageBackup` restored such a dump cleanly into an empty target on `pg_default` because restore invokes `pg_restore` without `--create`.
->
-> In `scripts/page-backup-locale.ts`, `parseDumpLocale` only allows `TEMPLATE`, `ENCODING`, `LOCALE_PROVIDER`, `LOCALE`, `LC_COLLATE`, `LC_CTYPE`, `BUILTIN_LOCALE`, `ICU_LOCALE`, and `ICU_RULES` (and its value pattern does not match double-quoted identifiers), so a database created in a non-default tablespace fails with `PageBackupLocaleError` even when encoding and locale match. This is uncommon in local single-host installations (which use `pg_default`), fails closed safely, and does not block merge; if non-default tablespaces are ever encountered, either accept and ignore `TABLESPACE` (including quoted identifiers) in `parseDumpLocale` or document non-default database tablespaces as unsupported in `docs/page-backup.md`.
+A backup from a database stored in a named PostgreSQL tablespace can
+restore into a compatible empty database on ordinary storage. The
+[locale review](../lor-b4lp/reviews/1-kv13.md) found that PostgreSQL 18
+leaves the database's `TABLESPACE` option in the printed declaration.
+It describes storage and does not change the language rules that generate
+search columns.
 
 ## Ready for review
 
+- [ ] Reproduce the refusal with a disposable PostgreSQL 18 custom dump.
+  Test unquoted and quoted database tablespace names, including an embedded
+  quote. Compare the actual declaration and matching locale. No source
+  storage location is required on the destination.
+- [ ] Verify both dated and matched restore paths. Retain refusal before
+  either target changes on malformed or duplicate options, an unknown
+  option, mismatched encoding, provider, locale, rules or an invalid
+  target collation version. Keep diagnostics private.
+- [ ] Document the storage assumption. Run typecheck and the backup suite
+  followed immediately by the archive suite on synthetic databases. Check
+  that newly created databases and storage are cleaned up on failure.
+
 ## Scope
+
+Keep parsing the archived declaration as data. Never execute it, create
+a database from a dump or copy its tablespace locations. Support the
+database default only. Do not assume arbitrary per-object placement or
+change permissions, writer formats, locale comparisons or ownership.
+Use only disposable Unix-socket fixtures and local PostgreSQL binaries.
+No live database, services, configuration, network calls or heavy build.
