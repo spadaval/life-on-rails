@@ -37,7 +37,8 @@ try {
       const log='boundary: async point => console.error(JSON.stringify({boundary:point,at:performance.now()})), ';
       return source.replaceAll('createDatedFiles({','createDatedFiles({'+log).replace('const opts: CoreOptions = {','const opts: CoreOptions = {'+log);
     }};
-    const server=await createServer({envDir:false,plugins:${tracing ? "[trace]" : "[]"},server:{host:'127.0.0.1',port:3985,strictPort:true}});
+    // Test a fixed snapshot. An unrelated workspace edit must not reload the browser mid-save.
+    const server=await createServer({envDir:false,plugins:${tracing ? "[trace]" : "[]"},server:{watch:null,hmr:false,host:'127.0.0.1',port:3985,strictPort:true}});
     await server.listen(); server.printUrls();`;
 
   server=spawn(process.execPath,["--input-type=module","--eval",launch],{env:{PATH:process.env.PATH,HOME:home,PGHOST:process.env.PGHOST,
