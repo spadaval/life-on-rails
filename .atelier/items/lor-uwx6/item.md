@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-uwx6
 title: Restore both page histories and unimported drafts from the scheduled backup
-status: in_review
+status: approved
 mission: lor-pki9
 labels: []
 priority: medium
