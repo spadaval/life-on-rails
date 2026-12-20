@@ -27,12 +27,19 @@ separate decision before choosing another writer.
   subject pages linked to both kinds of operational record, digest and
   non-digest pages, inbox, unknown and generated slugs, days, weeks and a
   morning brief. Compare every current and historical field after restore.
-  Refuse absent or incompatible subject bindings without partial changes.
+  Refuse missing or wrong-table IDs, dual and duplicate bindings with no
+  partial changes. Record semantic mismatch for a wrong-kind existing
+  subject as a limitation. See the restoration contract in decisions.md.
 - [ ] Prove role selection and membership through actual digest and task
   context readers on both sides. Include competing text in an ordinary
   note. No file can replace the approved role. Trace each of the four
   launchers to its inputs and verify their contract with isolated data.
   Use no real assistant, provider calls, delivery, credentials or account.
+- [ ] Compare source against restored SQL. Pin the approved role bytes
+  and digest membership, then demonstrate on a separate imported copy
+  how an altered agent page affects both context readers. Explicitly
+  refuse adoption, with every launcher stubbed. Include the server's
+  channel handoff and workspace paths alongside all four runners.
 - [ ] Distinguish append retries and pending captures from history. Check
   the real local phone Note path and the separate operational cases with
   fake requests. Demonstrate what an uncertain reply can do. State the

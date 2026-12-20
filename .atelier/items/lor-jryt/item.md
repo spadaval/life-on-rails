@@ -38,6 +38,12 @@ topic query can still work while a journal is disconnected, and vice versa.
   an interruption between repairs, recovery by a new process, a repeated
   request after a lost reply and a mismatch in either chain. Verify the
   latest projection, file, receipts, exact history and count of updates.
+- [ ] Implement the selection contract in decisions.md. Test exact slug
+  forwarding, mixed prefix listings, the duplicate-topic create refusal
+  and new-topic SQL path. Take both locks before touching either table.
+  Verify all topic triggers and clear each write permission immediately.
+  Fail the second repair and verify with independent SQL that neither
+  projection advanced before a fallback or another read.
 - [ ] Keep the dated, topic, archive and serving tests green. Document
   lifecycle, caller responsibilities, lock order and limits.
 

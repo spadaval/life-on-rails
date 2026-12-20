@@ -57,3 +57,60 @@ history from the operational records it references. Use independent
 fixtures to prove what the other page families require. Track ambiguous
 and generated pages explicitly. Resolve role changes and uncertain
 phone appends separately before changing their writers.
+
+## How each operation selects a writer
+
+The existing read callback keeps its first argument. Add an optional
+second argument to the memory client's `PageWriter.read` for a trusted
+single slug. `withPageRead` passes the actual selection. A caller that
+needs multiple slugs must omit it. Keep `listPages` conservative for
+all prefixes, including `topics/`. A prefix can span frozen membership
+and ordinary pages. Delegate `create` only for valid dates. A create for
+an enrolled topic returns the existing duplicate refusal. Writes to
+unowned topics still use the ordinary path.
+
+Both locks must be held **before** any mixed reconciliation, page table
+read or row lock. Otherwise a dated backup or guard operation can hold
+the second lock while waiting for the table. Check all four enabled
+topic guard triggers on both tables, even for the disposable writer.
+Clear each group's transaction-local write setting immediately after
+its repair. A failed second repair rolls back the first SQL projection.
+Neither a mixed query nor a partial callback may escape in that case.
+
+## How Notes degrades
+
+On mixed refusal, the trial knows its exact frozen topic set. Start a
+separate scoped transaction for each possible healthy side as needed.
+Never drop to the pool inside a transaction. If only dates are unavailable,
+show ordinary pages and verified topics. If only topics are unavailable,
+show ordinary pages and verified dates. If neither can be verified,
+show ordinary pages only. Filter every list, graph, selected view,
+connection, missing link and history before displaying it. An offline
+slug is unavailable, never a missing target. The two groups have distinct
+banners and exact refused writes. Do not guess scope on unknown errors.
+
+Retain a previously mounted editor for that same head during focus and
+refusal. Clear its history and derived views. Never mount a cached snapshot
+for another slug, after a move into Graph, on a different version or on
+fresh navigation. An edit in a healthy group can still save. Use one
+operation identity when the response might have been lost.
+
+## Which claims a restored copy supports
+
+Keep the old writer handle for a refusal check after topic reversal.
+Detach that coordinator before registering just the dated publisher.
+A fresh ordinary edit then proves ownership returned without a fallback.
+
+The independent wiki exercise compares original SQL and restored SQL.
+The archive requires the correct operational table and UUID, no dual
+bindings and no duplicated subjects. It cannot check that an existing
+subject still has the intended meaning. Check a wrong-kind example and
+record the adoption block. Generated means a morning brief in this
+exercise. Flag unrecognized slugs for review.
+
+Selecting `agent` by slug does not authenticate its body. Match the
+approved fictional bytes and digest membership before evaluating the
+successful restoration. On another disposable copy, change that page in
+the archive and show what the context readers select. A difference must
+prevent adoption. A changed guidance file cannot grant its own approval.
+Keep assistant execution and all external actions disabled throughout.
