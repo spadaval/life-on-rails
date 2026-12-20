@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-i1a0
 title: Commit one inbox append and its phone Note receipt together
-status: in_review
+status: approved
 mission: lor-7oif
 labels: []
 priority: medium
