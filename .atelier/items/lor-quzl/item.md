@@ -24,6 +24,12 @@ through a publisher outage.
 
 ## Ready for review
 
+- [ ] Replace the interim serving refusal using the shared dispatch
+  contract. Exercise scopeFor, select, owns, update, create and digest
+  dispatch for reviewed, reserved, unselected and uncertain non-topic
+  slugs. Use locked ID and slug evidence on the first read and in Notes
+  fallback. Test confirmed digest and bound rows under membership damage.
+  Never expose a stale link or offer to recreate a hidden page.
 - [ ] Use the verified inventory for cold and warm starts, exact operations
   and mixed reads. Exercise active, pending and reversed ownership, stale
   handles, lost settings, missing markers and damaged membership. Test

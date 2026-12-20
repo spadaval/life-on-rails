@@ -24,6 +24,11 @@ or mix the last Git projection with later SQL after reversal.
 
 ## Ready for review
 
+- [ ] Use the same transition validator and path function as the publisher.
+  Verify settled admission history and membership evidence on capture,
+  offline read and restore. Require both anchored exclusions before
+  restoring files. Include a cancelled first reservation in format 3 and
+  prove the next ordinary capture and resume policy.
 - [ ] Run the scheduled entry with otherwise valid settings. Show pending
   admission, missing evidence, damaged history, malformed directory state
   and a moving editor refuse before success or rotation. Keep a positive

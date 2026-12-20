@@ -24,6 +24,10 @@ previous command lost its reply.
 
 ## Ready for review
 
+- [ ] Replace the interim helper refusal using the publisher's shared
+  membership and path functions. Confirm that a review names a nested
+  addition under authored while an older topic keeps its original location.
+  Check cancellation and stale resume remain operator decisions.
 - [ ] Use the installed helper from an unrelated directory. Show status,
   review, exact acknowledged import, claim and release on a nested
   addition. Keep prior commands and receipt replay valid for original
