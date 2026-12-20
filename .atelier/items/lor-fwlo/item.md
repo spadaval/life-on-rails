@@ -18,6 +18,25 @@ created_at: 2026-12-20T00:40:00.501Z
 
 ## Goal
 
+Inspect, activate, serve, back up and restore journals under an ordinary
+PostgreSQL database owner. The connection check currently needs a setting
+that PostgreSQL 18 hides from this role. A socket-only rehearsal with the
+database owner must work without a monitoring role or elevated rights.
+
 ## Ready for review
 
+- [ ] Reproduce the refusal on an unprivileged owner. Verify the actual
+      server and requested socket before access. Reject mismatched clusters
+      or databases, TCP, redirects and a symlink of a socket file. Keep
+      ordinary socket directory aliases and normal privileged checks working.
+- [ ] Exercise the production configuration shape and archive, journal,
+      backup and receipt paths on disposable peer-authenticated sockets.
+      Check that the role remains unprivileged. Keep diagnostics private.
+- [ ] Cover the refusal and fix in durable tests. Document the proof, limits,
+      supported environment and reproduction commands.
+
 ## Scope
+
+Fix the shared identity check. No grants, server setting changes, schema
+changes or exception for one database. Use only fictional, isolated copies.
+Preserve the supported read-only archive path and explicit enrollment.
