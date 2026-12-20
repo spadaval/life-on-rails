@@ -20,6 +20,7 @@ let serving: ReturnType<typeof installPageServing> | undefined;
 let settings: ServingSettings;
 const handles: { close(): Promise<void> }[] = [];
 let topicFault = "", dateFault = "";
+const originalAuthors = new Map<string, Awaited<ReturnType<typeof pages.pageAuthors>>>();
 async function bind(overrides: Partial<ServingSettings> = {}) {
   await serving?.close();
   serving = installPageServing(db, { ...settings, ...overrides });
@@ -28,6 +29,7 @@ async function bind(overrides: Partial<ServingSettings> = {}) {
 beforeAll(async () => { db = await checkedDatabase(url); observer = await checkedDatabase(url); });
 beforeEach(async () => {
   await clean(db); f = await fixture(db, url); topicFault = dateFault = "";
+  for (const slug of [topicSlug, daySlug]) originalAuthors.set(slug, await pages.pageAuthors(db, slug));
   const options = { ...f.options, boundary: async (p: string) => { if (p === topicFault) throw Error("fictional interruption"); } };
   const plan = await Topic.inspect(options); topic = await Topic.activate(options, plan.members, plan.pin, TOPIC_CONFIRMATION);
   const controlBody = `Fictional control [[${topicSlug}]] [[${daySlug}]] [[notes/not-written]]`;
@@ -106,30 +108,46 @@ it.each(["topics", "dated"] as const)("keeps the other group usable with omitted
     { [`${key}_REPOSITORY`]: "" }, { [`${key}_PREFIX`]: "Wrong" },
     { [`${key}_MODE`]: "off" }, { [`${key}_REPOSITORY`]: path.join(f.root, "disconnected") },
   ];
-  for (const configuration of configurations) {
+  for (const [index, configuration] of configurations.entries()) {
     await bind(configuration);
     const bad = group === "topics" ? topicSlug : daySlug, good = group === "topics" ? daySlug : topicSlug;
     await expect(pages.readPage(db, bad)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
-    expect((await pages.readPage(db, good)).version).toBe(4);
-    expect((await pages.readPage(db, "notes/control")).version).toBe(4);
+    const healthy = await pages.readPage(db, good);
+    expect((await pages.updatePage(db, { slug: good, base: healthy.head_version, append: "Healthy save despite other settings\n", ...agent }, `settings-${group}-${index}`)).changed).toBe(true);
+    const ordinary = await pages.readPage(db, "notes/control");
+    expect((await pages.updatePage(db, { slug: ordinary.slug, base: ordinary.head_version, append: "Ordinary settings-outage save\n", ...agent })).changed).toBe(true);
     const notes = await getNotes(db, { slug: good, graph: true });
     expect(notes.page?.view.slug).toBe(good); expect(notes.pages.some(p => p.slug === bad)).toBe(false);
   }
 });
 
-it.each(["member", "control", "guard", "member-row", "trial"])("excludes all topic paths for damaged %s without blocking the journal", async damaged => {
+it.each([
+  ["topics", "member"], ["topics", "control"], ["topics", "guard"], ["topics", "member-row"], ["topics", "trial"],
+  ["dated", "member"], ["dated", "control"], ["dated", "guard"], ["dated", "member-row"],
+])("keeps the other group readable after damaged %s %s", async (group, damaged) => {
   await bind(); await getNotes(db, {});
-  if (damaged === "member") await db`DROP TABLE lor_topic_writer.member`;
-  if (damaged === "control") await db`DROP TABLE lor_topic_writer.control`;
-  if (damaged === "guard") await db`ALTER TABLE page DISABLE TRIGGER lor_topic_guard`;
-  if (damaged === "member-row") await db`DELETE FROM lor_topic_writer.member WHERE slug=${topicSlug}`;
+  const schema = group === "topics" ? "lor_topic_writer" : "lor_dated_writer";
+  const bad = group === "topics" ? topicSlug : daySlug, good = group === "topics" ? daySlug : topicSlug;
+  if (damaged === "member" || damaged === "control") await db.unsafe(`DROP TABLE ${schema}.${damaged}`);
+  if (damaged === "guard") await db.unsafe(`ALTER TABLE page DISABLE TRIGGER ${group === "topics" ? "lor_topic" : "lor_dated"}_guard`);
+  if (damaged === "member-row") await db`DELETE FROM ${db.unsafe(schema + '.member')} WHERE slug=${bad}`;
   if (damaged === "trial") await db`CREATE SCHEMA lor_topic_trial`;
   const notes = await getNotes(db, { slug: "notes/control", graph: true });
-  expect(notes.unavailableGroups.topicNamespace).toBe(true);
-  expect(notes.pages.some(p => p.slug.startsWith("topics/"))).toBe(false);
-  expect(notes.page?.missing).not.toContain(topicSlug);
-  await expect(pages.createPage(db, { slug: topicSlug, title: "Duplicate", body: "Refused", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
-  expect((await pages.readPage(db, daySlug)).version).toBe(4);
+  if (group === "topics") expect(notes.unavailableGroups.topicNamespace).toBe(true);
+  else expect(notes.unavailableGroups.dated).toBe(true);
+  const excluded = (slug: string) => group === "topics" ? slug.startsWith("topics/") : /^(days|weeks)\//.test(slug);
+  expect(notes.pages.some(p => excluded(p.slug))).toBe(false);
+  expect(notes.page?.missing).not.toContain(bad);
+  await expect(pages.createPage(db, { slug: bad, title: "Duplicate", body: "Refused", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect((await pages.readPage(db, good)).version).toBe(4);
+  if (damaged === "member" || damaged === "control") {
+    // Structural SQL damage is outside the serving guarantee. Surviving
+    // triggers fail closed even for unrelated rows; never bypass or repair them.
+    const before = await pages.readPage(db, "notes/control"), history = await pages.pageHistory(db, "notes/control");
+    await expect(pages.updatePage(db, { slug: "notes/control", base: before.head_version, body: "Refused candidate must never commit", ...agent })).rejects.toMatchObject({ code: "42P01" });
+    expect(await pages.readPage(db, "notes/control")).toEqual(before);
+    expect(await pages.pageHistory(db, "notes/control")).toEqual(history);
+  }
 });
 
 it("distinguishes a missing new topic, duplicate enrolled create, dates and SQL topics", async () => {
@@ -293,7 +311,7 @@ it("runs ordinary readers, search, context, API and CLI with exact receipts", as
       expect(await request("GET", "/pages/" + slug)).toMatchObject({ status: 200, body: { version: 4 } });
       expect(await pages.pageHistory(db, slug)).toMatchObject([{ version: 4 }, { version: 1 }]);
       const authors = await pages.pageAuthors(db, slug);
-      expect(authors.length).toBeGreaterThan(0); expect(authors.every(a => a.via === "agent" && a.version === 4)).toBe(true);
+      expect(authors.length).toBeGreaterThan(0); expect(authors).toEqual(originalAuthors.get(slug));
       expect(await pages.readPage(db, slug, 1)).toMatchObject({ title: "Old fictional title", body: "Historical fictional body\r\n" });
       expect((await pages.searchPages(db, "Fictional")).map(p => p.slug)).toContain(slug);
       expect(await request("PUT", "/pages/" + slug, { base: 4, append: "API append 雪\r\n", operation_id: "api-" + slug.replace("/", "-") })).toMatchObject({ status: 200 });

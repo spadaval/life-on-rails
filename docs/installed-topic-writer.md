@@ -207,6 +207,18 @@ history and destinations. Other mixed readers refuse. Unknown membership
 excludes the whole namespace. A verified missing, unenrolled topic remains
 an ordinary SQL create; an unavailable topic cannot be recreated.
 
+A dropped SQL control or member table with surviving triggers is structural
+damage, distinct from missing settings or a disconnected marker. The existing
+trigger can reject an unrelated save with SQLSTATE `42P01` because its metadata
+table is missing. The refused transaction changes neither the ordinary page nor
+its history. Healthy scoped reads remain available, but the application never
+bypasses, replaces or repairs that trigger. Stop writers and recover the complete
+matching SQL metadata and guards on an isolated copy, verify both groups and
+ordinary writes there, then follow the operator restore procedure. A missing
+member inventory cannot be reconstructed by guessing from current slugs. Preserve
+the damaged source and all drafts until the verified copy is ready. Missing
+settings or markers with intact SQL still permit healthy group and ordinary saves.
+
 Notes shows a relative Markdown destination and `lor-topic review <slug>`
 only at a verified enrolled head. Journal pages use `lor-journal review`.
 A file save remains a draft. A competing browser save refuses and retains
