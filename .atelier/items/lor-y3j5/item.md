@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-y3j5
 title: Review and import a selected note without enrolling its neighbors
-status: open
+status: building
 mission: lor-ovu6
 labels: []
 priority: medium
 blocked_by:
 - lor-prmg
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3Ae6aac29b-f6db-41c7-8aba-ba1ceada4095
 ready: null
 trivial: null
 caused_by: null
