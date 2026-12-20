@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { checkedDatabase, clean, fixture } from "../installed-topic-writer/fixture.js";
@@ -10,6 +11,15 @@ import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION } from "../../scripts
 import { readSnapshot } from "../../scripts/page-archive.js";
 import { createPage } from "../../src/server/memory/pages.js";
 
+// Use the framework's installed wire codec, including its string escaping.
+const startRequire = createRequire(import.meta.resolve("@tanstack/react-start"));
+const { fromJSON, fromCrossJSON, toJSONAsync, toCrossJSONAsync } =
+  createRequire(startRequire.resolve("@tanstack/start-client-core/package.json"))("seroval");
+// Opt-in negative evidence, on either retry, with the same four fixtures.
+const negative = process.env.LOR_GUARD_NEGATIVE;
+assert(negative === undefined || negative === "old-body" || negative === "different-reply", "unknown negative evidence mode");
+const negativeAttempt = Number(process.env.LOR_GUARD_NEGATIVE_ATTEMPT ?? 2);
+assert(negativeAttempt === 2 || negativeAttempt === 3, "negative evidence must target a retry");
 const source = process.env.LOR_TOPIC_SOURCE_URL!;
 const db = await checkedDatabase(source), origin = "http://127.0.0.1:3997";
 try {
@@ -56,13 +66,48 @@ try {
       await browser.exposeBinding("damageGuard", async () => {
         await db.unsafe(`DROP TABLE ${schema}.${table}`);
       });
+      const forwarded: string[] = [];
+      await browser.exposeBinding("decodeGuardSave", (_, index: number, input: string, response: string) => {
+        assert(forwarded[index], "matching Notes request must have been forwarded");
+        if (negative !== "old-body" || index + 1 !== negativeAttempt) {
+          assert.equal(forwarded[index], input, "browser and wire request must agree");
+        }
+        return { request: fromJSON(JSON.parse(forwarded[index]), {}).data, reply: fromCrossJSON(JSON.parse(response), {}).result };
+      });
       const page = await browser.newPage();
+      await page.route(origin + "/_serverFn/**", async route => {
+        const request = route.request();
+        const fn = JSON.parse(Buffer.from(new URL(request.url()).pathname.split("/_serverFn/")[1]!, "base64").toString()).export;
+        if (request.method() !== "POST" || !fn.startsWith("savePageFn_")) {
+          await route.continue(); return;
+        }
+        let input = request.postData()!;
+        const mutate = forwarded.length + 1 === negativeAttempt;
+        if (negative === "old-body" && mutate) {
+          const payload = fromJSON(JSON.parse(input), {});
+          payload.data.body = "Earlier attempted draft\n";
+          input = JSON.stringify(await toJSONAsync(payload));
+        }
+        forwarded.push(input);
+        if (negative === "different-reply" && mutate) {
+          const response = await route.fetch({ maxRedirects: 0 });
+          const payload = fromCrossJSON(await response.json(), {});
+          payload.result.code = "fictional-different-refusal";
+          await route.fulfill({ response, body: JSON.stringify(await toCrossJSONAsync(payload)) });
+        } else await route.continue({ postData: input });
+      });
       await page.goto(origin + "/notes?slug=notes%2Fcontrol");
       await page.locator(".cm-content").waitFor({ timeout: 60_000 });
-      const result = await page.evaluate(async ({ module, good }) => {
+      const trial = page.evaluate(async ({ module, good }) => {
         const { checkGuardDraft } = await import(module);
         return checkGuardDraft(good);
       }, { module: "/tests/page-guard/notes.browser.mjs", good: "notes/other" });
+      const expectedFailure: string = `save ${negativeAttempt} did not ${negative === "old-body" ? "submit latest draft" : "return page-guard-damaged refusal"}`;
+      let result;
+      if (negative) {
+        await assert.rejects(trial, new RegExp(expectedFailure));
+        result = { passed: true, negative, attempt: negativeAttempt, rejected: expectedFailure };
+      } else result = await trial;
       assert.equal(result.passed, true);
       assert.deepEqual(await db.begin(tx => readSnapshot(tx)), before);
       console.log(JSON.stringify({ schema, table, ...result }));
