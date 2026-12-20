@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-jryt
 title: Read a topic edit and a dated save under the same transaction
-status: in_review
+status: approved
 mission: lor-kpru
 labels: []
 priority: medium
