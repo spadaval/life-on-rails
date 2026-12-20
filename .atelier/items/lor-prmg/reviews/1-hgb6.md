@@ -69,6 +69,7 @@ Replace `!recoveryFormat` with `recoveryFormat === undefined` on lines 96, 102 a
 ## Finding 3: Useful: Replaying a completed admission after a later admission returns current settled members instead of the prior result
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in 12e5bef3 and d8e7d602. The regression replays the original revision and membership even during a later pending publication. Separate checks cover the unselected neighbor, interrupted journal and a nested file conflict.
 
 In `scripts/page-writer-core.ts` (lines 629-632), when `resumeAdmission` matches an already-completed approval record `prior`, it returns `{ operationId: approval.operationId, revision: prior.child, members: e.settled }`. If a second disjoint admission has subsequently completed, replaying the first approval returns `prior.child` paired with the newer `e.settled` (including the second admission's pages) rather than the prior result's membership (`members(chain.get(prior.child)!.snapshot)`).
 
