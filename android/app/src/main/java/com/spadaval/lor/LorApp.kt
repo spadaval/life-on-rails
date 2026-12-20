@@ -92,8 +92,14 @@ class LorApp : Application() {
         )
     }
 
+    val notes by lazy {
+        val prefs = Prefs(this)
+        com.spadaval.lor.quicksend.Notes(com.spadaval.lor.quicksend.NoteFile(this), { prefs.serverSettings }, { prefs.deviceName }, scope)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.NOTE_REHEARSAL) return
         // The debug build's fixture screen runs in its own process and reads nothing (lor-oech).
         if (Application.getProcessName().endsWith(LabStates.PROCESS)) return
         if (!LabStates.ENABLED) return startServices()

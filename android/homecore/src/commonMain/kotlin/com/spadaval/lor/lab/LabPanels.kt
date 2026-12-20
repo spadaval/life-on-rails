@@ -96,7 +96,7 @@ fun PanelScreen(scene: LabScene): Boolean {
             is Target.Blocks -> Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
                 target.kinds.forEach { LorBlock(it, ui, on, more = {}) }
             }
-            Target.SHEET -> QuickSendSheet(LabPanels.sheet(f), LabPanels.sheetActions)
+            Target.SHEET -> LabQuickCapture(LabPanels.sheet(f), LabPanels.sheetActions)
             Target.SETUP -> Box(Modifier.fillMaxSize()) {
                 SetupCard(LabPanels.setup(f), SetupActions(), Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 16.dp))
             }
@@ -362,4 +362,17 @@ object LabPanels {
         for (i in 0 until 6) canvas.drawRect(8f, 30f + i * 26f, 82f, 44f + i * 26f, Paint().apply { color = if (i == 2) Or else Edge })
         return image
     }
+}
+
+/** An explicit in-memory lab adapter. The phone always supplies its durable Note coordinator. */
+@Composable
+fun LabQuickCapture(ui: SheetUi, on: SheetActions) {
+    var note by remember(ui.opened) { mutableStateOf(com.spadaval.lor.quicksend.NoteUi()) }
+    QuickSendSheet(ui.copy(note = note), SheetActions(
+        close = on.close, send = on.send, save = on.save,
+        note = com.spadaval.lor.quicksend.NoteActions(
+            edit = { note = note.copy(draft = it) },
+            save = { note = note.copy(draft = "", message = "Note saved (fixture).") },
+        ),
+    ))
 }

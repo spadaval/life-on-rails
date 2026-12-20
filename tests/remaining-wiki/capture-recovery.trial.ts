@@ -27,11 +27,16 @@ function request(kind: string, text: string) {
 }
 async function submit(kind: string, text: string) { return capture(await request(kind, text).json()); }
 
-it("traces the current phone Note to SQL inbox and proves a lost reply followed by retry duplicates the append", async () => {
+it("preserves the legacy HTTP Note duplicate demonstration while the current phone uses durable Note recovery", async () => {
   const phone = await readFile("android/app/src/main/java/com/spadaval/lor/quicksend/QuickSend.kt", "utf8");
   const client = await readFile("android/app/src/main/java/com/spadaval/lor/net/LorClient.kt", "utf8");
   const sheet = await readFile("android/homecore/src/commonMain/kotlin/com/spadaval/lor/quicksend/SheetView.kt", "utf8");
   expect(sheet).toContain('NOTE("Note", "note"');
+  expect(phone).toContain("if (mode != CaptureMode.TASK)");
+  const entry = await readFile("android/app/src/main/java/com/spadaval/lor/quicksend/QuickSendActivity.kt", "utf8");
+  expect(entry).toContain("NoteActions(notes::edit, notes::save");
+  const note = await readFile("android/app/src/main/java/com/spadaval/lor/quicksend/NoteProtocol.kt", "utf8");
+  expect(note).toContain('settings.deviceUrl("/device/notes/v1")');
   expect(phone).toContain("LorClient(prefs.serverSettings).capture(kind, text, prefs.deviceName)");
   expect(client).toContain('request("POST", "/device/capture", body)');
   const { repo, baseline } = await archive(f, "capture.git");

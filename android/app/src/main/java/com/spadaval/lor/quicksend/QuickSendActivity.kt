@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import com.spadaval.lor.LorApp
+import com.spadaval.lor.BuildConfig
 import com.spadaval.lor.agent.link
 import com.spadaval.lor.t3.T3Connection
 import com.spadaval.lor.ui.LorTheme
@@ -62,7 +64,7 @@ class QuickSendActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        connection.start()
+        if (!BuildConfig.NOTE_REHEARSAL) connection.start()
     }
 
     override fun onStop() {
@@ -89,6 +91,8 @@ private fun Sheet(connection: T3Connection, from: QuickSend.From, initial: Strin
     val status by connection.status.collectAsState()
     val shell by connection.shell.collectAsState()
     val sending by QuickSend.sending.collectAsState()
+    val notes = (context as LorApp).notes
+    val note by notes.ui.collectAsState()
     val captured by Capture.current.collectAsState()
     val capture = if (from == QuickSend.From.ASSIST) captured else null
     val jpeg = capture?.jpeg
@@ -106,9 +110,11 @@ private fun Sheet(connection: T3Connection, from: QuickSend.From, initial: Strin
             initial = initial,
             opened = opened,
             mode = from.mode,
+            note = note,
         ),
         SheetActions(
             close = close,
+            note = NoteActions(notes::edit, notes::save, notes::check, notes::retry, notes::reviewedRetry, { notes.retire(note.operation) }),
             send = { projectId, title, text, attach, done ->
                 val image = capture?.jpeg?.takeIf { attach }?.let { T3Connection.Image(imageName(capture.appLabel), "image/jpeg", it) }
                 QuickSend.send(context, projectId, title, text, image, done)

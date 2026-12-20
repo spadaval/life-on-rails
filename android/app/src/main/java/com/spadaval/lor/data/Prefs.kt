@@ -78,7 +78,7 @@ class Prefs(context: Context) {
         set(value) = p.edit { putString("last_notified_assistant_msg_id", value) }
 
     companion object {
-        const val DEFAULT_SERVER = "http://buildbot.tail47515a.ts.net:3847"
+        val DEFAULT_SERVER = if (com.spadaval.lor.BuildConfig.NOTE_REHEARSAL) "" else "http://buildbot.tail47515a.ts.net:3847"
 
         /** "Pixel 9a" becomes "pixel-9a", the phone's name on the tailnet. */
         fun defaultDeviceName(): String = Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "android" }
