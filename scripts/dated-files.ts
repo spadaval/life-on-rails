@@ -191,10 +191,11 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       }
       await s.save();
     }, true); },
-    async resolve(observed, confirmation) {
+    async resolve(observed, confirmation, revision?: string) {
       check(confirmation === FILE_RESOLUTION, "explicit file resolution confirmation required");
       const status = await datedFileStatus(options);
       check(status.observed === observed && status.state?.pending, "saved drafts changed; inspect files-status again");
+      if (revision) check(status.revision === revision && status.state.pending.revision === revision, "pending journal revision changed");
       await scope(false, async s => {
         check((await datedFileStatus(options)).observed === observed && fingerprint(s.state) === fingerprint(status.state), "pending publication changed");
         const p = s.state.pending!;

@@ -33,12 +33,14 @@ export interface DatedFiles {
   writable(context: FileContext, slug: string): Promise<void>;
   /** Explicit fresh-copy rebuild only; updates directory identities without changing any bodies. */
   rebind?(context: FileContext): Promise<void>;
+  resolve?(observed: string, confirmation: string, revision?: string): Promise<void>;
   importDraft?(context: FileContext, slug: string, digest: string): Promise<string>;
 }
 export interface DatedMode {
   prefix: string;
   files: DatedFiles;
   enrollmentPin?: string;
+  rebuildResolution?: { observed: string; confirmation: string };
   confirmation?: string;
 }
 export const fileDigest = (body: string) => createHash("sha256").update(body, "utf8").digest("hex");

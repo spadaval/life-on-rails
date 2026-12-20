@@ -795,6 +795,13 @@ export class PageWriter {
           else {
             const parent = state.parent ? chain.get(state.parent) : null;
             requireThat(!state.parent || parent, "journal rebuild parent missing");
+            // An empty rebuild target has no control row for the normal resolve-files command.
+            // Apply only the inspected approval, after validating this exact vault and history.
+            const resolution = opts.dated?.rebuildResolution;
+            if (resolution) {
+              requireThat(opts.dated?.files.resolve, "journal file resolution is unsupported");
+              await opts.dated.files.resolve(resolution.observed, resolution.confirmation, head);
+            }
             await writer.files(state, head, parent?.snapshot ?? null, "rebuild");
           }
         }

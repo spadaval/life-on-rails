@@ -318,6 +318,30 @@ in a separate private file, create the date through LoR, then deliberately
 save/import that draft against the created version. No watcher or automatic
 merge guesses which side wins. Unsaved buffers remain outside this protocol.
 
+### Resolving a conflict while rebuilding a copy
+
+A rebuild can find a pending edit with a missing file or a different
+saved draft. Keep the copy offline. The refused rebuild has no SQL owner
+yet, so the ordinary `resolve-files` command cannot authorize that file.
+Use `files-status` on this copy. Inspect the pending version and every
+saved or displaced draft. Retain the original backup.
+
+If the published Git body should take the working path, repeat the
+rebuild with the observed fingerprint and both confirmations.
+
+```sh
+"${OP[@]}" rebuild "${FLAGS[@]}" --baseline "$BASELINE" \
+  --confirmation 'enroll dated pages in this database and vault' \
+  --observed "$OBSERVED" \
+  --file-confirmation 'retain all drafts and finish the published file'
+```
+
+The command requires a target with no dated owner or colliding pages.
+It checks the pinned history and the inspected files under the rebuild
+lock. A changed fingerprint refuses. This can recreate a missing working
+file. Displaced drafts stay in private recovery storage. Check the result
+again with `files-status` before reopening any writers.
+
 ### Resolving a published file conflict
 
 Drain all writers. Read `files-status`, compare `difference`, `recovery` and
