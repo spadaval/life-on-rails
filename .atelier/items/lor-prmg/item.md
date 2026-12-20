@@ -174,11 +174,73 @@ and sequences; archive tests followed backup checks immediately.
 - `9be2a21023a09ec2b19e4cff2c2c3cbf11503162` preserves earlier writer behavior,
   strengthens recovery checks and documents the operator contract.
 
-The implementation stayed on `lor-prmg` from `ba10bc6ed3bd`. No other checkout,
-production build, dependency installation, external network, credential,
-host configuration, service, job or live data was used. No review, merge or push
-was performed. The next step is independent review and then the three dependent
-integrations using these shared contracts.
+### Rechecking interrupted admission
+
+A reservation now fails before it can lock the group to a damaged
+enrollment pin. On reopen the publisher verifies the SQL authorization
+for the complete candidate history before it advances a prepared ref or
+settles the marker. On exact resume it checks the marker's original
+baseline too. Restoring just an older SQL state or moving a recorded
+working or private directory now leaves the surviving evidence in place.
+The tests replace the missing original and then complete the same work.
+
+`12e5bef3` includes the fixes for [the first review](reviews/1-hgb6.md).
+The helper check now uses a valid test configuration. Both commands
+first succeed against the legacy installation. During reservation, after
+cancellation and after publication they refuse without producing or
+rotating backups. The evidence validator rejects invalid format values
+even when they are zero or the empty string. Pending admission cannot
+pass validation with the new backup format either.
+
+Replaying the first approval after a second one now returns the first
+revision's members. The tests also cover an unselected SQL neighbor,
+resolution of a nested draft and a pending journal that admission must
+leave untouched.
+
+`1b9a725e` integrates the [phone receipt](../lor-i1a0/item.md#report)
+and the restore checks on main. It keeps phone discovery on the caller's
+transaction and checks for expanded ownership on other eligible slugs.
+The server accepts the root inbox independently of the topic lock.
+
+`d8e7d602` records the private file state before publishing the initial
+Git baseline. Reopening after interrupted enrollment refuses a missing
+identity even before SQL has a baseline. An exact retry of an older
+approval now verifies the settled history while a subsequent approval
+is pending, including after the ref moved. The retry never advances or
+repairs the later approval. A rewound ref still refuses.
+
+### Integrated checks
+
+On `d8e7d602` typechecking and all 944 tests passed. To repeat,
+run `node node_modules/typescript/bin/tsc --noEmit`, then
+`node node_modules/vitest/vitest.mjs run` with the same environment as
+above. Run each named configuration separately with `--config`. All
+three disposable databases have the 22 migrations through
+`0021_note_receipt`. Run the archive suite immediately after backup.
+
+| Test configuration | Passed |
+| --- | ---: |
+| `vitest.config.ts` | 472 |
+| `vitest.installed-topic-writer.config.ts` | 140 |
+| `vitest.installed-page-serving.config.ts` | 38 |
+| `vitest.dated-writer.config.ts` | 110 |
+| `vitest.topic-writer.config.ts` | 27 |
+| `vitest.mixed-page-writer.config.ts` | 37 |
+| `vitest.mixed-page-recovery.config.ts` | 1 |
+| `vitest.page-backup.config.ts` | 64 |
+| `vitest.page-archive.config.ts` | 34 |
+| `vitest.topic-memory.config.ts` | 21 |
+
+`db72461c` brings in the approved Android client and its updated legacy
+capture check. On that merge `LOR_NOTE_NODE_BIN=<Node 22 bin directory>
+bash tests/note-capture/run.sh all` passed typechecking and 110 tests on
+its own temporary cluster, including the saturated connection pool.
+
+Keep serving, backups and the author helper gated on expanded installations
+until [the dependent work](../../missions/lor-ovu6/mission.md) is complete.
+These checks used synthetic data. They do not exercise an installed phone,
+a production bundle or a live writer switch.
+
 
 ### Responses
 
