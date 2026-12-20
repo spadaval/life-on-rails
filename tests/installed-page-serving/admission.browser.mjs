@@ -23,16 +23,25 @@ export async function admissionDraftTrial() {
     if(save){writes.push(await response.clone().text());writeMilliseconds.push(Math.round(performance.now()-started));}
     return response;
   };
+  const show=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='History (2)');
+  assert(show,'healthy history control');
+  show.click();
+  await until(()=>document.querySelector('a[href*="version="]'),'healthy history links');
+  mounted.focus();
+  assert(mounted.hasFocus,'editor is focused before the outage');
   await window.setTopicOutage(true);
   mounted.dispatch({changes:{from:0,to:mounted.state.doc.length,insert:draft}});
-  window.dispatchEvent(new Event('focus'));
+  // Stay on the focused editor. The refusal itself has to remove stale links.
   await until(()=>document.body.innerText.includes('Topic pages unavailable') && status().includes('Not saved.') && writes.some(reply=>reply.includes('topic-writer-unavailable')),'real storage refusal must finish');
-  assert(editor()===mounted && mounted.state.doc.toString()===draft,'same editor and exact draft after focus and refused save');
+  assert(editor()===mounted && mounted.state.doc.toString()===draft,'same editor and exact draft after autosave refusal without focus');
   await window.verifyPublication(2,0);
   assert(!document.body.innerText.includes('Wiki/authored/'),'no stale destination');
   assert(!document.body.innerText.includes('lor-topic review projects/observatory'),'no stale file command');
   assert(!document.querySelector('a[href*="version="]'),'no stale history navigation');
   assert(!document.body.innerText.includes('Could not find'),'hidden page cannot be recreated');
+  window.dispatchEvent(new Event('focus'));
+  await until(()=>status().includes('Not saved.') && !document.body.innerText.includes('Wiki/authored/'),'refusal survives refocus');
+  assert(editor()===mounted && mounted.state.doc.toString()===draft,'focus preserved the mounted draft');
   const retry=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Try saving again');
   assert(retry&&!retry.disabled,'explicit retry available');
   await window.setTopicOutage(false);

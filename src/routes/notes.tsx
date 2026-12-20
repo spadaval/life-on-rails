@@ -1,6 +1,6 @@
 // Notes: the wiki the agent and the owner both write. An index by folder, the
 // reader with what links here, and the whole wiki as a star map.
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Link, createFileRoute, useBlocker, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
@@ -47,9 +47,33 @@ function writer(via?: string) {
   return via === "ui" ? "you" : via === "agent" ? "the agent" : via === "seed" ? "LoR setup" : via === "file" ? "the file editor" : "unknown";
 }
 
+const RefreshRefusal = createContext<(slug: string) => void>(() => {});
+
 function Notes() {
-  const data = Route.useLoaderData();
+  const loaded = Route.useLoaderData();
   const search = Route.useSearch();
+  const [outage, setOutage] = useState<{ origin: Data; data: Data } | null>(null);
+  const data = outage?.origin === loaded ? outage.data : loaded;
+  const refreshRefusal = (slug: string) => {
+    // A storage refusal can arrive without a focus event. Hide the stale
+    // group immediately. Query in place so a failed loader cannot unmount
+    // the editor. Only a result for this loader and refusal can replace it.
+    const dated = /^(days|weeks)\//.test(slug);
+    const hidden = (name: string) => dated ? /^(days|weeks)\//.test(name) : possibleTopicMember(name);
+    const pending = {
+      origin: loaded,
+      data: {
+        ...data, page: null, layout: null,
+        pages: data.pages.filter(p => !hidden(p.slug)).map(p => ({ ...p, links: p.links.filter(link => !hidden(link)) })),
+        unavailableGroups: { ...data.unavailableGroups, ...(dated ? { dated: true } : { topicCandidates: true, topicExceptions: [] }) },
+      },
+    };
+    setOutage(pending);
+    void getNotesFn({ data: { slug, graph: false } }).then(
+      next => setOutage(old => old === pending ? { origin: loaded, data: next } : old),
+      () => { /* Keep the draft and conservative omissions until the next successful read. */ },
+    );
+  };
   const router = useRouter();
   const navigate = useNavigate({ from: "/notes" });
   // Refresh the mixed index and connections as well as LiveBody's head.
@@ -133,7 +157,11 @@ function Notes() {
 
       <Notice text={notice} onClose={() => setNotice(null)} />
 
-      {graph ? <GraphView data={data} selected={search.slug ?? null} /> : <PagesView data={data} act={act} onFollow={follow} />}
+      {graph ? <GraphView data={data} selected={search.slug ?? null} /> : (
+        <RefreshRefusal.Provider value={refreshRefusal}>
+          <PagesView data={data} act={act} onFollow={follow} />
+        </RefreshRefusal.Provider>
+      )}
     </div>
   );
 }
@@ -444,7 +472,7 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
           ) : null}
 
           {isHead ? (
-            <LiveBody key={view.slug} view={view} authors={page.authors} pages={pages} unavailable={unavailable} onFollow={onFollow} />
+            <LiveBody key={view.slug} fileCommand={page.fileCommand} view={view} authors={page.authors} pages={pages} unavailable={unavailable} onFollow={onFollow} />
           ) : (
             <Markdown source={view.body} unavailable={unavailable} />
           )}
@@ -537,11 +565,11 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
 
 type View = NonNullable<Data["page"]>["view"];
 /** File saves remain drafts; give each group its own local review command. */
-function pageSaveProblem(err: unknown, slug: string): string {
+function pageSaveProblem(err: unknown, slug: string, command: string | null): string {
   const message = err instanceof Error ? err.message : String(err);
-  if (/^(days|weeks|topics)\//.test(slug) && /file session|saved draft|files-status|file step|published file|file edit/i.test(message)) {
+  if ((command || /^(days|weeks|topics)\//.test(slug)) && /file session|saved draft|files-status|file step|published file|file edit/i.test(message)) {
     const helper = slug.startsWith("topics/") ? "lor-topic" : "lor-journal";
-    return `This note has a file edit to review. Keep your text here and run ${helper} review ${slug} locally.`;
+    return `This note has a file edit to review. Keep your text here and run ${command ?? `${helper} review ${slug}`} locally.`;
   }
   return message;
 }
@@ -560,8 +588,9 @@ type Pick = "mine" | "theirs" | "both";
  * version). When someone else wrote meanwhile, their edit and yours are merged line by
  * line; only the passages you both changed are put to you.
  */
-function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View; authors: number[]; pages: Page[]; unavailable: (slug: string) => boolean; onFollow: (slug: string, label: string | null) => void }) {
+function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: { view: View; fileCommand: string | null; authors: number[]; pages: Page[]; unavailable: (slug: string) => boolean; onFollow: (slug: string, label: string | null) => void }) {
   const router = useRouter();
+  const refreshRefusal = useContext(RefreshRefusal);
   const base = useRef(view.head_version);
   /** The text of the base version: what both your typing and any other edit started from. */
   const saved = useRef(view.body);
@@ -641,7 +670,7 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
     } catch (err) {
       if (generation !== readGeneration.current) return;
       setState("error");
-      setProblem(pageSaveProblem(err, view.slug));
+      setProblem(pageSaveProblem(err, view.slug, fileCommand));
     }
   };
 
@@ -656,7 +685,7 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
       // follow-up read must never relatch a definitely refused request.
       attempt.current = input;
       setState("error");
-      setProblem(pageSaveProblem(err, view.slug));
+      setProblem(pageSaveProblem(err, view.slug, fileCommand));
       return;
     }
     if (r.status !== "saved") {
@@ -674,14 +703,15 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
           }
         } catch (err) {
           setState("error");
-          setProblem(pageSaveProblem(err, view.slug));
+          setProblem(pageSaveProblem(err, view.slug, fileCommand));
           return;
         }
       }
       // A fresh, refused draft was never published. A refused retry
       // during an outage says nothing about the earlier lost reply.
       setState("error");
-      setProblem(pageSaveProblem(r.message, view.slug));
+      setProblem(pageSaveProblem(r.message, view.slug, fileCommand));
+      if (r.code === "topic-writer-unavailable" && (possibleTopicMember(view.slug) || /^(days|weeks)\//.test(view.slug))) refreshRefusal(view.slug);
       return;
     }
     base.current = r.version;

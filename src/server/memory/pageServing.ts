@@ -30,7 +30,16 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   const handles = new Map<Group, { key: string; writer: PageWriter }>();
   const active = new Map<Group, boolean>();
   const known = new Map<Group, string>();
-  let topicSlugs: readonly string[] = [], topicNamespace = true;
+  const retiring = new Set<Promise<void>>();
+  let topicSlugs: readonly string[] = [], topicNamespace = true, originalOnly = false;
+  // Synchronous owns() can only describe the last discovery. Keep the same
+  // conservative scope as exact selection until a publisher proves its head.
+  function rememberTopics(found: Discovery) {
+    const guarded = found.active || found.invalid;
+    topicSlugs = guarded ? found.members.map(m => m.slug) : [];
+    originalOnly = found.legacy;
+    topicNamespace = guarded && (!found.inventory || found.legacy && known.get("topics") !== found.signature);
+  }
   const open = () => { if (closed) throw unavailable(); };
   const values = (group: Group) => group === "topics"
     ? [config.LOR_TOPIC_MODE, config.LOR_TOPIC_REPOSITORY, config.LOR_TOPIC_PREFIX]
@@ -41,7 +50,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     const [mode, repository, prefix] = values(group);
     // Retain claims even if validation fails. A bound/digest row is not an
     // exclusion when surviving independent evidence claims its ID or slug.
-    let found = empty();
+    let found = { ...empty(), legacy: group !== "topics" };
     const result = await tx.savepoint(async q => {
       const [trace] = await q`SELECT to_regnamespace(${schema}) IS NOT NULL OR
         EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=${schema}) OR
@@ -51,13 +60,12 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         to_regclass('lor_topic_writer.admission') IS NOT NULL OR EXISTS (
           SELECT 1 FROM information_schema.columns WHERE table_schema='lor_topic_writer'
           AND table_name='control' AND column_name='admission_digest') AS expanded`;
-      found.legacy = group !== "topics" || !trace?.expanded;
       if (!trace?.present && !(group === "topics" && trace?.trial)) {
         return { ...found, invalid: !!(mode || repository || prefix), inventory: !(mode || repository || prefix) };
       }
       found.active = true; found.inventory = false;
-      if (group === "topics" && trace?.trial) {
-        if (!trace.installation && !mode && !repository && !prefix) {
+      if (group === "topics" && trace?.trial && !trace.installation) {
+        if (!mode && !repository && !prefix) {
           const old = await q`SELECT active FROM lor_topic_trial.control`;
           if (old.length === 1 && old[0]?.active === false) return empty();
         }
@@ -67,7 +75,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       await q.savepoint(async r => {
         found.members = [...await r<TopicMember[]>`SELECT id, slug FROM ${r.unsafe(schema + '.member')} ORDER BY slug COLLATE "C", id`];
       }).catch(() => {});
-      if (group === "topics" && !found.legacy) await q.savepoint(async r => {
+      if (group === "topics" && trace?.expanded) await q.savepoint(async r => {
         const rows = await r`SELECT evidence FROM lor_topic_writer.admission`;
         // Only strict, validated evidence is authority. These surviving claims
         // merely prevent exclusions from exposing a conflicting SQL row.
@@ -77,6 +85,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           found.members.push(...claims.filter(m => typeof m?.id === "string" && typeof m?.slug === "string").map(({id,slug}) => ({id,slug})));
         }
       }).catch(() => {});
+      if (group === "topics" && trace?.trial) throw unavailable();
       const controls = await readWriterControls(q, schema);
       const c = controls[0] as Control | undefined;
       if (controls.length !== 1 || !c || typeof c.active !== "boolean" ||
@@ -100,14 +109,51 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       return found;
     }).catch(() => ({ ...found, invalid: true, inventory: false }));
     active.set(group, result.active && !result.invalid);
-    if (group === "topics") {
-      topicSlugs = result.active ? result.members.map(m => m.slug) : [];
-      topicNamespace = !result.inventory;
-    }
+    if (group === "topics") rememberTopics(result);
     return result;
   }
-  async function checkDiskInventory(tx: import("postgres").TransactionSql, found: Discovery) {
-    if (!found.inventory || found.legacy || found.invalid || found.pending || !found.control) return;
+  // Prove just the original scope, even when a missing guard table or row
+  // prevents ordinary verification. The topic group itself stays withheld.
+  async function originalScope(tx: import("postgres").TransactionSql, found: Discovery) {
+    const [mode, repository, prefix] = values("topics");
+    if (mode !== "git" || !repository || !prefix) return false;
+    return tx.savepoint(async q => {
+      const [trace] = await q`SELECT to_regclass('lor_topic_writer.control') IS NOT NULL AS control,
+        to_regclass('lor_topic_writer.member') IS NOT NULL AS member,
+        to_regclass('lor_topic_writer.admission') IS NOT NULL OR EXISTS (
+          SELECT 1 FROM information_schema.columns WHERE table_schema='lor_topic_writer'
+          AND table_name='control' AND column_name='admission_digest') AS expanded`;
+      const publisher = await PageWriter.connectForCoordinator({
+        databaseUrl: config.DATABASE_URL, repository,
+        topic: { prefix, files: createDatedFiles({ repository, prefix, group: "topic" }) },
+      });
+      try {
+        const { marker, members, pin, revisions, original } = await publisher.topicHistoryScope(q);
+        const surviving = found.members;
+        // One surviving claim is enough to prevent a stale SQL binding or
+        // digest flag from making the same page look ineligible for Git.
+        found.members = [...surviving, ...members];
+        if (!original || !trace || trace.expanded || !(trace.control || trace.member)) return false;
+        if (!trace.control) {
+          return surviving.length === members.length &&
+            members.every(p => surviving.some(r => r.id === p.id && r.slug === p.slug)) && await topicGuardsEnabled(q);
+        }
+        const controls = await readWriterControls(q, "lor_topic_writer"), c = controls[0];
+        const checks = await q`SELECT 1 FROM pg_constraint WHERE conrelid='lor_topic_writer.control'::regclass
+          AND contype='c' AND convalidated AND pg_get_constraintdef(oid)='CHECK ((format = 2))'`;
+        return controls.length === 1 && checks.length === 1 && c?.format === 2 && c.active === true &&
+          c.marker === marker.id && c.baseline === marker.baseline && c.prefix === prefix && c.repository === repository &&
+          c.database_identity === marker.database && c.enrollment_pin === pin && revisions.has(c.projected);
+      } finally { await publisher.close(); }
+    }).catch(() => false);
+  }
+  async function checkDiskInventory(tx: import("postgres").TransactionSql, found: Discovery, retire: (writer: PageWriter) => void) {
+    if (!found.inventory) {
+      found.legacy = await originalScope(tx, found);
+      rememberTopics(found);
+      return;
+    }
+    if (found.pending || !found.control) return;
     const c = found.control;
     try {
       await tx.savepoint(async probe => {
@@ -118,23 +164,31 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           throw error;
         });
         if (!present) return;
-        const publisher = c.active ? await handle(probe, "topics", found) : await PageWriter.connectForCoordinator({
+        const coordinator = c.active && !found.invalid;
+        const publisher = coordinator ? await handle(probe, "topics", found, retire) : await PageWriter.connectForCoordinator({
           databaseUrl: config.DATABASE_URL, repository: c.repository,
-          topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: true }) },
+          topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: c.format === 3 }) },
         });
         try { await publisher!.inspectForCapture(probe); }
-        finally { if (!c.active) await publisher!.close(); }
+        finally { if (!coordinator) await publisher!.close(); }
       });
-    } catch { found.invalid = true; found.inventory = false; topicNamespace = true; active.set("topics", false); }
+    } catch {
+      // SQL alone may have been restored to the original format. A present
+      // marker with newer membership invalidates that narrower scope too.
+      found.invalid = true; found.inventory = false;
+      found.legacy = await originalScope(tx, found);
+      rememberTopics(found); active.set("topics", false);
+    }
   }
-  async function handle(tx: import("postgres").TransactionSql, group: Group, found: Discovery) {
+  async function handle(tx: import("postgres").TransactionSql, group: Group, found: Discovery, retire: (writer: PageWriter) => void) {
     if (found.invalid || found.pending) throw unavailable();
     if (!found.active) return undefined;
     const c = found.control!;
     const key = JSON.stringify([c.marker, c.repository, c.prefix, c.format]);
     const previous = handles.get(group);
     if (previous?.key === key) return previous.writer;
-    if (previous) { handles.delete(group); await previous.writer.close(); }
+    open();
+    if (previous) { handles.delete(group); retire(previous.writer); }
     const target = localDatabase(config.DATABASE_URL);
     if (!config.DATABASE_URL || (db === sql && process.env.DATABASE_URL !== config.DATABASE_URL)) throw unavailable();
     const opts: CoreOptions = { databaseUrl: config.DATABASE_URL, repository: c.repository,
@@ -154,7 +208,16 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   async function readScoped<T>(reader: (tx: Tx, verified: Map<Group, Discovery>) => Promise<T>, scope: Scope, exact?: string,
     operation: "read" | "create" | "update" | "digest" = "read"): Promise<T> {
     open();
-    return await db.begin(async tx => {
+    // A direct update already queued on an old handle can need this same
+    // transaction's advisory lock. Drain the old connection only after release.
+    const drains: Promise<void>[] = [];
+    function retire(writer: PageWriter) {
+      const close = () => writer.close();
+      const done = transaction.then(close, close);
+      drains.push(done);
+      retiring.add(done);
+    }
+    const transaction = db.begin(async tx => {
       // Partial Notes reads also hold both locks before discovery and all rows.
       if (scope.topics || exact === undefined) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
       if (scope.dated || exact === undefined) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
@@ -170,7 +233,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           if (!selected) {
             omittedGroups[group] = found.active || found.invalid;
             if (group === "topics") {
-              await checkDiskInventory(tx, found);
+              await checkDiskInventory(tx, found, retire);
               omittedGroups.topics = found.active || found.invalid;
               omittedGroups.topicCandidates = omittedGroups.topics && !found.legacy;
               const rows = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page FOR SHARE`;
@@ -184,11 +247,11 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
             }
             continue;
           }
-          if (group === "topics" && exact === undefined && !found.active) await checkDiskInventory(tx, found);
+          if (group === "topics" && exact === undefined && !found.active) await checkDiskInventory(tx, found, retire);
           if (group === "topics" && exact !== undefined) {
             const [row] = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page WHERE slug=${exact} FOR SHARE`;
+            if (!claims(found, exact, row) || !found.active) await checkDiskInventory(tx, found, retire);
             const member = claims(found, exact, row);
-            if (!member || !found.active) await checkDiskInventory(tx, found);
             if (!member && found.inventory && (!found.active || !found.legacy || !exact.startsWith("topics/") || known.get(group) === found.signature)) {
               // A provable SQL sibling needs no disk handle or serving settings.
               continue;
@@ -197,13 +260,14 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
             if (!member && !found.inventory && validAdditionSlug(exact) && row && (row.entity_id || row.intent_id || row.in_digest) &&
               (operation === "read" || operation === "update")) continue;
           }
-          const publisher = await handle(tx, group, found);
+          const publisher = await handle(tx, group, found, retire);
           if (!publisher) continue;
           const slugs = await publisher.prepareRead(tx);
           open();
           // Dated membership can grow while reconciling its publication.
           if (group === "dated") found.members = slugs.map(slug => ({id: "", slug}));
           known.set(group, found.signature);
+          if (group === "topics") rememberTopics(found);
         }
       } catch { throw unavailable(); }
       return withPageOmissions(tx, omit, omittedGroups, () => withEditingDestinations(tx, slug => {
@@ -212,10 +276,15 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         return { path: group === "topics" ? topicPath(found.control!.prefix, slug) : `${found.control!.prefix}/${slug}.md`,
           command: `${group === "topics" ? "lor-topic" : "lor-journal"} review ${slug}` };
       }, () => reader(tx, verified)));
-    }) as T;
+    });
+    try { return await transaction as T; }
+    finally {
+      try { await Promise.all(drains); }
+      finally { for (const done of drains) retiring.delete(done); }
+    }
   }
   const scopeFor = (slug?: string): Scope => ({ topics: slug === undefined || possibleTopicMember(slug), dated: slug === undefined || dateNamespace(slug) });
-  const owns = (slug: string) => !!((dateNamespace(slug) && active.get("dated")) || topicSlugs.includes(slug) || topicNamespace && possibleTopicMember(slug));
+  const owns = (slug: string) => !!((dateNamespace(slug) && active.get("dated")) || topicSlugs.includes(slug) || topicNamespace && (originalOnly ? slug.startsWith("topics/") : possibleTopicMember(slug)));
   function selectedHandle(group: Group) {
     open();
     const handle = handles.get(group);
@@ -252,7 +321,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   return { writer, detach, async close() {
     if (closed) return;
     closed = true; detach();
-    await Promise.all([...handles.values()].map(h => h.writer.close())); handles.clear();
+    await Promise.all([...retiring, ...Array.from(handles.values(), h => h.writer.close())]); handles.clear();
   } };
 }
 let current: ReturnType<typeof installPageServing> | undefined;

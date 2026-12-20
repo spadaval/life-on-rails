@@ -35,10 +35,14 @@ type UnavailableGroups = { topics: readonly string[]; topicNamespace?: boolean; 
 const available: UnavailableGroups = { topics: [], dated: false };
 /** A mixed refusal may degrade only with the coordinator's exact frozen membership. */
 export async function getNotes(db: Tx, data: Selection) {
+  const previousScope = notesReadScope(db);
   try { return await withPageRead(db, (tx) => notesView(tx, data, null, available)); }
   catch (err) {
     if (!(err instanceof Refused) || ["installed-topic-serving-unavailable", "installed-topic-admission-unavailable"].includes(err.code)) throw err;
     const scoped = notesReadScope(db);
+    if (scoped === undefined || previousScope && scoped !== previousScope) {
+      throw new Refused("installed-topic-serving-unavailable", "the page writer changed during this read; reopen the page");
+    }
     if (scoped) {
       if (err.code !== "topic-writer-unavailable") throw err;
       for (const scope of [{ topics: true, dated: false }, { topics: false, dated: true }, { topics: false, dated: false }]) {

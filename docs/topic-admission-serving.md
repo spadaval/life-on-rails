@@ -32,7 +32,23 @@ claim protects both identities; a mismatched pair refuses.
 | Root or excluded family, or healthy journal | Keep its existing owner and scope. |
 | Reversed expanded installation | Use SQL with matching `off` settings or all topic settings unset. Never replay the frozen history onto newer SQL edits. |
 
-A provable format 2 installation retains its narrower topic scope. Ordinary
+A proven format 2 installation retains its narrower topic scope. A missing
+schema with topic settings still configured cannot establish this boundary.
+Even with older SQL, verify any present marker and history before treating
+a nested page as ordinary. If Git still claims the page, a stale digest or
+binding flag cannot make it visible. This read-only check includes a prepared
+child and never moves the ref or settles its marker.
+
+A missing original guard table still blocks writes. The original Git
+history and surviving control or exact members with intact triggers can
+establish the narrower original scope. This keeps other pages readable
+and preserves the specific missing-guard refusal on an unrelated SQL save.
+If the evidence does not agree, withhold the wider set of candidates.
+
+Only a complete restore of the matched set establishes recovery. A jointly
+replaced older SQL inventory and missing newer Git evidence cannot reveal
+a past admission. Keep all clients stopped during admission and restore.
+Register caller-owned installed pools with `installPageServing`. Ordinary
 SQL pools and disposable trial registrations retain their existing behavior.
 An older registration cannot bypass installed ownership. It must be drained
 and replaced by `installPageServing`; jobs-off and direct handlers use that
@@ -46,7 +62,13 @@ history verification because they do not prepare that publisher. The old
 three-selection Notes path repeated disk and projection checks six times
 before the mutation; it now has one preparation and one locked mutation check.
 
-Selection is rechecked before dispatch. A retained handle cannot restore
+A pool that loses or replaces its registration during discovery refuses
+the request. If a cached publisher changes, release the advisory locks
+before closing its pool. An earlier save can still be waiting on that
+lock. It verifies the current format inside its own mutation transaction
+and extends file protection to the authored tree on the same adapter.
+The synchronous `owns` predicate describes only the latest discovery.
+Async selection rechecks ownership before dispatch. A retained handle cannot restore
 reversed ownership. SQL guards remain the reservation barrier if a normal SQL
 selection races with admission. An operation ID is passed only to an actual
 publisher; ordinary SQL operations retain their existing contract. Notes can
@@ -76,7 +98,10 @@ path in that withheld scope cannot be offered as a recreation. Healthy historica
 Markdown also suppresses destinations to hidden wiki pages.
 
 Keep the mounted editor and exact draft through focus and refused saves. Clear
-its cached destination, command and history while unavailable. Fresh navigation
+its cached destination, command and history on refusal even if focus never
+changes. A fresh mixed read can then restore available siblings. A separate
+file-draft refusal uses the verified page command, including on nested paths.
+Fresh navigation
 or an older version cannot mount a cached hidden head. Restoring the identical
 marker allows a deliberate save retry. Files remain drafts until reviewed import.
 
@@ -96,13 +121,15 @@ names and socket before loading them.
 ```sh
 node node_modules/vitest/vitest.mjs run --config vitest.installed-page-serving.config.ts
 node node_modules/vitest/vitest.mjs run --config vitest.installed-topic-writer.config.ts tests/installed-topic-writer/admission.test.ts
-node node_modules/vitest/vitest.mjs run
+node node_modules/vitest/vitest.mjs run --config vitest.page-archive.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.config.ts --no-file-parallelism
 node node_modules/typescript/bin/tsc --noEmit
 node --import tsx tests/installed-page-serving/admission.playwright.ts
+node --import tsx tests/page-guard/notes.playwright.ts
 LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all
 ```
 
-The browser runner resets only the assigned source fixtures. It uses Vite with
+The admission browser runner resets only the assigned source fixtures. It uses Vite with
 `.env` loading disabled, strict loopback port 3985, a fresh home/profile and
 requests restricted to that origin. A busy port is a failure. The runner asserts that the first unavailable save
 leaves SQL and Git unchanged with zero receipts, and that retry adds exactly

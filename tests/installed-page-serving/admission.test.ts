@@ -79,6 +79,8 @@ it.each(["marker", "settings", "pending"])("proves cold and warm SQL siblings du
   for (const cold of [true, false]) {
     if (cold) await bind(fault === "settings" ? { LOR_TOPIC_MODE: "", LOR_TOPIC_PREFIX: "", LOR_TOPIC_REPOSITORY: "" } : {});
     await expect(pages.readPage(db, member)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    expect(pageWriter(db, member)).toBe(serving!.writer);
+    expect(pageWriter(db, neighbor)).toBeUndefined();
     const prior = await pages.readPage(db, neighbor);
     await pages.updatePage(db, { slug: neighbor, base: prior.version, append: "Available sibling\n", ...agent });
     const day = await pages.readPage(db, daySlug);
@@ -123,6 +125,7 @@ it.each(["member-row", "admission", "digest", "guard", "renamed-id", "replaced-i
     await expect(pages.setInDigest(db, slug, true)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     await expect(pages.createPage(db, { slug, title: "No recreation", body: "No", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   }
+  for (const slug of [member, neighbor, "projects/absent"]) expect(pageWriter(db, slug)).toBe(serving!.writer);
   for (const slug of [bound, digest, "agent", "inbox", "generated/report", daySlug]) expect((await pages.readPage(db, slug)).slug).toBe(slug);
   const notes = await getNotes(db, { slug: bound, graph: true });
   expect(notes.page?.view.slug).toBe(bound);
@@ -269,4 +272,169 @@ it("protects an SQL Notes save whose selection finishes before another pool rese
   expect((await pages.readPage(peer,member)).version).toBe(1);
   expect((await getNotes(peer,{slug:member})).page).toMatchObject({destination:"Wiki/authored/projects/observatory.md"});
   expect(await saveNote(peer,{slug:member,base:1,body:"Healthy member after format crossing",operationId:"after-format-crossing"})).toMatchObject({status:"saved",version:2});
+});
+
+it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest", "missing-schema-digest"])("withholds nested candidates after %s, even on cold start", async fault => {
+  const [original] = await db`SELECT body, updated_at::text FROM public.page WHERE slug=${member}`;
+  await expand();
+  const current = await Topic.open(f.options);
+  try {
+    await current.update({ slug: member, base: 1, body: "Newer Git history", ...agent }, "before-sql-loss");
+  } finally { await current.close(); }
+  const marker = path.join(f.options.repository, ".git/lor-topic-writer.json");
+  const publication = await readFile(marker, "utf8");
+  if (fault.startsWith("missing-schema")) {
+    await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  } else {
+    // Put the SQL installation and the page back at their reviewed parent.
+    // The configured vault still contains both the approval and a newer edit.
+    await db.begin(async tx => {
+      await tx`DELETE FROM lor_topic_writer.member WHERE slug=${member}`;
+      await tx`DROP TABLE lor_topic_writer.admission`;
+      await tx`ALTER TABLE lor_topic_writer.control DROP COLUMN admission_digest, DROP CONSTRAINT control_format_check`;
+      await tx`UPDATE lor_topic_writer.control SET format=2, projected=${approval.parent}`;
+      await tx`ALTER TABLE lor_topic_writer.control ADD CONSTRAINT control_format_check CHECK(format=2)`;
+      await tx`DELETE FROM public.page_version WHERE page_id=${approval.additions[0]!.id} AND version=2`;
+      await tx`UPDATE public.page SET head_version=1, body=${original!.body}, updated_at=${original!.updated_at} WHERE slug=${member}`;
+      if (fault === "old-sql-missing-table") await tx`DROP TABLE lor_topic_writer.control`;
+    });
+  }
+  // An older snapshot may include a digest flag cleared before admission.
+  // A surviving claim in Git still takes precedence over this SQL exception.
+  if (fault.endsWith("-digest")) await db`UPDATE public.page SET in_digest=true WHERE slug=${member}`;
+  await bind();
+  const rows = await db`SELECT * FROM public.page ORDER BY id`, versions = await db`SELECT * FROM public.page_version ORDER BY page_id, version`;
+  await expect(pages.readPage(db, member)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  await expect(pages.pageHistory(db, member)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  const notes = await getNotes(db, { slug: member, graph: true });
+  expect(notes.page).toBeNull();
+  expect(notes.unavailableGroups.topicCandidates).toBe(true);
+  expect(notes.pages.map(p => p.slug)).not.toContain(member);
+  expect(notes.pages.flatMap(p => p.links)).not.toContain(member);
+  expect(Object.keys(notes.layout ?? {})).not.toContain(member);
+  expect(await saveNote(db, { slug: member, base: 1, body: "Refuse SQL fallback", operationId: "must-refuse" }))
+    .toMatchObject({ status: "refused", code: "topic-writer-unavailable" });
+  await expect(pages.setInDigest(db, member, true)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  await expect(pages.createPage(db, { slug: "projects/absent", title: "No", body: "No", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  for (const slug of [bound, digest, "agent", "inbox", daySlug]) expect((await pages.readPage(db, slug)).slug).toBe(slug);
+  expect(await db`SELECT * FROM public.page ORDER BY id`).toEqual(rows);
+  expect(await db`SELECT * FROM public.page_version ORDER BY page_id, version`).toEqual(versions);
+  expect(await readFile(marker, "utf8")).toBe(publication);
+});
+
+it("never dispatches an unverified read or save when a registration closes during discovery", async () => {
+  await expand();
+  await rename(path.join(f.options.repository, ".git/lor-topic-writer.json"), path.join(f.options.repository, ".git/lor-topic-writer.offline"));
+  for (const request of [
+    () => pages.readPage(db, member),
+    () => getNotes(db, { slug: member, graph: true }),
+    () => selectedPageWriter(db, member),
+    () => pages.updatePage(db, { slug: neighbor, base: 2, body: "Must not reach SQL", ...agent }),
+  ]) {
+    const app = await bind();
+    const sent = request();
+    const refused = expect(sent).rejects.toMatchObject({ code: "installed-topic-serving-unavailable" });
+    await app.close();
+    await refused;
+  }
+  expect((await db`SELECT head_version FROM public.page WHERE slug=${neighbor}`)[0]?.head_version).toBe(2);
+});
+
+it("never uses the legacy Notes fallback if the coordinator disappears during a mixed read", async () => {
+  await expand();
+  const app = await bind();
+  const read = app.writer.read.bind(app.writer);
+  await rename(path.join(f.options.repository, ".git/lor-topic-writer.json"), path.join(f.options.repository, ".git/lor-topic-writer.offline"));
+  app.writer.read = async (reader, slug) => {
+    try { return await read(reader, slug); }
+    finally { await app.close(); }
+  };
+  await expect(getNotes(db, { slug: member })).rejects.toMatchObject({ code: "installed-topic-serving-unavailable" });
+});
+
+it("releases the discovery locks before closing a warm writer with a queued edit", async () => {
+  const app = await bind();
+  expect((await pages.readPage(db, topicSlug)).version).toBe(4);
+  await expand();
+  let listing!: ReturnType<typeof getNotes>, editing!: ReturnType<typeof app.writer.update>;
+  let queued!: number;
+  await peer.begin(async observer => {
+    async function waiter(key: number) {
+      const deadline = Date.now() + 5000;
+      do {
+        const [row] = await observer`SELECT pid FROM pg_locks WHERE locktype='advisory' AND NOT granted
+          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+          AND classid=190027 AND objid=${key} AND objsubid=2`;
+        if (row) return Number(row.pid);
+      } while (Date.now() < deadline);
+      throw Error("expected a queued publisher");
+    }
+    await observer`SELECT pg_advisory_xact_lock(190027, 2)`;
+    listing = getNotes(db, { slug: member });
+    await waiter(2);
+    editing = app.writer.update({ slug: topicSlug, base: 4, body: "Queued ordinary edit", ...agent }, "queued-editor");
+    queued = await waiter(1);
+  });
+  // A PostgreSQL lock and a JavaScript pool drain form a cycle that the
+  // database cannot detect. Cancel only this test's still-queued edit on failure.
+  const finished = Promise.all([listing, editing]);
+  const timeout = AbortSignal.timeout(10_000);
+  await Promise.race([finished, new Promise<void>(resolve => timeout.addEventListener("abort", () => resolve(), { once: true }))]);
+  if (timeout.aborted) {
+    await peer`SELECT pg_cancel_backend(pid) FROM pg_locks WHERE pid=${queued} AND locktype='advisory'
+      AND classid=190027 AND objid=1 AND objsubid=2 AND NOT granted`;
+    await Promise.allSettled([listing, editing, finished]);
+    throw Error("writer shutdown waited on its own discovery lock");
+  }
+  const [notes, saved] = await finished;
+  expect(notes.page?.view.slug).toBe(member);
+  expect(saved.page.version).toBe(5);
+  expect((await pages.readPage(db, topicSlug)).body).toBe("Queued ordinary edit");
+});
+
+it.each(["marker", "control", "membership"])("tracks original topic scope during %s loss", async fault => {
+  await pages.createPage(db, { slug: "topics/later-sql", title: "Later", body: "Later", ...agent });
+  const marker = path.join(f.options.repository, ".git/lor-topic-writer.json");
+  if (fault === "marker") await rename(marker, marker + ".offline");
+  if (fault === "control") await db`DROP TABLE lor_topic_writer.control`;
+  if (fault === "membership") await db`DROP TABLE lor_topic_writer.member`;
+  const app = await bind();
+  await expect(pages.readPage(db, "topics/later-sql")).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect(pageWriter(db, "topics/later-sql")).toBe(app.writer);
+  expect(pageWriter(db, topicSlug)).toBe(app.writer);
+  expect(pageWriter(db, neighbor)).toBeUndefined();
+  expect((await pages.readPage(db, neighbor)).slug).toBe(neighbor);
+  expect(pageWriter(db, neighbor)).toBeUndefined();
+  if (fault === "marker") {
+    await rename(marker + ".offline", marker);
+    expect((await pages.readPage(db, "topics/later-sql")).version).toBe(1);
+    expect(pageWriter(db, "topics/later-sql")).toBeUndefined();
+    expect(pageWriter(db, topicSlug)).toBe(app.writer);
+  }
+});
+
+it("checks a present marker even when serving settings are absent", async () => {
+  await expand();
+  const app = await bind({ LOR_TOPIC_MODE: "", LOR_TOPIC_PREFIX: "", LOR_TOPIC_REPOSITORY: "" });
+  expect((await pages.readPage(db, neighbor)).slug).toBe(neighbor);
+  const marker = path.join(f.options.repository, ".git/lor-topic-writer.json");
+  const disk = JSON.parse(await readFile(marker, "utf8"));
+  disk.id = "00000000-0000-4000-8000-000000007777";
+  await writeFile(marker, JSON.stringify(disk));
+  await expect(pages.readPage(db, neighbor)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect(pageWriter(db, neighbor)).toBe(app.writer);
+  expect((await getNotes(db, { slug: neighbor })).page).toBeNull();
+});
+
+it("refreshes authored protection for a direct save queued on the original handle", async () => {
+  const app = await bind();
+  const connect = vi.spyOn(PageWriter, "connectForCoordinator");
+  await pages.readPage(db, topicSlug);
+  const files = connect.mock.calls.find(([opts]) => opts.topic)?.[0].topic!.files!;
+  const upgrade = vi.spyOn(files, "requireAuthoredProtection");
+  await expand();
+  const result = await app.writer.update({ slug: member, base: 1, body: "A direct new edit", ...agent }, "direct-expanded");
+  expect(result.page.version).toBe(2);
+  expect(upgrade).toHaveBeenCalled();
+  expect((await pages.readPage(db, member)).body).toBe("A direct new edit");
 });

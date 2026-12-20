@@ -286,7 +286,11 @@ it("does not install a group from settings in ordinary SQL and preserves digest 
   await db`DROP SCHEMA lor_topic_writer CASCADE`; await db`DROP SCHEMA lor_dated_writer CASCADE`;
   await bind();
   const notes = await getNotes(db, { slug: "notes/control" });
-  expect(notes.page?.view.slug).toBe("notes/control");
+  // With both schemas gone and Git still configured, there is no proof
+  // this was an original installation. A missing schema cannot release it.
+  expect(notes.page).toBeNull();
+  expect(notes.unavailableGroups.topicCandidates).toBe(true);
+  await expect(pages.readPage(db, "notes/control")).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   expect((await observer`SELECT to_regnamespace('lor_topic_writer') AS topics, to_regnamespace('lor_dated_writer') AS dated`)[0]).toMatchObject({ topics: null, dated: null });
   await bind({ LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "", LOR_DATED_MODE: "", LOR_DATED_REPOSITORY: "", LOR_DATED_PREFIX: "" });
   await pages.setInDigest(db, "notes/control", true);

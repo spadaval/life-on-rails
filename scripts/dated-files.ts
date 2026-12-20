@@ -72,12 +72,13 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
   check(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix), "clean relative prefix required");
   // Remember directories across calls, but hold descriptors only for the duration of a call.
   const identities = new Map<string, string>();
+  let protectAuthored = options.expanded === true;
   async function scope<T>(install: FileContext | false | "prepare", fn: (s: Scope) => Promise<T>,
     { rebind = false, verify = [] }: { rebind?: boolean; verify?: string[] } = {}) {
     // A read-only scan can verify all its visible paths together. Writes
     // still verify each destination when it is about to be touched.
     const batch = new Set(verify);
-    const protect = () => verifyTopicProtection(repository, prefix, verify, options.expanded);
+    const protect = () => verifyTopicProtection(repository, prefix, verify, protectAuthored);
     const create = !!install;
     const held: { relative: string; handle: FileHandle; identity: string }[] = [];
     let savedDirectories: Record<string, string> | undefined;
@@ -217,6 +218,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
   }
   return {
     kind: "vault",
+    requireAuthoredProtection() { check(topic, "topic publisher required"); protectAuthored = true; },
     async rebind(c) { context(c); check(topic, "only installed topic copies can rebind"); await scope(false, async s => {
       check(s.state.revision === c.revision && !s.state.pending, "complete copied file state required for rebuild");
       for (const p of c.snapshot.pages) {

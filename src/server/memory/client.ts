@@ -22,8 +22,10 @@ export interface PageWriter {
 interface Registration { writer: PageWriter; owns: (slug: string) => boolean; trial: boolean }
 const clients = new WeakMap<Tx, Registration>();
 
-export function notesReadScope(db: Tx): PageWriter["notesScope"] {
-  return clients.get(db)?.writer.notesScope;
+// Only a live legacy registration may use Notes' dated-only SQL fallback.
+export function notesReadScope(db: Tx): PageWriter["notesScope"] | null {
+  const entry = clients.get(db);
+  return entry ? entry.writer.notesScope ?? null : undefined;
 }
 
 /** Bootstrap preflight before opening or reconciling another publisher. */
@@ -47,12 +49,19 @@ export function pageWriter(db: Tx, slug: string): PageWriter | undefined {
   return entry?.owns(slug) ? entry.writer : undefined;
 }
 
+function currentRegistration(db: Tx, expected: Registration | undefined) {
+  if (clients.get(db) !== expected) {
+    throw new Refused("installed-topic-serving-unavailable", "the page writer changed during this request; keep your draft and reopen the page");
+  }
+  return expected?.writer;
+}
+
 /** Hold freshness through the complete read, including raw SQL in composite readers.
  * Transaction handles aren't registered: inner helpers use the already-held gate.
  */
 export async function withPageRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T> {
-  await initializePageWriter(db, slug);
-  const registered = clients.get(db)?.writer;
+  const entry = await initializePageWriter(db, slug);
+  const registered = currentRegistration(db, entry);
   const writer = slug === undefined || registered?.managesAllReads ? registered : pageWriter(db, slug);
   return writer ? writer.read(reader, slug) : reader(db);
 }
@@ -62,7 +71,7 @@ export function requireOperationWriter(operationId: string | undefined): void {
 }
 
 /** Direct handlers and jobs-off processes discover ownership through the same registration. */
-export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db): Promise<void> {
+export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db): Promise<Registration | undefined> {
   if (!("begin" in db)) return;
   const existing = clients.get(db);
   // Old registrations have no independently verified admission inventory. Never
@@ -79,16 +88,21 @@ export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db
       throw new Refused("installed-topic-serving-unavailable", "drain the old page registration and reopen the installed serving coordinator");
     }
   }
-  if (existing || db !== sql) return;
+  if (existing || db !== sql) return existing;
   const { initializePageServing } = await import("./pageServing.js");
   await initializePageServing(probe);
+  return clients.get(db);
 }
 
 /** Keep registration on its pool while discovery uses an already-held transaction. */
 export async function selectedPageWriter(db: Sql, slug: string, probe: Tx = db, operation: "read" | "create" | "update" | "digest" = "read"): Promise<PageWriter | undefined> {
-  await initializePageWriter(db, slug, probe);
-  const registered = clients.get(db)?.writer;
-  if (registered?.select) return await registered.select(slug, operation) ? registered : undefined;
+  const entry = await initializePageWriter(db, slug, probe);
+  const registered = currentRegistration(db, entry);
+  if (registered?.select) {
+    const selected = await registered.select(slug, operation);
+    if (!selected) currentRegistration(db, entry);
+    return selected ? registered : undefined;
+  }
   return pageWriter(db, slug);
 }
 

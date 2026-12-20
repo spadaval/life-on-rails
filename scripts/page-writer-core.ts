@@ -416,6 +416,22 @@ export class PageWriter {
     requireThat(opts.dated || opts.topic, "installed publisher required");
     return this.connect(opts).catch(unavailable);
   }
+  /** Read-only membership proof when the SQL inventory cannot be trusted.
+   * A prepared child counts as a claim. Never settle it from this path. */
+  async topicHistoryScope(tx: postgres.TransactionSql) {
+    requireThat(this.opts.topic, "installed topics required");
+    await checkConnection(tx, localDatabase(this.opts.databaseUrl));
+    await this.location();
+    const marker = await this.marker(), current = await this.verifyRef(), head = marker.heads.at(-1);
+    requireThat(marker.baseline && head && current && marker.heads.includes(current), "unverified publisher head");
+    const chain = await this.chain(head, marker.baseline);
+    const latest = chain.get(head)!;
+    requireThat(marker.heads.length === 1 || latest.parent === marker.heads[0], "unrelated prepared edit");
+    const initial = chain.get(marker.baseline)!.snapshot;
+    requireThat(initial.pages.every(p => validTopicSlug(p.slug)), "expected original topics");
+    return { marker, members: members(latest.snapshot), pin: fingerprint(initial), revisions: new Set(chain.keys()),
+      original: marker.heads.length === 1 && [...chain.values()].every(state => !state.admission) };
+  }
   /** Trusted coordinator hook; caller acquires ALL selected locks before calling either group. */
   async prepareRead(tx: postgres.TransactionSql): Promise<string[]> {
     await tx`SELECT pg_advisory_xact_lock(190027, ${this.opts.dated ? 2 : 1})`;
@@ -486,6 +502,9 @@ export class PageWriter {
     // Operator paths (resume, cancel and file resolution) also need the same
     // pinned baseline as ordinary reads, even while a reservation is pending.
     if (proof.control.baseline) requireThat((await this.marker()).baseline === proof.control.baseline, "pinned enrollment differs");
+    // A queued mutation can have been selected before the first admission.
+    // Upgrade the same adapter under the lock, retaining its directory identities.
+    if (proof.format === 3) this.mode!.files.requireAuthoredProtection?.();
     await verifyTopicProtection(this.opts.repository, this.mode!.prefix, [], proof.format === 3);
     if (proof.control.active) {
       const expected = sortTopicMembers([...proof.settled, ...(proof.pending?.additions.map(({id,slug}) => ({id,slug})) ?? [])]);
