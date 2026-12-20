@@ -146,3 +146,7 @@ recovery from activation.
 
 Ready for a fresh independent review. Remain on `lor-yq62`; the mission
 lead owns review, merge, publication and any later installation.
+
+### Responses
+
+- 1-w3wq.1: fixed in b6f33a7aa45d304aee0a12706a88b78e3c05acc7
