@@ -22,7 +22,8 @@
     "demo:test": "node .claude/skills/verify-lor/verify.mjs demo",
     "test:dated-writer": "vitest run --config vitest.dated-writer.config.ts",
     "test:topic-writer": "vitest run --config vitest.topic-writer.config.ts",
-    "test:topic-memory": "vitest run --config vitest.topic-memory.config.ts"
+    "test:topic-memory": "vitest run --config vitest.topic-memory.config.ts",
+    "test:mixed-page-writer": "vitest run --config vitest.mixed-page-writer.config.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",

@@ -155,10 +155,24 @@ export async function markDatedRepository(repository: string, prefix: string, co
 
 /** The writer and the read-only journal command require the same four live triggers. */
 export async function datedGuardsEnabled(tx: postgres.TransactionSql) {
-  const [triggers] = await tx`SELECT count(*)::int AS n FROM pg_trigger
-    WHERE tgrelid IN ('public.page'::regclass, 'public.page_version'::regclass)
-      AND tgname IN ('lor_dated_guard', 'lor_dated_truncate') AND tgenabled = 'O'`;
-  return triggers?.n === 4;
+  return guardsEnabled(tx, true);
+}
+async function guardsEnabled(tx: postgres.TransactionSql, dated: boolean) {
+  const schema = dated ? "lor_dated_writer" : "lor_topic_trial", prefix = dated ? "lor_dated" : "lor_topic";
+  const body = guardDDL(dated).split("AS $$")[1]!.split("$$;")[0]!;
+  const rows = await tx`SELECT c.relname, t.tgname, t.tgtype, t.tgenabled,
+    n.nspname, p.proname, p.prosrc, p.prosecdef, p.pronargs, p.prorettype = 'trigger'::regtype AS returns_trigger,
+    l.lanname, t.tgnargs, t.tgqual IS NULL AS unconditional
+    FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+    JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_namespace n ON n.oid = p.pronamespace
+    JOIN pg_language l ON l.oid = p.prolang
+    WHERE t.tgrelid IN ('public.page'::regclass, 'public.page_version'::regclass)
+      AND t.tgname IN (${prefix + '_guard'}, ${prefix + '_truncate'})`;
+  return rows.length === 4 && ["page", "page_version"].every(table =>
+    [[prefix + "_guard", 31], [prefix + "_truncate", 34]].every(([name, type]) => rows.some(r =>
+      r.relname === table && r.tgname === name && r.tgtype === type && r.tgenabled === "O" &&
+      r.nspname === schema && r.proname === "guard" && r.prosrc === body && !r.prosecdef &&
+      r.pronargs === 0 && r.returns_trigger && r.lanname === "plpgsql" && r.tgnargs === 0 && r.unconditional)));
 }
 
 export class PageWriter {
@@ -179,6 +193,11 @@ export class PageWriter {
   private async location() {
     const now = await lstat(path.join(this.opts.repository, ".git"), { bigint: true });
     requireThat(now.dev === this.identity.dev && now.ino === this.identity.ino, "trial repository moved");
+    if (!this.opts.dated) {
+      const marker = await open(`${this.repo}/lor-topic-rehearsal`, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try { requireThat((await marker.stat()).isFile() && await marker.readFile("utf8") === MARKER, "foreign trial repository"); }
+      finally { await marker.close(); }
+    }
   }
   private async ref(): Promise<string> {
     await this.location().catch(unavailable);
@@ -277,7 +296,10 @@ export class PageWriter {
     await this.opts.dated.files.verify(this.context(state, revision, previous));
   }
   private async guards(tx: postgres.TransactionSql) {
-    if (!this.opts.dated) return;
+    if (!this.opts.dated) {
+      requireThat(await guardsEnabled(tx, false), "topic guards are missing or altered");
+      return;
+    }
     const [c] = await tx`SELECT format, marker, prefix FROM lor_dated_writer.control`;
     requireThat(c?.format === 1 && c.marker === this.markerId && c.prefix === this.opts.dated.prefix, "dated guard format or installation differs");
     requireThat(await datedGuardsEnabled(tx), "dated guards are missing or disabled");
@@ -313,6 +335,57 @@ export class PageWriter {
       await this.location().catch(unavailable);
       return fn(tx);
     }) as T;
+  }
+  /** Disposable coordinator only. Connect without independently repairing either group. */
+  static async mixedTrial(db: postgres.Sql, topicOptions: TrialOptions, datedOptions: CoreOptions) {
+    const target = localDatabase(topicOptions.databaseUrl), datedTarget = localDatabase(datedOptions.databaseUrl);
+    requireThat(process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1" &&
+      target.database.endsWith("_test") && datedOptions.dated &&
+      datedTarget.database === target.database && datedTarget.port === target.port &&
+      await realpath(datedTarget.host) === await realpath(target.host), "mixed trial requires the same explicit local test database and server");
+    requireThat(topicOptions.repository !== datedOptions.repository, "mixed trial requires distinct publishers");
+    const topic = await this.connect({ ...topicOptions, boundary: async (point, tx) => {
+      if (point !== "after-files" && point !== "after-journal") await topicOptions.boundary?.(point, tx);
+    } }).catch(unavailable);
+    let dated: PageWriter;
+    try { dated = await this.connect(datedOptions).catch(unavailable); }
+    catch (err) { await topic.close(); throw err; }
+    let closed = false;
+    const close = async () => { if (closed) return; closed = true; await topic.close(); await dated.close(); };
+    const requireOpen = () => requireThat(!closed, "mixed trial is closed");
+    type Groups = { topics: boolean; dated: boolean };
+    const prepareRead = async (tx: postgres.TransactionSql, groups: Groups) => {
+      // A backup can hold the dated lock while it waits for a page table lock.
+      // Acquire ALL selected locks before touching control, membership or pages.
+      if (groups.topics) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
+      if (groups.dated) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
+      await checkConnection(tx, target);
+      const writers = [...(groups.topics ? [topic] : []), ...(groups.dated ? [dated] : [])];
+      for (const writer of writers) await writer.location();
+      if (groups.topics && groups.dated) {
+        // A stopped trial may have lost its whole schema. Check both sets of
+        // guards before querying either membership or repairing either group.
+        for (const writer of writers) await writer.guards(tx);
+        const topics = await topic.group(tx), dates = await dated.group(tx);
+        requireThat(!topics.some(p => dates.some(q => p.id === q.id || p.slug === q.slug)), "publisher membership overlaps");
+      }
+      for (const writer of writers) {
+        await writer.reconcile(tx);
+        await tx`SELECT set_config(${writer.schema + '.writing'}, '', true)`;
+      }
+    };
+    const readScoped = async <T>(reader: (tx: postgres.TransactionSql) => Promise<T>, groups: Groups): Promise<T> => {
+      requireOpen();
+      return await db.begin(async tx => {
+        await prepareRead(tx, groups).catch(unavailable);
+        // The caller's own exceptions, including SQL errors, keep their contract.
+        return reader(tx);
+      }) as T;
+    };
+    try {
+      const topicSlugs = Object.freeze(await readScoped(async tx => (await topic.group(tx).catch(unavailable)).map(p => p.slug), { topics: true, dated: true }));
+      return { topic, dated, topicSlugs, readScoped, requireOpen, close };
+    } catch (err) { await close(); throw err; }
   }
   private async authorize(tx: postgres.TransactionSql) {
     await tx`SELECT set_config(${this.schema + '.writing'}, txid_current()::text, true)`;
