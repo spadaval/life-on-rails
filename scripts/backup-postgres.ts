@@ -14,6 +14,8 @@ async function syncDirectory(directory: string) {
 export async function backupPostgres(config: Config) {
   const databaseUrl = config.DATABASE_URL ?? "postgres:///life_on_rails?host=/var/run/postgresql";
   return withBackupLock(databaseUrl, async tx => {
+    const [topics] = await tx`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL OR to_regnamespace('lor_topic_trial') IS NOT NULL AS present`;
+    if (topics?.present) throw new Error("topic ownership requires matched backup support; no backup or rotation performed");
     // Inspect SQL ownership first. Missing or disabled settings never hide an installation.
     const [schema] = await tx`SELECT to_regnamespace('lor_dated_writer') AS installed`;
     const mode = config.LOR_DATED_MODE || "off";

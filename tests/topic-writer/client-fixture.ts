@@ -15,9 +15,22 @@ export async function checkedDatabase(url: string): Promise<Sql> {
   catch (err) { await db.end(); throw err; }
 }
 export async function clean(db: Sql) {
-  await db`DROP SCHEMA IF EXISTS lor_topic_trial CASCADE`;
-  await db`TRUNCATE public.page, public.page_version`;
+  const targets = [process.env.LOR_TOPIC_SOURCE_URL ?? "", process.env.LOR_TOPIC_TARGET_URL ?? ""].map(localDatabase);
+  if (process.env.LOR_ENV_FILE !== "/dev/null" || process.env.LOR_NO_JOBS !== "1" ||
+    targets.some(t => !t.database.endsWith("_test") || t.host !== process.env.PGHOST)) throw Error("explicit synthetic source/target required before reset");
+  await db.begin(async tx => {
+    const [actual] = await tx`SELECT current_database() AS name`;
+    const target = targets.find(t => t.database === actual?.name);
+    if (!target) throw Error("reset handle is outside the synthetic source/target pair");
+    await checkConnection(tx, target);
+    await tx`DROP SCHEMA IF EXISTS lor_topic_trial CASCADE`;
+    // Searches include non-page rows. Clear every synthetic public table so prior
+    // archive/memory fixtures cannot turn a singleton assertion into a fuzzy match.
+    const tables = await tx<{ tablename: string }[]>`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
+    if (tables.length) await tx.unsafe(`TRUNCATE ${tables.map(t => `public."${t.tablename.replaceAll('"', '""')}"`).join(", ")} CASCADE`);
+  });
 }
+
 export async function fixture(db: Sql, includeTopic = true) {
   const rows = [
     ...(includeTopic ? [[topicId, topic, "Airship", original, 4] as const] : []),

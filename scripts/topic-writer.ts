@@ -6,7 +6,7 @@ export { TOPIC_REF, createTrialRepository } from "./page-writer-core.js";
 export type { TrialOptions, Member } from "./page-writer-core.js";
 function core(opts: TrialOptions): CoreOptions {
   return { ...opts, boundary: async (point, tx) => {
-    if (point !== "after-files" && point !== "after-journal") await opts.boundary?.(point, tx);
+    if (point !== "after-files" && point !== "after-journal" && point !== "after-control" && point !== "before-control-commit") await opts.boundary?.(point, tx);
   } };
 }
 export class TopicWriter {

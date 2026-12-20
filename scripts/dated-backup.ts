@@ -23,6 +23,7 @@ async function connection<T>(options: { databaseUrl: string }, fn: (db: postgres
 /** Serialize with enrollment, publication and reversal. SHARE permits pg_dump's reads. */
 export async function withBackupLock<T>(databaseUrl: string, capture: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
   return connection({ databaseUrl }, db => db.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
     await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
     await tx`LOCK TABLE public.page, public.page_version IN SHARE MODE`;
     return capture(tx);

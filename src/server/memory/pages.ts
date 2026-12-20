@@ -7,6 +7,7 @@ import { diffLines, renderDiff } from "../../shared/diff.js";
 import { type Author, blame, takeBack } from "../../shared/merge.js";
 import { uuidv7 } from "../../shared/ids.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
+import { canAmendPage } from "./pageAmendment.js";
 import { clockNow } from "../clock.js";
 import { pageWriter, selectedPageWriter, requireOperationWriter, withPageRead } from "./client.js";
 import { datedCandidate, validDatedSlug } from "../../../scripts/dated-contract.js";
@@ -253,11 +254,6 @@ export function footnoteWarnings(body: string): string[] {
   return out;
 }
 
-/** Saves from the owner's editor this close to the last one fold into it. */
-const AMEND_WINDOW_MS = 10 * 60_000;
-// A head written "after" now (a fixed test clock set earlier than it) is never amended.
-const amendable = (ageMs: number) => ageMs >= 0 && ageMs < AMEND_WINDOW_MS;
-
 const LIST_LINE = /^\s*(?:[-*+]\s|\d+\.\s)/;
 const FOOTNOTE_LINE = /^\[\^[^\]\s]+\]:/;
 
@@ -331,15 +327,16 @@ export async function updatePageInTransaction(tx: Tx, input: UpdatePageInput): P
   const next = page.head_version + 1;
   // The owner's editor saves as they type. A run of that typing is one version: the head is
   // rewritten and renumbered, so a reader holding the old number is still refused as stale.
-  const amend = input.via === "ui" && input.body !== undefined && !input.note && head.via === "ui" && !head.note && amendable(clockNow().getTime() - head.created_at.getTime());
+  const writtenAt = clockNow();
+  const amend = input.body !== undefined && canAmendPage(head, input, writtenAt.getTime() - head.created_at.getTime());
   if (amend) {
-    await tx`UPDATE page_version SET version = ${next}, title = ${title}, body = ${body}, created_at = ${clockNow()}
+    await tx`UPDATE page_version SET version = ${next}, title = ${title}, body = ${body}, created_at = ${writtenAt}
       WHERE page_id = ${page.id} AND version = ${page.head_version}`;
   } else {
     await tx`INSERT INTO page_version (page_id, version, title, body, via, source_ref, note, created_at)
-      VALUES (${page.id}, ${next}, ${title}, ${body}, ${input.via}, ${input.sourceRef ?? null}, ${input.note ?? null}, ${clockNow()})`;
+      VALUES (${page.id}, ${next}, ${title}, ${body}, ${input.via}, ${input.sourceRef ?? null}, ${input.note ?? null}, ${writtenAt})`;
   }
-  await tx`UPDATE page SET title = ${title}, body = ${body}, head_version = ${next}, updated_at = ${clockNow()}
+  await tx`UPDATE page SET title = ${title}, body = ${body}, head_version = ${next}, updated_at = ${writtenAt}
     WHERE id = ${page.id}`;
   const fresh = await loadPage(tx, page.slug);
   return { page: view(fresh, await loadVersion(tx, page.id, next)), changed: true, dry_run: false, diff, warnings };

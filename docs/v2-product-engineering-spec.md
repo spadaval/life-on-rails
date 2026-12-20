@@ -344,6 +344,14 @@ Write rules:
 
 The agent searches for an existing page before creating one and prefers updating it.
 
+Existing unbound, non-digest topics now have a separate installed operator beside
+an active journal in the same private checkout. Adoption freezes the complete
+reviewed inventory; file saves remain drafts until explicit reviewed import.
+The [installed topic contract](installed-topic-writer.md) covers identity,
+exclusion, recovery, guards and topic-only reversal. This intermediate release
+refuses normal mixed/topic serving and scheduled backups when topics are active;
+the serving and matched-backup items must land before any live adoption.
+
 Daily and weekly notes may explicitly use one Git original plus ordinary Markdown
 files in an operator-selected private vault. `LOR_DATED_MODE=git`,
 `LOR_DATED_REPOSITORY` and `LOR_DATED_PREFIX` resume a previously activated

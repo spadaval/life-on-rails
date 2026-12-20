@@ -20,7 +20,7 @@ export async function bindTopicClients(db: Sql, writer: TopicWriter, databaseUrl
     await db.begin((tx) => checkConnection(tx, target));
     await writer.read((tx) => checkConnection(tx, target));
     const status = await writer.status();
-    const detach = registerPageWriter(db, writer, status.members.map((p) => p.slug));
+    const detach = registerPageWriter(db, writer, status.members.map((p) => p.slug), { trial: true });
     return { writer, detach };
   } catch (err) { await writer.close(); throw err; }
 }
