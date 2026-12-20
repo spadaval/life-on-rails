@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-lzru
 title: Restore a source database with a named tablespace without weakening the locale check
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
