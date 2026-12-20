@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-pki9
 title: Publish existing topic pages as editable Markdown beside the journal
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
@@ -73,6 +73,43 @@ spending or loss of data require the owner. Keep the old readers and
 recovery route working until the replacement is proven.
 
 ## Result
+
+An operator can give the full inspected set of existing topics its own
+Git history beside the journal. Both use one checkout. The journal keeps
+its ref, files and sessions. [Installation](../../items/lor-zxxk/item.md#report)
+refused a partial list. [The author command](../../items/lor-6h1r/item.md#report)
+bound an import to the reviewed file and returned its receipt on retry.
+
+[Serving](../../items/lor-jly1/item.md#report) and the
+[first-read correction](../../items/lor-gcos/item.md#report) kept healthy
+pages available when one publisher was offline. The
+[production exercise](../../items/lor-b29s/item.md#report) kept separate
+browser and disk drafts, cleared stale connections and preserved edits
+through twelve lost replies. A damaged database trigger can still block
+unrelated writes. [Recovery on a copy](../../items/lor-vvtl/item.md#report)
+preserved the mounted text through all four missing-table cases.
+
+[Scheduled recovery](../../items/lor-uwx6/item.md#report) saved both refs,
+SQL, working files and recovery state. With both sources absent, the
+release exercise restored 36 tables and 21 retained versions. A second
+restore after reversal kept the latest SQL topic at version 19 and the
+journal at version 18, with 23 retained versions, the weekly draft and
+session, and both displaced drafts. The [interruption checks](../../items/lor-6fm8/item.md#report)
+also cover two consecutive stopped saves.
+
+The production exercise first ran before the guard change. The four
+missing-table browser checks ran separately on a Vite development
+server. I then repeated `bash tests/installed-release/trial.sh` with a
+production build from `8ef6fec5` and the release scripts at `1d43bb3c`.
+The build inputs matched `10ada486`. All 15 phases passed. Only the
+durations in the two status reports differed. This rerun did not inject
+missing tables into the production build.
+
+The [runbook](../../../docs/installed-page-release.md) uses fictional
+data and calls the scheduled command directly. It establishes neither
+timer dispatch nor a live installation. Use matching PostgreSQL locales
+when restoring generated search columns. The [early refusal](../../items/lor-b4lp/item.md)
+is separate work. New topics remain on the ordinary SQL path.
 
 ## Plan responses
 
