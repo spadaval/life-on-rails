@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-vvtl
 title: Explain when a damaged page guard blocks an unrelated save and verify recovery on a copy
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
