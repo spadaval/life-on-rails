@@ -65,7 +65,7 @@ intact. A product defect must be fixed and tested before claiming success.
 An author can recover the last edit from the shipped application after
 losing both original stores. The [repeatable exercise and operator
 procedure](../../../docs/installed-page-release.md) use the release at
-`134fd33084b2` plus the launcher and checks in `e8d7575e`. I built the
+`134fd33084b2` with `e8d7575e` and `d388d361`. I built the
 production application on boat with the frozen lockfile and verified
 the returned archive's SHA-256 against
 `bcf964e955a61c9d861ef3733f8a7eddcdc428567e3bd1f540b0c9d8951d4aca`.
@@ -97,6 +97,14 @@ twelve cases sent 26 requests. The six explicit retries repeated the
 original payload exactly. Three cold starts omitted settings for one
 or both groups. The ordinary SQL note remained editable in all three.
 
+After review I ran the full trial again. The Connections panel cleared
+incoming links, outgoing links and unwritten targets on each retained
+editor during both outages and restored all three lists on reconnect.
+On the ordinary page, cold restarts showed just the day, just the topic
+or neither in both directions, while retaining one genuinely unwritten
+target. The [browser checks](../../../tests/installed-release/browser.mjs)
+record the surviving links in `evidence/status.json` under `cold`.
+
 The helper imported CRLF text as topic version 18. A fresh process
 replayed the command without another version. Notes, API and CLI saw
 the imported text. The browser draft and the conflicting disk edit
@@ -122,9 +130,9 @@ it, installed-page-serving 37, installed-topic-writer 78, dated-writer
 110, mixed-page-writer 37, mixed-page-recovery 1, topic-writer 27,
 topic-memory 21 and the default `vitest.config.ts` 443. TypeScript
 (`tsc --noEmit`), shell and JavaScript syntax and whitespace checks passed.
-An additional dated-only production regression restored 34 tables,
-two drafts and an existing receipt. I also confirmed the old Playwright
-runner can now find Chromium through the CommonJS or ESM entry.
+I confirmed the old Playwright runner can find Chromium through the
+CommonJS or ESM entry. The dated-only result above comes from
+`restoreBefore` in this trial's `evidence/status.json`.
 
 The browser loses replies deliberately. The separate interruption tests
 exercise the writer boundaries. The file race uses a deterministic hook
