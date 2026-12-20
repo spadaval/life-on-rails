@@ -30,10 +30,10 @@ contract to cover routine expiry without a standing bearer secret.
 
 ## Ready for review
 
-- [ ] Provide a deliberate local opt-in for the existing WhatsApp poller. Bind the intended local T3 installation, receipt storage, endpoint and existing conversation. Use a supported, short-lived, minimally scoped CLI authorization and the native explicit queue operation. Do not answer or steer a pending question.
-- [ ] Persist exact command and message IDs and bytes before dispatch. Preserve the shared receiver lock, completed observations, media handling, pending MCP records and downgrade refusal. Distinguish native sequence acceptance from a run result. Validate replies and bind retries even across process restarts.
-- [ ] In synthetic tests lose the reply and terminate the receiver after acceptance. Recover with a different short-lived credential. Show one turn, one observation and progress of the poll cursor. Cover simultaneous receivers, changed input, distinct identical messages, missing or replaced history, mixed settings, expiry, rejections, ambiguous results and reversal. A missing binding or uncertain recovery must hold the attempt without changing its key or falling back.
-- [ ] Document exact permission and trust limits, compatible versions, reversal and recovery after an outage, including re-enrollment for old attempts and the requirement to preserve the original receipts. Provide a bounded way to exercise the implementation on a fresh fictional local server without sending to another service. Run the existing channel tests and typechecks.
+- [x] Provide a deliberate local opt-in for the existing WhatsApp poller. Bind the intended local T3 installation, receipt storage, endpoint and existing conversation. Use a supported, short-lived, minimally scoped CLI authorization and the native explicit queue operation. Do not answer or steer a pending question.
+- [x] Persist exact command and message IDs and bytes before dispatch. Preserve the shared receiver lock, completed observations, media handling, pending MCP records and downgrade refusal. Distinguish native sequence acceptance from a run result. Validate replies and bind retries even across process restarts.
+- [x] In synthetic tests lose the reply and terminate the receiver after acceptance. Recover with a different short-lived credential. Show one turn, one observation and progress of the poll cursor. Cover simultaneous receivers, changed input, distinct identical messages, missing or replaced history, mixed settings, expiry, rejections, ambiguous results and reversal. A missing binding or uncertain recovery must hold the attempt without changing its key or falling back.
+- [x] Document exact permission and trust limits, compatible versions, reversal and recovery after an outage, including re-enrollment for old attempts and the requirement to preserve the original receipts. Provide a bounded way to exercise the implementation on a fresh fictional local server without sending to another service. Run the existing channel tests and typechecks.
 
 ## Scope
 
@@ -43,3 +43,31 @@ Never store, log or include credentials in arguments. Do not change
 T3, its receipt store, authentication policy or grants. No migrations,
 live configuration, external sends, new service or background credential
 renewal. Use disposable databases and fictional conversations only.
+
+
+## Report
+
+Native inbound delivery now recovers one queued acceptance across short-lived
+sessions. Opt in with `LOR_CHANNEL_T3_NATIVE_BASE_DIR` and
+`LOR_CHANNEL_T3_NATIVE_URL`, plus the existing absolute `LOR_T3_BIN` and thread.
+Exact commands commit before two-minute, operate-only CLI authorization;
+revocation follows each call. Recovery binds installation and receipt-file
+identity, validates native sequence acceptance and preserves the messaging
+boundary. Mixed settings, corrupt/empty recovery state and changed bindings
+hold all transports. Existing MCP attempts require their original identity.
+
+Validation, serially on the authorized disposable database:
+
+- `pnpm test:db tests/db/channel-native.test.ts tests/db/channel-mcp.test.ts tests/db/channel.test.ts`: 64 passed.
+- `pnpm test tests/channel tests/shared/channel.test.ts --no-file-parallelism`: 17 passed.
+- `pnpm typecheck`, `git diff --check`, `atelier check`: passed.
+
+SIGKILL after acceptance, lost replies and observation-write rollback recover
+identical commands under different bearers with one observation and cursor
+advance. Configuration inspection issues no grant. See [evidence](evidence.md),
+`docs/whatsapp-native.md` and `scripts/whatsapp-native-probe.ts`.
+
+Caveats: in-place receipt restore requires operator hold/reconciliation;
+operate authority remains broad; failed cleanup relies on TTL. Packaged
+adapter interoperability and independent review belong to the parent after
+submission. No real T3, external sends, builds, agents, push or merge ran.

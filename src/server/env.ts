@@ -68,6 +68,10 @@ const Env = z.object({
   // either alone refuses delivery. Never discover a server or borrow CLI auth.
   LOR_CHANNEL_T3_MCP_URL: z.string().default(""),
   LOR_CHANNEL_T3_MCP_TOKEN_FILE: z.string().default(""),
+  // Inbound native receipts, under this OS user's CLI authority. Both required;
+  // any MCP setting conflicts. No CLI runs until a prepared delivery is sent.
+  LOR_CHANNEL_T3_NATIVE_BASE_DIR: z.string().default(""),
+  LOR_CHANNEL_T3_NATIVE_URL: z.string().default(""),
   LOR_CHANNEL_DIR: z.string().default(path.join(homedir(), ".local/share/life-on-rails/channel")),
   LOR_T3_BIN: z.string().default(path.join(homedir(), ".local/bin/t3")),
   // New launches only; empty restores the default. Validate at launch, never at boot.

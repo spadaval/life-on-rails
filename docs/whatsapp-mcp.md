@@ -1,5 +1,9 @@
 # Recover an inbound WhatsApp delivery without a second T3 turn
 
+For new installations that need recovery across expiring sessions, use the
+[short-lived native receipt transport](whatsapp-native.md). Drain and reconcile
+old MCP attempts before switching; native IDs cannot recover their receipts.
+
 This transport is opt-in and applies only to inbound WhatsApp. Installation,
 app/dashboard replies, new-thread launches and outgoing messages keep their
 existing behavior. No new listener or job is installed.
