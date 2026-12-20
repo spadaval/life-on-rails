@@ -478,3 +478,46 @@ it.each(["admission","edit"])("leaves a moved private directory absent on recove
   await resume();
   expect((await db`SELECT projected FROM lor_topic_writer.control`)[0]?.projected).toBe(published);
 });
+
+it.each(["after-reservation", "after-journal", "after-ref", "after-files"] as const)(
+  "replays a prior approval without advancing the next admission at %s", async stop => {
+    const first = await inspect(), receipt = await Topic.approveAdmission(f.options, first, ADMISSION_CONFIRMATION);
+    const next = await inspect("pending-followup", draft);
+    await expect(Topic.approveAdmission({ ...f.options, boundary: async point => {
+      if (point === stop) throw Error("interrupted");
+    } }, next, ADMISSION_CONFIRMATION)).rejects.toThrow("interrupted");
+    const pending = await Topic.admissionStatus(f.options);
+    expect(pending.evidence?.pending).toEqual(next);
+    expect(pending.projected).toEqual(receipt.revision);
+    const state = f.options.repository + "/.git/lor-topic-files/state.json";
+    const before = await readFile(state);
+    expect(await Topic.resumeAdmission(f.options, first)).toEqual(receipt);
+    expect(await Topic.approveAdmission(f.options, first, ADMISSION_CONFIRMATION)).toEqual(receipt);
+    expect(await Topic.admissionStatus(f.options)).toEqual(pending);
+    expect(await readFile(state)).toEqual(before);
+    const completed = await Topic.resumeAdmission(f.options, next);
+    expect(completed.members.length).toBe(receipt.members.length + 1);
+    expect(await Topic.resumeAdmission(f.options, first)).toEqual(receipt);
+  });
+
+it("does not serve an older approval or repair a rewound ref under a settled candidate marker", async () => {
+  const first = await inspect();
+  const receipt = await Topic.approveAdmission(f.options, first, ADMISSION_CONFIRMATION);
+  const next = await inspect("pending-followup", draft);
+  await expect(Topic.approveAdmission({ ...f.options, boundary: async point => {
+    if (point === "after-ref") throw Error("interrupted");
+  } }, next, ADMISSION_CONFIRMATION)).rejects.toThrow("interrupted");
+  const repo = path.join(f.options.repository, ".git"), ref = "refs/lor/topic-pages";
+  const published = (await git(repo, ["rev-parse", ref])).toString().trim();
+  const pending = await Topic.admissionStatus(f.options);
+  expect(pending.heads).toEqual([published]);
+  await git(repo, ["update-ref", ref, next.parent, published]);
+  for (const approval of [first, next]) {
+    await expect(Topic.resumeAdmission(f.options, approval)).rejects.toThrow("admission publication candidates differ");
+    expect((await Topic.admissionStatus(f.options)).revision).toBe(next.parent);
+  }
+  await git(repo, ["update-ref", ref, published, next.parent]);
+  expect(await Topic.resumeAdmission(f.options, first)).toEqual(receipt);
+  expect(await Topic.admissionStatus(f.options)).toEqual(pending);
+  expect((await Topic.resumeAdmission(f.options, next)).revision).toBe(published);
+});

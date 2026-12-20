@@ -72,7 +72,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
   check(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix), "clean relative prefix required");
   // Remember directories across calls, but hold descriptors only for the duration of a call.
   const identities = new Map<string, string>();
-  async function scope<T>(install: FileContext | false, fn: (s: Scope) => Promise<T>, rebind = false) {
+  async function scope<T>(install: FileContext | false | "prepare", fn: (s: Scope) => Promise<T>, rebind = false) {
     const create = !!install;
     const held: { relative: string; handle: FileHandle; identity: string }[] = [];
     let savedDirectories: Record<string, string> | undefined;
@@ -111,7 +111,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       const root = await directory("");
       // Replaying an update may need new working directories, but must leave
       // the location of missing private state free for its original directory.
-      const provision = install && (!install.previous || !!install.rebuild);
+      const provision = install === "prepare" || (install && (install.rebuild === true || (!topic && !install.previous)));
       const privateDir = await directory(`.git/${stateDir}`, provision);
       if (install) check(privateDir, "private file state missing");
       if (privateDir) check((await privateDir.stat()).dev === (await root!.stat()).dev && ((await privateDir.stat()).mode & 0o077) === 0, "private same-filesystem state required");
@@ -120,6 +120,9 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       const state: State = bytes ? parseDatedFileState(bytes, prefix, topic) : { format: topic ? 2 : 1, prefix, revision: "", synced: {} };
       if (topic && !rebind) {
         savedDirectories = state.directories;
+        if (install && install !== "prepare" && !install.rebuild) {
+          check(savedDirectories?.[".git/lor-topic-files"], "private enrollment state missing");
+        }
         check(!state.revision || !!savedDirectories, "installed topic directory inventory missing");
         // A missing note is a draft. A missing recorded directory has lost
         // its verified identity. Never recreate it during file publication.
@@ -230,6 +233,17 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
           ...status.notes.filter(n => n.slug === p.slug && n.digest !== null).map(n => n.digest!)])];
         p.missingApproved = status.notes.some(n => n.slug === p.slug && n.status === "missing");
         await s.save();
+      });
+    },
+    async enrollmentState(prepare) {
+      check(topic, "topic installation required");
+      await scope(prepare ? "prepare" : false, async s => {
+        if (prepare) {
+          check(!s.state.revision && !s.state.pending && !Object.keys(s.state.synced).length, "unexpected enrollment file state");
+          await s.save();
+        } else {
+          check(s.state.directories?.[".git/lor-topic-files"], "private enrollment state missing");
+        }
       });
     },
     async preflight(c) { context(c); await scope(false, async s => {

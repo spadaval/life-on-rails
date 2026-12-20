@@ -597,18 +597,27 @@ export class PageWriter {
         revision,heads:marker.heads,evidence:proof.evidence ?? null};
     }); } finally { await writer.close(); }
   }
+  /** Inspect the pending suffix without settling its marker or moving its ref. */
+  private async admissionCandidate(approval: TopicAdmission, parent: State) {
+    const marker = await this.marker(), ref = await this.verifyRef();
+    if (isDeepStrictEqual(marker.heads, [approval.parent]) && ref === approval.parent) return null;
+    const candidate = marker.heads.at(-1);
+    const prepared = isDeepStrictEqual(marker.heads, [approval.parent, candidate]);
+    requireThat(candidate && candidate !== approval.parent && (prepared || isDeepStrictEqual(marker.heads, [candidate])) &&
+      (ref === candidate || (prepared && ref === approval.parent)), "admission publication candidates differ");
+    const state = await this.load(candidate);
+    validateTopicTransition(parent, state, this.markerId!, verifyTopicHistory);
+    requireThat(state.parent === approval.parent && isDeepStrictEqual(state.admission, approval), "prepared admission differs from reservation");
+    return { revision: candidate, published: ref === candidate };
+  }
   static async admissionFiles<T>(opts: CoreOptions, approval: TopicAdmission, fn: () => Promise<T>): Promise<T> {
     const writer = await this.connect(opts).catch(unavailable);
     try { return await writer.lock(async tx => {
       await writer.guards(tx);
       const proof = await writer.topicEvidence(tx);
       requireThat(proof.pending && isDeepStrictEqual(proof.pending,approval),"file recovery requires the exact pending approval");
-      const marker = await writer.marker(), revision = await writer.verifyRef();
-      const candidate = marker.heads.at(-1);
-      requireThat(candidate && revision === candidate && candidate !== approval.parent,"publish the reserved candidate before file recovery");
-      const parent = await writer.load(approval.parent), state = await writer.load(candidate);
-      validateTopicTransition(parent,state,writer.markerId!,verifyTopicHistory);
-      requireThat(isDeepStrictEqual(state.admission,approval),"file recovery candidate differs");
+      const candidate = await writer.admissionCandidate(approval, await writer.load(approval.parent));
+      requireThat(candidate?.published, "publish the reserved candidate before file recovery");
       requireThat(isDeepStrictEqual(await readGroup(tx,approval.additions),approval.snapshot),"reserved SQL changed");
       return fn();
     }); } finally { await writer.close(); }
@@ -637,9 +646,18 @@ export class PageWriter {
         const proof = await writer.topicEvidence(tx), e = proof.evidence;
         requireThat(e, "admission was never reserved");
         const prior = e.records.find(r => r.approval.operationId === approval.operationId);
-        if (prior) { requireThat(prior.child && isDeepStrictEqual(prior.approval,approval), "changed or cancelled admission retry");
-          const chain = await writer.chain(await writer.ref(),e.baseline); await writer.checkAdmissionHistory(tx,chain);
-          return {operationId:approval.operationId, revision:prior.child, members:members(chain.get(prior.child)!.snapshot)}; }
+        if (prior) {
+          requireThat(prior.child && isDeepStrictEqual(prior.approval, approval), "changed or cancelled admission retry");
+          // The SQL authority covers the settled prefix. A subsequent, pending
+          // admission can already have a child in Git, but has no receipt yet.
+          const chain = await writer.chain(e.pending?.parent ?? await writer.ref(), e.baseline);
+          await writer.checkAdmissionHistory(tx, chain);
+          if (e.pending) {
+            requireThat(proof.control.active && proof.control.projected === e.pending.parent, "reservation parent differs");
+            await writer.admissionCandidate(e.pending, chain.get(e.pending.parent)!);
+          }
+          return { operationId: approval.operationId, revision: prior.child, members: members(chain.get(prior.child)!.snapshot) };
+        }
         requireThat(e.pending && isDeepStrictEqual(e.pending,approval) && proof.control.active && proof.control.projected === approval.parent,
           "pending reservation differs from exact approval");
         requireThat(isDeepStrictEqual(await readGroup(tx,approval.additions),approval.snapshot), "reserved SQL diverged; preserve and investigate");
@@ -648,23 +666,19 @@ export class PageWriter {
         requireThat(isDeepStrictEqual(await readGroup(tx,e.settled),parent.snapshot), "settled SQL diverged");
         const next: State = { snapshot: validateSnapshot({pages:[...parent.snapshot.pages,...approval.snapshot.pages],versions:[...parent.snapshot.versions,...approval.snapshot.versions]}),
           parent:approval.parent, receipts:parent.receipts, sessions:parent.sessions ?? [], admission:approval };
-        let marker = await writer.marker(), ref = await writer.verifyRef(), revision: string;
-        if (isDeepStrictEqual(marker.heads,[approval.parent]) && ref === approval.parent) {
+        const candidate = await writer.admissionCandidate(approval, parent);
+        let revision: string;
+        if (!candidate) {
           // This is the sole method permitted to prepare an admission candidate.
-          await writer.files(parent,approval.parent,parent.snapshot,"verify");
-          revision = await writer.publish(next,approval.parent);
+          await writer.files(parent, approval.parent, parent.snapshot, "verify");
+          revision = await writer.publish(next, approval.parent);
         } else {
-          const candidate = marker.heads.at(-1)!;
-          requireThat(candidate !== approval.parent && (isDeepStrictEqual(marker.heads,[candidate]) || isDeepStrictEqual(marker.heads,[approval.parent,candidate])) &&
-            (ref === approval.parent || ref === candidate), "admission publication candidates differ");
-          const state = await writer.load(candidate);
-          validateTopicTransition(parent,state,writer.markerId!,verifyTopicHistory);
-          requireThat(isDeepStrictEqual(state.admission,approval), "prepared admission differs from reservation");
-          if (ref === approval.parent) {
-            await writer.files(parent,approval.parent,parent.snapshot,"verify");
-            await git(writer.repo,["update-ref","--no-deref",writer.privateRef,candidate,approval.parent]);
+          revision = candidate.revision;
+          if (!candidate.published) {
+            await writer.files(parent, approval.parent, parent.snapshot, "verify");
+            await git(writer.repo, ["update-ref", "--no-deref", writer.privateRef, revision, approval.parent]);
           }
-          revision = candidate; await writer.settlePublication(revision);
+          await writer.settlePublication(revision);
         }
         await writer.files(next,revision,parent.snapshot);
         requireThat(await writer.ref() === revision,"admission ref changed");
@@ -958,6 +972,14 @@ export class PageWriter {
       if (this.opts.topic) {
         const [p] = await tx`SELECT enrollment_pin FROM lor_topic_writer.control`;
         requireThat(p?.enrollment_pin === fingerprint(snapshot), "unfinished adoption differs from inspected snapshot");
+        // A null SQL baseline also occurs after the first files were installed.
+        // Reserve the directory identity before Git so replay can distinguish
+        // lost private state from the first creation of that state.
+        const marker = await this.marker();
+        const prepare = !marker.heads.length && marker.baseline === null;
+        if (prepare) await this.verifyRef(null);
+        requireThat(this.opts.topic.files.enrollmentState, "topic file adapter must reserve private state");
+        await this.opts.topic.files.enrollmentState(prepare);
       }
       await this.resumePublication(tx, null, null).catch(unavailable);
       const existing = await this.verifyRef();

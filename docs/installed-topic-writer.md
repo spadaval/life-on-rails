@@ -63,7 +63,11 @@ is `lor-installed-topic-writer-1`; it binds the installation and origin database
 Both Git body paths and working paths are exactly `<prefix>/<slug>.md`.
 File state and retained copies are in `.git/lor-topic-files`, format 2. Its
 persisted directory inventory detects substituted private paths on a fresh open.
-The dated format and all its names remain unchanged.
+Initial enrollment saves the private directory identity before preparing the
+first Git publication. A missing directory or state file after that point
+halts recovery even when the SQL baseline is still empty. Restore the
+original directory intact. Finish any interrupted enrollment with its
+original release before upgrading. The dated format and names are unchanged.
 
 ## Typed operator API
 

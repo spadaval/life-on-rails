@@ -88,7 +88,11 @@ Keep the original approval and operation ID through any lost reply. Status is
 read-only; it shows SQL projection, ref, marker candidates and independent SQL
 evidence. Resume checks that exact reservation and never needs the journal to be
 online. A matching completed retry returns the original revision and its member
-list, even after a later admission. A changed retry or cancelled operation refuses. A fresh attempt needs a new operation ID and review.
+list. If a later admission has stopped, an earlier receipt can still be
+verified against the settled history. That check also verifies the pending
+candidate without advancing its ref, marker, files or SQL projection. A
+changed retry or cancelled operation refuses. A fresh attempt needs a new
+operation ID and review.
 
 ```bash
 "${operator[@]}" admission-status "${connection[@]}"
