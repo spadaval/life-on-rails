@@ -27,8 +27,8 @@ whole-database inventory to catch it.
 
 - [ ] Check the dump's encoding, locale provider, character classification and
   collation against the actual target before writing any file or loading SQL.
-  Cover both the dated and matched restore commands. Give a usable, private
-  refusal. Never execute SQL from a dump as part of this check.
+  Check both dated and matched backup sets in `page-backup.mjs restore`.
+  Give a usable, private refusal. Never execute dump SQL during this check.
 - [ ] Prove a mismatch with fictional non-ASCII text in both page and
   observation search columns. Check the target stays empty and the vault
   absent. Exercise the matching case through verification, restore and
