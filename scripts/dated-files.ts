@@ -44,6 +44,23 @@ async function regular(file: string, other?: string): Promise<Buffer | null> {
   } finally { await h.close(); }
 }
 
+/** Shared persisted-state parser. Directory names are authority-bearing paths, never arbitrary data. */
+export function parseDatedFileState(bytes: Buffer, prefix: string, topic: boolean) {
+  const state = stateSchema.parse(JSON.parse(decode(bytes))), validSlug = topic ? validTopicSlug : validDatedSlug;
+  check(state.prefix === prefix && state.format === (topic ? 2 : 1) && (topic || state.directories === undefined) &&
+    Object.keys(state.synced).every(validSlug) && (!state.pending || validSlug(state.pending.slug)), "file state format or prefix differs");
+  if (topic) {
+    check(!state.revision || !!state.directories, "installed topic directory inventory missing");
+    const root = prefix + "/topics";
+    for (const [name, identity] of Object.entries(state.directories ?? {})) {
+      check((name === "" || name === ".git" || name === ".git/lor-topic-files" || root === name || root.startsWith(name + "/") ||
+        name.startsWith(root + "/") && validTopicSlug("topics/" + name.slice(root.length + 1))) && /^[0-9]+:[0-9]+$/.test(identity), "unsafe directory inventory");
+      if (name) check(Object.hasOwn(state.directories!, path.posix.dirname(name) === "." ? "" : path.posix.dirname(name)), "incomplete directory inventory");
+    }
+  }
+  return state;
+}
+
 export interface VaultOptions { repository: string; prefix: string; group?: "topic" }
 /** Boundary injection is for process-loss/race tests; never configured by vault contents. */
 export function createDatedFiles(options: VaultOptions, boundary?: (point: string) => Promise<void>): DatedFiles & { resolve(observed: string, confirmation: string): Promise<void> } {
@@ -94,8 +111,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       if (privateDir) check((await privateDir.stat()).dev === (await root!.stat()).dev && ((await privateDir.stat()).mode & 0o077) === 0, "private same-filesystem state required");
       const stateFile = privateDir ? `${fdPath(privateDir)}/state.json` : null;
       const bytes = stateFile ? await regular(stateFile) : null;
-      const state: State = bytes ? stateSchema.parse(JSON.parse(decode(bytes))) : { format: topic ? 2 : 1, prefix, revision: "", synced: {} };
-      check(state.prefix === prefix && state.format === (topic ? 2 : 1) && (topic || state.directories === undefined) && Object.keys(state.synced).every(validSlug) && (!state.pending || validSlug(state.pending.slug)), "file state format or prefix differs");
+      const state: State = bytes ? parseDatedFileState(bytes, prefix, topic) : { format: topic ? 2 : 1, prefix, revision: "", synced: {} };
       if (topic && !rebind) {
         savedDirectories = state.directories;
         check(!state.revision || !!savedDirectories, "installed topic directory inventory missing");
@@ -280,7 +296,7 @@ export async function captureDatedVault(options: VaultOptions) {
     const privateDir = await directory(`.git/${stateDir}`);
     const stateBytes = privateDir ? await regular(`${fdPath(privateDir)}/state.json`) : null;
     if (stateBytes) {
-      const state = stateSchema.parse(JSON.parse(decode(stateBytes))); check(state.prefix === prefix && state.format === (topic ? 2 : 1) && (topic || state.directories === undefined) && Object.keys(state.synced).every(validSlug) && (!state.pending || validSlug(state.pending.slug)), "file state format or prefix differs");
+      const state = parseDatedFileState(stateBytes, prefix, topic);
       if (topic) {
         savedDirectories = state.directories;
         check(!state.revision || !!savedDirectories, "installed topic directory inventory missing");
@@ -301,6 +317,7 @@ export async function captureDatedVault(options: VaultOptions) {
     await walk(`.git/${stateDir}`);
     check(stateBytes === null ? !files.has(`.git/${stateDir}/state.json`) :
       stateBytes.equals(files.get(`.git/${stateDir}/state.json`) ?? Buffer.alloc(0)), "file state changed during capture");
+    for (const name of Object.keys(savedDirectories ?? {})) check(await directory(name), "recorded topic directory missing");
     const gitDir = await directory(".git"); check(gitDir, "ordinary vault required");
     const marker = await regular(`${fdPath(gitDir)}/${topic ? "lor-topic-writer.json" : "lor-dated-writer.json"}`); check(marker, "dated marker missing");
     files.set(`.git/${topic ? "lor-topic-writer.json" : "lor-dated-writer.json"}`, marker);
@@ -335,7 +352,7 @@ export async function datedFileStatus(options: VaultOptions) {
       digest: saved === undefined ? null : byteDigest(saved), published: published.get(p.slug)!, draft: body });
   }
   const stateBytes = files.get(`.git/${stateDir}/state.json`);
-  const state = stateBytes ? stateSchema.parse(JSON.parse(decode(stateBytes))) : null;
+  const state = stateBytes ? parseDatedFileState(stateBytes, options.prefix, options.group === "topic") : null;
   const recovery = [...files].filter(([name]) => new RegExp(`^\.git/${stateDir}/[a-f0-9-]+\.(draft|next)$`).test(name))
     .map(([file, bytes]) => ({ file, digest: byteDigest(bytes), body: text(bytes) }));
   const untracked = [...files].filter(([name]) => name.startsWith(options.prefix + "/") &&

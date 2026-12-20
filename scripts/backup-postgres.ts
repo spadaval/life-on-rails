@@ -32,19 +32,19 @@ export async function backupPostgres(config: Config) {
         config.DATABASE_URL && config.LOR_TOPIC_MODE === (c.active ? "git" : "off") &&
         config.LOR_TOPIC_REPOSITORY === c.repository && config.LOR_TOPIC_PREFIX === c.prefix &&
         config.LOR_DATED_REPOSITORY === d.repository && config.LOR_DATED_PREFIX === d.prefix &&
-        mode === (d.active ? "git" : "off") && d.repository === c.repository);
+        config.LOR_DATED_MODE === (d.active ? "git" : "off") && d.repository === c.repository);
       await mkdir(out, { recursive: true, mode: 0o700 }); await chmod(out, 0o700);
       await capturePageBackup(tx, { databaseUrl, repository: d.repository, prefix: d.prefix },
         { databaseUrl, repository: c.repository, prefix: c.prefix }, path.join(out, name + ".pages"));
       await syncDirectory(out);
       return "matched set";
     }
-    need(!config.LOR_TOPIC_MODE || config.LOR_TOPIC_MODE === "off");
+    need(!config.LOR_TOPIC_MODE);
     need(!config.LOR_TOPIC_REPOSITORY && !config.LOR_TOPIC_PREFIX);
     if (schema?.installed) {
       const controls = await tx`SELECT * FROM lor_dated_writer.control`;
       const c = controls[0];
-      need(controls.length === 1 && c?.format === 1 && (!c.active || mode === "git") &&
+      need(controls.length === 1 && c?.format === 1 && config.LOR_DATED_MODE === (c.active ? "git" : "off") &&
         config.DATABASE_URL && config.LOR_DATED_REPOSITORY && config.LOR_DATED_PREFIX &&
         c.repository === config.LOR_DATED_REPOSITORY && c.prefix === config.LOR_DATED_PREFIX);
       await mkdir(out, { recursive: true, mode: 0o700 }); await chmod(out, 0o700);

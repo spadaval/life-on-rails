@@ -2,24 +2,18 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type postgres from "postgres";
-import { archiveGit as git, validateSnapshot, readSnapshot, ArchivePage, ArchiveVersion, type Snapshot } from "./page-archive.js";
+import { archiveGit as git, validateSnapshot, readSnapshot, type Snapshot } from "./page-archive.js";
 import { WriterGit } from "./writer-git.js";
-import { fingerprint, validDatedSlug } from "./dated-contract.js";
+import { fingerprint, fileDigest, validDatedSlug } from "./dated-contract.js";
 import { validTopicSlug } from "./topic-contract.js";
-import { canAmendPage } from "../src/server/memory/pageAmendment.js";
+import { Manifest, Marker, verifyTopicHistory } from "./page-writer-core.js";
+import { parseDatedFileState } from "./dated-files.js";
 
 export function requireBackup(ok: unknown, message = "page backup differs"): asserts ok {
   if (!ok) throw new Error(message);
 }
 const oid = z.string().regex(/^[a-f0-9]{40}$/);
-const operation = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/);
-const request = z.object({ slug: z.string(), via: z.enum(["ui", "agent", "seed", "file"]), sourceRef: z.string().nullable(), note: z.string().nullable(),
-  base: z.number().int().positive().optional(), body: z.string().optional(), find: z.string().optional(), replace: z.string().optional(), append: z.string().optional(), title: z.string().optional(), kind: z.literal("create").optional() }).strict();
-const manifestSchema = z.object({ format: z.enum(["lor-dated-writer-1", "lor-installed-topic-writer-1"]), prefix: z.string(), parent: oid.nullable(),
-  installation: z.string().uuid().optional(), database: z.string().optional(),
-  pages: z.array(ArchivePage.omit({ body: true })), versions: z.array(ArchiveVersion.omit({ body: true })),
-  receipts: z.array(z.object({ id: operation, request, page_id: ArchivePage.shape.id, version: ArchivePage.shape.head_version }).strict()),
-  sessions: z.array(z.object({ id: operation, slug: z.string(), version: z.number().int().positive(), base: oid }).strict()) }).strict();
+const manifestSchema = Manifest;
 export type BackupManifest = z.infer<typeof manifestSchema>;
 export type GroupCapture = { revision: string; files: Map<string, Buffer> };
 export type GroupControl = { repository: string; prefix: string; marker: string; format: number; baseline: string; projected: string; active: boolean;
@@ -28,7 +22,7 @@ const members = (s: Snapshot) => s.pages.map(({ id, slug }) => ({ id, slug }));
 
 export async function verifyHistory(repository: string, prefix: string, capture: GroupCapture, control: GroupControl, topic: boolean) {
   const repo = repository + "/.git", store = new WriterGit(repo);
-  const marker = JSON.parse(capture.files.get(`.git/lor-${topic ? "topic" : "dated"}-writer.json`)!.toString());
+  const marker = Marker.parse(JSON.parse(capture.files.get(`.git/lor-${topic ? "topic" : "dated"}-writer.json`)!.toString()));
   requireBackup(control.format === (topic ? 2 : 1) && marker.format === control.format && marker.id === control.marker && marker.prefix === prefix &&
     marker.baseline === control.baseline && oid.safeParse(control.baseline).success && oid.safeParse(control.projected).success &&
     Array.isArray(marker.heads) && marker.heads.length >= 1 && marker.heads.length <= 2 && marker.heads.every((h: unknown) => oid.safeParse(h).success) &&
@@ -38,7 +32,9 @@ export async function verifyHistory(repository: string, prefix: string, capture:
   const states = new Map<string, { snapshot: Snapshot; manifest: BackupManifest }>();
   async function load(revision: string) {
     const cached = states.get(revision); if (cached) return cached;
-    const files = await store.files(revision), m = manifestSchema.parse(JSON.parse(files.get(".lor/manifest.json")!));
+    const files = await store.files(revision), parsed = manifestSchema.parse(JSON.parse(files.get(".lor/manifest.json")!));
+    requireBackup(parsed.prefix !== undefined && parsed.sessions !== undefined, "missing installed manifest fields");
+    const m = { ...parsed, prefix: parsed.prefix, sessions: parsed.sessions };
     requireBackup(m.format === (topic ? "lor-installed-topic-writer-1" : "lor-dated-writer-1") && m.prefix === prefix &&
       m.installation === (topic ? marker.id : undefined) && m.database === (topic ? marker.originDatabase : undefined), "history identity differs");
     const expected = new Set([".lor/manifest.json"]);
@@ -75,21 +71,16 @@ export async function verifyHistory(repository: string, prefix: string, capture:
       const a = chain[i - 1]!, b = chain[i]!;
       requireBackup((topic ? isDeepStrictEqual(members(a.snapshot), members(b.snapshot)) : members(a.snapshot).every(p => b.snapshot.pages.some(q => q.id === p.id && q.slug === p.slug))) &&
         isDeepStrictEqual(b.manifest.receipts.slice(0, a.manifest.receipts.length), a.manifest.receipts), "membership or receipts changed");
-      for (const old of a.snapshot.versions) {
-        const retained = b.snapshot.versions.find(v => v.page_id === old.page_id && v.version === old.version);
-        if (retained && isDeepStrictEqual(retained, old)) continue;
-        const n = b.snapshot.versions.find(v => v.page_id === old.page_id && v.version === old.version + 1);
-        requireBackup(!retained && n && a.snapshot.pages.some(p => p.id === old.page_id && p.head_version === old.version) &&
-          b.snapshot.pages.some(p => p.id === old.page_id && p.head_version === n.version) && n.note === old.note && n.source_ref === old.source_ref &&
-          canAmendPage(old, n, Date.parse(n.created_at) - Date.parse(old.created_at)), "retained history changed");
-      }
+      verifyTopicHistory(a.snapshot, b.snapshot);
     }
     if (head !== control.projected) requireBackup(seen.has(control.projected), "candidate excludes SQL projection");
   }
-  if (marker.heads.length === 2) requireBackup(states.get(marker.heads[1])?.manifest.parent === marker.heads[0], "publication candidates are not ordered neighbors");
+  if (marker.heads.length === 2) requireBackup(states.get(marker.heads[1]!)?.manifest.parent === marker.heads[0], "publication candidates are not ordered neighbors");
   if (topic) requireBackup(fingerprint(states.get(control.baseline)!.snapshot) === control.enrollment_pin, "topic enrollment pin differs");
   const prior = states.get(control.projected)!;
-  return { marker, prior, head: states.get(capture.revision)!, states };
+  const history = { marker, prior, head: states.get(capture.revision)!, states };
+  verifyFileState(prefix, capture, control, history, topic);
+  return history;
 }
 export async function verifySqlGroup(tx: postgres.TransactionSql, control: GroupControl, history: Awaited<ReturnType<typeof verifyHistory>>, topic: boolean) {
   const schema = topic ? "lor_topic_writer" : "lor_dated_writer";
@@ -101,4 +92,29 @@ export async function verifySqlGroup(tx: postgres.TransactionSql, control: Group
       versions: snapshot.versions.filter(v => snapshot.pages.some(p => /^(days|weeks)\//.test(p.slug) && p.id === v.page_id)) };
     requireBackup(fingerprint(selected) === fingerprint(history.prior.snapshot), "SQL projection differs");
   }
+}
+
+/** Validate progress without importing a draft or finishing an interrupted file operation. */
+function verifyFileState(prefix: string, capture: GroupCapture, control: GroupControl,
+  history: { marker: z.infer<typeof Marker>; head: { snapshot: Snapshot; manifest: BackupManifest }; states: Map<string, { snapshot: Snapshot; manifest: BackupManifest }> }, topic: boolean) {
+  const state = parseDatedFileState(capture.files.get(`.git/lor-${topic ? "topic" : "dated"}-files/state.json`)!, prefix, topic);
+  const previous = history.head.manifest.parent, prepared = history.marker.heads.length === 2 && history.marker.heads[0] === capture.revision;
+  // A prepared successor has not touched files. Once the ref moves, file install can lag by one parent.
+  requireBackup(state.revision === capture.revision || !prepared && control.active && control.projected !== capture.revision && state.revision === previous,
+    "stale or inconsistent file revision");
+  requireBackup(!state.pending || !prepared && control.active && state.revision !== capture.revision && state.pending.revision === capture.revision,
+    "pending file revision differs");
+  const old = history.states.get(state.revision); requireBackup(old, "unknown file revision");
+  const digests = (snapshot: Snapshot) => Object.fromEntries(snapshot.pages.map(p => [p.slug, fileDigest(p.body)]));
+  const before = digests(old.snapshot), after = digests(history.head.snapshot);
+  requireBackup(Object.keys(before).every(slug => Object.hasOwn(state.synced, slug)) &&
+    Object.entries(state.synced).every(([slug, hash]) => hash === before[slug] || hash === after[slug]), "synchronized file inventory differs");
+  if (state.revision === capture.revision) requireBackup(isDeepStrictEqual(state.synced, after), "synchronized file inventory differs");
+  if (state.pending) {
+    const p = state.pending;
+    requireBackup(p.target === after[p.slug] && p.expected === (before[p.slug] ?? null) &&
+      state.synced[p.slug] === before[p.slug] && new Set(p.captures).size === p.captures.length, "pending file digests differ");
+  }
+  if (topic) for (const name of ["", ".git", ".git/lor-topic-files", ...history.head.snapshot.pages.map(p => `${prefix}/${p.slug.slice(0, p.slug.lastIndexOf("/"))}`)])
+    requireBackup(Object.hasOwn(state.directories!, name), "incomplete topic directory inventory");
 }

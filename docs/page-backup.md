@@ -15,7 +15,11 @@ Each group with SQL ownership requires its exact recorded location and mode:
 in the same canonical checkout with disjoint prefixes. Missing, partial,
 wrong, disabled-active or stale Git settings refuse. An inactive topic
 control still requires its history and backup settings. Trial ownership
-always refuses. No schema or group is inferred from settings.
+always refuses, including a trial marker in the vault. With no topic control,
+all three topic settings must be unset; `LOR_TOPIC_MODE=off` still refuses.
+A prepared topic marker without a published ref is harmless preparation.
+A published topic ref without its SQL ownership refuses. No schema or group
+is inferred from settings.
 
 With no ownership and no location settings, SQL-only runs keep the latest
 success and six previous dumps. Failure never rotates successes. Dated-only
@@ -26,14 +30,23 @@ set only after verifying another independent copy.
 The command locks topic `(190027,1)` then dated `(190027,2)` before page-table
 access. It holds SHARE locks on pages, versions and both ownership tables.
 A queued page publication runs after capture. The dump and whole-database
-row inventory import the same exported SQL snapshot; unrelated operational
+row inventory import the same exported SQL snapshot. The inventory hashes
+ordered rows in cursor batches of 128, preserving the original hash format
+without loading whole tables into Node memory; unrelated operational
 writers may continue. Each Git bundle contains the ref and every journaled
 candidate, even a candidate prepared before the ref moved. Verification checks
 complete ancestry, baseline, SQL projection, membership, retained history,
 receipts, sessions, marker identity and active guards. File capture preserves
 working drafts, file state, `.draft` and `.next` recovery copies and extra files
 inside the selected private directories. Before/after comparison refuses
-moving inputs. Ordinary editors do not take SQL locks: close them for a
+moving inputs. File-state JSON, synchronized digests and pending target/base
+digests must agree with the recorded publication progress. File state may
+name the visible ref or its direct parent while SQL is behind. A prepared
+successor whose ref has not moved requires fully synchronized current files.
+Stale state after a completed SQL update refuses. Visible edits and missing
+working files remain drafts. Constrained recorded empty directories are
+retained and recreated, including a nested directory emptied by displacement.
+Ordinary editors do not take SQL locks: close them for a
 guaranteed capture. A refusal keeps the prior success and private incomplete
 set. Only the top-level `COMPLETE.json` qualifies a matched set; the nested
 `dated/COMPLETE.json` alone is insufficient.
@@ -54,12 +67,20 @@ node scripts/page-backup.mjs validate --source "$SET" \
 
 All paths must be absolute and canonical. Keep the backup directory 0700 and
 its artifacts 0600. `verify` checks exact artifact hashes and inventory, safe
-relative file paths, complete bundles and every recoverable history candidate.
-It uses a temporary local vault and needs neither a database nor the source
+relative file paths and directory inventory, strict persisted markers and
+file state, required dump schemas and inventory metadata, complete bundles
+and every recoverable history candidate. It uses a temporary local vault and needs neither a database nor the source
 checkout. Hashes detect corruption and mixed artifacts; they do not authenticate
 an untrusted backup. Retain a separately approved copy of `COMPLETE.json`.
 
-Provision the independent local Unix-socket PostgreSQL database yourself.
+For a matched set, choose a different database locator (Unix socket, port
+and database name together) **and** a different canonical vault path from
+the captured source. Both distinctions are required by the installed topic
+identity. The vault must be absent, and its existing parent must be canonical,
+with no symlink alias or trailing slash. Invalid paths refuse before creating
+that vault. Provision the independent local Unix-socket PostgreSQL database
+yourself.
+
 `restore` requires no existing ownership and **every user table empty**,
 including migration metadata. The check and inventory disable row-security
 filtering, so a forced policy hiding rows refuses instead of establishing
@@ -72,11 +93,14 @@ that deliberately writes while the offline restore runs. A failed restore
 leaves its new private vault for inspection; use a different fresh name for
 another attempt. Never clear a live database to satisfy this check.
 
-Restore verifies the full set before writing either target. It initializes a
-new regular Git checkout and installs local anchored exclusions for both
+Restore verifies captured files, history, required schemas and metadata
+before writing either target. It initializes a new regular Git checkout and installs local anchored exclusions for both
 private prefixes **before placing working files**. It leaves the index empty.
-It validates original SQL controls, files and history before rebinding only
-the restored controls, topic marker and directory identities to the independent
+After loading the dump, it checks original SQL controls, full row inventory,
+active guards, marker identity, membership and history inside the locked
+transaction before rebinding either group. A failure at this stage leaves
+the restored SQL and files with their original identities for inspection;
+neither control is rebound. It then rebinds only the restored controls, topic marker and directory identities to the independent
 database and vault. Origin-history and installation identities do not change.
 Both controls are rebound together, including an inactive topic control.
 There is no source connection and no Git projection over restored SQL.
@@ -115,6 +139,10 @@ marker, history and file inventory verify. Active dated guards must verify;
 an inactive journal retains its SQL state without replay. Validate before
 opening the active writer. The older format has no independent whole-database
 row inventory, so compare unrelated SQL against your independent records.
+The legacy format does not record the source database locator, so it cannot
+enforce a distinct locator. Its format-1 marker also does not bind a vault
+path; a fresh absent vault at the lost path is permitted. The empty database
+and fresh absent vault checks still apply before either target is written.
 A nested dated set extracted from a matched backup is not a substitute for
 the matched top-level set: its SQL contains topic ownership and requires the
 topic artifacts too.

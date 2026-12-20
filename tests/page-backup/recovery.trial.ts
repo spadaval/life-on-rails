@@ -1,6 +1,7 @@
+import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFile, writeFile, mkdir, readdir, rename, stat, chmod } from "node:fs/promises";
+import { readFile, writeFile, mkdir, readdir, rename, stat, chmod, unlink, symlink } from "node:fs/promises";
 import path from "node:path";
 import type postgres from "postgres";
 import { beforeAll, afterAll, beforeEach, afterEach, it, expect, vi } from "vitest";
@@ -9,6 +10,8 @@ import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION, FILE_RESOLUTION } fr
 import { DatedWriter } from "../../scripts/dated-writer.js";
 import { createDatedFiles, datedFileStatus } from "../../scripts/dated-files.js";
 import { readSnapshot, archiveGit as git, localDatabase } from "../../scripts/page-archive.js";
+import { fingerprint } from "../../scripts/dated-contract.js";
+import { WriterGit } from "../../scripts/writer-git.js";
 import { updatePage, readPage } from "../../src/server/memory/pages.js";
 import { restorePageBackup, validatePageBackup, verifyPageBackup, RESTORE_CONFIRMATION } from "../../scripts/page-backup.js";
 const offlineSource = vi.hoisted(() => ({ denied: false, connections: 0 }));
@@ -103,20 +106,20 @@ it("restores both sparse histories, lost-reply receipts, active journal session/
   const dw = await DatedWriter.open({ ...options, prefix: "Journal", files: createDatedFiles({ ...options, prefix: "Journal" }) }); handles.push(dw);
   expect((await dw.status()).sessions).toMatchObject([{ id: "journal-draft-session" }]);
 });
-it.each(["after-journal", "after-ref", "after-displace", "after-link"])("captures pending topic publication at %s, including candidates and recovery bytes", async point => {
+it.each([["after-journal", topicSlug], ["after-ref", topicSlug], ["after-displace", topicSlug], ["after-link", topicSlug], ["after-displace", nestedSlug], ["after-prepare", nestedSlug], ["after-file-state", nestedSlug]])("captures pending topic publication at %s for %s, including candidates and recovery bytes", async (point, slug) => {
   let armed = false;
   const w = await activate({ boundary: async (p: string) => { if (armed && p === point) throw Error("Fictional interruption"); },
     fileBoundary: async (p: string) => { if (!armed) return; if (p === "before-displace" && point === "after-displace")
-      await writeFile(path.join(f.options.repository, "Wiki", topicSlug + ".md"), "Displaced synthetic editor draft");
+      await writeFile(path.join(f.options.repository, "Wiki", slug + ".md"), "Displaced synthetic editor draft");
       if (p === point) throw Error("Fictional interruption"); } }); armed = true;
-  const request = { slug: topicSlug, base: 4, body: "Pending topic body", ...agent };
+  const request = { slug, base: 4, body: "Pending topic body", ...agent };
   await expect(w.update(request, "pending-receipt")).rejects.toMatchObject({ code: "publication-pending" });
   const set = await capture(), options = restored(); await rename(f.options.repository, f.options.repository + "-offline");
   await restorePageBackup(set, options, RESTORE_CONFIRMATION);
   const opts = { ...options, prefix: "Wiki" }, status = await Topic.filesStatus(opts);
   if (status.state?.pending) await Topic.resolveFiles(opts, status.installation, status.observed, FILE_RESOLUTION);
   const rw = await Topic.open(opts); handles.push(rw);
-  expect(await rw.read(tx => readPage(tx, topicSlug))).toMatchObject({ body: "Pending topic body", head_version: 5 });
+  expect(await rw.read(tx => readPage(tx, slug))).toMatchObject({ body: "Pending topic body", head_version: 5 });
   await expect(rw.update(request, "pending-receipt")).rejects.toMatchObject({ code: "already-published" });
   if (point === "after-displace") expect((await Topic.filesStatus(opts)).recovery.map(r => r.body)).toContain("Displaced synthetic editor draft");
 });
@@ -243,4 +246,185 @@ it("refuses a target with a forced row-security hidden row and preserves the row
   } finally { await target`ALTER TABLE public.entity NO FORCE ROW LEVEL SECURITY`; await target`ALTER TABLE public.entity DISABLE ROW LEVEL SECURITY`; }
   expect(await target`SELECT name FROM public.entity WHERE id = '00000000-0000-4000-8000-000000000098'`).toMatchObject([{ name: "Hidden synthetic row" }]);
   await target`DELETE FROM public.entity WHERE id = '00000000-0000-4000-8000-000000000098'`;
+});
+
+// Rehash intentionally altered synthetic sets, so validation exercises invariants rather than checksums.
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+async function rewriteMetadata(set: string, mutate: (m: any) => void) {
+  const file = path.join(set, "COMPLETE.json"), m = JSON.parse(await readFile(file, "utf8")); mutate(m); await writeFile(file, JSON.stringify(m));
+}
+async function rehash(set: string) {
+  const m = JSON.parse(await readFile(path.join(set, "COMPLETE.json"), "utf8"));
+  if (m.format === "lor-page-backup-1") await rehash(path.join(set, "dated"));
+  if (m.format === 1) {
+    const files = new Map<string, Buffer>((JSON.parse(await readFile(path.join(set, "files.json"), "utf8")) as [string, string][]).map(([n, b]) => [n, Buffer.from(b, "base64")]));
+    m.capture = fingerprint({ revision: m.revision, files: [...files].map(([n, b]) => [n, b.toString("base64")]) });
+  }
+  for (const n of Object.keys(m.artifacts)) m.artifacts[n] = sha(await readFile(path.join(set, n)));
+  await writeFile(path.join(set, "COMPLETE.json"), JSON.stringify(m));
+}
+async function alterFiles(set: string, topic: boolean, mutate: (files: Map<string, Buffer>) => void) {
+  const matched = JSON.parse(await readFile(path.join(set, "COMPLETE.json"), "utf8")).format === "lor-page-backup-1";
+  const file = path.join(set, topic ? "topic-files.json" : matched ? "dated/files.json" : "files.json");
+  const files = new Map<string, Buffer>((JSON.parse(await readFile(file, "utf8")) as [string, string][]).map(([n, b]) => [n, Buffer.from(b, "base64")]));
+  mutate(files); await writeFile(file, JSON.stringify([...files].map(([n, b]) => [n, b.toString("base64")]))); await rehash(set);
+}
+async function refusedBeforeTargets(set: string, options = restored()) {
+  await expect(verifyPageBackup(set)).rejects.toThrow();
+  await expect(restorePageBackup(set, options, RESTORE_CONFIRMATION)).rejects.toThrow();
+  await expect(stat(options.repository)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await target`SELECT to_regnamespace('lor_dated_writer') AS dated, to_regnamespace('lor_topic_writer') AS topic`).toMatchObject([{ dated: null, topic: null }]);
+  expect((await snap(target)).pages).toHaveLength(0);
+}
+it("restores recorded empty nested directories while preserving a missing visible file as a draft", async () => {
+  await activate(); await unlink(path.join(f.options.repository, "Wiki", nestedSlug + ".md"));
+  const set = await capture(), options = restored(); await rename(f.options.repository, f.options.repository + "-offline");
+  await restorePageBackup(set, options, RESTORE_CONFIRMATION);
+  expect((await Topic.filesStatus({ ...options, prefix: "Wiki" })).notes.find(n => n.slug === nestedSlug)?.status).toBe("missing");
+  expect((await stat(path.join(options.repository, "Wiki/topics/maps"))).isDirectory()).toBe(true);
+  const w = await Topic.open({ ...options, prefix: "Wiki" }); handles.push(w);
+  await expect(w.update({ slug: nestedSlug, base: 4, body: "Must not erase deletion", ...agent }, "deleted-draft")).rejects.toMatchObject({ code: "file-draft" });
+});
+it("rejects absent topic mode off and contradictory inactive journal modes", async () => {
+  const dated = { LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" };
+  await expect(run({ ...dated, LOR_TOPIC_MODE: "off" })).rejects.toThrow("backup refused");
+  await f.dated.reverse();
+  for (const mode of ["", "git"]) await expect(run({ ...dated, LOR_DATED_MODE: mode })).rejects.toThrow("backup refused");
+  // Existing topic installation also requires the inactive journal's explicit off mode.
+  await f.dated.close();
+});
+it("requires explicit inactive dated mode with installed topics and refuses a trial vault", async () => {
+  await activate(); await f.dated.reverse();
+  await expect(run({ ...settings(), LOR_DATED_MODE: "" })).rejects.toThrow("backup refused");
+  const set = await capture({ LOR_DATED_MODE: "off" }); expect(await verifyPageBackup(set)).toBeTruthy();
+  await writeFile(path.join(f.options.repository, ".git/lor-topic-rehearsal"), "synthetic trial");
+  await expect(run({ ...settings(), LOR_DATED_MODE: "off" })).rejects.toThrow("backup refused");
+});
+it("refuses missing SQL topic ownership when a published topic ref survives", async () => {
+  const w = await activate(); await w.close(); await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  await expect(run({ LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" })).rejects.toThrow("backup refused");
+});
+it.each([false, true])("rejects missing, corrupt, inconsistent and stale file state for topic=%s before COMPLETE and offline restore", async topic => {
+  const w = await activate(), group = topic ? "topic" : "dated", stateFile = `.git/lor-${group}-files/state.json`, file = path.join(f.options.repository, stateFile);
+  const old = await readFile(file);
+  await (topic ? w : f.dated).update({ slug: topic ? topicSlug : daySlug, base: 4, body: "New synchronized body", ...agent }, "new-sync");
+  const current = await readFile(file), good = await capture();
+  for (const bytes of [null, Buffer.from("{"), old, Buffer.from(JSON.stringify({ ...JSON.parse(current.toString()), synced: {} }))]) {
+    if (bytes) await writeFile(file, bytes); else await unlink(file);
+    await expect(run(settings())).rejects.toThrow("backup refused"); await writeFile(file, current);
+    const saved = await readFile(path.join(good, topic ? "topic-files.json" : "dated/files.json"));
+    await alterFiles(good, topic, files => { if (bytes) files.set(stateFile, bytes); else files.delete(stateFile); });
+    await refusedBeforeTargets(good);
+    await writeFile(path.join(good, topic ? "topic-files.json" : "dated/files.json"), saved); await rehash(good);
+  }
+});
+it.each(["unrelated", "Wiki/topics/../escape", "Wiki/topics/maps", ".git"])("rejects unsafe or incomplete topic directory inventory: %s", async name => {
+  await activate(); const set = await capture();
+  await alterFiles(set, true, files => {
+    const n = ".git/lor-topic-files/state.json", state = JSON.parse(files.get(n)!.toString());
+    if (["Wiki/topics/maps", ".git"].includes(name)) delete state.directories[name]; else state.directories[name] = "1:2";
+    files.set(n, Buffer.from(JSON.stringify(state)));
+  });
+  await refusedBeforeTargets(set);
+});
+it.each(["extra", "originDatabase", "gitIdentity"])("rejects a non-strict persisted topic marker: %s", async field => {
+  await activate(); const set = await capture();
+  await alterFiles(set, true, files => {
+    const n = ".git/lor-topic-writer.json", marker = JSON.parse(files.get(n)!.toString()); marker[field] = "invalid"; files.set(n, Buffer.from(JSON.stringify(marker)));
+  });
+  await refusedBeforeTargets(set);
+});
+it.each(["inventory", "database", "control"])("requires consistent %s metadata before either restore target is written", async field => {
+  await activate(); const set = await capture();
+  await rewriteMetadata(set, m => { if (field === "inventory") delete m.inventory; else if (field === "database") m.database.database = "wiki_catalog_backup_test"; else delete m.topic.active; });
+  await refusedBeforeTargets(set);
+});
+it("rejects a dump without its required ownership schema before writing either target", async () => {
+  await activate(); const set = await capture(), t = localDatabase(source), dump = path.join(set, "dated/database.dump");
+  await exec("pg_dump", ["--host", t.host, "--port", String(t.port), "--dbname", t.database, "--no-password", "--format=custom", "--no-owner", "--no-acl", "--exclude-schema=lor_topic_writer", "--file", dump]);
+  await rehash(set); await refusedBeforeTargets(set);
+});
+it.each(["trigger", "function"])("rejects altered %s guards before rebinding either restored control", async kind => {
+  await activate(); const set = await capture(), t = localDatabase(source), dump = path.join(set, "dated/database.dump");
+  if (kind === "trigger") await db`ALTER TABLE public.page DISABLE TRIGGER lor_topic_guard`;
+  else await db.unsafe("CREATE OR REPLACE FUNCTION lor_topic_writer.guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$");
+  await exec("pg_dump", ["--host", t.host, "--port", String(t.port), "--dbname", t.database, "--no-password", "--format=custom", "--no-owner", "--no-acl", "--file", dump]);
+  await rehash(set); const options = restored();
+  await expect(restorePageBackup(set, options, RESTORE_CONFIRMATION)).rejects.toThrow("guards differ");
+  expect(await target`SELECT repository FROM lor_dated_writer.control`).toMatchObject([{ repository: f.options.repository }]);
+  expect(await target`SELECT repository FROM lor_topic_writer.control`).toMatchObject([{ repository: f.options.repository }]);
+  expect(JSON.parse(await readFile(options.repository + "/.git/lor-topic-writer.json", "utf8")).repository).toBe(f.options.repository);
+});
+it("checks canonical fresh vault arguments without creating them and enforces the entire empty index", async () => {
+  await activate(); const set = await capture(), options = restored();
+  await symlink(f.root, path.join(f.root, "parent-alias"));
+  for (const repository of [options.repository + "/", path.join(f.root, "parent-alias/restored")]) {
+    await expect(restorePageBackup(set, { ...options, repository }, RESTORE_CONFIRMATION)).rejects.toThrow("canonical");
+    await expect(stat(options.repository)).rejects.toMatchObject({ code: "ENOENT" });
+  }
+  await restorePageBackup(set, options, RESTORE_CONFIRMATION);
+  await writeFile(path.join(options.repository, "stray.md"), "Synthetic staged unrelated file");
+  await git(options.repository + "/.git", ["--work-tree=" + options.repository, "add", "stray.md"]);
+  await expect(validatePageBackup(set, options)).rejects.toThrow("index is not empty");
+});
+it("accepts harmless topic preparation without a published topic ref and a fresh legacy vault at its lost path", async () => {
+  const result = await run({ LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" });
+  expect(result.stdout).toBe("backup ok: dated set\n"); const set = path.join(out, (await readdir(out))[0]!);
+  await rename(f.options.repository, f.options.repository + "-offline");
+  await restorePageBackup(set, { databaseUrl: targetUrl, repository: f.options.repository }, RESTORE_CONFIRMATION);
+  expect(await readPage(target, daySlug)).toMatchObject({ head_version: 4 });
+});
+it("rejects a topic history that skips a head version, even with complete retained bodies", async () => {
+  await activate(); const set = await capture(), repo = f.options.repository + "/.git", store = new WriterGit(repo);
+  const markerPath = path.join(repo, "lor-topic-writer.json"), marker = JSON.parse(await readFile(markerPath, "utf8")), parent = marker.heads[0];
+  const files = await store.files(parent), m = JSON.parse(files.get(".lor/manifest.json")!), p = m.pages.find((p: { slug: string }) => p.slug === topicSlug);
+  const old = m.versions.find((v: { page_id: string; version: number }) => v.page_id === p.id && v.version === p.head_version);
+  files.set(`.lor/history/${p.id}/${old.version}.md`, files.get(`Wiki/${topicSlug}.md`)!);
+  p.head_version += 2; m.versions.push({ ...old, version: p.head_version }); m.parent = parent;
+  files.set(".lor/manifest.json", JSON.stringify(m)); const tree = await store.tree(files);
+  const candidate = (await git(repo, ["commit-tree", tree, "-p", parent], "Synthetic invalid version sequence\n")).toString().trim();
+  marker.heads.push(candidate); await writeFile(markerPath, JSON.stringify(marker));
+  await expect(run(settings())).rejects.toThrow("backup refused");
+  const bundle = path.join(set, "replacement.bundle");
+  await git(repo, ["bundle", "create", bundle, "refs/lor/topic-pages", candidate]); await chmod(bundle, 0o600); await rename(bundle, path.join(set, "topic.bundle"));
+  await alterFiles(set, true, files => files.set(".git/lor-topic-writer.json", Buffer.from(JSON.stringify(marker))));
+  await refusedBeforeTargets(set);
+});
+it("keeps the original deterministic inventory hash across cursor batches", async () => {
+  await activate(); const prefix = randomUUID().slice(0, 24);
+  await db`INSERT INTO public.entity (id, kind, name)
+    SELECT (${prefix} || lpad(n::text, 12, '0'))::uuid, 'person', repeat('Fictional inventory text ', 100) || n::text FROM generate_series(1, 300) n`;
+  try {
+    const set = await capture(), m = JSON.parse(await readFile(path.join(set, "COMPLETE.json"), "utf8"));
+    const rows = await db.begin(async tx => {
+      await tx`SET LOCAL timezone = 'UTC'`;
+      return tx`SELECT to_jsonb(r)::text AS row FROM public.entity r ORDER BY to_jsonb(r)::text COLLATE "C"`;
+    });
+    expect(m.inventory["public.entity"]).toBe(fingerprint(rows.map(r => r.row)));
+    await restorePageBackup(set, restored(), RESTORE_CONFIRMATION);
+    expect((await target`SELECT count(*)::int AS count FROM public.entity WHERE id::text LIKE ${prefix + '%'}`)[0]!.count).toBe(300);
+  } finally {
+    await db`DELETE FROM public.entity WHERE id::text LIKE ${prefix + '%'}`;
+    await target`DELETE FROM public.entity WHERE id::text LIKE ${prefix + '%'}`;
+  }
+});
+it.each(["revision", "expected", "target"])("rejects inconsistent pending file %s without discarding recovery copies", async field => {
+  let armed = false;
+  const w = await activate({ fileBoundary: async (p: string) => { if (armed && p === "after-prepare") throw Error("Synthetic pending file"); } });
+  armed = true; await expect(w.update({ slug: nestedSlug, base: 4, body: "Pending nested target", ...agent }, "pending-state-check")).rejects.toMatchObject({ code: "publication-pending" });
+  const set = await capture(), n = ".git/lor-topic-files/state.json", file = path.join(f.options.repository, n), state = JSON.parse(await readFile(file, "utf8"));
+  state.pending[field] = "f".repeat(field === "revision" ? 40 : 64); const bytes = Buffer.from(JSON.stringify(state));
+  await writeFile(file, bytes); await expect(run(settings())).rejects.toThrow("backup refused");
+  await alterFiles(set, true, files => files.set(n, bytes)); await refusedBeforeTargets(set);
+});
+it("checks the original format-1 SQL marker before relocating its control", async () => {
+  await run({ LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" });
+  const set = path.join(out, (await readdir(out))[0]!);
+  await alterFiles(set, false, files => {
+    const n = ".git/lor-dated-writer.json", marker = JSON.parse(files.get(n)!.toString()); marker.id = randomUUID(); files.set(n, Buffer.from(JSON.stringify(marker)));
+  });
+  // Original dated metadata has no control/marker identity; only restored SQL can cross-check it.
+  await expect(verifyPageBackup(set)).resolves.toBeTruthy();
+  await expect(restorePageBackup(set, restored(), RESTORE_CONFIRMATION)).rejects.toThrow("marker");
+  expect(await target`SELECT repository FROM lor_dated_writer.control`).toMatchObject([{ repository: f.options.repository }]);
 });
