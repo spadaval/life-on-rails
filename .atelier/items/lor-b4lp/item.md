@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-b4lp
 title: Check the source database locale before restoring generated search columns
-status: open
+status: building
 mission: null
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A03f3cd26-f1f1-4a85-a5ee-787338dc230a
 ready: null
 trivial: null
 caused_by: null
