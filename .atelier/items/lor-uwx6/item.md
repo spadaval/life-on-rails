@@ -18,6 +18,32 @@ created_at: 2026-12-20T04:35:45.416Z
 
 ## Goal
 
+An owner can recover the journal and installed topics from a scheduled
+capture after losing the checkout. Reversed topics keep later SQL edits.
+
 ## Ready for review
 
+- [ ] Extend the real scheduled entry point, including settings loading and
+  retention, under the [capture contract](../../missions/lor-pki9/decisions.md#capture-and-reverse-under-the-same-ownership-rules).
+  Hold both locks in order before touching page tables. Test a concurrent
+  save and verify the capture represents one consistent ordering.
+- [ ] Capture normal, pending-publication and inactive states with saved drafts,
+  session and recovery bytes. Verify inventories, permissions and all
+  candidate refs before marking the set complete. Exercise changed files
+  and missing, partial or wrong settings before and after reversal. Preserve
+  previous backups and refuse any accidental SQL-only success.
+- [ ] Restore with no source checkout, including a relocated database and
+  vault. Validate the pair before serving, compare both groups, unrelated
+  SQL, sparse history and receipts, reject missing or mismatched pieces,
+  then recover pending edits and save again. Prove a journal draft and
+  open session survive, and a post-reversal SQL edit remains authoritative.
+- [ ] Provide a repeatable recovery command and operator recipe. Run the
+  existing scheduled, SQL-only and dated recovery checks and exercise an
+  old dated set without requiring the new topic files.
+
 ## Scope
+
+Own scheduled backup and restore code, dedicated test config, fixtures,
+operator recovery instructions and any file-capture helpers outside the
+shared writer. Avoid modifying shared app registration or user commands.
+Keep backup test targets explicitly disposable and isolated.
