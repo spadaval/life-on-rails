@@ -190,3 +190,4 @@ and combined owner exercise belong to the final item.
 - 1-3cp9.4: fixed in f23ac0e398bf9c3b6f4435885b4f78540e6e6ab6
 - 1-3cp9.5: fixed in f23ac0e398bf9c3b6f4435885b4f78540e6e6ab6
 - 1-3cp9.6: fixed in f23ac0e398bf9c3b6f4435885b4f78540e6e6ab6
+- 1-3cp9.7: fixed in f23ac0e398bf9c3b6f4435885b4f78540e6e6ab6
