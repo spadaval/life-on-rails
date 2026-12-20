@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-pr45
 title: Check the latest draft reaches both Notes retries when a page guard is damaged
-status: open
+status: building
 mission: null
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A3cc8b28a-87a0-458f-87ba-693064b3f98a
 ready: null
 trivial: null
 caused_by: null
