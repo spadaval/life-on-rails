@@ -75,6 +75,10 @@ code, never a module named by a page or an untrusted note.
 - `rebuild --baseline <oid> --confirmation <text>` rebuilds a missing dated
   group in a schema-ready explicit database. Unrelated pages may coexist;
   any dated candidate, selected ID or selected slug collision refuses.
+  Rebuild can install the files in a fresh tree or finish an interrupted
+  file change from the verified parent revision. Keep the existing file
+  state and drafts together. An ordinary reopen still requires the
+  original file installation. See [two interrupted saves](installed-topic-writer.md#drafts-sessions-and-recovery).
 - `reverse` reconciles and returns the latest selected rows to ordinary SQL.
   Pending sessions and unclaimed drafts must be resolved first.
 - `remove-guards --confirmation <text>` removes only the four triggers after

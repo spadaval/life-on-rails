@@ -329,3 +329,28 @@ it("refuses to certify a changing backup and rebuilds without touching unrelated
   expect((await snap(target)).pages.find(p => p.slug === "notes/target-control")).toEqual(before.pages[0]);
   expect((await rebuilt.status()).baseline).toBe(baseline);
 });
+
+it.each(["after-ref", "after-prepare", "after-displace", "after-file-state"])("rebuilds a journal with a pending file installation at %s", async point => {
+  const w = await activate(), baseline = (await w.status()).baseline!;
+  await killAt(point);
+  const rebuilt = await track(DatedWriter.rebuild(options({ databaseUrl: targetUrl }), baseline, DATED_CONFIRMATION));
+  const body = "App publication after interruption.";
+  expect(await readFile(file(), "utf8")).toBe(body);
+  await expect(rebuilt.update({ slug, base: 1, body, ...agent }, "interrupted-app"))
+    .rejects.toMatchObject({ code: "already-published" });
+  expect(await pageHistory(target, slug)).toHaveLength(2);
+  expect((await rebuilt.status()).baseline).toBe(baseline);
+});
+
+it("rebuilds a journal in a fresh file tree from the baseline and a later revision", async () => {
+  const w = await activate(), baseline = (await w.status()).baseline!;
+  const body = "Latest journal text";
+  await w.update({ slug, base: 1, body, ...agent }, "published");
+  await rename(path.join(repository, "Journal"), path.join(temp, "original-journal"));
+  await rename(path.join(repository, ".git/lor-dated-files"), path.join(temp, "original-state"));
+  const rebuilt = await track(DatedWriter.rebuild(options({ databaseUrl: targetUrl }), baseline, DATED_CONFIRMATION));
+  expect(await readFile(file(), "utf8")).toBe(body);
+  expect(await readFile(file(week), "utf8")).toBe("Fictional week.\n");
+  expect(await pageHistory(target, slug)).toHaveLength(2);
+  expect((await rebuilt.status()).baseline).toBe(baseline);
+});

@@ -127,6 +127,11 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
     stable(): Promise<void>; save(): Promise<void>; destination(slug: string): Promise<{ dir: FileHandle; file: string } | null> };
   const hash = (b: Buffer | null) => b === null ? null : byteDigest(b);
   function context(c: FileContext) { check(c.repository === repository && c.prefix === prefix, "file context differs"); }
+  function synchronized(state: State, c: FileContext) {
+    check(state.revision === c.revision && !state.pending, "file publication pending");
+    check(Object.keys(state.synced).length === c.snapshot.pages.length &&
+      c.snapshot.pages.every(p => state.synced[p.slug] === fileDigest(p.body)), "synchronized body differs");
+  }
   async function prepare(s: Scope, body: string) {
     const id = randomUUID(), next = `${fdPath(s.privateDir!)}/${id}.next`;
     const h = await open(next, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -205,12 +210,17 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         check(bytes === null || decode(bytes) === p.body, "destination has an unrelated draft"); }
     }); },
     async install(c) { context(c); await scope(true, async s => {
+      // A stale ref can name the last completed revision while the synchronized
+      // hashes already belong to its successor. Never rewrite those as old files.
+      if (s.state.revision === c.revision) return synchronized(s.state, c);
+      const fresh = !s.state.revision && (!c.previous || c.rebuild);
+      check(fresh || s.state.revision === c.parentRevision, "saved file revision is neither the publication nor its parent");
       if (s.state.pending) await complete(s, c);
       for (const p of c.snapshot.pages) {
         const target = fileDigest(p.body);
         if (s.state.synced[p.slug] === target) continue;
         check(!s.state.revision || c.changed.includes(p.slug), "file state differs from previous publication");
-        const prior = c.previous?.pages.find(q => q.slug === p.slug);
+        const prior = fresh ? undefined : c.previous?.pages.find(q => q.slug === p.slug);
         check(!prior || !s.state.synced[p.slug] || s.state.synced[p.slug] === fileDigest(prior.body), "file base differs");
         const id = await prepare(s, p.body);
         s.state.pending = { slug: p.slug, revision: c.revision, expected: prior ? fileDigest(prior.body) : null, target, next: id, captures: [], approved: [] };
@@ -219,8 +229,8 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       s.state.revision = c.revision; await s.save();
     }); },
     async verify(c) { context(c); await scope(false, async s => {
-      check(s.state.revision === c.revision && !s.state.pending, "file publication pending");
-      for (const p of c.snapshot.pages) { check(s.state.synced[p.slug] === fileDigest(p.body), "synchronized body differs");
+      synchronized(s.state, c);
+      for (const p of c.snapshot.pages) {
         const dest = await s.destination(p.slug); if (dest) await regular(dest.file); }
       // Missing/changed visible files are drafts. Reads remain possible; writable refuses them.
     }); },

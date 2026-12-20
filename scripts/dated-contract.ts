@@ -9,6 +9,10 @@ export interface FileContext {
   repository: string;
   prefix: string;
   revision: string;
+  /** Git parent, distinct from the potentially older SQL projection. */
+  parentRevision: string | null;
+  /** Explicit dated rebuild also allows a new vault without synchronized files. */
+  rebuild?: boolean;
   previous: Snapshot | null;
   snapshot: Snapshot;
   sessions: FileSession[];

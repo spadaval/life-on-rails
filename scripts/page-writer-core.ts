@@ -326,8 +326,15 @@ export class PageWriter {
       requireThat(baseline && projected && candidate, "invalid prepared publication");
       const chain = await this.chain(candidate, baseline);
       requireThat(chain.has(projected), "prepared publication differs from SQL projection");
+      requireThat(chain.get(candidate)?.parent === marker.heads[0], "publication candidates are not neighbors");
       if (current === marker.heads[0]) {
-        requireThat(projected === current, "private ref was rewound after acknowledgement");
+        // A second interrupted transaction may have rolled back its SQL repair of the first.
+        // The chain check allows older ancestors. SQL at the child proves the ref moved backwards.
+        requireThat(projected !== candidate, "private ref was rewound after acknowledgement");
+        // A repeated body does not identify its publication. The on-disk revision
+        // must still be the prepared edit's parent before we move the ref.
+        const parent = chain.get(current)!;
+        await this.files(parent, current, parent.snapshot, "verify");
         await git(this.repo, ["update-ref", "--no-deref", this.privateRef, candidate, current]);
       } else requireThat(current === candidate, "private ref changed outside the publisher");
       await this.settlePublication(candidate);
@@ -335,13 +342,14 @@ export class PageWriter {
   }
   private context(state: State, revision: string, previous: Snapshot | null): FileContext {
     return { repository: this.opts.repository, prefix: this.mode!.prefix, revision, previous: previous ? structuredClone(previous) : null,
-      snapshot: structuredClone(state.snapshot), sessions: structuredClone(state.sessions ?? []),
+      parentRevision: state.parent, snapshot: structuredClone(state.snapshot), sessions: structuredClone(state.sessions ?? []),
       changed: state.snapshot.pages.filter(p => !previous?.pages.some(q => q.slug === p.slug && q.body === p.body)).map(p => p.slug) };
   }
-  private async files(state: State, revision: string, previous: Snapshot | null, install = true) {
+  private async files(state: State, revision: string, previous: Snapshot | null, mode: "install" | "verify" | "rebuild" = "install") {
     if (!this.mode) return;
     const context = this.context(state, revision, previous);
-    if (install) {
+    if (mode !== "verify") {
+      if (mode === "rebuild") context.rebuild = true;
       await this.mode!.files.install(context);
       await this.opts.boundary?.("after-files");
     }
@@ -611,15 +619,19 @@ export class PageWriter {
     requireThat(isDeepStrictEqual(members(prior.snapshot), group), "topic membership differs from ownership");
     const current = await readGroup(tx, group);
     requireThat(isDeepStrictEqual(current, prior.snapshot), "topic view diverged from its recorded projection");
-    return { state, prior };
+    // Each publication starts with its parent installed on disk. SQL may still be
+    // several revisions behind after repeated interruptions on the same handle.
+    const fileBase = head === projected ? state : state.parent && chain.get(state.parent);
+    requireThat(fileBase, "published file base is outside the recorded history");
+    return { state, prior, fileBase };
   }
   private async reconcile(tx: postgres.TransactionSql): Promise<{ state: State; head: string }> {
     const c = await this.control(tx);
     await this.resumePublication(c.baseline, c.projected).catch(unavailable);
     const head = await this.ref();
     requireThat(c.baseline && c.projected, "unfinished enrollment: reopen to finish it");
-    const { state, prior } = await this.checkedProjection(tx, head, c.baseline, c.projected);
-    await this.files(state, head, prior.snapshot, head !== c.projected);
+    const { state, prior, fileBase } = await this.checkedProjection(tx, head, c.baseline, c.projected);
+    await this.files(state, head, fileBase.snapshot, head !== c.projected ? "install" : "verify");
     if (head !== c.projected) {
       await this.project(tx, state.snapshot, prior.snapshot);
       await this.register(tx, members(state.snapshot));
@@ -656,7 +668,7 @@ export class PageWriter {
       requireThat(baseline && projected === head && marker.heads.length === 1 && marker.heads[0] === head,
         "finish the pending journal publication before adopting topics");
       const { state } = await journal.checkedProjection(tx, head, baseline, projected);
-      await journal.files(state, head, state.snapshot, false);
+      await journal.files(state, head, state.snapshot, "verify");
       await journal.verifyRef(head);
     } finally { await journal.close(); }
   }
@@ -778,9 +790,13 @@ export class PageWriter {
               requireThat(opts.topic.restore.repository !== opts.repository && writer.mode.files.rebind, "rebuild relocation requires a distinct fresh checkout");
               await writer.mode.files.rebind(writer.context(state, head, state.snapshot));
             }
-            await writer.files(state, head, state.snapshot, false);
+            await writer.files(state, head, state.snapshot, "verify");
           }
-          else await writer.files(state, head, null);
+          else {
+            const parent = state.parent ? chain.get(state.parent) : null;
+            requireThat(!state.parent || parent, "journal rebuild parent missing");
+            await writer.files(state, head, parent?.snapshot ?? null, "rebuild");
+          }
         }
         if (opts.topic?.restore) {
           const marker = await writer.marker();
@@ -925,7 +941,7 @@ export class PageWriter {
         const result = await updatePageInTransaction(tx, input);
         if (!result.changed || result.dry_run) {
           if (draftDigest !== undefined && !result.dry_run && (state.sessions?.some(s => s.slug === input.slug) || this.opts.topic && operationId)) {
-            const next = { ...state, sessions: (state.sessions ?? []).filter(s => s.slug !== input.slug), receipts: [...state.receipts,
+            const next = { ...state, parent: head, sessions: (state.sessions ?? []).filter(s => s.slug !== input.slug), receipts: [...state.receipts,
               ...(this.opts.topic && operationId ? [{ id: operationId, request, page_id: page.id, version: page.head_version }] : [])] };
             const revision = await this.publish(next, head, revision => { publication = { page_id: page.id, version: page.head_version, revision }; }).catch(unavailable);
             await this.files(next, revision, state.snapshot);
@@ -1030,6 +1046,7 @@ export class PageWriter {
       await this.lock(async tx => {
         const { state, head } = await this.reconcile(tx), next = structuredClone(state);
         if (!await change(next, head)) return;
+        next.parent = head;
         const revision = await this.publish(next, head, revision => { published = revision; }).catch(unavailable);
         await this.files(next, revision, state.snapshot);
         await tx`UPDATE ${tx.unsafe(this.schema + ".control")} SET projected = ${revision}`;

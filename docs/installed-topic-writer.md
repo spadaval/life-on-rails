@@ -136,6 +136,23 @@ can reopen without silently enrolling a changed group. An incomplete or altered
 first SQL installation refuses; retain every artifact and restore the matching
 control on a copy or discard an unused pre-publication setup deliberately.
 
+Two interrupted saves can leave SQL more than one revision behind Git.
+Reopen the same installation. The publisher verifies the complete history
+from the SQL revision to the new head. It checks the working file against
+the head's immediate parent because the last edit started from that copy.
+The SQL repair includes both saves. Retry each original operation ID with
+its original request to confirm its receipt.
+
+If SQL already records the newer of two candidate revisions but Git points
+to the older one, the publisher refuses the rewind. It also refuses two
+candidates that are not direct neighbors. The saved file revision must
+agree with the parent before the publisher advances a prepared ref. Once
+the ref advances, the file revision can be the parent or the new head.
+When the file revision names the head, every synchronized digest must
+also match. Matching visible text alone cannot establish which receipts
+belong to it. Keep the files and the Git directory for recovery on a
+copy. Do not move the ref by hand.
+
 A disk save racing file installation is retained as a private `.draft` or `.next`
 copy. `filesStatus(options)` returns published/draft bytes, sessions, retained
 copies, installation and an `observed` fingerprint. It works when normal open
