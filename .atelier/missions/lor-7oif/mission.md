@@ -5,7 +5,7 @@ id: lor-7oif
 title: Keep a phone Note recoverable after the inbox accepts it and the reply goes missing
 status: open
 labels: []
-lead: null
+lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
 - mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready: null
