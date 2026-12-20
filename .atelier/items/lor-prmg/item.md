@@ -17,6 +17,44 @@ created_at: 2026-12-20T08:29:31.696Z
 
 ## Goal
 
+Move exactly the operator's reviewed existing notes into the installed
+history. A second SQL client cannot change a selected page after the
+reservation. A stopped operator can prove what happened and finish in
+a fresh process without rewriting the journal, making an edit or losing
+a file.
+
 ## Ready for review
 
+- [ ] Show read-only inspection, explicit approval, status and resumption
+  in a synthetic installation. Include two additions on separate runs, a
+  nested draft, an unbound project and a similar unselected page. Reject
+  missing or changed inputs, bindings, digest pages, excluded families and
+  an unsafe or occupied destination.
+- [ ] Commit the exact reviewed reservation under ordered locks. Show that
+  a competing save either wins before revalidation or refuses after
+  reservation. Check ID and slug protection, direct SQL and a previously
+  opened client. No repair of a pending journal or gain in authority.
+- [ ] Stop before and after reservation, marker, ref, displaced file,
+  synchronization, SQL commit and reply. Recover in a fresh process. Show
+  the recovery command for a raced file and a safe exit before publication.
+  Replay the same approval exactly once and reject changed retries.
+- [ ] Share a strict history validator and file mapping with recovery.
+  Preserve initial enrollment evidence, prior pages, receipts, sessions and
+  drafts. Check sparse versions, microseconds, Unicode, CRLF, a large body,
+  altered history and a dirty unrelated index. Reject ordinary membership
+  changes.
+- [ ] Show exact reads and an edit on the new page through the operator.
+  Reverse the enlarged group, edit in SQL and prove old handles refuse
+  while the journal still works. Demonstrate production refusal before
+  dependent serving and backup support is present.
+- [ ] Document the operator recovery path, evidence fields, rebind behavior
+  and typed integration hooks. Keep earlier installations and existing
+  writer tests working. Typecheck and run the affected suites.
+
 ## Scope
+
+Own the installed publisher and guard, file and history contracts. Keep
+the original ref, baseline, private topic subtree and journal settings.
+Use the [agreed decisions](../../missions/lor-ovu6/decisions.md#decisions).
+Leave the normal client, scheduled recovery and author experience to
+their dependent items, with explicit interim refusals.

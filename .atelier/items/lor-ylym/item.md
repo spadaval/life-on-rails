@@ -20,6 +20,33 @@ created_at: 2026-12-20T08:29:43.403Z
 
 ## Goal
 
+Prove an author can move, edit and recover selected notes without
+interrupting an unrelated page or changing the assistant's authority.
+Exercise the shipped application and the scheduled command on one
+integrated tree.
+
 ## Ready for review
 
+- [ ] Record exact build inputs. Rehearse the old installation, a refused
+  review, interrupted admission, recovery and a second disjoint addition.
+  Preserve the same enrollment, receipts, operational bindings and role
+  readers.
+- [ ] Use the production editor, CLI, API and helper. Check exact versions,
+  draft and file races, lost replies, visible paths and connections under
+  cold and warm outages. Verify the unselected neighbor remains editable
+  and that missing membership cannot recreate a note.
+- [ ] Capture and recover both the active and reversed group with sources
+  unavailable. Verify newer SQL and journal edits after reversal, a held
+  session and unused drafts. Compare results with the earlier backup format
+  and document the manual steps.
+- [ ] Run typecheck and the integrated writer, serving, backup, archive,
+  memory and pure tests. Record versions, counts and limits with a
+  repeatable release command. Update the product contract and operator
+  links.
+
 ## Scope
+
+Use only fictional fixtures with disabled jobs and blocked external access.
+Build off-host. Keep OS permissions, generated pages, real operators and
+live cutover out of the exercise. Fix material gaps in the owning item
+before relying on a passing rehearsal.

@@ -18,6 +18,31 @@ created_at: 2026-12-20T08:29:37.213Z
 
 ## Goal
 
+Restore a settled extension and its on-disk work with the same confidence
+as the original topics. Do not certify a set with incomplete membership
+or mix the last Git projection with later SQL after reversal.
+
 ## Ready for review
 
+- [ ] Run the scheduled entry with otherwise valid settings. Show pending
+  admission, missing evidence, damaged history, malformed directory state
+  and a moving editor refuse before success or rotation. Keep a positive
+  control for each older supported format.
+- [ ] With both sources absent, restore and validate settled additions and
+  an interrupted ordinary save. Preserve an extra draft, a displaced file,
+  empty directories, the journal session, all versions, membership evidence
+  and exact receipts. Reject bad metadata, unsafe paths, locale mismatches
+  and occupied destinations.
+- [ ] Exercise another extension on a relocated active copy. Reverse the
+  enlarged group, save an ordinary SQL edit and a journal change, capture
+  again and restore. Compare every table and prove inactive history cannot
+  replace either edit.
+- [ ] Document supported formats, gates and recovery limits. Run the backup
+  suite immediately before archive regression, plus affected writer suites
+  and typecheck.
+
 ## Scope
+
+Own the scheduled command and offline recovery. Keep compatibility with
+dated-only and pre-extension matched sets. Use the shared transition and
+path validator. No automatic replay of an uncertain admission.
