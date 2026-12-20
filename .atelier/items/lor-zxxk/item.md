@@ -181,3 +181,7 @@ matched recovery (1), journal (103), archive (34), topic memory (21) and
 pure tests (443) serially on the isolated fixture. All 712 checks passed.
 TypeScript, whitespace and Atelier checks passed. The production build
 and combined owner exercise belong to the final item.
+
+### Responses
+
+- 1-3cp9.1: fixed in f23ac0e398bf9c3b6f4435885b4f78540e6e6ab6
