@@ -7,7 +7,7 @@ import { WriterGit } from "./writer-git.js";
 import { fingerprint, fileDigest, validDatedSlug } from "./dated-contract.js";
 import { validTopicSlug } from "./topic-contract.js";
 import { Manifest, Marker, verifyTopicHistory } from "./page-writer-core.js";
-import { topicPath, validInstalledTopicSlug, validateTopicTransition, validateTopicEvidence, discoverTopicEvidence } from "./topic-admission.js";
+import { topicPath, validInstalledTopicSlug, validateTopicTransition, validateTopicEvidence } from "./topic-admission.js";
 import { parseDatedFileState } from "./dated-files.js";
 
 export function requireBackup(ok: unknown, message = "page backup differs"): asserts ok {

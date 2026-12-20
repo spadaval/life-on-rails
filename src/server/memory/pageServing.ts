@@ -116,13 +116,20 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       try {
         const selected = [];
         for (const group of groups) {
+          // The temporary format 3 gate above already refuses extension traces.
+          // Earlier installations never owned non-topic SQL notes, even when
+          // their own control/member tables need operator recovery. Keep their
+          // former dispatch scope while still taking the candidate lock first.
+          if (group === "topics" && exact !== undefined && !exact.startsWith("topics/")) {
+            verified.set(group, empty()); continue;
+          }
           const found = await discover(tx, group);
           verified.set(group, found);
           // A verified unchanged inventory proves a later topic is SQL-owned,
           // even while that installation's marker or settings are unavailable.
           const membership = known.get(group);
           const ordinaryTopic = group === "topics" && exact !== undefined && found.active &&
-            (found.control?.format === 2 && !exact.startsWith("topics/") || membership?.signature === found.signature && !membership.members.includes(exact));
+            membership?.signature === found.signature && !membership.members.includes(exact);
           selected.push({ group, found, writer: ordinaryTopic ? undefined : await handle(tx, group, found) });
         }
         for (const { group, found, writer } of selected) {

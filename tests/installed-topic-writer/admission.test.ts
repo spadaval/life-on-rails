@@ -6,9 +6,9 @@ import { promisify } from "node:util";
 import path from "node:path";
 import type postgres from "postgres";
 import { checkedDatabase, clean, fixture, topicSlug, daySlug, agent } from "./fixture.js";
-import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION, ADMISSION_CONFIRMATION, FILE_RESOLUTION, topicPath, type TopicAdmission } from "../../scripts/installed-topic-writer.js";
+import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION, ADMISSION_CONFIRMATION, FILE_RESOLUTION, topicPath } from "../../scripts/installed-topic-writer.js";
 import { PageWriter } from "../../scripts/page-writer-core.js";
-import { admissionDigest, discoverTopicEvidence } from "../../scripts/topic-admission.js";
+import { makeAdmission } from "../../scripts/topic-admission.js";
 import { archiveGit as git, readSnapshot } from "../../scripts/page-archive.js";
 import { captureTopicVault } from "../../scripts/installed-topic-writer.js";
 import { verifyHistory } from "../../scripts/page-backup-history.js";
@@ -43,6 +43,7 @@ beforeEach(async()=>{
 afterEach(async()=>{ await w?.close(); await f?.close(); await clean(db); await clean(target); if(boundEntity) await db`DELETE FROM entity WHERE id='00000000-0000-4000-8000-000000009999' AND name='Fictional admission binding'`; });
 afterAll(async()=>{ await db?.end(); await peer?.end(); await target?.end(); });
 it("adds disjoint reviewed lists without an edit and preserves journal, a topic session, a separate draft and dirty index",async()=>{
+  await Topic.importReviewed(f.options,await Topic.reviewFile(f.options,topicSlug),"original-topic-receipt");
   await w.beginSession(topicSlug,4,"original-session"); await writeFile(file(topicSlug),"Original unpublished topic draft\r\n");
   await f.dated.beginSession(daySlug,4,"journal-session");
   const journal=path.join(f.options.repository,"Journal",daySlug+".md"); await writeFile(journal,"Journal draft\r\n");
@@ -72,6 +73,7 @@ it("adds disjoint reviewed lists without an edit and preserves journal, a topic 
     expect((await Topic.filesStatus(f.options)).notes.find(n=>n.slug===draft)?.status).toBe("clean");
   } finally { await opened.close(); }
   const capture=await captureTopicVault(f.options),[control]=await db`SELECT * FROM lor_topic_writer.control`,[e]=await db`SELECT evidence FROM lor_topic_writer.admission`;
+  expect(capture.manifest.receipts.some((r:{id:string})=>r.id==="original-topic-receipt")).toBe(true);
   await verifyHistory(f.options.repository,"Wiki",capture,control as never,true,e!.evidence);
 });
 it("invalidates a reviewed history after a competing default-isolation save and reserves neither page",async()=>{
@@ -139,7 +141,7 @@ it.each(["before-reservation","after-reservation","before-ref","after-journal","
       const recovery=await Topic.admissionFilesStatus(f.options,approval);
       await Topic.resolveAdmissionFiles(f.options,approval,recovery.observed,FILE_RESOLUTION);
     }
-    await exec(process.execPath,["--import",import.meta.resolve("tsx"),path.resolve("scripts/topic-pages.ts"),"resume-admission","--database-url",source,"--repository",f.options.repository,"--prefix","Wiki","--approval",approvalFile],{env:process.env});
+    await exec(process.execPath,["--import",import.meta.resolve("tsx"),path.resolve("scripts/topic-pages.ts"),"resume-admission","--database-url",source,"--repository",f.options.repository,"--prefix","Wiki","--approval",approvalFile],{env:process.env,cwd:f.root});
   }
   expect((await Topic.admissionStatus(f.options)).evidence?.pending).toBeNull();
   const opened=await Topic.open(f.options); await opened.close();
@@ -207,6 +209,11 @@ it("rebuilds completed admissions on a new copy, repairs guards and reverses the
     await peer.begin(tx=>updatePageInTransaction(tx,{slug:project,base:4,body:"Newer SQL after reversal",...agent}));
     await expect(opened.ensureFresh()).rejects.toThrow();
   } finally {await opened.close();}
+  const markerFile=f.options.repository+"/.git/lor-topic-writer.json",markerBytes=await readFile(markerFile,"utf8"),marker=JSON.parse(markerBytes);
+  await writeFile(markerFile,JSON.stringify({...marker,heads:[approval.parent,marker.heads[0]]}));
+  await expect(Topic.removeGuards(f.options,TOPIC_CONFIRMATION)).rejects.toThrow("inactive publication");
+  await expect(Topic.restoreGuards(f.options,TOPIC_CONFIRMATION)).rejects.toThrow("inactive publication");
+  await writeFile(markerFile,markerBytes);
   await Topic.removeGuards(f.options,TOPIC_CONFIRMATION);
   await Topic.restoreGuards(f.options,TOPIC_CONFIRMATION);
   await Topic.removeGuards(f.options,TOPIC_CONFIRMATION);
@@ -226,4 +233,82 @@ it.each(["member","row","digest","constraint","guards"])("refuses damaged %s evi
   await expect(Topic.open(f.options)).rejects.toThrow();
   if(damage!=="guards") await expect(Topic.restoreGuards(f.options,TOPIC_CONFIRMATION)).rejects.toThrow();
   expect(await readFile(f.options.repository+"/.git/lor-topic-writer.json")).toEqual(marker);
+});
+
+it("rejects a self-consistent forged admission without its independent SQL approval",async()=>{
+  const approval=await inspect(),result=await Topic.approveAdmission(f.options,approval,ADMISSION_CONFIRMATION);
+  const {WriterGit}=await import("../../scripts/writer-git.js"), repo=f.options.repository+"/.git",store=new WriterGit(repo);
+  const files=await store.files(result.revision),manifest=JSON.parse(files.get(".lor/manifest.json")!);
+  const {pin,...inputs}=approval;
+  manifest.admission=makeAdmission({...inputs,additions:approval.additions.map(p=>({...p,purpose:"working-draft"}))});
+  files.set(".lor/manifest.json",JSON.stringify(manifest));
+  const forged=(await git(repo,["commit-tree",await store.tree(files),"-p",approval.parent],"Fictional altered admission\n")).toString().trim();
+  await git(repo,["update-ref","refs/lor/topic-pages",forged,result.revision]);
+  const markerFile=repo+"/lor-topic-writer.json",marker=JSON.parse(await readFile(markerFile,"utf8"));
+  await writeFile(markerFile,JSON.stringify({...marker,heads:[forged]}));
+  const stateFile=repo+"/lor-topic-files/state.json",state=JSON.parse(await readFile(stateFile,"utf8"));
+  await writeFile(stateFile,JSON.stringify({...state,revision:forged}));
+  await db`UPDATE lor_topic_writer.control SET projected=${forged}`;
+  await expect(Topic.open(f.options)).rejects.toThrow("independent SQL authority");
+  const capture=await captureTopicVault(f.options),[control]=await db`SELECT * FROM lor_topic_writer.control`,[e]=await db`SELECT evidence FROM lor_topic_writer.admission`;
+  await expect(verifyHistory(f.options.repository,"Wiki",capture,control as never,true,e!.evidence)).rejects.toThrow("independent admission authority");
+});
+it("retains both exclusions after cancellation and captures unrecognized files and empty directories",async()=>{
+  const approval=await inspect();
+  await expect(Topic.approveAdmission({...f.options,boundary:async p=>{if(p==="after-reservation") throw Error("stopped");}},approval,ADMISSION_CONFIRMATION)).rejects.toThrow();
+  await Topic.cancelAdmission(f.options,approval);
+  const exclude=f.options.repository+"/.git/info/exclude",rules=await readFile(exclude,"utf8");
+  await writeFile(exclude,rules.replace("/Wiki/authored/\n",""));
+  await expect(Topic.open(f.options)).rejects.toThrow("exclusions"); await writeFile(exclude,rules);
+  const directory=f.options.repository+"/Wiki/authored/unrecognized/empty";
+  await mkdir(directory,{recursive:true}); await writeFile(path.dirname(directory)+"/saved.txt","Unrecognized saved file\r\n");
+  const capture=await captureTopicVault({...f.options,expanded:true});
+  expect(capture.directories).toContain("Wiki/authored/unrecognized/empty");
+  expect(capture.files.get("Wiki/authored/unrecognized/saved.txt")?.toString()).toBe("Unrecognized saved file\r\n");
+});
+it("blocks a competing default-isolation SQL save until the reservation commits, then refuses it",async()=>{
+  const approval=await inspect(),[backend]=await peer`SELECT pg_backend_pid() AS pid`;
+  let competing:Promise<{saved?:boolean;code?:string}>|undefined;
+  await Topic.approveAdmission({...f.options,boundary:async(point,tx)=>{
+    if(point!=="before-reservation") return;
+    competing=peer`UPDATE public.page SET body='Competing default-isolation save' WHERE slug=${project}`
+      .then(()=>({saved:true}),error=>({code:error.code}));
+    // Synchronize on the actual PostgreSQL table lock, rather than a delay.
+    const deadline=Date.now()+5000;
+    while(Date.now()<deadline) {
+      const [state]=await tx!`SELECT cardinality(pg_blocking_pids(${backend!.pid})) > 0 AS blocked`;
+      if(state!.blocked) return;
+    }
+    throw Error("competing writer did not reach the held table lock");
+  }},approval,ADMISSION_CONFIRMATION);
+  expect(await competing).toEqual({code:"55000"});
+  expect((await record()).pages.find(p=>p.slug===project)!.body).toBe(approval.snapshot.pages[0]!.body);
+});
+
+it("keeps a legacy topic capture inside its original tree",async()=>{
+  const directory=f.options.repository+"/Wiki/authored/unselected";
+  await mkdir(directory,{recursive:true}); await writeFile(directory+"/private.txt","Not part of this legacy publisher");
+  const capture=await captureTopicVault(f.options);
+  expect([...capture.files.keys()].some(p=>p.startsWith("Wiki/authored/"))).toBe(false);
+  expect(capture.directories).not.toContain("Wiki/authored/unselected");
+});
+it("resolves an ordinary file race after cancellation with the same authored-tree observation",async()=>{
+  const approval=await inspect();
+  await expect(Topic.approveAdmission({...f.options,boundary:async p=>{if(p==="after-reservation") throw Error("stopped");}},approval,ADMISSION_CONFIRMATION)).rejects.toThrow();
+  await Topic.cancelAdmission(f.options,approval);
+  const directory=f.options.repository+"/Wiki/authored/unselected";
+  await mkdir(directory,{recursive:true}); await writeFile(directory+"/saved.txt","Retain this authored-tree file");
+  let raced=false;
+  const writer=await Topic.open({...f.options,fileBoundary:async point=>{
+    if(point==="before-displace"&&!raced) {raced=true; await writeFile(file(topicSlug),"Ordinary raced draft after cancellation");}
+  }});
+  try {
+    await expect(writer.update({slug:topicSlug,base:4,body:"Next ordinary publication",...agent},"ordinary-after-cancel")).rejects.toMatchObject({code:"publication-pending"});
+    const status=await Topic.filesStatus(f.options);
+    expect(status.untracked.some(n=>n.file==="Wiki/authored/unselected/saved.txt")).toBe(true);
+    await Topic.resolveFiles(f.options,status.installation,status.observed,FILE_RESOLUTION);
+    await writer.ensureFresh();
+    expect((await Topic.filesStatus(f.options)).recovery.some(r=>r.body==="Ordinary raced draft after cancellation")).toBe(true);
+    expect(await readFile(directory+"/saved.txt","utf8")).toBe("Retain this authored-tree file");
+  } finally {await writer.close();}
 });

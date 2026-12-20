@@ -344,13 +344,20 @@ Write rules:
 
 The agent searches for an existing page before creating one and prefers updating it.
 
+Explicitly reviewed existing notes can join that same topic history through a
+[durable admission reservation](topic-admission.md). SQL format 3 independently
+binds settled and reserved identities, approvals and cancellations; disk formats
+remain 2. Additions preserve all SQL history and use `authored/<original-slug>.md`
+under the existing topic prefix. Only the exact operator resumes a reservation.
+Intermediate revisions refuse serving, author-helper and backup access for format 3.
+
 Existing unbound, non-digest topics now have a separate installed operator beside
 an active journal in the same private checkout. Adoption freezes the complete
 reviewed inventory; file saves remain drafts until explicit reviewed import.
 The [installed topic contract](installed-topic-writer.md) covers identity,
-exclusion, recovery, guards and topic-only reversal. This intermediate release
-refuses normal mixed/topic serving and scheduled backups when topics are active;
-the serving and matched-backup items must land before any live adoption.
+exclusion, recovery, guards and topic-only reversal. Application readers coordinate
+the original topics and journal, and matched backups preserve both groups. The
+format 3 admission gate above remains until its dependent items are integrated.
 
 Daily and weekly notes may explicitly use one Git original plus ordinary Markdown
 files in an operator-selected private vault. `LOR_DATED_MODE=git`,

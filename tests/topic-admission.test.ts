@@ -46,6 +46,8 @@ describe("topic admission wire contracts", () => {
   it("accepts journal SQL/disk format 1 independently of either matched recovery set",()=>{
     const c={format:1,marker:installation,baseline:parent}, members=[{id:installation,slug:"days/2026-12-01"}];
     for(const recoveryFormat of [1,"lor-page-backup-1","lor-page-backup-2"]) expect(validateTopicEvidence({group:"dated",control:c,members,marker:{format:1,id:installation,baseline:parent},fileState:{format:1},recoveryFormat}).format).toBe(1);
+    expect(validateTopicEvidence({group:"dated",control:c,members:[]}).settled).toEqual([]);
+    expect(()=>validateTopicEvidence({control:{...c,format:2},members:[]})).toThrow();
     expect(()=>validateTopicEvidence({group:"dated",control:c,members,fileState:{format:2}})).toThrow();
     expect(()=>validateTopicEvidence({group:"dated",control:{...c,format:3},members})).toThrow();
   });

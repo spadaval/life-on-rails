@@ -64,7 +64,15 @@ export function requireOperationWriter(operationId: string | undefined): void {
 export async function initializePageWriter(db: Tx, slug?: string): Promise<void> {
   if (!("begin" in db)) return;
   // Temporary rollout gate also covers old registrations and jobs-off/custom pools.
-  if (slug === undefined || possibleTopicMember(slug)) await (db as Sql).begin(async tx => { await tx`SELECT pg_advisory_xact_lock(190027,1)`; await refuseTopicExtension(tx); });
+  if (slug === undefined || possibleTopicMember(slug)) await (db as Sql).begin(async tx => {
+    // A disposable trial can hold its own lock while an unrelated SQL note
+    // is read. Only an installed namespace can contain an admission; do not
+    // make that earlier path acquire an installed publisher lock.
+    const [trace] = await tx`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL AS installed`;
+    if (!trace?.installed) return;
+    await tx`SELECT pg_advisory_xact_lock(190027,1)`;
+    await refuseTopicExtension(tx);
+  });
   if (db !== sql) return;
   const existing = clients.get(db);
   if (existing) {

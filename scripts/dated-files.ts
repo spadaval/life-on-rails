@@ -6,8 +6,8 @@ import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import { fileDigest, fingerprint, validDatedSlug, type DatedFiles, type FileContext, type FileSession } from "./dated-contract.js";
 import { archiveGit as git } from "./page-archive.js";
-import { validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
-import { validInstalledTopicSlug, topicPath, validAdditionSlug } from "./topic-admission.js";
+import { verifyTopicProtection } from "./topic-contract.js";
+import { validInstalledTopicSlug, validAdditionSlug, topicPath } from "./topic-admission.js";
 import { Refused } from "../src/server/errors.js";
 
 export const FILE_RESOLUTION = "retain all drafts and finish the published file";
@@ -269,6 +269,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
  * Returns exact bytes; callers never follow a path found in a note or manifest. */
 export async function captureDatedVault(options: VaultOptions) {
   const { repository, prefix } = options;
+  let expanded = options.expanded === true;
   const topic = options.group === "topic", stateDir = topic ? "lor-topic-files" : "lor-dated-files";
   const validSlug = topic ? validInstalledTopicSlug : validDatedSlug;
   if (topic) await verifyTopicProtection(repository, prefix, [], options.expanded);
@@ -312,6 +313,8 @@ export async function captureDatedVault(options: VaultOptions) {
     if (stateBytes) {
       const state = parseDatedFileState(stateBytes, prefix, topic);
       if (topic) {
+        expanded ||= Object.keys(state.synced).some(validAdditionSlug) || !!state.pending && validAdditionSlug(state.pending.slug);
+        if (expanded) await verifyTopicProtection(repository,prefix,[],true);
         savedDirectories = state.directories;
         check(!state.revision || !!savedDirectories, "installed topic directory inventory missing");
         for (const d of held) check(!savedDirectories?.[d.name] || savedDirectories[d.name] === d.id, "installed topic directory changed");
@@ -326,7 +329,7 @@ export async function captureDatedVault(options: VaultOptions) {
     }
     // The prefix can be a shared folder. Only the two dated directories
     // and our own recovery state belong to this writer.
-    if (topic) { await walk(`${prefix}/topics`); await walk(`${prefix}/authored`); }
+    if (topic) { await walk(`${prefix}/topics`); if (expanded) await walk(`${prefix}/authored`); }
     else { await walk(`${prefix}/days`); await walk(`${prefix}/weeks`); }
     await walk(`.git/${stateDir}`);
     check(stateBytes === null ? !files.has(`.git/${stateDir}/state.json`) :

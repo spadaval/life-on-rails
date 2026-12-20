@@ -16,6 +16,13 @@ production requirement. Drain old readers and writers before adoption, reversal
 or relocation. SQL triggers prevent older writes but cannot repair an older
 binary's reads. Quiesce external editors for guaranteed capture or relocation.
 
+Explicit reviewed additions use the [admission operator](topic-admission.md). It
+reserves existing unbound non-digest notes, preserves the original enrollment and
+history, and maps additions to `<prefix>/authored/<slug>.md`. A first reservation
+or cancellation upgrades SQL control to 3 while marker and file state remain 2.
+This intermediate revision refuses application, author-helper and scheduled backup
+access to format 3 until the dependent integrations are installed.
+
 ## Installation contract
 
 Keep the active dated installation's settings, ref, marker, files and history.

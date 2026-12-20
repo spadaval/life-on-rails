@@ -14,7 +14,7 @@ import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, checkCo
   readSnapshot, validateSnapshot, type Snapshot } from "./page-archive.js";
 
 import { TOPIC_CONFIRMATION, validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
-import { admissionDigest, TopicAdmission, validateTopicTransition, validateTopicEvidence, discoverTopicEvidence, topicPath, validInstalledTopicSlug, validateSelection, makeAdmission, ADMISSION_CONFIRMATION, topicMembers, sortTopicMembers, type AdmissionSelection, type TopicAdmissionEvidence } from "./topic-admission.js";
+import { admissionDigest, TopicAdmission, validateTopicTransition, discoverTopicEvidence, topicPath, validInstalledTopicSlug, validateSelection, makeAdmission, ADMISSION_CONFIRMATION, sortTopicMembers, type AdmissionSelection, type TopicAdmissionEvidence } from "./topic-admission.js";
 import { WriterGit } from "./writer-git.js";
 import { DATED_REF, DATED_CONFIRMATION, validDatedSlug, fingerprint, type DatedMode, type FileSession, type FileContext } from "./dated-contract.js";
 
@@ -1040,6 +1040,7 @@ export class PageWriter {
           "restored control does not identify this installation");
         requireThat((await writer.marker()).baseline === c.baseline && c.baseline, "restore needs the matching pinned Git baseline");
         const head = await writer.ref(), chain = await writer.chain(head, c.baseline), prior = chain.get(c.projected);
+        requireThat(c.active || head === c.projected && isDeepStrictEqual((await writer.marker()).heads,[head]), "inactive publication differs from reversal");
         if (opts.topic) { requireThat(!(await writer.topicEvidence(tx)).pending,"cannot repair guards during admission"); await writer.checkAdmissionHistory(tx,chain); }
         const group = await writer.group(tx);
         requireThat(prior && isDeepStrictEqual(members(prior.snapshot), group), "restored membership differs from the published projection");
@@ -1062,7 +1063,7 @@ export class PageWriter {
   }
   /** Operator hook which verifies identity/history/projection but does not complete pending files.
    * Caller runs under the topic advisory lock; callbacks are trusted code, never vault data. */
-  static async observe<T>(opts: CoreOptions, fn: (verified: { installation: string; baseline: string; revision: string; snapshot: Snapshot; active: boolean; enrolling: boolean; projected: string | null }, tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
+  static async observe<T>(opts: CoreOptions, fn: (verified: { installation: string; baseline: string; revision: string; snapshot: Snapshot; active: boolean; enrolling: boolean; projected: string | null; format: number; admission: TopicAdmissionEvidence | null }, tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
     requireThat(opts.topic, "installed topic observation required");
     const writer = await this.connect(opts).catch(unavailable);
     try { return await writer.lock(async tx => fn(await writer.inspectForCapture(tx), tx)); }
@@ -1295,7 +1296,8 @@ export class PageWriter {
       requireThat(c && !c.active && c.repository === this.opts.repository, "reverse before removing trial guards");
       if (this.opts.topic) {
         requireThat(c.baseline && (await this.marker()).baseline === c.baseline, "inactive pinned installation differs");
-        const chain = await this.chain(await this.ref(), c.baseline), prior = chain.get(c.projected);
+        const head = await this.ref(), chain = await this.chain(head, c.baseline), prior = chain.get(c.projected);
+        requireThat(head === c.projected && isDeepStrictEqual((await this.marker()).heads,[head]), "inactive publication differs from reversal");
         requireThat(!(await this.topicEvidence(tx)).pending,"cannot remove guards during admission"); await this.checkAdmissionHistory(tx,chain);
         requireThat(prior && isDeepStrictEqual(members(prior.snapshot), await this.group(tx)), "inactive membership differs from history");
       }

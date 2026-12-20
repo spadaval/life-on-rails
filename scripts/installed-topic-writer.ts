@@ -18,7 +18,7 @@ export const topicCoreOptions = (options: TopicOptions): CoreOptions => ({ datab
 // Git and the working files can both be ahead of SQL after an interrupted save.
 // Observe all three under the publisher lock before an author can use a base.
 const filesStatus = (options: TopicOptions) => PageWriter.observe(topicCoreOptions(options), async verified => {
-  const status = await datedFileStatus({ ...options, group: "topic" });
+  const status = await datedFileStatus({ ...options, group: "topic", expanded: verified.format === 3 });
   const { state } = status;
   const settled = verified.active && !verified.enrolling && verified.projected === verified.revision &&
     status.revision === verified.revision && state?.revision === verified.revision && !state.pending &&
@@ -37,8 +37,8 @@ export const InstalledTopicWriter = {
   admissionStatus: (options: TopicOptions) => PageWriter.admissionStatus(topicCoreOptions(options)),
   resumeAdmission: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission) => PageWriter.resumeAdmission(topicCoreOptions(options), approval),
   cancelAdmission: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission) => PageWriter.cancelAdmission(topicCoreOptions(options), approval),
-  admissionFilesStatus: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission) => PageWriter.admissionFiles(topicCoreOptions(options),approval,() => datedFileStatus({...options,group:"topic"})),
-  resolveAdmissionFiles: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission, observed: string, confirmation: string) => PageWriter.admissionFiles(topicCoreOptions(options),approval,() => createTopicFiles(options).resolve(observed,confirmation)),
+  admissionFilesStatus: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission) => PageWriter.admissionFiles(topicCoreOptions(options),approval,() => datedFileStatus({...options,group:"topic",expanded:true})),
+  resolveAdmissionFiles: (options: TopicOptions, approval: import("./topic-admission.js").TopicAdmission, observed: string, confirmation: string) => PageWriter.admissionFiles(topicCoreOptions(options),approval,() => createTopicFiles({...options,expanded:true}).resolve(observed,confirmation)),
   open: (options: TopicOptions) => PageWriter.open(topicCoreOptions(options)),
   rebuild: (options: TopicOptions, baseline: string, confirmation: string, restore?: { databaseUrl: string; repository: string }) => {
     const core = topicCoreOptions(options); core.topic = { ...core.topic!, confirmation, restore }; return PageWriter.rebuild(core, baseline);
@@ -48,7 +48,7 @@ export const InstalledTopicWriter = {
   filesStatus,
   resolveFiles: (options: TopicOptions, installation: string, observed: string, confirmation: string) => PageWriter.observe(topicCoreOptions(options), async verified => {
     if (!verified.active || verified.installation !== installation) throw new Refused("file-unverified", "active reviewed installation required");
-    await createTopicFiles(options).resolve(observed, confirmation);
+    await createTopicFiles({...options,expanded:verified.format === 3}).resolve(observed, confirmation);
   }),
   reviewFile: async (options: TopicOptions, slug: string): Promise<TopicReview> => {
     const status = await filesStatus(options);

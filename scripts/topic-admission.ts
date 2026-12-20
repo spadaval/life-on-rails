@@ -49,8 +49,8 @@ export type TopicAdmissionEvidence = z.infer<typeof TopicAdmissionEvidence>;
 function need(ok: unknown, message: string): asserts ok { if (!ok) throw new Refused("topic-evidence-invalid", message); }
 export const topicMembers = (s: Snapshot): TopicMember[] => s.pages.map(({ id, slug }) => ({ id, slug }));
 export const sortTopicMembers = <T extends TopicMember>(rows: T[]): T[] => [...rows].sort((a,b) => a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-function inventory(rows: TopicMember[], valid = validInstalledTopicSlug) {
-  need(rows.length && equal(rows, sortTopicMembers(rows)) && new Set(rows.map(p => p.id)).size === rows.length &&
+function inventory(rows: TopicMember[], valid = validInstalledTopicSlug, allowEmpty = false) {
+  need((allowEmpty || rows.length) && equal(rows, sortTopicMembers(rows)) && new Set(rows.map(p => p.id)).size === rows.length &&
     new Set(rows.map(p => p.slug)).size === rows.length && rows.every(p => valid(p.slug)), "invalid canonical topic inventory");
 }
 export function validateSelection(input: unknown): AdmissionSelection[] {
@@ -72,10 +72,10 @@ export function validateAdmission(input: unknown): TopicAdmission {
   return a;
 }
 export function makeAdmission(input: Omit<TopicAdmission, "pin">) { return validateAdmission({ ...input, pin: fingerprint(input) }); }
-export interface TopicEvidenceControl { format: number; marker: string; baseline: string | null; enrollment_pin?: string; admission_digest?: string | null }
+export interface TopicEvidenceControl { format: number; marker: string; baseline: string | null; enrollment_pin?: string; admission_digest?: string | null; prefix?: string }
 /** SQL versions are independent of marker/file versions. Also used by offline recovery. */
 interface TopicEvidenceInput { control: TopicEvidenceControl; members: TopicMember[]; admission?: unknown; group?: "topic" | "dated";
-  marker?: { format: number; id: string; baseline: string | null }; fileState?: { format: number }; recoveryFormat?: string | number }
+  marker?: { format: number; id: string; baseline: string | null; prefix?: string }; fileState?: { format: number; prefix?: string }; recoveryFormat?: string | number }
 type TopicEvidence = { format: 2 | 3; settled: TopicMember[]; pending: TopicAdmission | null; evidence: TopicAdmissionEvidence | undefined };
 type DatedEvidence = { format: 1; settled: TopicMember[]; pending: null; evidence: undefined };
 export function validateTopicEvidence(input: TopicEvidenceInput & { group: "dated" }): DatedEvidence;
@@ -83,9 +83,9 @@ export function validateTopicEvidence(input: TopicEvidenceInput & { group?: "top
 export function validateTopicEvidence(input: TopicEvidenceInput): TopicEvidence | DatedEvidence {
   const { control: c, members, marker, fileState, recoveryFormat } = input;
   const dated = input.group === "dated", diskFormat = dated ? 1 : 2;
-  inventory(members,dated ? validDatedSlug : validInstalledTopicSlug);
-  need(!marker || marker.format === diskFormat && marker.id === c.marker && marker.baseline === c.baseline, "SQL and disk installation differ");
-  need(!fileState || fileState.format === diskFormat, "disk state format differs from publisher group");
+  inventory(members,dated ? validDatedSlug : validInstalledTopicSlug,dated);
+  need(!marker || marker.format === diskFormat && marker.id === c.marker && marker.baseline === c.baseline && (c.prefix === undefined || marker.prefix === c.prefix), "SQL and disk installation differ");
+  need(!fileState || fileState.format === diskFormat && (c.prefix === undefined || fileState.prefix === c.prefix), "disk state format differs from publisher group");
   if (dated) {
     need(c.format === 1 && input.admission === undefined && c.admission_digest === undefined &&
       (recoveryFormat === undefined || [1,"lor-page-backup-1","lor-page-backup-2"].includes(recoveryFormat)),"dated storage formats differ");
@@ -100,19 +100,20 @@ export function validateTopicEvidence(input: TopicEvidenceInput): TopicEvidence 
   const e = TopicAdmissionEvidence.parse(input.admission);
   need(e.installation === c.marker && e.baseline === c.baseline && e.enrollmentPin === c.enrollment_pin &&
     fingerprint(e) === c.admission_digest && (!recoveryFormat || recoveryFormat === "lor-page-backup-2"), "admission authority differs from control");
+  need(e.records.length || e.pending,"format 3 requires an admission or cancellation record");
   inventory(e.initial); need(e.initial.every(p => validTopicSlug(p.slug)), "initial enrollment changed");
   let settled = e.initial;
   const seen = new Set<string>();
   for (const r of e.records) {
     const a = validateAdmission(r.approval);
-    need(a.installation === e.installation && equal(a.priorMembers, settled) && !seen.has(a.operationId), "settled admission evidence differs");
+    need(a.installation === e.installation && (c.prefix === undefined || a.prefix === c.prefix) && equal(a.priorMembers, settled) && !seen.has(a.operationId), "settled admission evidence differs");
     seen.add(a.operationId);
     if (r.child) settled = sortTopicMembers([...settled, ...a.additions.map(({ id, slug }) => ({ id, slug }))]);
   }
   need(equal(e.settled, settled), "settled inventory differs");
   if (e.pending) {
     const a = validateAdmission(e.pending);
-    need(a.installation === e.installation && equal(a.priorMembers, settled) && !seen.has(a.operationId), "pending admission evidence differs");
+    need(a.installation === e.installation && (c.prefix === undefined || a.prefix === c.prefix) && equal(a.priorMembers, settled) && !seen.has(a.operationId), "pending admission evidence differs");
   }
   need(equal(members, sortTopicMembers([...settled, ...(e.pending?.additions.map(({ id, slug }) => ({ id, slug })) ?? [])])), "reserved SQL inventory differs");
   need(!recoveryFormat || !e.pending, "pending admission cannot be backed up");
