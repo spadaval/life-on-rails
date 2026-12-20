@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-6h1r
 title: Review and import one saved topic from a directory outside the application
-status: open
+status: building
 mission: lor-pki9
 labels: []
 priority: medium
 blocked_by:
 - lor-zxxk
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A31bccbfd-2f1c-4290-942b-e0506eeec86b
 ready: null
 trivial: null
 caused_by: null
