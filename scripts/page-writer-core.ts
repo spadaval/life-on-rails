@@ -314,7 +314,7 @@ export class PageWriter {
     requireThat(marker.heads.at(-1) === revision, "publication journal differs");
     await this.writeMarker({ ...marker, heads: [revision] });
   }
-  private async resumePublication(baseline: string | null, projected: string | null) {
+  private async resumePublication(tx: postgres.TransactionSql, baseline: string | null, projected: string | null) {
     if (!this.mode) return;
     const marker = await this.marker().catch(unavailable), current = await this.verifyRef();
     const candidate = marker.heads.at(-1);
@@ -328,6 +328,9 @@ export class PageWriter {
       const chain = await this.chain(candidate, baseline);
       requireThat(chain.has(projected), "prepared publication differs from SQL projection");
       requireThat(chain.get(candidate)?.parent === marker.heads[0], "publication candidates are not neighbors");
+      // Ordinary recovery must not promote an admission after a partial SQL
+      // restore. Check the whole candidate chain before moving either pointer.
+      if (this.opts.topic) await this.checkAdmissionHistory(tx, chain);
       if (current === marker.heads[0]) {
         // A second interrupted transaction may have rolled back its SQL repair of the first.
         // The chain check allows older ancestors. SQL at the child proves the ref moved backwards.
@@ -480,6 +483,9 @@ export class PageWriter {
     const proof = await discoverTopicEvidence(tx);
     requireThat(proof.control.marker === this.markerId && proof.control.repository === this.opts.repository &&
       proof.control.prefix === this.mode!.prefix && proof.control.database_identity === this.databaseIdentity, "topic evidence identifies another installation");
+    // Operator paths (resume, cancel and file resolution) also need the same
+    // pinned baseline as ordinary reads, even while a reservation is pending.
+    if (proof.control.baseline) requireThat((await this.marker()).baseline === proof.control.baseline, "pinned enrollment differs");
     await verifyTopicProtection(this.opts.repository, this.mode!.prefix, [], proof.format === 3);
     if (proof.control.active) {
       const expected = sortTopicMembers([...proof.settled, ...(proof.pending?.additions.map(({id,slug}) => ({id,slug})) ?? [])]);
@@ -490,10 +496,14 @@ export class PageWriter {
   }
   private async checkAdmissionHistory(tx: postgres.TransactionSql, chain: Map<string, State>) {
     const proof = await this.topicEvidence(tx);
-    if (proof.format === 2) { requireThat([...chain.values()].every(s => !s.admission), "legacy history contains an unauthorized admission"); return; }
+    const baseline = proof.control.baseline && chain.get(proof.control.baseline);
+    requireThat(baseline && fingerprint(baseline.snapshot) === proof.control.enrollment_pin, "original enrollment pin differs");
+    if (proof.format === 2) {
+      requireThat([...chain.values()].every(s => !s.admission), "legacy history contains an unauthorized admission");
+      return;
+    }
     const e = proof.evidence!;
-    requireThat(isDeepStrictEqual(members(chain.get(e.baseline)!.snapshot),e.initial) &&
-      fingerprint(chain.get(e.baseline)!.snapshot) === e.enrollmentPin, "original enrollment evidence differs");
+    requireThat(isDeepStrictEqual(members(baseline.snapshot), e.initial), "original enrollment evidence differs");
     const actual = [...chain].reverse().filter(([,s]) => s.admission).map(([child,s]) => ({ approval: s.admission!, child }));
     const expected = e.records.filter(r => r.child);
     requireThat(e.records.every(r => chain.has(r.approval.parent) &&
@@ -629,7 +639,7 @@ export class PageWriter {
         const prior = e.records.find(r => r.approval.operationId === approval.operationId);
         if (prior) { requireThat(prior.child && isDeepStrictEqual(prior.approval,approval), "changed or cancelled admission retry");
           const chain = await writer.chain(await writer.ref(),e.baseline); await writer.checkAdmissionHistory(tx,chain);
-          return {operationId:approval.operationId,revision:prior.child,members:e.settled}; }
+          return {operationId:approval.operationId, revision:prior.child, members:members(chain.get(prior.child)!.snapshot)}; }
         requireThat(e.pending && isDeepStrictEqual(e.pending,approval) && proof.control.active && proof.control.projected === approval.parent,
           "pending reservation differs from exact approval");
         requireThat(isDeepStrictEqual(await readGroup(tx,approval.additions),approval.snapshot), "reserved SQL diverged; preserve and investigate");
@@ -674,7 +684,7 @@ export class PageWriter {
     const [c] = await tx<{ repository: string; baseline: string | null; projected: string | null; active: boolean }[]>`
       SELECT repository, baseline, projected, active FROM ${tx.unsafe(this.schema + ".control")} FOR UPDATE`;
     requireThat(c && c.active && c.repository === this.opts.repository, "trial ownership is inactive or belongs to another repository");
-    if (this.mode && c.baseline) requireThat((await this.marker().catch(unavailable)).baseline === c.baseline, "pinned enrollment differs");
+    if (this.opts.dated && c.baseline) requireThat((await this.marker().catch(unavailable)).baseline === c.baseline, "pinned enrollment differs");
     return c;
   }
   private async group(tx: postgres.TransactionSql): Promise<Member[]> {
@@ -825,7 +835,7 @@ export class PageWriter {
   }
   private async reconcile(tx: postgres.TransactionSql): Promise<{ state: State; head: string }> {
     const c = await this.control(tx);
-    await this.resumePublication(c.baseline, c.projected).catch(unavailable);
+    await this.resumePublication(tx, c.baseline, c.projected).catch(unavailable);
     const head = await this.ref();
     requireThat(c.baseline && c.projected, "unfinished enrollment: reopen to finish it");
     const { state, prior, fileBase } = await this.checkedProjection(tx, head, c.baseline, c.projected);
@@ -949,7 +959,7 @@ export class PageWriter {
         const [p] = await tx`SELECT enrollment_pin FROM lor_topic_writer.control`;
         requireThat(p?.enrollment_pin === fingerprint(snapshot), "unfinished adoption differs from inspected snapshot");
       }
-      await this.resumePublication(null, null).catch(unavailable);
+      await this.resumePublication(tx, null, null).catch(unavailable);
       const existing = await this.verifyRef();
       if (existing && this.mode) requireThat((await this.marker().catch(unavailable)).heads.includes(existing), "unexpected enrollment head");
       const revision = existing || await this.publish({ snapshot, receipts: [], parent: null, sessions: [] }, null).catch(unavailable);
@@ -1081,7 +1091,7 @@ export class PageWriter {
     requireThat((c.baseline === null) === (c.projected === null), "partial SQL installation pointers refused");
     const proof = await this.topicEvidence(tx);
     requireThat(!proof.pending, "pending admission requires the exact operator resume");
-    if (c.active) await this.resumePublication(c.baseline, c.projected).catch(unavailable);
+    if (c.active) await this.resumePublication(tx, c.baseline, c.projected).catch(unavailable);
     else {
       const marker = await this.marker().catch(unavailable);
       requireThat(c.baseline && c.baseline === marker.baseline && marker.heads.length === 1 &&

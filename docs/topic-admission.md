@@ -87,13 +87,22 @@ invalidates the approval. It never repairs a pending journal or changes authorit
 Keep the original approval and operation ID through any lost reply. Status is
 read-only; it shows SQL projection, ref, marker candidates and independent SQL
 evidence. Resume checks that exact reservation and never needs the journal to be
-online. A matching completed retry returns its original revision. A changed retry
-or cancelled operation refuses. A fresh attempt needs a new operation ID and review.
+online. A matching completed retry returns the original revision and its member
+list, even after a later admission. A changed retry or cancelled operation refuses. A fresh attempt needs a new operation ID and review.
 
 ```bash
 "${operator[@]}" admission-status "${connection[@]}"
 "${operator[@]}" resume-admission "${connection[@]}" --approval "$APPROVAL"
 ```
+
+The first reservation verifies the enrollment pin against the original Git
+snapshot. If only SQL was restored and it has lost a reservation, ordinary
+recovery refuses before changing the prepared marker or ref. Restore the
+matching set before resuming. Preserve a missing working file as a draft.
+If a recorded parent directory disappears, restore the original directory
+with its identity intact. The same applies to the private file state directory.
+A replacement with the same name is insufficient. Resume also checks the
+original enrollment revision in the marker against SQL before continuing.
 
 Before any candidate is recorded, cancellation can release only the selected
 reservation. It requires the original ref/projection, exactly one parent in the

@@ -38,6 +38,21 @@ describe("topic admission wire contracts", () => {
     expect(validateTopicEvidence({control:{...control,admission_digest:admissionDigest(e)},members,admission:e,
       marker:{format:2,id:installation,baseline:parent},fileState:{format:2}}).format).toBe(3);
   });
+  it.each(["", 0])("rejects a present but invalid backup format %j", recoveryFormat => {
+    const e = evidence();
+    expect(() => validateTopicEvidence({control:{format:2, marker:installation, baseline:parent},
+      members:initial, recoveryFormat})).toThrow();
+    expect(() => validateTopicEvidence({control:{...control, admission_digest:admissionDigest(e)},
+      members:e.settled, admission:e, recoveryFormat})).toThrow();
+  });
+  it("refuses a pending reservation even with the expanded backup format",()=>{
+    const e=evidence(true), members=[...approval().additions.map(({id,slug})=>({id,slug})),...initial];
+    const input={control:{...control,admission_digest:admissionDigest(e)},members,admission:e};
+    expect(validateTopicEvidence(input).pending).toEqual(e.pending);
+    for (const recoveryFormat of ["lor-page-backup-2", "", 0]) {
+      expect(()=>validateTopicEvidence({...input,recoveryFormat})).toThrow();
+    }
+  });
   it("retains format 3 after cancellation and requires recovery set 2",()=>{
     const e=evidence(false,true), input={control:{...control,admission_digest:admissionDigest(e)},members:initial,admission:e};
     expect(validateTopicEvidence({...input,recoveryFormat:"lor-page-backup-2"}).settled).toEqual(initial);

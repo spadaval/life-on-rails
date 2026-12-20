@@ -93,13 +93,13 @@ export function validateTopicEvidence(input: TopicEvidenceInput): TopicEvidence 
   }
   if (c.format === 2) {
     need(input.admission === undefined && c.admission_digest === undefined && members.every(p => validTopicSlug(p.slug)) &&
-      (!recoveryFormat || recoveryFormat === "lor-page-backup-1"), "legacy topic evidence differs");
+      (recoveryFormat === undefined || recoveryFormat === "lor-page-backup-1"), "legacy topic evidence differs");
     return { format: 2 as const, settled: members, pending: null, evidence: undefined };
   }
   need(c.format === 3 && c.baseline && c.enrollment_pin && c.admission_digest, "unsupported topic control format or missing digest");
   const e = TopicAdmissionEvidence.parse(input.admission);
   need(e.installation === c.marker && e.baseline === c.baseline && e.enrollmentPin === c.enrollment_pin &&
-    fingerprint(e) === c.admission_digest && (!recoveryFormat || recoveryFormat === "lor-page-backup-2"), "admission authority differs from control");
+    fingerprint(e) === c.admission_digest && (recoveryFormat === undefined || recoveryFormat === "lor-page-backup-2"), "admission authority differs from control");
   need(e.records.length || e.pending,"format 3 requires an admission or cancellation record");
   inventory(e.initial); need(e.initial.every(p => validTopicSlug(p.slug)), "initial enrollment changed");
   let settled = e.initial;
@@ -116,7 +116,7 @@ export function validateTopicEvidence(input: TopicEvidenceInput): TopicEvidence 
     need(a.installation === e.installation && (c.prefix === undefined || a.prefix === c.prefix) && equal(a.priorMembers, settled) && !seen.has(a.operationId), "pending admission evidence differs");
   }
   need(equal(members, sortTopicMembers([...settled, ...(e.pending?.additions.map(({ id, slug }) => ({ id, slug })) ?? [])])), "reserved SQL inventory differs");
-  need(!recoveryFormat || !e.pending, "pending admission cannot be backed up");
+  need(recoveryFormat === undefined || !e.pending, "pending admission cannot be backed up");
   return { format: 3 as const, settled, pending: e.pending, evidence: e };
 }
 /** Caller holds topic lock before any page access. A missing evidence table is damage. */

@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, afterEach, afterAll, it, expect } from "vitest";
-import { appendFile, writeFile, readFile, mkdir, rm, cp } from "node:fs/promises";
+import { appendFile, writeFile, readFile, mkdir, rm, cp, rename, lstat, readdir } from "node:fs/promises";
 import { fork, execFile } from "node:child_process";
 import { once } from "node:events";
 import { promisify } from "node:util";
@@ -12,12 +12,12 @@ import { makeAdmission } from "../../scripts/topic-admission.js";
 import { archiveGit as git, readSnapshot } from "../../scripts/page-archive.js";
 import { captureTopicVault } from "../../scripts/installed-topic-writer.js";
 import { verifyHistory } from "../../scripts/page-backup-history.js";
-import { createPage, updatePage, readPage } from "../../src/server/memory/pages.js";
+import { createPage, updatePage, updatePageInTransaction, readPage } from "../../src/server/memory/pages.js";
 import { installPageServing } from "../../src/server/memory/pageServing.js";
 import { registerPageWriter } from "../../src/server/memory/client.js";
 import { getNotes } from "../../src/server/memory/notes.js";
 const exec = promisify(execFile), source = process.env.LOR_TOPIC_SOURCE_URL!;
-let boundEntity=false;
+let boundEntity=false, boundIntent: string | undefined;
 let db:postgres.Sql, peer:postgres.Sql, target:postgres.Sql, f:Awaited<ReturnType<typeof fixture>>, w:PageWriter;
 const project="projects/observatory", draft="drafts/walks/coast";
 const file=(slug:string)=>path.join(f.options.repository,topicPath("Wiki",slug));
@@ -29,7 +29,7 @@ async function inspect(id="admit-project",slug=project) { return Topic.inspectAd
 async function record() { return db.begin(tx=>readSnapshot(tx)); }
 beforeAll(async()=>{ db=await checkedDatabase(source); peer=await checkedDatabase(source); target=await checkedDatabase(process.env.LOR_TOPIC_TARGET_URL!); });
 beforeEach(async()=>{
-  boundEntity=false; await clean(db); await clean(target); f=await fixture(db,source,true);
+  boundEntity=false; boundIntent=undefined; await clean(db); await clean(target); f=await fixture(db,source,true);
   const plan=await Topic.inspect(f.options); w=await Topic.activate(f.options,plan.members,plan.pin,TOPIC_CONFIRMATION);
   await appendFile(path.join(f.options.repository,".git/info/exclude"),"/Wiki/authored/\n");
   for(const slug of [project,draft,"projects/neighbor"]) {
@@ -40,7 +40,7 @@ beforeEach(async()=>{
       SELECT id,4,title,body,'agent','fictional-origin','','2026-01-02T04:05:06.654321Z' FROM public.page WHERE id=${p!.id}`;
   }
 });
-afterEach(async()=>{ await w?.close(); await f?.close(); await clean(db); await clean(target); if(boundEntity) await db`DELETE FROM entity WHERE id='00000000-0000-4000-8000-000000009999' AND name='Fictional admission binding'`; });
+afterEach(async()=>{ await w?.close(); await f?.close(); await clean(db); await clean(target); if(boundIntent) await db`DELETE FROM intent WHERE id=${boundIntent}`; if(boundEntity) await db`DELETE FROM entity WHERE id='00000000-0000-4000-8000-000000009999' AND name='Fictional admission binding'`; });
 afterAll(async()=>{ await db?.end(); await peer?.end(); await target?.end(); });
 it("adds disjoint reviewed lists without an edit and preserves journal, a topic session, a separate draft and dirty index",async()=>{
   await Topic.importReviewed(f.options,await Topic.reviewFile(f.options,topicSlug),"original-topic-receipt");
@@ -56,6 +56,9 @@ it("adds disjoint reviewed lists without an edit and preserves journal, a topic 
   expect(await Topic.approveAdmission(f.options,approval,ADMISSION_CONFIRMATION)).toEqual(result);
   await expect(Topic.resumeAdmission(f.options,{...approval,operationId:"changed"})).rejects.toThrow();
   const second=await inspect("admit-draft",draft); await Topic.approveAdmission(f.options,second,ADMISSION_CONFIRMATION);
+  // A late receipt still describes A even when B has grown the installation.
+  expect(await Topic.resumeAdmission(f.options,approval)).toEqual(result);
+  expect(await Topic.approveAdmission(f.options,approval,ADMISSION_CONFIRMATION)).toEqual(result);
   expect(await record()).toEqual(before);
   expect(await readFile(file(project),"utf8")).toBe(before.pages.find(p=>p.slug===project)!.body);
   expect(await readFile(file(topicSlug),"utf8")).toBe("Original unpublished topic draft\r\n");
@@ -75,6 +78,34 @@ it("adds disjoint reviewed lists without an edit and preserves journal, a topic 
   const capture=await captureTopicVault(f.options),[control]=await db`SELECT * FROM lor_topic_writer.control`,[e]=await db`SELECT evidence FROM lor_topic_writer.admission`;
   expect(capture.manifest.receipts.some((r:{id:string})=>r.id==="original-topic-receipt")).toBe(true);
   await verifyHistory(f.options.repository,"Wiki",capture,control as never,true,e!.evidence);
+  const neighbor="projects/neighbor", body="Neighbor stays an ordinary SQL page";
+  await peer.begin(tx=>updatePageInTransaction(tx,{slug:neighbor,base:4,body,...agent}));
+  expect((await peer`SELECT body FROM public.page WHERE slug=${neighbor}`)[0]?.body).toBe(body);
+  expect((await peer`SELECT 1 FROM lor_topic_writer.member WHERE slug=${neighbor}`)).toHaveLength(0);
+});
+it("leaves a pending journal alone during inspection and approval",async()=>{
+  const approval=await inspect();
+  const { DatedWriter }=await import("../../scripts/dated-writer.js");
+  const writer=await DatedWriter.open({...f.datedOptions,boundary:async point=>{
+    if (point==="after-journal") throw Error("interrupted journal");
+  }});
+  try {
+    await expect(writer.update({slug:daySlug,base:4,body:"Interrupted journal save",...agent},"pending-journal"))
+      .rejects.toMatchObject({code:"publication-pending"});
+  } finally { await writer.close(); }
+  const repo=f.options.repository;
+  const saved=async()=>({
+    journal:await readFile(path.join(repo,".git/lor-dated-writer.json"),"utf8"),
+    ref:await git(repo+"/.git",["rev-parse","refs/lor/dated-pages"]),
+    file:await readFile(path.join(repo,"Journal",daySlug+".md"),"utf8"),
+    sql:await record(),
+  });
+  const before=await saved();
+  expect(JSON.parse(before.journal).heads).toHaveLength(2);
+  await expect(inspect()).rejects.toThrow();
+  await expect(Topic.approveAdmission(f.options,approval,ADMISSION_CONFIRMATION)).rejects.toThrow();
+  expect(await saved()).toEqual(before);
+  expect((await db`SELECT format FROM lor_topic_writer.control`)[0]?.format).toBe(2);
 });
 it("invalidates a reviewed history after a competing default-isolation save and reserves neither page",async()=>{
   const approval=await inspect();
@@ -86,7 +117,11 @@ it("invalidates a reviewed history after a competing default-isolation save and 
 it.each(["in_digest","intent_id","entity_id","missing","occupied","symlink","exclusion","index"])("rejects a changed or unsafe %s input before reservation",async kind=>{
   const approval=await inspect();
   if(kind==="in_digest") await db`UPDATE public.page SET in_digest=true WHERE slug=${project}`;
-  if(kind==="intent_id") { const [intent]=await db`SELECT id FROM intent LIMIT 1`; expect(intent).toBeDefined(); await db`UPDATE public.page SET intent_id=${intent!.id} WHERE slug=${project}`; }
+  if(kind==="intent_id") {
+    const [intent]=await db<{id:string}[]>`INSERT INTO intent (id,type,title) VALUES (gen_random_uuid(),'project','Fictional admission binding') RETURNING id`;
+    boundIntent=intent!.id;
+    await db`UPDATE public.page SET intent_id=${boundIntent} WHERE slug=${project}`;
+  }
   if(kind==="entity_id") {
     const id="00000000-0000-4000-8000-000000009999";
     await db`INSERT INTO entity(id,kind,name) VALUES (${id},'person','Fictional admission binding')`; boundEntity=true;
@@ -171,12 +206,26 @@ it("retains raced files, refuses cancellation after preparation and resolves onl
   expect((await Topic.filesStatus(f.options)).recovery.some(r=>r.body==="Raced external draft 雪\r\n")).toBe(true);
 });
 it.each(["pending","settled","cancelled"])("refuses app, old registration, Notes fallback, author helper and scheduled backup for %s traces",async state=>{
+  const settings={DATABASE_URL:source,LOR_TOPIC_MODE:"git",LOR_TOPIC_REPOSITORY:f.options.repository,LOR_TOPIC_PREFIX:"Wiki",
+    LOR_DATED_MODE:"git",LOR_DATED_REPOSITORY:f.options.repository,LOR_DATED_PREFIX:"Journal"} as const;
+  // Exercise both commands with the same valid configuration on each side of the upgrade.
+  const options={cwd:f.root,env:{...process.env,...settings,HOME:f.root,LOR_TEST_DATABASE_URL:source}};
+  const config=path.join(f.root,"topic-test.json");
+  await writeFile(config,JSON.stringify({synthetic:true,...settings}),{mode:0o600,flag:"wx"});
+  const author=()=>exec(process.execPath,[path.resolve("scripts/lor-topic.mjs"),"--test-config",config,"status"],options);
+  const capture=()=>exec("bash",[path.resolve("scripts/backup-postgres.sh")],options);
+  expect((await author()).stdout).toContain(topicSlug+"\tbase=");
+  expect((await capture()).stdout).toContain("backup ok: matched set");
+  const out=path.join(f.root,".local/share/life-on-rails/backup");
+  const [set]=await readdir(out);
+  expect(set).toMatch(/\.pages$/);
+  const complete=path.join(out,set!,"COMPLETE.json"), before=await readFile(complete);
+  for(let n=0;n<8;n++) await writeFile(path.join(out,`lor-20260101T00000${n}.dump`),"old dump");
+  const entries=(await readdir(out)).sort();
   const approval=await inspect();
   if(state==="settled") await Topic.approveAdmission(f.options,approval,ADMISSION_CONFIRMATION);
   else { await expect(Topic.approveAdmission({...f.options,boundary:async p=>{if(p==="after-reservation") throw Error("stopped");}},approval,ADMISSION_CONFIRMATION)).rejects.toThrow();
     if(state==="cancelled") await Topic.cancelAdmission(f.options,approval); }
-  const settings={DATABASE_URL:source,LOR_TOPIC_MODE:"git",LOR_TOPIC_REPOSITORY:f.options.repository,LOR_TOPIC_PREFIX:"Wiki",
-    LOR_DATED_MODE:"git",LOR_DATED_REPOSITORY:f.options.repository,LOR_DATED_PREFIX:"Journal"} as const;
   const serving=installPageServing(db,settings);
   try {
     await expect(readPage(db,project)).rejects.toMatchObject({code:"installed-topic-admission-unavailable"});
@@ -186,9 +235,10 @@ it.each(["pending","settled","cancelled"])("refuses app, old registration, Notes
   const unregister=registerPageWriter(db,{read:reader=>db.begin(reader) as never,update:async()=>{throw Error("old bypass");}},[project]);
   try { await expect(readPage(db,project)).rejects.toMatchObject({code:"installed-topic-admission-unavailable"}); }
   finally {unregister();}
-  await expect(exec(process.execPath,[path.resolve("scripts/lor-topic.mjs"),"status"],{cwd:f.root,env:{...process.env,...settings}})).rejects.toThrow();
-  const backup=await exec("bash",[path.resolve("scripts/backup-postgres.sh")],{cwd:f.root,env:{...process.env,...settings}}).then(()=>null,e=>e);
-  expect(backup?.code).toBe(1); expect(backup?.stderr).toContain("backup refused");
+  await expect(author()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("file or writer check refused")});
+  await expect(capture()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("backup refused")});
+  expect((await readdir(out)).sort()).toEqual(entries);
+  expect(await readFile(complete)).toEqual(before);
 });
 it("rebuilds completed admissions on a new copy, repairs guards and reverses the whole group without replaying newer SQL",async()=>{
   const approval=await inspect(); await Topic.approveAdmission(f.options,approval,ADMISSION_CONFIRMATION);
@@ -292,23 +342,139 @@ it("keeps a legacy topic capture inside its original tree",async()=>{
   expect([...capture.files.keys()].some(p=>p.startsWith("Wiki/authored/"))).toBe(false);
   expect(capture.directories).not.toContain("Wiki/authored/unselected");
 });
-it("resolves an ordinary file race after cancellation with the same authored-tree observation",async()=>{
-  const approval=await inspect();
-  await expect(Topic.approveAdmission({...f.options,boundary:async p=>{if(p==="after-reservation") throw Error("stopped");}},approval,ADMISSION_CONFIRMATION)).rejects.toThrow();
-  await Topic.cancelAdmission(f.options,approval);
+it.each(["cancelled", "nested"])("resolves an ordinary file race with an authored-tree observation (%s)",async state=>{
+  const slug = state==="nested" ? draft : topicSlug;
+  if (state==="nested") {
+    await Topic.approveAdmission(f.options,await inspect("nested-race",draft),ADMISSION_CONFIRMATION);
+  } else {
+    const approval=await inspect();
+    await expect(Topic.approveAdmission({...f.options,boundary:async p=>{if(p==="after-reservation") throw Error("stopped");}},approval,ADMISSION_CONFIRMATION)).rejects.toThrow();
+    await Topic.cancelAdmission(f.options,approval);
+  }
   const directory=f.options.repository+"/Wiki/authored/unselected";
   await mkdir(directory,{recursive:true}); await writeFile(directory+"/saved.txt","Retain this authored-tree file");
   let raced=false;
   const writer=await Topic.open({...f.options,fileBoundary:async point=>{
-    if(point==="before-displace"&&!raced) {raced=true; await writeFile(file(topicSlug),"Ordinary raced draft after cancellation");}
+    if(point==="before-displace"&&!raced) {raced=true; await writeFile(file(slug),"Ordinary raced draft");}
   }});
   try {
-    await expect(writer.update({slug:topicSlug,base:4,body:"Next ordinary publication",...agent},"ordinary-after-cancel")).rejects.toMatchObject({code:"publication-pending"});
+    await expect(writer.update({slug,base:4,body:"Next ordinary publication",...agent},"ordinary-file-race")).rejects.toMatchObject({code:"publication-pending"});
     const status=await Topic.filesStatus(f.options);
     expect(status.untracked.some(n=>n.file==="Wiki/authored/unselected/saved.txt")).toBe(true);
     await Topic.resolveFiles(f.options,status.installation,status.observed,FILE_RESOLUTION);
     await writer.ensureFresh();
-    expect((await Topic.filesStatus(f.options)).recovery.some(r=>r.body==="Ordinary raced draft after cancellation")).toBe(true);
+    expect((await Topic.filesStatus(f.options)).recovery.some(r=>r.body==="Ordinary raced draft")).toBe(true);
+    expect(await readFile(file(slug),"utf8")).toBe("Next ordinary publication");
     expect(await readFile(directory+"/saved.txt","utf8")).toBe("Retain this authored-tree file");
   } finally {await writer.close();}
+});
+
+it.each([false, true])("keeps a prepared admission untouched when only SQL is restored to its prior state (expanded %s)", async expanded => {
+  if (expanded) await Topic.approveAdmission(f.options, await inspect(), ADMISSION_CONFIRMATION);
+  const [prior] = await db`SELECT * FROM lor_topic_writer.control`;
+  const evidence = expanded ? (await db`SELECT evidence FROM lor_topic_writer.admission`)[0]!.evidence : undefined;
+  const approval = await inspect("next-admission", draft);
+  await expect(Topic.approveAdmission({ ...f.options, boundary: async point => {
+    if (point === "after-journal") throw Error("stop before ref");
+  } }, approval, ADMISSION_CONFIRMATION)).rejects.toThrow("stop before ref");
+  const repo = f.options.repository + "/.git", marker = repo + "/lor-topic-writer.json";
+  const expected = await readFile(marker);
+  expect(JSON.parse(expected.toString()).heads).toHaveLength(2);
+  // Model an older SQL-only restore by rolling back exactly the reservation.
+  await db.begin(async tx => {
+    await tx`DELETE FROM lor_topic_writer.member WHERE slug = ${draft}`;
+    if (expanded) {
+      await tx`UPDATE lor_topic_writer.admission SET evidence = ${tx.json(evidence!)}`;
+      await tx`UPDATE lor_topic_writer.control SET admission_digest = ${prior!.admission_digest}`;
+    } else {
+      await tx`DROP TABLE lor_topic_writer.admission`;
+      await tx`ALTER TABLE lor_topic_writer.control DROP CONSTRAINT control_format_check, DROP COLUMN admission_digest`;
+      await tx`UPDATE lor_topic_writer.control SET format = 2`;
+      await tx`ALTER TABLE lor_topic_writer.control ADD CHECK (format = 2)`;
+    }
+  });
+  for (const operation of [() => Topic.open(f.options), () => Topic.filesStatus(f.options)]) {
+    await expect(operation()).rejects.toThrow();
+    expect(await readFile(marker)).toEqual(expected);
+    expect((await git(repo, ["rev-parse", "refs/lor/topic-pages"])).toString().trim()).toBe(approval.parent);
+    await expect(readFile(file(draft))).rejects.toMatchObject({code:"ENOENT"});
+  }
+});
+it("checks the enrollment pin before the first reservation", async () => {
+  const approval = await inspect();
+  await db`UPDATE lor_topic_writer.control SET enrollment_pin = repeat('b', 64)`;
+  await expect(inspect()).rejects.toThrow();
+  await expect(Topic.approveAdmission(f.options, approval, ADMISSION_CONFIRMATION)).rejects.toThrow();
+  const [row] = await db`SELECT format, to_regclass('lor_topic_writer.admission') AS admission FROM lor_topic_writer.control`;
+  expect(row).toEqual({format:2, admission:null});
+  expect(await db`SELECT 1 FROM lor_topic_writer.member WHERE slug = ${project}`).toHaveLength(0);
+});
+it("does not recreate a missing recorded directory to publish its next note", async () => {
+  await Topic.approveAdmission(f.options, await inspect(), ADMISSION_CONFIRMATION);
+  const next = await inspect("second-project","projects/neighbor");
+  const parent = path.dirname(file(project)), moved = path.join(f.root,"held-aside");
+  const marker = f.options.repository + "/.git/lor-topic-writer.json";
+  const before = await readFile(marker);
+  await rename(parent, moved);
+  try {
+    await expect(Topic.approveAdmission(f.options, next, ADMISSION_CONFIRMATION)).rejects.toThrow();
+    expect(await readFile(marker)).toEqual(before);
+    await expect(lstat(parent)).rejects.toMatchObject({code:"ENOENT"});
+    const [row] = await db`SELECT evidence->'pending' AS pending FROM lor_topic_writer.admission`;
+    expect(row!.pending).toBeNull();
+  } finally { await rename(moved, parent); }
+  expect((await Topic.approveAdmission(f.options, next, ADMISSION_CONFIRMATION)).operationId).toBe("second-project");
+});
+
+it.each(["after-reservation", "after-journal", "after-ref"] as const)("refuses a mismatched baseline on exact resume at %s", async stop => {
+  const approval = await inspect(), repo = f.options.repository+"/.git";
+  let stopped = false;
+  await expect(Topic.approveAdmission({...f.options, boundary:async point=>{
+    if(point === stop) { stopped=true; throw Error("stopped"); }
+  }},approval,ADMISSION_CONFIRMATION)).rejects.toThrow();
+  expect(stopped).toBe(true);
+  const marker = path.join(repo,"lor-topic-writer.json"), original = await readFile(marker);
+  const changed = JSON.stringify({...JSON.parse(original.toString()),baseline:"a".repeat(40)});
+  await writeFile(marker,changed);
+  const ref = () => git(repo,["rev-parse","refs/lor/topic-pages"]);
+  const before = await ref();
+  const state = path.join(repo,"lor-topic-files/state.json"), saved = await readFile(state);
+  await expect(Topic.resumeAdmission(f.options,approval)).rejects.toThrow();
+  await expect(Topic.cancelAdmission(f.options,approval)).rejects.toThrow();
+  expect(await ref()).toEqual(before);
+  expect(await readFile(marker,"utf8")).toBe(changed);
+  expect(await readFile(state)).toEqual(saved);
+  expect((await db`SELECT projected FROM lor_topic_writer.control`)[0]?.projected).toBe(approval.parent);
+  expect((await db`SELECT evidence->'pending' AS pending FROM lor_topic_writer.admission`)[0]?.pending).toEqual(approval);
+  await writeFile(marker,original);
+  const accepted = await Topic.resumeAdmission(f.options,approval);
+  expect((await Topic.admissionStatus(f.options)).projected).toBe(accepted.revision);
+});
+
+it.each(["admission","edit"])("leaves a moved private directory absent on recovery of a pending %s",async kind=>{
+  const stop = {...f.options, boundary:async (point:string)=>{ if (point==="after-ref") throw Error("stopped"); }};
+  const approval = await inspect();
+  if (kind==="admission") {
+    await expect(Topic.approveAdmission(stop,approval,ADMISSION_CONFIRMATION)).rejects.toThrow();
+  } else {
+    const editor = await Topic.open(stop);
+    try {
+      await expect(editor.update({slug:topicSlug,base:4,body:"Edit before losing state",...agent},"missing-private"))
+        .rejects.toMatchObject({code:"publication-pending"});
+    } finally { await editor.close(); }
+  }
+  const directory = f.options.repository+"/.git/lor-topic-files", moved = path.join(f.root,"original-files");
+  const published = (await git(f.options.repository+"/.git",["rev-parse","refs/lor/topic-pages"])).toString().trim();
+  expect(published).not.toBe(approval.parent);
+  await rename(directory,moved);
+  const resume = async () => {
+    if (kind==="admission") await Topic.resumeAdmission(f.options,approval);
+    else { const editor=await Topic.open(f.options); await editor.close(); }
+  };
+  await expect(resume()).rejects.toThrow();
+  await expect(lstat(directory)).rejects.toMatchObject({code:"ENOENT"});
+  expect((await db`SELECT projected FROM lor_topic_writer.control`)[0]?.projected).toBe(approval.parent);
+  await rename(moved,directory);
+  await resume();
+  expect((await db`SELECT projected FROM lor_topic_writer.control`)[0]?.projected).toBe(published);
 });

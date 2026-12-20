@@ -72,7 +72,8 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
   check(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix), "clean relative prefix required");
   // Remember directories across calls, but hold descriptors only for the duration of a call.
   const identities = new Map<string, string>();
-  async function scope<T>(create: boolean, fn: (s: Scope) => Promise<T>, rebind = false) {
+  async function scope<T>(install: FileContext | false, fn: (s: Scope) => Promise<T>, rebind = false) {
+    const create = !!install;
     const held: { relative: string; handle: FileHandle; identity: string }[] = [];
     let savedDirectories: Record<string, string> | undefined;
     const identity = (s: { dev: bigint; ino: bigint }) => `${s.dev}:${s.ino}`;
@@ -108,7 +109,11 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         for (const d of held) check(identity(await lstat(path.join(repository, d.relative), { bigint: true })) === d.identity, "vault directory moved");
       }
       const root = await directory("");
-      const privateDir = await directory(`.git/${stateDir}`);
+      // Replaying an update may need new working directories, but must leave
+      // the location of missing private state free for its original directory.
+      const provision = install && (!install.previous || !!install.rebuild);
+      const privateDir = await directory(`.git/${stateDir}`, provision);
+      if (install) check(privateDir, "private file state missing");
       if (privateDir) check((await privateDir.stat()).dev === (await root!.stat()).dev && ((await privateDir.stat()).mode & 0o077) === 0, "private same-filesystem state required");
       const stateFile = privateDir ? `${fdPath(privateDir)}/state.json` : null;
       const bytes = stateFile ? await regular(stateFile) : null;
@@ -116,6 +121,11 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       if (topic && !rebind) {
         savedDirectories = state.directories;
         check(!state.revision || !!savedDirectories, "installed topic directory inventory missing");
+        // A missing note is a draft. A missing recorded directory has lost
+        // its verified identity. Never recreate it during file publication.
+        for (const name of Object.keys(savedDirectories ?? {})) {
+          check(await directory(name, false), "recorded topic directory missing");
+        }
         for (const d of held) check(!savedDirectories?.[d.relative] || savedDirectories[d.relative] === d.identity, "installed topic directory changed");
       }
       async function save() {
@@ -227,7 +237,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       for (const p of c.snapshot.pages) { const dest = await s.destination(p.slug), bytes = dest ? await regular(dest.file) : null;
         check(bytes === null || decode(bytes) === p.body, "destination has an unrelated draft"); }
     }); },
-    async install(c) { context(c); await scope(true, async s => {
+    async install(c) { context(c); await scope(c, async s => {
       // A stale ref can name the last completed revision while the synchronized
       // hashes already belong to its successor. Never rewrite those as old files.
       if (s.state.revision === c.revision) return synchronized(s.state, c);
