@@ -37,8 +37,9 @@ schema with topic settings still configured cannot establish this boundary.
 Even with older SQL, verify any present marker and history before treating
 a nested page as ordinary. If Git still claims the page, a stale digest or
 binding flag cannot make it visible. This read-only check includes a prepared
-child and never moves the ref or settles its marker. If the marker is
-missing, the private Git tip can still contradict the SQL inventory.
+child and never moves the ref or settles its marker. Read each claim
+independently. A missing marker leaves the private Git tip available.
+A broken ref or missing tip object can leave the prepared child readable.
 A pending approval permits only its recorded parent and the exact approved
 candidate. A later Git admission invalidates an older pending SQL copy.
 
@@ -76,9 +77,12 @@ the prefix setting. The check can refuse an edit. Only the full publisher
 can authorize one. Unrelated pages do not take the topic lock.
 
 Some connection options work in the application but are unsupported by
-the publisher. In that case, keep the installed group unavailable. A
-configured repository can still identify a conflicting ID. A normal
-inbox save can use its existing SQL transaction.
+the publisher. In that case, keep the installed group unavailable. For
+conflict checks only, look in the configured repository and the one
+identified by the local SQL control. Match the latter to the pool's
+Unix socket, the connected database and the server port. Neither this
+lookup nor a readable Git tip authorizes a writer. Ordinary inbox saves
+continue on their existing SQL transaction.
 
 If a cached publisher changes, release the advisory locks
 before closing its pool. An earlier save can still be waiting on that
@@ -153,8 +157,8 @@ LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all
 
 The admission browser runner resets only the assigned source fixtures. It uses Vite with
 file watching and `.env` loading disabled, strict loopback port 3985, a fresh
-home/profile and
-requests restricted to that origin. A busy port is a failure. The runner asserts that the first unavailable save
+home and profile, and requests restricted to that origin. A busy port is a
+failure. The runner asserts that the first unavailable save
 leaves SQL and Git unchanged with zero receipts, and that retry adds exactly
 one version and receipt. In the conflict run, a second client saves before
 the editor refocuses. Both edits appear for review. Keeping both produces

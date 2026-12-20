@@ -268,7 +268,7 @@ export class PageWriter {
     }
     let loose: FileHandle | undefined;
     try {
-      loose = await open(`${repo}/${privateRef}`, constants.O_RDONLY | constants.O_NOFOLLOW);
+      loose = await open(`${repo}/${privateRef}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       requireThat((await loose.stat()).isFile(), "unsafe private ref file");
       requireThat(/^[a-f0-9]{40}\n?$/.test(await loose.readFile("utf8")), "symbolic or malformed private ref");
     } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
@@ -292,28 +292,32 @@ export class PageWriter {
     requireThat(path.isAbsolute(repository) && await realpath(repository) === repository, "canonical vault required");
     const dir = await open(path.join(repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
     try {
-      const repo = `/proc/${process.pid}/fd/${dir.fd}`, head = await PageWriter.privateRevision(repo, TOPIC_REF);
+      const repo = `/proc/${process.pid}/fd/${dir.fd}`;
       const read = async (revision: string) => {
         const manifest = Manifest.parse(JSON.parse((await git(repo, ["cat-file", "blob", revision + ":.lor/manifest.json"])).toString("utf8")));
         requireThat(manifest.format === "lor-installed-topic-writer-1", "unexpected topic ref");
         return manifest;
       };
       const marker = await PageWriter.readMarkerFile(repo, "lor-topic-writer.json").catch(() => null);
-      const recorded = marker?.format === 2 ? marker.heads.at(-1) : undefined;
-      const tip = head ?? recorded;
-      if (!tip) return null;
-      const manifest = await read(tip);
-      const members = manifest.pages.map(({id, slug}) => ({id, slug}));
-      if (recorded && recorded !== tip) {
-        // Damage to one record must not erase the claims of the other.
-        const candidate = await read(recorded).catch(() => null);
-        if (candidate && marker && candidate.installation === marker.id && candidate.prefix === marker.prefix) {
-          for (const {id, slug} of candidate.pages) {
-            if (!members.some(m => m.id === id && m.slug === slug)) members.push({id, slug});
-          }
-        }
+      // Inspect both records independently. A malformed ref or unreadable
+      // tip must not hide the child which the marker has already prepared.
+      const recorded = marker?.format === 2 ? marker.heads : [];
+      let head: string | null = null;
+      try { head = await PageWriter.privateRevision(repo, TOPIC_REF); }
+      catch (error) { if (!recorded.length) throw error; }
+      const revisions = new Set(head ? [head, ...recorded] : recorded);
+      if (!revisions.size) return null;
+      let identity: Pick<z.infer<typeof Manifest>, "installation" | "prefix"> | undefined;
+      const members = new Map<string, Member>();
+      for (const revision of revisions) {
+        const manifest = await read(revision).catch(() => null);
+        if (!manifest) continue;
+        if (revision !== head && (!marker || manifest.installation !== marker.id || manifest.prefix !== marker.prefix)) continue;
+        identity ??= { installation: manifest.installation, prefix: manifest.prefix };
+        for (const { id, slug } of manifest.pages) members.set(id + ":" + slug, { id, slug });
       }
-      return { head, prefix: manifest.prefix, installation: manifest.installation, members };
+      requireThat(identity, "no readable topic revision");
+      return { head, ...identity, members: [...members.values()] };
     } finally { await dir.close(); }
   }
   private static async readMarkerFile(repo: string, name: string) {

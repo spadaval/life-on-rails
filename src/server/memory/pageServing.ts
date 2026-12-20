@@ -10,7 +10,7 @@ import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } 
 import { createDatedFiles } from "../../../scripts/dated-files.js";
 import { validDatedSlug, fingerprint } from "../../../scripts/dated-contract.js";
 import { discoverTopicEvidence, readWriterControls, validateTopicEvidence, possibleTopicMember, validAdditionSlug, topicPath, type TopicMember } from "../../../scripts/topic-admission.js";
-import { ArchiveRefusal, checkConnection, localDatabase } from "../../../scripts/page-archive.js";
+import { checkConnection, localDatabase } from "../../../scripts/page-archive.js";
 
 type Group = "topics" | "dated";
 type Scope = { topics: boolean; dated: boolean };
@@ -44,6 +44,22 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   const values = (group: Group) => group === "topics"
     ? [config.LOR_TOPIC_MODE, config.LOR_TOPIC_REPOSITORY, config.LOR_TOPIC_PREFIX]
     : [config.LOR_DATED_MODE, config.LOR_DATED_REPOSITORY, config.LOR_DATED_PREFIX];
+
+  // An application URL can include options which the publisher refuses.
+  // Match the local database actually used by the caller for vetoes only.
+  // This must never supply a writer connection or grant ownership.
+  async function claimRepository(probe: Tx) {
+    const { host: hosts, database } = db.options;
+    const host = hosts[0];
+    if (hosts.length !== 1 || !host || !path.isAbsolute(host)) return;
+    const controls = await probe`SELECT to_jsonb(c)->>'repository' AS path,
+      to_jsonb(c)->>'database_identity' AS identity, current_setting('port')::int AS port
+      FROM lor_topic_writer.control c
+      WHERE inet_server_addr() IS NULL AND current_database()=${database}`;
+    const row = controls[0];
+    if (controls.length !== 1 || !row || typeof row.path !== "string" || !path.isAbsolute(row.path)) return;
+    if (row.identity === fingerprint({ host, database, port: row.port })) return row.path;
+  }
 
   async function discover(tx: import("postgres").TransactionSql, group: Group): Promise<Discovery> {
     const schema = group === "topics" ? "lor_topic_writer" : "lor_dated_writer";
@@ -160,6 +176,12 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   }
   async function checkDiskInventory(tx: import("postgres").TransactionSql, found: Discovery, retire: (writer: PageWriter) => void) {
     if (!found.inventory) {
+      if (!found.control && found.active) {
+        // A damaged or incomplete configuration must not hide a surviving
+        // Git claim. Keep this location out of the verified control.
+        const repository = await tx.savepoint(probe => claimRepository(probe)).catch(() => undefined);
+        if (repository && repository !== config.LOR_TOPIC_REPOSITORY) await retainClaims(found, repository);
+      }
       found.legacy = await originalScope(tx, found);
       rememberTopics(found);
       return;
@@ -254,17 +276,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     // ID. Missing storage cannot make an unrelated root unavailable.
     const repositories = new Set<string>();
     if (config.LOR_TOPIC_REPOSITORY) repositories.add(config.LOR_TOPIC_REPOSITORY);
-    let identity: string | undefined;
     if (trace.installed) {
-      // The application accepts additional URL options. Only use the
-      // control's disk location when the stricter publisher URL matches.
-      try { identity = fingerprint(localDatabase(config.DATABASE_URL)); }
-      catch (error) { if (!(error instanceof ArchiveRefusal)) throw error; }
-    }
-    if (identity) {
-      const [location] = await probe`SELECT to_jsonb(c)->>'repository' AS path FROM lor_topic_writer.control c
-        WHERE to_jsonb(c)->>'database_identity'=${identity}`;
-      if (location?.path) repositories.add(location.path);
+      const location = await claimRepository(probe);
+      if (location) repositories.add(location);
     }
     for (const repository of repositories) {
       const tip = await PageWriter.topicRefClaims(repository).catch(() => null);

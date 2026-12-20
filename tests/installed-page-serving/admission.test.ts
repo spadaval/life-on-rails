@@ -280,7 +280,7 @@ it("protects an SQL Notes save whose selection finishes before another pool rese
   expect(await saveNote(peer,{slug:member,base:1,body:"Healthy member after format crossing",operationId:"after-format-crossing"})).toMatchObject({status:"saved",version:2});
 });
 
-it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest", "missing-schema-digest", "missing-schema-no-prefix-digest", "old-sql-unconfigured-digest", "old-sql-offline-digest", "old-sql-invalid-marker-digest"])("withholds nested candidates after %s, even on cold start", async fault => {
+it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest", "missing-schema-digest", "missing-schema-no-prefix-digest", "old-sql-unconfigured-digest", "old-sql-option-digest", "old-sql-offline-digest", "old-sql-invalid-marker-digest"])("withholds nested candidates after %s, even on cold start", async fault => {
   const [original] = await db`SELECT body, updated_at::text FROM public.page WHERE slug=${member}`;
   await expand();
   const current = await Topic.open(f.options);
@@ -310,7 +310,9 @@ it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest",
   // A surviving claim in Git still takes precedence over this SQL exception.
   if (fault.endsWith("-digest")) await db`UPDATE public.page SET in_digest=true WHERE slug=${member}`;
   if (fault === "old-sql-offline-digest") await rename(marker, marker + ".offline");
-  await bind(fault === "missing-schema-no-prefix-digest" ? { LOR_TOPIC_PREFIX: "" } : fault === "old-sql-unconfigured-digest" ? { LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "" } : {});
+  await bind(fault === "old-sql-option-digest" ?
+    { DATABASE_URL: url + "&application_name=lor", LOR_TOPIC_MODE:"", LOR_TOPIC_PREFIX:"", LOR_TOPIC_REPOSITORY:"" } :
+    fault === "missing-schema-no-prefix-digest" ? { LOR_TOPIC_PREFIX: "" } : fault === "old-sql-unconfigured-digest" ? { LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "" } : {});
   const rows = await db`SELECT * FROM public.page ORDER BY id`, versions = await db`SELECT * FROM public.page_version ORDER BY page_id, version`;
   await expect(pages.readPage(db, member)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   await expect(pages.pageHistory(db, member)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
@@ -324,7 +326,9 @@ it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest",
     .toMatchObject({ status: "refused", code: "topic-writer-unavailable" });
   await expect(pages.setInDigest(db, member, true)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   await expect(pages.createPage(db, { slug: "projects/absent", title: "No", body: "No", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
-  for (const slug of [bound, digest, "agent", "inbox", daySlug]) expect((await pages.readPage(db, slug)).slug).toBe(slug);
+  for (const slug of [bound, digest, "agent", "inbox"]) expect((await pages.readPage(db, slug)).slug).toBe(slug);
+  if (fault === "old-sql-option-digest") await expect(pages.readPage(db, daySlug)).rejects.toMatchObject({code:"topic-writer-unavailable"});
+  else expect((await pages.readPage(db, daySlug)).slug).toBe(daySlug);
   expect(await db`SELECT * FROM public.page ORDER BY id`).toEqual(rows);
   expect(await db`SELECT * FROM public.page_version ORDER BY page_id, version`).toEqual(versions);
   expect(await readFile(fault === "old-sql-offline-digest" ? marker + ".offline" : marker, "utf8")).toBe(publication);
@@ -463,14 +467,18 @@ it.each(["after-journal", "after-ref", "after-files"])("keeps an SQL sibling usa
   expect((await Topic.admissionStatus(f.options)).evidence?.pending).toEqual(approval);
 });
 
-it.each(["missing-schema", "old-sql", "prepared", "missing-schema-no-prefix"])("protects a Git claim by ID even under an excluded slug after %s", async fault => {
-  if (fault === "prepared") {
+it.each(["missing-schema", "old-sql", "old-sql-option", "prepared", "prepared-malformed-ref", "prepared-missing-object", "missing-schema-no-prefix"])("protects a Git claim by ID even under an excluded slug after %s", async fault => {
+  if (fault.startsWith("prepared")) {
     await expect(Topic.approveAdmission({ ...f.options, boundary: async point => {
       if (point === "after-journal") throw Error("prepared only");
     } }, approval, ADMISSION_CONFIRMATION)).rejects.toThrow("prepared only");
   } else await expand();
   const marker = path.join(f.options.repository, ".git/lor-topic-writer.json");
   const published = await readFile(marker, "utf8");
+  const privateRef = path.join(f.options.repository, ".git/refs/lor/topic-pages");
+  if (fault === "prepared-malformed-ref") await writeFile(privateRef, "");
+  if (fault === "prepared-missing-object") await writeFile(privateRef, "a".repeat(40) + "\n");
+  const ref = await readFile(privateRef, "utf8");
   if (fault.startsWith("missing-schema")) await db`DROP SCHEMA lor_topic_writer CASCADE`;
   else await db.begin(async tx => {
     await tx`DELETE FROM lor_topic_writer.member WHERE slug=${member}`;
@@ -481,7 +489,9 @@ it.each(["missing-schema", "old-sql", "prepared", "missing-schema-no-prefix"])("
   });
   const displaced = "generated/displaced";
   await db`UPDATE page SET slug=${displaced} WHERE slug=${member}`;
-  await bind(fault === "missing-schema-no-prefix" ? { LOR_TOPIC_PREFIX: "" } : {});
+  await bind(fault === "old-sql-option" ?
+    { DATABASE_URL: url + "&application_name=lor", LOR_TOPIC_MODE:"", LOR_TOPIC_PREFIX:"", LOR_TOPIC_REPOSITORY:"" } :
+    fault === "missing-schema-no-prefix" ? { LOR_TOPIC_PREFIX: "" } : {});
   await expect(pages.readPage(db, displaced)).rejects.toMatchObject({code:"topic-writer-unavailable"});
   await expect(pages.pageHistory(db, displaced)).rejects.toMatchObject({code:"topic-writer-unavailable"});
   await expect(pages.setInDigest(db, displaced, true)).rejects.toMatchObject({code:"topic-writer-unavailable"});
@@ -491,7 +501,10 @@ it.each(["missing-schema", "old-sql", "prepared", "missing-schema-no-prefix"])("
   expect(notes.page).toBeNull();
   expect(notes.pages.map(p=>p.slug)).not.toContain(displaced);
   expect(await readFile(marker, "utf8")).toBe(published);
-  for (const slug of ["generated/report","agent","inbox",daySlug]) expect((await pages.readPage(db,slug)).slug).toBe(slug);
+  expect(await readFile(privateRef, "utf8")).toBe(ref);
+  for (const slug of ["generated/report","agent","inbox"]) expect((await pages.readPage(db,slug)).slug).toBe(slug);
+  if (fault === "old-sql-option") await expect(pages.readPage(db,daySlug)).rejects.toMatchObject({code:"topic-writer-unavailable"});
+  else expect((await pages.readPage(db,daySlug)).slug).toBe(daySlug);
 });
 
 it("keeps a later Git admission private on a restore to an earlier pending approval", async () => {
