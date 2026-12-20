@@ -135,6 +135,11 @@ that draft saves only the new text. A refusal during a retry cannot settle
 the original lost reply. When a refresh shows the submitted bytes, rebase
 any newer draft, including a deliberate undo, on that head. A different
 head requires resolving the uncertain request before a three-way merge.
+A `stale-base` refusal has already settled the request. If its follow-up
+head read fails, retain the comparison separately: another edit can autosave,
+and focus or Reread current page can compare without replaying the refusal.
+An undo to the previous base still needs that comparison and keeps navigation
+blocked until the newer head is resolved.
 
 ## Matched recovery trial
 
@@ -230,3 +235,49 @@ Dispatch focus and wait for both reads. Check the undo is still in the same
 editor. Save it and check the resulting bytes and head. Include the ordinary
 SQL editor. Stop the fixture with Ctrl-C and reconnect both repositories
 before removing only the chosen fixture directory.
+
+### Repeat the stale comparison regression
+
+The automated regression uses the same guarded source environment above and
+an installed Playwright module. In the first shell, choose a fresh fixture
+root (the example must not already exist), prepare it, and start Vite:
+
+```bash
+export LOR_AGENT_TOKEN=fictional-rrlc-token
+export LOR_MIXED_UI_ROOT=/tmp/lor-mixed-ui-notes-stale-example
+pnpm exec tsx tests/mixed-page-writer/browser-fixture.ts prepare "$LOR_MIXED_UI_ROOT"
+pnpm exec vite --config scripts/mixed-vite.config.ts
+```
+
+In a second shell with the same guarded source environment and fixture root,
+run:
+
+```bash
+export LOR_AGENT_TOKEN=fictional-rrlc-token
+export LOR_MIXED_UI_ROOT=/tmp/lor-mixed-ui-notes-stale-example
+export LOR_PLAYWRIGHT_MODULE="$playwright_module"
+node tests/mixed-page-writer/notes-stale.playwright.mjs
+```
+
+`playwright_module` is the absolute path to the installed Playwright entry
+module. The runner starts a fresh disposable browser context for each of
+`notes/control`, `topics/airship` and `days/2026-12-01`, serially. Every browser
+request is restricted to `http://127.0.0.1:3985`; service workers are disabled.
+It never starts a server, prepares a database or uses a shared profile.
+
+Each editor receives a real competing write and definite `stale-base` reply,
+then loses the completed head response. The checks retain the same CodeMirror
+instance and exact text, autosave a further edit, and recover through explicit
+reread and focus without resending the refused operation. They also undo while
+the stale response is held, recover by reread, save and navigation, and require
+a choice before replacing a different head. Lost replies retain the undo.
+The Git-backed checks compare exact request payloads across retries and verify
+that receipt acknowledgement does not advance the head; only saving the undo
+does. They temporarily rename only the selected fixture repository to provoke
+a real refusal during retry, restore it, and then lose a retry response too.
+The runner restores a disconnected repository even if a check fails.
+The browser's pending branch is simulated by changing a completed save's
+delivery status to `pending`. The real interrupted publisher boundaries and
+receipt replay are covered by `clients.test.ts` in `pnpm test:mixed-page-writer`.
+This exercises the Notes editor only. The Review editor and normal serving
+configuration use their existing paths.
