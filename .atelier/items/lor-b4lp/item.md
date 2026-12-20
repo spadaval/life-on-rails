@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-b4lp
 title: Check the source database locale before restoring generated search columns
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: high
