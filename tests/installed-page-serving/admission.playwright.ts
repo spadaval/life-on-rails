@@ -5,7 +5,8 @@ import { once } from "node:events";
 import { mkdir, rename, readFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { checkedDatabase, clean } from "../installed-topic-writer/fixture.js";
+import { InstalledTopicWriter } from "../../scripts/installed-topic-writer.js";
+import { checkedDatabase, clean, agent } from "../installed-topic-writer/fixture.js";
 import { archiveGit } from "../../scripts/page-archive.js";
 import { admissionBrowserFixture } from "./admission-browser-fixture.js";
 const f=await admissionBrowserFixture(), origin="http://127.0.0.1:3985";
@@ -58,17 +59,25 @@ try {
   await browser.exposeBinding("verifyPublication",async(_,version:number,receipts:number)=>{
     const evidence=await publicationEvidence(); assert.equal(evidence.sqlVersion,version);assert.equal(evidence.gitVersion,version);assert.equal(evidence.receipts,receipts);
   });
+  const competing = process.env.LOR_ADMISSION_HISTORY === "conflict";
+  if (competing) await browser.exposeBinding("publishCompeting",async()=>{
+    const writer=await InstalledTopicWriter.open({databaseUrl:f.environment.DATABASE_URL,repository:f.environment.LOR_TOPIC_REPOSITORY,prefix:"Wiki"});
+    try {
+      await writer.update({slug:"projects/observatory",base:2,find:"Right open 雪",replace:"Other line 雪",...agent},"other-current-client");
+    } finally {await writer.close();}
+  });
   const page=await browser.newPage();
   page.on("pageerror",error=>console.error("browser error:",error.message));
   // The History link to the head mounts the same live editor.
-  const historyHead = process.env.LOR_ADMISSION_HISTORY === "1";
+  const historyHead = competing || process.env.LOR_ADMISSION_HISTORY === "1";
   await page.goto(origin+"/notes?slug=projects%2Fobservatory"+(historyHead ? "&version=2" : ""));
   await page.locator(".cm-content").waitFor({timeout:60_000});
-  const result=await page.evaluate(async()=>{
+  const result=await page.evaluate(async(competing)=>{
     // @ts-expect-error browser-only module supplied by Vite
     const {admissionDraftTrial}=await import("/tests/installed-page-serving/admission.browser.mjs");
-    return admissionDraftTrial();
-  });
+    return admissionDraftTrial(competing);
+  }, competing);
+  assert.equal(result.clashResolved===true,competing);
   await page.goto(origin+"/notes?slug="+encodeURIComponent(f.neighbor));
   await page.locator(".cm-content").waitFor();
   await page.evaluate(()=>window.dispatchEvent(new Event("focus")));

@@ -5,11 +5,11 @@ async function until(check, message) {
   while (Date.now()<deadline) { if (await check()) return; await new Promise(resolve=>setTimeout(resolve,25)); }
   throw Error(message+": "+(document.querySelector('[aria-live="polite"]')?.textContent??""));
 }
-export async function admissionDraftTrial() {
+export async function admissionDraftTrial(competing=false) {
   assert(location.origin==='http://127.0.0.1:3985','synthetic loopback fixture only');
   const editor=()=>EditorView.findFromDOM(document.querySelector('.cm-content'));
   const mounted=editor(), initial=mounted.state.doc.toString();
-  const draft=initial+'\nRetained browser draft 雪\n';
+  const draft=competing ? initial.replace('Right open 雪','My line 雪') : initial+'\nRetained browser draft 雪\n';
   const status=()=>document.querySelector('[aria-live="polite"]')?.textContent??'';
   assert(document.body.innerText.includes('Wiki/authored/projects/observatory.md'),'first healthy destination');
   assert(document.body.innerText.includes('lor-topic review projects/observatory'),'first healthy edit command');
@@ -24,8 +24,8 @@ export async function admissionDraftTrial() {
     return response;
   };
   const show=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='History (2)');
-  assert(show,'healthy history control');
-  show.click();
+  if (show) show.click();
+  else assert(document.querySelector('a[href*="version=1"]'),'history should already be open');
   await until(()=>document.querySelector('a[href*="version="]'),'healthy history links');
   mounted.focus();
   assert(mounted.hasFocus,'editor is focused before the outage');
@@ -45,6 +45,26 @@ export async function admissionDraftTrial() {
   const retry=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Try saving again');
   assert(retry&&!retry.disabled,'explicit retry available');
   await window.setTopicOutage(false);
+  if(competing) {
+    await window.publishCompeting();
+    await window.verifyPublication(3,1);
+    window.dispatchEvent(new Event('focus'));
+    const clash=()=>document.querySelector('section[aria-label="Settle the clash"]');
+    await until(()=>clash() && document.body.innerText.includes('version 3 of 3'),'conflict fetched on focus with a later published head');
+    assert(editor()===mounted && mounted.state.doc.toString()===draft,'same typed draft survives the newer head');
+    assert(clash().innerText.includes('My line 雪') && clash().innerText.includes('Other line 雪'),'each version is available');
+    assert(writes.length===1,'no unsolicited write while resolving conflict');
+    const pick=label=>[...clash().querySelectorAll('button')].find(b=>b.textContent.trim()===label);
+    pick('Keep both').click();
+    await until(()=>!pick('Done').disabled,'choice enabled');
+    pick('Done').click();
+    await until(()=>status().includes('Saved')&&!status().includes('Not saved')&&writes.length===2,'one explicit resolution');
+    await window.verifyPublication(4,2);
+    assert(editor()===mounted && ['My line 雪','Other line 雪'].every(x=>mounted.state.doc.toString().includes(x)), 'both edits visible in the same editor');
+    assert(writes.length===2,'one refused autosave and one resolved save');
+    window.fetch=realFetch;
+    return {writeMilliseconds,writes:writes.length,publishedVersions:2,receipts:2,sameEditor:true,retainedDraft:true,clashResolved:true};
+  }
   [...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Try saving again').click();
   await until(()=>status().includes('Saved')&&!status().includes('Not saved'),'same draft saves after identical marker returns');
   assert(editor()===mounted && mounted.state.doc.toString()===draft,'same editor survives recovery');

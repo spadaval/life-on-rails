@@ -69,8 +69,10 @@ A pool that loses or replaces its registration during discovery refuses
 the request. The default pool checks that the coordinator it initialized
 remains registered even while shutdown drains an edit. A page moved to
 an excluded root or reserved slug can still have an enrolled ID. Check
-for that conflict using the caller's connection, without taking a topic
-lock on unrelated pages.
+for that conflict using the caller's connection and the private topic
+ref. The Git check can veto an ID after an older SQL restore or a missing
+topic schema. It cannot authorize an edit. Unrelated pages do not take the
+topic lock.
 
 If a cached publisher changes, release the advisory locks
 before closing its pool. An earlier save can still be waiting on that
@@ -110,10 +112,12 @@ Keep the mounted editor and exact draft through focus and refused saves. Clear
 its cached destination, command and history on refusal even if focus never
 changes. A fresh mixed read can then restore available siblings. A separate
 file-draft refusal uses the verified page command, including on nested paths.
-Fresh navigation
-or an older version cannot mount a cached hidden head. A link to the current
-version also mounts the live editor. Keep that draft on the same request
-and follow the new head when retry succeeds. Files remain drafts until reviewed import.
+Fresh navigation or an older version cannot mount a cached hidden head.
+A link to the current version opens the live editor with History expanded.
+Resolve the link to the page before editing. If another editor saves while
+the draft is unavailable, the live editor can show both sides of the conflict
+without dropping the draft. Older versions remain read-only. Files remain
+drafts until reviewed import.
 
 A missing SQL control or member table with surviving triggers is structural
 guard damage. Do not repair or bypass it in serving. The existing
@@ -136,6 +140,7 @@ node node_modules/vitest/vitest.mjs run --config vitest.config.ts --no-file-para
 node node_modules/typescript/bin/tsc --noEmit
 node --import tsx tests/installed-page-serving/admission.playwright.ts
 LOR_ADMISSION_HISTORY=1 node --import tsx tests/installed-page-serving/admission.playwright.ts
+LOR_ADMISSION_HISTORY=conflict node --import tsx tests/installed-page-serving/admission.playwright.ts
 node --import tsx tests/page-guard/notes.playwright.ts
 LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all
 ```
@@ -144,7 +149,10 @@ The admission browser runner resets only the assigned source fixtures. It uses V
 `.env` loading disabled, strict loopback port 3985, a fresh home/profile and
 requests restricted to that origin. A busy port is a failure. The runner asserts that the first unavailable save
 leaves SQL and Git unchanged with zero receipts, and that retry adds exactly
-one version and receipt. On failure it reports SQL/Git versions, marker heads
+one version and receipt. In the conflict run, a second client saves before
+the editor refocuses. Both edits appear for review. Keeping both produces
+two published versions and two receipts in total. On failure the runner
+reports SQL/Git versions, marker heads
 and private-state revision/pending status without page bodies. Set
 `LOR_ADMISSION_TRACE=1` to log the existing publisher/file boundary timestamps
 through a fixture-only Vite transform; no publisher source is changed. It moves only the

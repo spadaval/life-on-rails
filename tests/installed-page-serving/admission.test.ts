@@ -176,7 +176,6 @@ it("rechecks a second pool after reservation, without a cached SQL selection byp
 
 it("routes expanded API and loopback CLI receipts through the same writer", async () => {
   await expand();
-  const { sql } = await import("../../src/db/client.js"), { env } = await import("../../src/server/env.js");
   const { handleApi } = await import("../../src/server/api/v1.js");
   const app = installPageServing(sql, settings), token = "fictional-expanded-token";
   const priorToken = env.LOR_AGENT_TOKEN; env.LOR_AGENT_TOKEN = token;
@@ -209,7 +208,7 @@ it("routes expanded API and loopback CLI receipts through the same writer", asyn
     expect(await request("PUT","/pages/"+neighbor,{base:2,body:"SQL sibling API save"})).toMatchObject({status:200});
   } finally {
     server.closeAllConnections(); await new Promise<void>(resolve=>server.close(()=>resolve()));
-    env.LOR_AGENT_TOKEN=priorToken; await app.close(); await sql.end();
+    env.LOR_AGENT_TOKEN=priorToken; await app.close();
   }
 });
 
@@ -462,6 +461,30 @@ it.each(["after-journal", "after-ref", "after-files"])("keeps an SQL sibling usa
   expect(notes.pages.map(p => p.slug)).not.toContain(member);
   expect(await readFile(marker, "utf8")).toBe(publication);
   expect((await Topic.admissionStatus(f.options)).evidence?.pending).toEqual(approval);
+});
+
+it.each(["missing-schema", "old-sql"])("protects a Git claim by ID even under an excluded slug after %s", async fault => {
+  await expand();
+  if (fault === "missing-schema") await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  else await db.begin(async tx => {
+    await tx`DELETE FROM lor_topic_writer.member WHERE slug=${member}`;
+    await tx`DROP TABLE lor_topic_writer.admission`;
+    await tx`ALTER TABLE lor_topic_writer.control DROP COLUMN admission_digest, DROP CONSTRAINT control_format_check`;
+    await tx`UPDATE lor_topic_writer.control SET format=2, projected=${approval.parent}`;
+    await tx`ALTER TABLE lor_topic_writer.control ADD CONSTRAINT control_format_check CHECK(format=2)`;
+  });
+  const displaced = "generated/displaced";
+  await db`UPDATE page SET slug=${displaced} WHERE slug=${member}`;
+  await bind();
+  await expect(pages.readPage(db, displaced)).rejects.toMatchObject({code:"topic-writer-unavailable"});
+  await expect(pages.pageHistory(db, displaced)).rejects.toMatchObject({code:"topic-writer-unavailable"});
+  await expect(pages.setInDigest(db, displaced, true)).rejects.toMatchObject({code:"topic-writer-unavailable"});
+  await expect(pages.createPage(db, {slug:displaced,title:"Attempt",body:"No",...agent})).rejects.toMatchObject({code:"topic-writer-unavailable"});
+  expect(await saveNote(db,{slug:displaced,base:1,body:"Must never land",operationId:"displaced-save"})).toMatchObject({status:"refused",code:"topic-writer-unavailable"});
+  const notes = await getNotes(db,{slug:displaced,graph:true});
+  expect(notes.page).toBeNull();
+  expect(notes.pages.map(p=>p.slug)).not.toContain(displaced);
+  for (const slug of ["generated/report","agent","inbox",daySlug]) expect((await pages.readPage(db,slug)).slug).toBe(slug);
 });
 
 it("keeps a later Git admission private on a restore to an earlier pending approval", async () => {

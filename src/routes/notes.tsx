@@ -1,7 +1,7 @@
 // Notes: the wiki the agent and the owner both write. An index by folder, the
 // reader with what links here, and the whole wiki as a star map.
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { Link, createFileRoute, useBlocker, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, createFileRoute, redirect, useBlocker, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
 import { Markdown } from "../components/Markdown.js";
@@ -31,7 +31,16 @@ const Search = z.object({
 export const Route = createFileRoute("/notes")({
   validateSearch: (search) => Search.parse(search),
   loaderDeps: ({ search }) => ({ slug: search.slug, version: search.version, graph: search.view === "graph" }),
-  loader: ({ deps }) => getNotesFn({ data: deps }),
+  loader: async ({ deps }) => {
+    const data = await getNotesFn({ data: deps });
+    // A version link to the live head opens the editor. Pinning that
+    // editor to a number would turn it into a historical viewer and
+    // drop its draft when another client saves before the next focus.
+    if (!deps.graph && deps.version !== undefined && data.page?.view.head_version === deps.version) {
+      throw redirect({ to: "/notes", search: { slug: data.page.view.slug, history: true }, replace: true });
+    }
+    return data;
+  },
   component: Notes,
 });
 
@@ -229,14 +238,11 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
   const { history, slug, version } = Route.useSearch();
   // Keep only this mounted editor alive during an outage. Graph and history
   // navigation must never reopen an unavailable head from a previous view.
-  // A History link to the current version mounts the live editor too.
-  // Retain only the very same request, never another version or route.
-  const editor = useRef<{ requested?: number; page: NonNullable<Data["page"]> } | null>(null);
-  if (!slug || !unavailablePage(loaded, slug)) {
-    const page = loaded.page;
-    editor.current = page && page.view.version === page.view.head_version ? { requested: version, page } : null;
-  } else if (editor.current?.page.view.slug !== slug || editor.current.requested !== version) editor.current = null;
-  const prior = editor.current?.page;
+  const editor = useRef<Data["page"]>(null);
+  if (version !== undefined) editor.current = null;
+  else if (!slug || !unavailablePage(loaded, slug)) editor.current = loaded.page;
+  else if (editor.current?.view.slug !== slug) editor.current = null;
+  const prior = editor.current;
   const data = slug && unavailablePage(loaded, slug) && prior
     ? { ...loaded, page: { ...prior, destination: null, fileCommand: null, history: [], backlinks: [], missing: [], authors: [], diff: null } }
     : loaded;
@@ -503,7 +509,7 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
             <ul>
               {history.map((h) => (
                 <li key={h.version} className="flex flex-wrap items-baseline justify-between gap-2 border-t border-line py-1.5 first:border-t-0">
-                  <Link to="/notes" search={{ slug: view.slug, version: h.version }} className={`link ${h.version === view.version ? "font-semibold text-or" : ""}`}>
+                  <Link to="/notes" search={h.version === view.head_version ? { slug: view.slug, history: true } : { slug: view.slug, version: h.version }} className={`link ${h.version === view.version ? "font-semibold text-or" : ""}`}>
                     Version {h.version}
                   </Link>
                   <span className="flex items-baseline gap-3 text-small text-mute">
@@ -594,8 +600,6 @@ type Pick = "mine" | "theirs" | "both";
 function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: { view: View; fileCommand: string | null; authors: number[]; pages: Page[]; unavailable: (slug: string) => boolean; onFollow: (slug: string, label: string | null) => void }) {
   const router = useRouter();
   const refreshRefusal = useContext(RefreshRefusal);
-  const { version: requestedVersion } = Route.useSearch();
-  const navigate = useNavigate({ from: "/notes" });
   const base = useRef(view.head_version);
   /** The text of the base version: what both your typing and any other edit started from. */
   const saved = useRef(view.body);
@@ -726,12 +730,7 @@ function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: 
     setProblem(null);
     if (current.current === input.body) {
       setState("saved");
-      // A link to what was the head is historical after this save. Keep
-      // editing the current page instead of switching to the old version.
-      if (requestedVersion !== undefined && router.state.location.pathname === "/notes" &&
-          router.state.location.search.slug === view.slug && router.state.location.search.version === requestedVersion) {
-        void navigate({ replace: true, search: { slug: view.slug, history: true } });
-      } else void router.invalidate();
+      void router.invalidate();
     } else {
       setState("unsaved");
       schedule();

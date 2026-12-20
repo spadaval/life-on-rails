@@ -240,12 +240,27 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   // checking out a second connection or acquiring the topic advisory lock.
   async function checkExcludedId(probe: Tx, slug: string) {
     const [trace] = await probe`SELECT p.id, to_regclass('lor_topic_writer.member') IS NOT NULL AS members,
+      to_regclass('lor_topic_writer.control') IS NOT NULL AS installed,
       to_regclass('lor_topic_writer.admission') IS NOT NULL AS evidence FROM public.page p WHERE p.slug=${slug}`;
     if (!trace) return;
     if (trace.members && (await probe`SELECT 1 FROM lor_topic_writer.member m WHERE to_jsonb(m)->>'id'=${trace.id} LIMIT 1`).length) throw unavailable();
     if (trace.evidence && (await probe`SELECT 1 FROM lor_topic_writer.admission a WHERE
       to_jsonb(a)->'evidence'->'settled' @> jsonb_build_array(jsonb_build_object('id', ${trace.id}::text))
       OR to_jsonb(a)->'evidence'->'pending'->'additions' @> jsonb_build_array(jsonb_build_object('id', ${trace.id}::text)) LIMIT 1`).length) throw unavailable();
+    // A partial SQL restore can predate the membership row as well as
+    // the slug change. The remaining private ref can only veto a claimed
+    // ID. Missing storage cannot make an unrelated root unavailable.
+    const repositories = new Set<string>();
+    if (config.LOR_TOPIC_REPOSITORY) repositories.add(config.LOR_TOPIC_REPOSITORY);
+    if (trace.installed) {
+      const [location] = await probe`SELECT to_jsonb(c)->>'repository' AS path FROM lor_topic_writer.control c
+        WHERE to_jsonb(c)->>'database_identity'=${fingerprint(localDatabase(config.DATABASE_URL))}`;
+      if (location?.path) repositories.add(location.path);
+    }
+    for (const repository of repositories) {
+      const tip = await PageWriter.topicRefClaims(repository).catch(() => null);
+      if (tip?.members.some(p => p.id === trace.id)) throw unavailable();
+    }
   }
 
   async function readScoped<T>(reader: (tx: Tx, verified: Map<Group, Discovery>) => Promise<T>, scope: Scope, exact?: string,
