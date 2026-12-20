@@ -89,3 +89,4 @@ a product change, spending, credential access or possible data loss.
 - 1-e3pl.3: fixed in 0b40c0655e3b4931deb799040825b2debf1c0933
 - 1-vxqg.1: fixed in 0b40c0655e3b4931deb799040825b2debf1c0933
 - 1-vxqg.2: fixed in 0b40c0655e3b4931deb799040825b2debf1c0933
+- 1-vxqg.3: fixed in 0b40c0655e3b4931deb799040825b2debf1c0933
