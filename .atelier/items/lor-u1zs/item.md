@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-u1zs
 title: Verify both histories through ordinary readers, outages and topic reversal
-status: open
+status: building
 mission: lor-kpru
 labels: []
 priority: medium
 blocked_by:
 - lor-jryt
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A226d577f-b526-4212-8387-91077043d4be
 ready: null
 trivial: null
 caused_by: null
