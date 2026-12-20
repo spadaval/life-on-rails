@@ -87,3 +87,4 @@ risking data loss.
 - 1-aecb.1: fixed in c22e34af35c14ddc69e441d39cf97677a5c037be
 - 1-aecb.2: fixed in c22e34af35c14ddc69e441d39cf97677a5c037be
 - 1-fr87.1: fixed in c22e34af35c14ddc69e441d39cf97677a5c037be
+- 1-fr87.2: fixed in c22e34af35c14ddc69e441d39cf97677a5c037be
