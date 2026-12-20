@@ -60,12 +60,12 @@ export function requireOperationWriter(operationId: string | undefined): void {
 }
 
 /** Direct handlers and jobs-off processes discover ownership through the same registration. */
-export async function initializePageWriter(db: Tx, slug?: string): Promise<void> {
+export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db): Promise<void> {
   if (!("begin" in db) || db !== sql) return;
   const existing = clients.get(db);
   if (existing) {
     if (!existing.writer.managesAllReads && (slug === undefined || slug.startsWith("topics/"))) {
-      const [trace] = await db`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL AS installed,
+      const [trace] = await probe`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL AS installed,
         to_regnamespace('lor_topic_trial') IS NOT NULL AS trial`;
       if (trace?.installed || trace?.trial && !existing.trial) {
         throw new Refused("installed-topic-serving-unavailable", "drain the old page registration and reopen the installed serving coordinator");
@@ -74,11 +74,12 @@ export async function initializePageWriter(db: Tx, slug?: string): Promise<void>
     return;
   }
   const { initializePageServing } = await import("./pageServing.js");
-  await initializePageServing();
+  await initializePageServing(probe);
 }
 
-export async function selectedPageWriter(db: Sql, slug: string): Promise<PageWriter | undefined> {
-  await initializePageWriter(db, slug);
+/** Keep registration on its pool while discovery uses an already-held transaction. */
+export async function selectedPageWriter(db: Sql, slug: string, probe: Tx = db): Promise<PageWriter | undefined> {
+  await initializePageWriter(db, slug, probe);
   const registered = clients.get(db)?.writer;
   if (registered?.select) return await registered.select(slug) ? registered : undefined;
   return pageWriter(db, slug);

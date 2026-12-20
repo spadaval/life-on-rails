@@ -178,11 +178,11 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   } };
 }
 let current: ReturnType<typeof installPageServing> | undefined;
-export async function initializePageServing() {
+export async function initializePageServing(probe: Tx = sql) {
   if (current) return;
   const configured = env.LOR_TOPIC_MODE || env.LOR_TOPIC_REPOSITORY || env.LOR_TOPIC_PREFIX ||
     env.LOR_DATED_MODE || env.LOR_DATED_REPOSITORY || env.LOR_DATED_PREFIX;
-  const [trace] = await sql`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL OR
+  const [trace] = await probe`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL OR
     to_regnamespace('lor_topic_trial') IS NOT NULL OR to_regnamespace('lor_dated_writer') IS NOT NULL OR
     EXISTS (SELECT 1 FROM pg_trigger WHERE tgname LIKE 'lor_topic_%' OR tgname LIKE 'lor_dated_%') AS present`;
   // Do not reserve the pool for an ordinary SQL installation. Never cache this absence.
