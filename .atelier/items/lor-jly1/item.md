@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-jly1
 title: Keep a journal and ordinary Notes editable when an installed topic cannot open
-status: open
+status: building
 mission: lor-pki9
 labels: []
 priority: medium
 blocked_by:
 - lor-zxxk
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3Aa683da5e-c3ba-49fe-9fb1-552d3e878819
 ready: null
 trivial: null
 caused_by: null
