@@ -20,7 +20,21 @@ export type GroupControl = { repository: string; prefix: string; marker: string;
   database_identity?: string; enrollment_pin?: string };
 const members = (s: Snapshot) => s.pages.map(({ id, slug }) => ({ id, slug }));
 
+/** Scheduled capture and offline decoding must accept the same relative paths. */
+export function checkBackupPath(name: string, prefix: string, topic: boolean) {
+  const parts = name.split("/"), group = topic ? "topic" : "dated";
+  const privateFile = name === `.git/lor-${group}-writer.json` ||
+    (parts.length === 3 && parts[0] === ".git" && parts[1] === `lor-${group}-files`);
+  const visible = topic ? name.startsWith(prefix + "/topics/")
+    : name.startsWith(prefix + "/days/") || name.startsWith(prefix + "/weeks/");
+  requireBackup((privateFile || visible) && !name.includes("\0") && !name.includes("\\") &&
+    Buffer.byteLength(name) < 4096 && Buffer.from(name).toString("utf8") === name &&
+    parts.every((part, i) => part && part !== "." && part !== ".." && (i === 0 || part !== ".git") && Buffer.byteLength(part) <= 255),
+    "unsafe captured path");
+}
+
 export async function verifyHistory(repository: string, prefix: string, capture: GroupCapture, control: GroupControl, topic: boolean) {
+  for (const name of capture.files.keys()) checkBackupPath(name, prefix, topic);
   const repo = repository + "/.git", store = new WriterGit(repo);
   const marker = Marker.parse(JSON.parse(capture.files.get(`.git/lor-${topic ? "topic" : "dated"}-writer.json`)!.toString()));
   requireBackup(control.format === (topic ? 2 : 1) && marker.format === control.format && marker.id === control.marker && marker.prefix === prefix &&

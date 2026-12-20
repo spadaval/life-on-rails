@@ -38,8 +38,11 @@ candidate, even a candidate prepared before the ref moved. Verification checks
 complete ancestry, baseline, SQL projection, membership, retained history,
 receipts, sessions, marker identity and active guards. File capture preserves
 working drafts, file state, `.draft` and `.next` recovery copies and extra files
-inside the selected private directories. Before/after comparison refuses
-moving inputs. File-state JSON, synchronized digests and pending target/base
+inside the selected private directories. The same relative path rules apply
+at capture and restore. Use UTF-8 filenames without backslashes or nested
+`.git` entries. If capture refuses an extra draft name, keep its bytes,
+choose a supported name and run the backup again. A refusal leaves earlier
+sets intact. Before/after comparison refuses moving inputs. File-state JSON, synchronized digests and pending target/base
 digests must agree with the recorded publication progress. File state may
 name the visible ref or its direct parent while SQL is behind. A prepared
 successor whose ref has not moved requires fully synchronized current files.

@@ -285,7 +285,9 @@ export async function captureDatedVault(options: VaultOptions) {
   }
   async function walk(name: string) {
     const h = await directory(name); if (!h) return;
-    for (const child of (await readdir(fdPath(h))).sort()) {
+    // Lossy UTF-8 decoding can alias a second name and omit its bytes.
+    for (const child of (await readdir(fdPath(h), { encoding: "buffer" })).map(decode).sort()) {
+      check(child !== ".git", "nested Git metadata refused");
       const relative = `${name}/${child}`, file = `${fdPath(h)}/${child}`;
       const stat = await lstat(file);
       if (stat.isDirectory()) await walk(relative);

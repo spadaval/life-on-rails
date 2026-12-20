@@ -14,7 +14,7 @@ import { archiveGit as git, localDatabase, checkConnection } from "./page-archiv
 import { fingerprint } from "./dated-contract.js";
 import { topicGuardsEnabled, datedGuardsEnabled } from "./page-writer-core.js";
 import { verifyTopicProtection } from "./topic-contract.js";
-import { verifyHistory, verifySqlGroup, requireBackup as check, type GroupControl, type GroupCapture } from "./page-backup-history.js";
+import { checkBackupPath, verifyHistory, verifySqlGroup, requireBackup as check, type GroupControl, type GroupCapture } from "./page-backup-history.js";
 const exec = promisify(execFile);
 export const RESTORE_CONFIRMATION = "restore page backup into this empty database and new vault";
 export interface RestoreOptions { databaseUrl: string; repository: string }
@@ -135,9 +135,8 @@ function decodeFiles(bytes: Buffer, prefix: string, topic: boolean) {
   for (const entry of entries) {
     check(Array.isArray(entry) && entry.length === 2 && entry.every(v => typeof v === "string"), "invalid file entry");
     const [name, encoded] = entry as [string, string];
-    check(name.length < 4096 && !name.split("/").some(c => !c || c === "." || c === ".." || c === ".git" && !name.startsWith(".git/")) && !name.includes("\0") && !name.includes("\\") &&
-      (name === markerName(topic) || new RegExp(`^\\.git/lor-${topic ? "topic" : "dated"}-files/[^/]+$`).test(name) ||
-        name.startsWith(prefix + (topic ? "/topics/" : "/days/")) || !topic && name.startsWith(prefix + "/weeks/")) && !files.has(name), "unsafe or duplicate captured path");
+    checkBackupPath(name, prefix, topic);
+    check(!files.has(name), "duplicate captured path");
     const b = Buffer.from(encoded, "base64"); check(b.toString("base64") === encoded, "invalid file encoding"); files.set(name, b);
   }
   check(files.has(markerName(topic)) && files.has(stateName(topic)), "missing marker or file state");
@@ -263,6 +262,8 @@ export async function restorePageBackup(source: string, options: RestoreOptions,
   if (info.matched) check(fingerprint(target) !== fingerprint(info.metadata.database) && options.repository !== info.metadata.repository, "independent restore required");
   check(path.isAbsolute(options.repository) && path.resolve(options.repository) === options.repository &&
     await realpath(path.dirname(options.repository)) === path.dirname(options.repository), "new canonical absolute vault required");
+  for (const name of [...info.datedFiles.keys(), ...(info.topicFiles?.keys() ?? [])])
+    check(Buffer.byteLength(path.join(options.repository, name)) < 4096, "restored file path exceeds the destination limit");
   try { await lstat(options.repository); check(false, "fresh absent vault required"); }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
   await connection(options.databaseUrl, async db => {

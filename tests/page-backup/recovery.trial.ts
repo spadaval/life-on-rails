@@ -428,3 +428,39 @@ it("checks the original format-1 SQL marker before relocating its control", asyn
   await expect(restorePageBackup(set, restored(), RESTORE_CONFIRMATION)).rejects.toThrow("marker");
   expect(await target`SELECT repository FROM lor_dated_writer.control`).toMatchObject([{ repository: f.options.repository }]);
 });
+
+it.each(["Journal/days", "Journal/weeks", "Wiki/topics/maps"])("refuses an unrestorable draft name before completing a set for %s", async folder => {
+  const matched = !folder.endsWith("days");
+  if (matched) await activate();
+  const config = matched ? settings() : { LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" };
+  const extra = path.join(f.options.repository, folder, "ideas\\notes.md");
+  await mkdir(path.dirname(extra), { recursive: true });
+  const body = "Preserve this extra draft.\n";
+  await writeFile(extra, body);
+  await expect(run(config)).rejects.toThrow("backup refused");
+  expect(await readFile(extra, "utf8")).toBe(body);
+  for (const name of await readdir(out).catch(() => [] as string[]))
+    await expect(stat(path.join(out, name, "COMPLETE.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  const safe = "Ideas with 雪 and spaces.md";
+  await rename(extra, path.join(path.dirname(extra), safe));
+  const old = await readdir(out).catch(() => [] as string[]);
+  const expected = matched ? "matched" : "dated";
+  expect((await run(config)).stdout).toBe("backup ok: " + expected + " set\n");
+  const set = path.join(out, (await readdir(out)).find(name => !old.includes(name))!);
+  await verifyPageBackup(set);
+  const options = restored();
+  await restorePageBackup(set, options, RESTORE_CONFIRMATION);
+  expect(await readFile(path.join(options.repository, folder, safe), "utf8")).toBe(body);
+});
+
+it("refuses an invalid UTF-8 filename that would alias another draft", async () => {
+  const dir = path.join(f.options.repository, "Journal", "days");
+  const raw = Buffer.concat([Buffer.from(dir + "/"), Buffer.from([255]), Buffer.from(".md")]);
+  const decoded = path.join(dir, "\ufffd.md");
+  await writeFile(raw, "First draft");
+  await writeFile(decoded, "Independent draft");
+  await expect(run({ LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" }))
+    .rejects.toThrow("backup refused");
+  expect(await readFile(raw, "utf8")).toBe("First draft");
+  expect(await readFile(decoded, "utf8")).toBe("Independent draft");
+});
