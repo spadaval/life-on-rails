@@ -46,6 +46,7 @@ Value outweighs cost; no shrink or rejection warranted.
 ## Finding 1: Useful: `notes-stale.playwright.mjs` fails when `LOR_PLAYWRIGHT_MODULE` points to Playwright's CommonJS `index.js`
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in e8d7575e. The stale-save trial accepts Chromium from either Playwright entry.
 
 In `tests/mixed-page-writer/notes-stale.playwright.mjs:19-22`, the runner loads Playwright with:
 
