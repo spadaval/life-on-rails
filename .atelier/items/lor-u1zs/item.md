@@ -33,7 +33,7 @@ histories survive a clean restore and how a topic can safely return to LoR.
   existing-topic saves. Check loss of either store. No fallback may expose
   a stale row. Verify ordinary and scoped edits and a mounted dated draft.
   Include one operator-repeatable UI exercise.
-- [ ] After startup, leave both groups ahead of SQL, in either publication
+- [x] After startup, leave both groups ahead of SQL, in either publication
   order. Verify the lag with raw SQL. The first gated call must be
   getNotes. Assert both new heads in the same response, without preflight
   repairing either. Implement the exact Notes outage matrix in decisions.md.
@@ -106,7 +106,7 @@ The capture checks both source indexes and unrelated writing for collateral
 changes. Production dated backup behavior and scope are unchanged.
 
 Validation passed: 37 mixed writer/client/guard checks, 1 separate matched
-recovery check, 27 topic checks, 103 dated/serving/backup checks, 439 pure
+recovery check, 27 topic checks, 103 dated/serving/backup checks, 442 pure
 checks, TypeScript, diff whitespace and Atelier record validation. Tests used
 only the three authorized pre-migrated ordinary-owner databases and synthetic
 repositories. The first mixed run hit a runtime-replacement stall and a test
@@ -114,15 +114,26 @@ timeout; the unchanged timeout passed on rerun. Two obsolete test
 expectations were corrected (existing API create returns 200, and mixed Notes
 now degrades when the topic schema is missing). No retry or timeout was added.
 
-Checklist line 3 is intentionally open for the lead's real isolated browser
-checks. The automated getNotes-first/outage/save assertions pass; CodeMirror
-instance and byte retention after BOTH focus reads, refused saves, no stale
-remount and exactly one recovered UI edit are not claimed from unit tests.
-The lead coordinates those UI checks and the off-host production build.
-`docs/mixed-page-writer.md` gives the operator exercise; the guarded fixture
-uses /tmp/lor-mixed-ui-* and loopback :3985. Its browser helper waits for both
-getNotesFn and pageHeadFn responses before asserting the retained editor.
+The isolated Chromium trial passed 31 checks on 88282da4. Both mounted
+editors retained their exact Unicode drafts and CodeMirror identity through
+refusal, each outage, simultaneous loss and recovery. We waited for both
+route and head responses plus rendering. Clean Graph, other slug, version
+and fresh visits did not reopen a stale head. Ordinary and healthy edits
+worked. Dropping a successful reply gave identical retry bytes and one
+version advance per store, including inside the amend window.
 
-No live configuration, enrollment, assistance, backup behavior, external
-network, service, regular browser profile, build, push or merge was changed.
-Independent review, browser evidence and integration remain with the lead.
+Two additional cases initially failed. A replacement after a fresh refusal
+published both drafts. A focus read after losing a reply discarded an undo.
+Structured outcomes now release a refused draft and retain an uncertain
+one. The new merge checks preserve later typing. Replacement now advances
+the head once. Undo survived for topic, date and ordinary SQL editors.
+
+The off-host production build at the same code revision passed a separate
+dated-only exercise. It covered Notes conflicts, Graph return, Review after
+a dropped reply, assistant ordering, phone layout and partial, bad-root
+and missing configuration. The regular scheduled command restored 34 tables
+and 14 file or control entries without its synthetic source. This build
+does not enable mixed serving. See [the repeat instructions](../../../docs/mixed-page-writer.md).
+
+Only disposable data and loopback services were used for these exercises.
+No live configuration, enrollment, assistance or backup scope changed.

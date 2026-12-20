@@ -72,8 +72,8 @@ own publisher handles; it never ends the consuming pool or reverses ownership.
 To reverse topics only, use an operator topic handle, then detach this coordinator
 and register only the dated publisher. The old coordinator must refuse mixed
 reads and topic writes. Dated files, saved drafts, sessions and history remain
-owned by the dated publisher. Notes fallback, UI draft handling, comprehensive
-client recovery and archive adoption are the following items' work.
+owned by the dated publisher. The following sections cover Notes fallback,
+editor recovery and the matched trial. Live adoption remains separate.
 
 ## Run serially
 
@@ -130,6 +130,11 @@ retained mount. It cannot seed a new editor from an unavailable cached head.
 Healthy scoped and ordinary pages can still save. Each editor write keeps its
 base, bytes and operation identity until acknowledged or reconciled; a retry
 can acknowledge the exact publisher receipt without another version.
+A definite refusal of a fresh save releases the old request so replacing
+that draft saves only the new text. A refusal during a retry cannot settle
+the original lost reply. When a refresh shows the submitted bytes, rebase
+any newer draft, including a deliberate undo, on that head. A different
+head requires resolving the uncertain request before a three-way merge.
 
 ## Matched recovery trial
 
@@ -203,7 +208,8 @@ responses and rendering before checking the same CodeMirror instance, exact
 bytes, distinct banners and cleared stale history. An early assertion after
 only the head response is insufficient. After autosave refuses, call
 `checkRefusedDraft(expected)`. Restore the repository, retry saving and verify
-exactly one new history entry and one copy of the draft through the real API.
+one advance of the version and one copy of the draft. Within the editor's
+amend window a new version can replace the previous history entry.
 Repeat for both editors with each repository independently and both together.
 Also save a healthy scoped editor and the ordinary control during outages.
 
@@ -213,5 +219,14 @@ the unavailable selection must not be called missing. Inspect the ordinary
 control's connections and Graph for absent offline members. Test a completed
 save whose response is deliberately dropped, retry with Try saving again,
 and compare request bodies: base, body and operation identity must match.
-History must gain only the one acknowledged edit. The fixture can be stopped
-with Ctrl-C; reconnect its repositories before removing only its named root.
+Confirm history advances once. From the original version 4 the retained
+versions are 5, 4 and 1. Repeat inside the editing window and compare the
+new head number as well as the retained row count.
+
+Test two further cases. After a refusal, replace the draft and restore the
+store before saving. Only the replacement may publish. Separately, hold a
+successful response, undo the edit while saving, then drop that response.
+Dispatch focus and wait for both reads. Check the undo is still in the same
+editor. Save it and check the resulting bytes and head. Include the ordinary
+SQL editor. Stop the fixture with Ctrl-C and reconnect both repositories
+before removing only the chosen fixture directory.
