@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-sknk
 title: Serve day and week edits through the ordinary clients and prove a reversible switch
-status: in_review
+status: approved
 mission: lor-wogz
 labels: []
 priority: medium
