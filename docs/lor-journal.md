@@ -172,6 +172,14 @@ atelier check
 git diff --check
 ```
 
+The shared preflight supports an ordinary PostgreSQL 18 database owner
+without monitoring grants. See the [socket identity proof and its limits](page-archive.md#socket-identity-as-an-ordinary-owner)
+for the hidden-setting check and its focused regressions. Keep the existing
+source, recovery and backup fixture URLs explicit when running
+`pnpm test:dated-writer`; those tests reset their dedicated copies and do not
+migrate them. Production builds and integrated adoption rehearsals remain
+separate checks.
+
 The focused suite owns the selected synthetic database's page fixtures and
 dated/topic control schemas; it resets them between cases. Never point it
 at another fixture owner's concurrent run. It exercises source and temporary
