@@ -15,13 +15,13 @@ publisher. No production behavior, role, membership or live setting changes.
 
 ## What was proved
 
-[The fixture](../tests/page-archive/remaining-wiki.fixture.ts) independently
+[The fixture](../tests/remaining-wiki/remaining-wiki.fixture.ts) independently
 pins the approved fictional role as `approvedRole`, including CRLF and the
 final newline, and the exact four-slug `approvedDigest` list. These constants
 are not read from the archive being evaluated. They are a reproducible test
 approval, not approval of any real assistant page.
 
-[The recovery tests](../tests/page-archive/remaining-wiki.test.ts) compare
+[The recovery tests](../tests/remaining-wiki/remaining-wiki.trial.ts) compare
 original SQL with restored SQL for every enrolled head and retained version:
 IDs, slug, current and historical title/body, both subject columns, digest
 membership, head/version integers, timestamps with six fractional digits,
@@ -94,7 +94,7 @@ Source contracts:
 
 ## Runner and server boundaries
 
-[Contract checks](../tests/page-archive/launch-contract.test.ts) read all four
+[Contract checks](../tests/remaining-wiki/launch-contract.trial.ts) read all four
 shell runner sources without executing them. They exercise the common
 workspace resolver and the actual server launch/handoff functions with
 `execFile` replaced by an in-memory recorder. `spawn` and `spawnSync` refuse,
@@ -121,7 +121,7 @@ Static runner checks do not prove end-to-end shell execution.
 
 ## Capture is not a recovery receipt
 
-[Capture tests](../tests/page-archive/capture-recovery.test.ts) trace the actual
+[Capture tests](../tests/remaining-wiki/capture-recovery.trial.ts) trace the actual
 phone [Note chip](../android/homecore/src/commonMain/kotlin/com/spadaval/lor/quicksend/SheetView.kt),
 [save path](../android/app/src/main/java/com/spadaval/lor/quicksend/QuickSend.kt)
 and [JSON request](../android/app/src/main/java/com/spadaval/lor/net/LorClient.kt).
@@ -164,18 +164,15 @@ export LOR_ARCHIVE_TARGET_URL="$wiki_recovery_url"
 export LOR_ARCHIVE_BACKUP_URL="$wiki_backup_url"
 export DATABASE_URL="$LOR_ARCHIVE_BACKUP_URL"
 export LOR_TEST_DATABASE_URL="$DATABASE_URL"
-pnpm exec vitest run --config vitest.page-archive.config.ts \
-  tests/page-archive/remaining-wiki.test.ts \
-  tests/page-archive/capture-recovery.test.ts \
-  tests/page-archive/launch-contract.test.ts
+pnpm exec vitest run --config vitest.remaining-wiki.config.ts
 pnpm exec vitest run --maxWorkers=1 --no-file-parallelism \
   tests/notebookDrafts.test.ts tests/notebookFiles.test.ts tests/notebookGit.test.ts
 pnpm typecheck
 ```
 
-The focused proof has 17 checks: 11 wiki/role/binding, 3 capture and 3 launch
-contract checks. Run the full archive suite serially with the same variables
-using `pnpm exec vitest run --config vitest.page-archive.config.ts` for the
-pre-existing archive/connection regressions too. Those older fixtures also
-migrate their explicit source/recovery databases. No claim here covers a
+The 17 focused checks cover wiki recovery, role and binding validation (11),
+capture (3) and launch contracts (3). The separate `pnpm test:page-archive`
+command still takes two databases and runs only the archive and connection
+regressions. Those fixtures also migrate their explicit source and recovery
+databases. No claim here covers a
 real backup, second writer, browser/phone, real runner or adopted role.

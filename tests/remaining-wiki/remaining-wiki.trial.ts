@@ -1,8 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyArchive, archiveGit, compareArchive, makeTree, pageGroup, restoreArchive } from "../../scripts/page-archive.js";
-import { getContext } from "../../src/server/memory/context.js";
-import { taskContextMarkdown } from "../../src/server/graph.js";
-import { withClock } from "../../src/server/clock.js";
 import { archive, approvedDigest, approvedRole, changedRole, competingRole, dispose, git, id, ids, operational, prepare, reset, snapshot, urls, wiki, type Db, type Fixture } from "./remaining-wiki.fixture.js";
 
 let f: Fixture;
@@ -16,6 +13,11 @@ afterEach(() => vi.unstubAllGlobals());
 afterAll(async () => { await dispose(f); });
 
 async function contexts(db: Db) {
+  // Even the clock imports the installation environment. Only load application
+  // modules inside a test after prepare() has proved all three destinations.
+  const { withClock } = await import("../../src/server/clock.js");
+  const { getContext } = await import("../../src/server/memory/context.js");
+  const { taskContextMarkdown } = await import("../../src/server/graph.js");
   return withClock(now, async () => ({ digest: await getContext(db), task: await taskContextMarkdown(db, ids.task) }));
 }
 // A test-only necessary condition for adoption, not an activation mechanism.

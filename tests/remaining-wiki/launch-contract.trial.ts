@@ -89,6 +89,8 @@ it("workspace settings choose a physical directory, with explicit, empty and abs
 
 it("the actual server launch prepends the role, while channel handoff sends only to its existing thread", async () => {
   vi.stubEnv("LOR_ENV_FILE", "/dev/null");
+  vi.stubEnv("DATABASE_URL", "postgres:///fictional_launch_test?host=/nonexistent");
+  vi.stubEnv("LOR_AGENT_TOKEN", "fictional-launch-canary");
   vi.stubGlobal("fetch", () => { throw new Error("network disabled"); });
   const { env } = await import("../../src/server/env.js");
   const previous = { LOR_ASSISTANT_DIR: env.LOR_ASSISTANT_DIR, LOR_CHANNEL_THREAD: env.LOR_CHANNEL_THREAD, LOR_T3_BIN: env.LOR_T3_BIN };
