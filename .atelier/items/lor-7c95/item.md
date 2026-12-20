@@ -11,6 +11,7 @@ blocked_by:
 - lor-prmg
 implementers:
 - thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3Ad6e88537-362b-4720-a3f9-93a568bd13b5
+- mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready: null
 trivial: null
 caused_by: null
