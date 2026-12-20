@@ -59,6 +59,8 @@ path validator. No automatic replay of an uncertain admission.
 
 ## Report
 
+### Original submission
+
 Settled additions and a cancelled first reservation can now be captured by the
 scheduled command and recovered without either source. SQL format 3 uses
 `lor-page-backup-2`, with strict admission authority and a constrained relative
@@ -119,3 +121,45 @@ network service, device, independent review, push or merge was part of this item
 Readers and editors must still be drained for a guaranteed capture. Exact
 cancellation evidence requires a matched set; hashes do not authenticate an
 untrusted set. Review and release acceptance remain with the mission lead.
+
+### A restored installation must accept its next approval
+
+The original capture accepted an intact admission row after the table
+lost its primary key. A future approval then had no usable conflict
+target. A separate restore failed on a long empty directory after it
+had already created the target vault. Both failures were reproduced on
+disposable fixtures before the fix.
+
+The follow-up in `9dda8a40` compares the actual singleton key and its
+index, including immediacy and validity. Capture locks the evidence
+table with the other writer controls and reads the file list once.
+Restore checks directory paths against the destination before writing.
+The [runbook](../../../docs/topic-admission-backup.md) gives the
+directory grammar and the recovery limits. The trial now checks all
+three database roles before opening any pool. Reusing the source URL
+as the spare would have let fixture cleanup empty the source.
+
+This addresses all three points in [the first review](reviews/1-txem.md).
+The author command has since landed. The serving item and integrated
+production exercise remain separate. The shared evidence check also
+applies to installed operations, including a first cancellation.
+
+Rechecked with Node 22, isolated disk-backed `HOME` and `TMPDIR`, boot
+and jobs disabled and the three distinct migrated PostgreSQL 18 test
+databases. Commands ran serially. For each named configuration use
+`node node_modules/vitest/vitest.mjs run --config` followed by its name.
+
+- `vitest.page-backup.config.ts` passed 87, including all locale and
+  tablespace checks. `vitest.page-archive.config.ts` passed 34 immediately
+  afterward.
+- `vitest.installed-topic-writer.config.ts` passed 154, followed directly
+  by the same 34 archive tests.
+- `vitest.installed-page-serving.config.ts` passed 38.
+- `vitest.config.ts --no-file-parallelism` passed 473.
+- `node node_modules/typescript/bin/tsc --noEmit` passed.
+
+Dropping the key now prevents a completed capture. Validation after
+restore rejects a missing, unrelated or deferred key and accepts a
+renamed equivalent key. An immediate competing evidence write refused
+with `55P03` while the dump was held open. The long-directory failure
+leaves the target path absent and the database empty.
