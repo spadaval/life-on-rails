@@ -563,6 +563,9 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
   const timer = useRef<number | undefined>(undefined);
   const inflight = useRef<Promise<void> | null>(null);
   const attempt = useRef<{ slug: string; base: number; body: string; operationId: string } | null>(null);
+  // A known stale refusal needs a comparison, not a replay. Retain its text
+  // until that comparison so an undo to the old base remains deliberate.
+  const comparison = useRef<string | null>(null);
   // A read can only change the editor until a newer read, write or head wins.
   const readGeneration = useRef(0);
   const [state, setState] = useState<SaveState>("saved");
@@ -585,13 +588,14 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
   };
 
   /** Bring a newer version in under what is typed here. */
-  const mergeWith = (head: Head, stale?: string) => {
+  const mergeWith = (head: Head) => {
     if (head.version <= base.current) return;
     // A different head cannot settle a lost reply. Retry the exact operation
     // before merging so its receipt can establish the true base.
     if (attempt.current && attempt.current.body !== head.body) return;
-    const submitted = attempt.current?.body ?? stale;
+    const submitted = attempt.current?.body ?? comparison.current ?? undefined;
     attempt.current = null;
+    comparison.current = null;
     readGeneration.current++;
     const m = mergeDraft(saved.current, current.current, head.body, submitted);
     const who = head.via === "agent" ? "the agent's" : "another";
@@ -622,7 +626,7 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
       const head = await pageHeadFn({ data: { slug: view.slug } });
       if (generation !== readGeneration.current) return;
       mergeWith(head);
-      if (attempt.current) return;
+      if (attempt.current || comparison.current !== null) return;
       if (head.version <= base.current && !clashOpen.current) {
         setState(current.current === saved.current ? "saved" : "unsaved");
       }
@@ -637,42 +641,53 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
   const write = async (body: string) => {
     setState("saving");
     const input = attempt.current ?? { slug: view.slug, base: base.current, body, operationId: crypto.randomUUID() };
+    let r: Awaited<ReturnType<typeof savePageFn>>;
     try {
-      const r = await savePageFn({ data: input });
-      if (r.status !== "saved") {
-        if (r.status === "pending") attempt.current = input;
-        if (r.code === "stale-base") {
-          // A stale retry found no receipt. Compare against the current head.
-          const head = await pageHeadFn({ data: { slug: view.slug } });
-          if (head.version > base.current) {
-            attempt.current = null;
-            mergeWith(head, input.body);
-            return;
-          }
-        }
-        // A fresh, refused draft was never published. A refused retry
-        // during an outage says nothing about the earlier lost reply.
-        setState("error");
-        setProblem(pageSaveProblem(r.message, view.slug));
-        return;
-      }
-      base.current = r.version;
-      saved.current = input.body;
-      attempt.current = null;
-      setProblem(null);
-      if (current.current === input.body) {
-        setState("saved");
-        void router.invalidate();
-      } else {
-        setState("unsaved");
-        schedule();
-      }
+      r = await savePageFn({ data: input });
     } catch (err) {
-      // No server outcome arrived. Keep the operation ID even if the
-      // editor now contains a different draft.
+      // Only a missing write outcome makes publication uncertain. A failed
+      // follow-up read must never relatch a definitely refused request.
       attempt.current = input;
       setState("error");
       setProblem(pageSaveProblem(err, view.slug));
+      return;
+    }
+    if (r.status !== "saved") {
+      if (r.status === "pending") attempt.current = input;
+      if (r.status === "refused" && r.code === "stale-base") {
+        // A stale retry found no receipt. Release the request before reading;
+        // later reads can compare it even if this immediate read fails.
+        attempt.current = null;
+        comparison.current ??= input.body;
+        try {
+          const head = await pageHeadFn({ data: { slug: view.slug } });
+          if (head.version > base.current) {
+            mergeWith(head);
+            return;
+          }
+        } catch (err) {
+          setState("error");
+          setProblem(pageSaveProblem(err, view.slug));
+          return;
+        }
+      }
+      // A fresh, refused draft was never published. A refused retry
+      // during an outage says nothing about the earlier lost reply.
+      setState("error");
+      setProblem(pageSaveProblem(r.message, view.slug));
+      return;
+    }
+    base.current = r.version;
+    saved.current = input.body;
+    attempt.current = null;
+    comparison.current = null;
+    setProblem(null);
+    if (current.current === input.body) {
+      setState("saved");
+      void router.invalidate();
+    } else {
+      setState("unsaved");
+      schedule();
     }
   };
 
@@ -683,6 +698,7 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
     // Even an undo back to the saved bytes settles a pending change.
     readGeneration.current++;
     if (!attempt.current && current.current === saved.current) {
+      if (comparison.current !== null) return reread();
       setState("saved");
       return;
     }
@@ -692,7 +708,7 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
 
   // Keep the editor and its merge base mounted through navigation. A failed
   // save, a conflict or typing during the write must stay here for resolution.
-  const pending = () => !!inflight.current || attempt.current !== null || clashOpen.current || current.current !== saved.current;
+  const pending = () => !!inflight.current || attempt.current !== null || comparison.current !== null || clashOpen.current || current.current !== saved.current;
   useBlocker({
     enableBeforeUnload: pending,
     shouldBlockFn: async () => {
