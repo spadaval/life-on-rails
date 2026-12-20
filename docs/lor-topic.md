@@ -1,9 +1,12 @@
-# Review one saved topic and import exactly that edit
+# Review one enrolled note and import exactly that edit
 
 `lor-topic` publishes a saved Markdown draft in an **already installed** topic
-group. Saving a file alone leaves it unpublished. Other readers keep the
-published version, and a competing app save refuses while the file differs or
-a session owns it. New topics keep their ordinary SQL path.
+group, including existing notes explicitly added by the operator through
+[reviewed admission](topic-admission.md). Saving a file alone leaves it
+unpublished. Other readers keep the published version, and a competing app save
+refuses while the file differs or a session owns it. An unapproved neighbor
+keeps its ordinary SQL path, even when it shares a folder or has a Markdown
+file beside an enrolled note.
 
 Installation, backup, reversal and displaced-file recovery remain in the
 [operator runbook](installed-topic-writer.md). The helper uses that installed
@@ -49,12 +52,22 @@ symlink. Keep the vault, history and database.
 lor-topic status
 lor-topic review topics/airship
 lor-topic review topics/maps/harbor
+lor-topic review projects/maps/observatory
 ```
 
 Status lists enrolled slugs, published base versions, file states and whether
 each session is claimed. It prints no titles, bodies, session IDs, digests or
 absolute vault paths. Unenrolled files produce only a count. The helper never
 adopts them, even if their names start with `topics/`.
+
+Use the original reviewed slug for an admitted note. For example,
+`projects/maps/observatory` names `Wiki/authored/projects/maps/observatory.md`.
+An original topic still names `Wiki/topics/maps/harbor.md`. The helper and
+publisher use the same `topicPath` mapping and verified membership. A path,
+purpose label or file alone cannot add a member. Claim, release, review and
+import work for either kind of existing member, with the same flags and
+acknowledgement format. Original saved commands and receipts remain valid
+after admission.
 
 Review shows the selected relative file, installation UUID, base, file state,
 saved SHA256 and **only changed body lines**. Each removed or added line is a
@@ -129,6 +142,17 @@ Do not retry the refused app save blindly or delete history to clear a refusal.
 
 ## Pending publication and displaced drafts
 
+A pending admission blocks every author command, including commands for an
+original topic. Preserve the approval and all working and recovery files.
+Only the operator can resume that exact admission, resolve its file race or
+cancel it before publication. Follow [admission recovery](topic-admission.md#resume-cancel-and-recover-a-file-race).
+The helper never makes those decisions. After completion, the selected note
+is an ordinary member. After cancellation, original members remain usable and
+the cancelled selection stays in SQL. A stale or cancelled approval cannot be
+resumed by reviewing or importing its file. Reversal disables every helper
+command, including previously acknowledged imports, without replaying history
+over newer SQL edits. The journal remains independent in each case.
+
 Missing or invalid UTF-8 files get a review with no import command. Unsafe
 paths, missing guards, unresolved file recovery and unavailable storage refuse
 without exposing OS errors or bodies. Keep every artifact on a refusal.
@@ -166,6 +190,44 @@ review` again and import the new acknowledgement. Never overwrite or discard
 a draft just to force a command through. Keep the original acknowledgement
 when publication is pending and retry only after reconciliation and comparison.
 
+For a fictional admitted `projects/maps/observatory`, the following Bash example
+uses the same existing operator commands from any directory. Set `NODE` and
+`LOR_CHECKOUT` to the trusted executable and checkout, the three installation
+settings explicitly, and `FILE_STATUS` to a new private JSON file. Stop editors
+first. Run the first block, inspect **every** copy in the JSON, then run the
+second block only if retaining those drafts and finishing the already published
+file is the intended recovery:
+
+```bash
+umask 077
+export LOR_ENV_FILE=/dev/null LOR_NO_JOBS=1 LOR_TEST_SKIP_BOOT=1
+export DATABASE_URL LOR_TOPIC_REPOSITORY LOR_TOPIC_PREFIX
+export LOR_TOPIC_MODE=git
+operator=("$NODE" --import "$LOR_CHECKOUT/node_modules/tsx/dist/loader.mjs"
+          "$LOR_CHECKOUT/scripts/topic-pages.ts")
+connection=(--database-url "$DATABASE_URL" --repository "$LOR_TOPIC_REPOSITORY"
+            --prefix "$LOR_TOPIC_PREFIX")
+"${operator[@]}" files-status "${connection[@]}" > "$FILE_STATUS"
+```
+
+```bash
+installation=$("$NODE" -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).installation)' "$FILE_STATUS")
+observed=$("$NODE" -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).observed)' "$FILE_STATUS")
+"${operator[@]}" resolve-files "${connection[@]}" --installation "$installation" \
+  --observed "$observed" --confirmation 'retain all drafts and finish the published file'
+"${operator[@]}" reconcile "${connection[@]}"
+lor-topic review projects/maps/observatory
+```
+
+The final review compares the installed publication with its current working
+file. To publish a retained variant instead, preserve that working file first,
+copy the deliberately selected retained bytes into
+`Wiki/authored/projects/maps/observatory.md`, close the editor, and review again.
+Import only the command from that new review. The integration test executes
+`files-status`, `resolve-files` and `reconcile` from an unrelated directory and
+then imports a retained fictional variant. None of these commands admits a
+page or completes a pending admission.
+
 ## Isolated source tests
 
 Direct `node scripts/lor-topic.mjs` only permits help or `--test-config` with
@@ -185,11 +247,15 @@ node node_modules/vitest/vitest.mjs run --config vitest.topic-helper.config.ts
 node node_modules/typescript/bin/tsc --noEmit
 ```
 
-The dedicated config owns only `tests/installed-topic-writer/helper.test.ts`.
-The installed writer config also includes it; do not run them concurrently.
+The dedicated config includes `tests/installed-topic-writer/helper.test.ts`
+and `tests/installed-topic-writer/helper-admission.test.ts`.
+The installed writer config also includes them; do not run them concurrently.
 The suite resets only checked handles for its source fixture. It exercises
 source and temporary installed launchers, an unrelated cwd/minimal environment,
 exact line endings, empty files, discarded replies and new-process receipts,
 target binding, nested paths, racing files, competing app versions, sessions,
 journal isolation, new SQL topics and explicit retained-draft recovery. These
-checks do not replace integrated production build and owner exercises.
+checks also cover nested admitted notes, unapproved siblings, cancelled and
+interrupted admissions, original receipt replay after membership grows, and
+reversal with newer SQL and journal edits. They do not replace integrated
+production build and owner exercises.
