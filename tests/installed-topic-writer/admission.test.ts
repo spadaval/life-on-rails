@@ -237,8 +237,17 @@ it.each(["pending","settled","cancelled"])("refuses app, old registration, Notes
   finally {unregister();}
   if(state==="pending") await expect(author()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("admission is pending")});
   else expect((await author()).stdout).toContain(topicSlug+"\tbase=");
-  await expect(capture()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("backup refused")});
-  expect((await readdir(out)).sort()).toEqual(entries);
+  if(state==="pending") {
+    await expect(capture()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("backup refused")});
+    expect((await readdir(out)).sort()).toEqual(entries);
+  } else {
+    expect((await capture()).stdout).toContain("backup ok: matched set");
+    const after=(await readdir(out)).sort();
+    expect(entries.every(name=>after.includes(name))).toBe(true);
+    const [added]=after.filter(name=>!entries.includes(name));
+    expect(after.length).toBe(entries.length+1);
+    expect(JSON.parse(await readFile(path.join(out,added!,"COMPLETE.json"),"utf8")).format).toBe("lor-page-backup-2");
+  }
   expect(await readFile(complete)).toEqual(before);
 });
 it("rebuilds completed admissions on a new copy, repairs guards and reverses the whole group without replaying newer SQL",async()=>{
