@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-jly1
 title: Keep a journal and ordinary Notes editable when an installed topic cannot open
-status: building
+status: in_review
 mission: lor-pki9
 labels: []
 priority: medium
