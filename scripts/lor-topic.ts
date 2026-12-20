@@ -48,7 +48,7 @@ export async function topic(args: string[], config: Config, invocation: string[]
     // Observation verifies SQL ownership, guards and history without completing pending files.
     const status = await Topic.filesStatus(options);
     need(status.active, "topic writer is inactive or reversed; this helper cannot enable it");
-    need(!status.enrolling && status.state && !status.state.pending && status.state.revision === status.revision,
+    need(status.settled,
       "publication or file recovery is pending; preserve all drafts and use docs/installed-topic-writer.md");
     if (command === "status") return status.notes.map(n => `${n.slug}\tbase=${n.version}\t${n.status}\t${n.session ? "claimed" : "unclaimed"}\n`).join("") +
       (status.untracked.length ? `Unenrolled files: ${status.untracked.length}. Preserve them; new topics stay on their SQL path.\n` : "");

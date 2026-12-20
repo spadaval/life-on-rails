@@ -41,7 +41,7 @@ try {
       const file = process.env.LOR_ENV_FILE ?? path.join(homedir(), ".config/life-on-rails/env");
       let settings = {};
       try { settings = parseEnv(readFileSync(file, "utf8")); }
-      catch (error) { if (error.code !== "ENOENT") throw error; }
+      catch (error) { if (process.env.LOR_ENV_FILE !== undefined || error.code !== "ENOENT") throw error; }
       // Parse data, never source shell, and never import unrelated operator settings.
       config = Object.fromEntries(["LOR_TOPIC_MODE", "LOR_TOPIC_REPOSITORY", "LOR_TOPIC_PREFIX", "DATABASE_URL"]
         .map(key => [key, process.env[key] ?? settings[key]]));

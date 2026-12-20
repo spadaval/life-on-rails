@@ -22,8 +22,10 @@ ln -s /absolute/trusted/checkout/scripts/lor-topic.mjs "$HOME/.local/bin/lor-top
 ```
 
 The launcher parses `~/.config/life-on-rails/env`, or explicit `LOR_ENV_FILE`,
-as data. It never sources shell. Only these four explicit settings select the
-installation; process environment values take precedence, including empty ones:
+as data. It never evaluates shell commands. If you name a file, it must exist.
+With no explicit path, the default file can be absent. Only the four settings
+below select the installation. Environment values take precedence, even when
+empty.
 
 ```dotenv
 LOR_TOPIC_MODE=git
@@ -130,10 +132,13 @@ Do not retry the refused app save blindly or delete history to clear a refusal.
 Missing or invalid UTF-8 files get a review with no import command. Unsafe
 paths, missing guards, unresolved file recovery and unavailable storage refuse
 without exposing OS errors or bodies. Keep every artifact on a refusal.
-Status and review observe through the installed API; they never complete a
-pending file installation or approve recovery. That API can resume durable
-publication metadata. Explicit claim, release and import open the writer and
-use its normal reconciliation and locking rules.
+Every author command checks that Git, SQL and the file records agree on the
+published version. A new file on disk can still be waiting for SQL. In that
+case the command refuses with a pending publication message, even if the file
+is missing or unreadable as UTF-8. Status and review can resume publication
+metadata through the installed API. They never finish a file installation or
+approve recovery. Claim, release and import then use the writer's normal
+locking and reconciliation rules.
 
 For ambiguous recovery, stop editors and follow the
 [operator recovery contract](installed-topic-writer.md#drafts-sessions-and-recovery).

@@ -109,6 +109,9 @@ it("runs the installed copyable acknowledgement from an unrelated cwd with minim
   expect(reviewed).toContain("'lor-topic' import");
   expect((await exec("/bin/sh", ["-c", command(reviewed)], { cwd: home, env: minimal })).stdout).toContain("version=5 imported");
   expect((await invoke(["status"])).stdout).toContain(`${topicSlug}\tbase=5\tclean`);
+  // A typo must never redirect a command to ambient settings for another vault.
+  const wrongFile = await run(["status"], { ...settings(), LOR_ENV_FILE: path.join(home, "missing") }, installed);
+  expect(wrongFile.code).toBe(1); expect(wrongFile.out).toBe(""); expect(wrongFile.err).not.toContain(home);
   // Environment-only explicit settings work with an empty private HOME too.
   await rm(path.join(home, ".config/life-on-rails/env"));
   expect((await exec(installed, ["status"], { env: { ...minimal, ...settings() }, cwd: home })).stdout).toContain(topicSlug);
@@ -259,15 +262,31 @@ it("records a clean acknowledgement too so its exact repeat cannot import the ne
   expect(await pageHistory(db, topicSlug)).toHaveLength(2);
 });
 
-it.each(["after-journal", "after-ref"])("refuses author commands while a publication stopped %s awaits file completion", async boundary => {
+it.each(["after-journal", "after-ref", "after-files", "after-projection"])("refuses every author command when publication stopped %s", async boundary => {
   await activate(); const args = await importArgs();
   const interrupted = await writer({ boundary: async (point: string) => { if (point === boundary) throw Error("Fictional interruption"); } });
   await expect(interrupted.update({ slug: topicSlug, base: 4, body: "Pending app publication", ...agent }, "interrupted-app")).rejects.toMatchObject({ code: "publication-pending" });
   // The installed observation API may resume durable ref metadata, but never completes files.
   const before = await evidence();
-  for (const input of [["status"], ["review", topicSlug], args, ["claim", topicSlug, "--base", "4", "--session", "pending-owner"]]) {
+  const advanced = boundary === "after-files" || boundary === "after-projection";
+  if (advanced) {
+    expect(before.files.revision).toBe(before.files.state!.revision);
+    expect(before.control[0]!.projected).not.toBe(before.files.revision);
+  }
+  for (const input of [["status"], ["review", topicSlug], args,
+    ["claim", topicSlug, "--base", advanced ? "5" : "4", "--session", "pending-owner"],
+    ["release", topicSlug, "--session", "pending-owner"]]) {
     const result = await source(input); expect(result.code).toBe(1); expect(result.err).toContain("pending");
   }
   expect(await evidence()).toEqual(before);
-  expect(await readFile(file(), "utf8")).toBe(original);
+  expect(await readFile(file(), "utf8")).toBe(advanced ? "Pending app publication" : original);
+  if (advanced) {
+    await rm(file());
+    const missing = await source(["review", topicSlug]);
+    expect(missing.code).toBe(1); expect(missing.err).toContain("pending"); expect(missing.out).toBe("");
+    await writeFile(file(), Buffer.from([0xff]));
+    const invalid = await source(["review", topicSlug]);
+    expect(invalid.code).toBe(1); expect(invalid.err).toContain("pending"); expect(invalid.out).toBe("");
+    expect(await readFile(file())).toEqual(Buffer.from([0xff]));
+  }
 });

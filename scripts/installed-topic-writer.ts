@@ -1,6 +1,7 @@
 // Explicit installed operator API. Never reads the application env or registers a serving writer.
 import { PageWriter, markDatedRepository, type CoreOptions, type Member } from "./page-writer-core.js";
 import { createDatedFiles, datedFileStatus, captureDatedVault, type VaultOptions } from "./dated-files.js";
+import { fileDigest } from "./dated-contract.js";
 import { TOPIC_CONFIRMATION } from "./topic-contract.js";
 import { Refused } from "../src/server/errors.js";
 export { TOPIC_CONFIRMATION, topicDatabase, topicExclusion, verifyTopicProtection } from "./topic-contract.js";
@@ -12,6 +13,17 @@ export const createTopicFiles = (options: VaultOptions, boundary?: (point: strin
 export const captureTopicVault = (options: VaultOptions) => captureDatedVault({ ...options, group: "topic" });
 export const topicCoreOptions = (options: TopicOptions): CoreOptions => ({ databaseUrl: options.databaseUrl, repository: options.repository,
   boundary: options.boundary, topic: { prefix: options.prefix, files: createTopicFiles(options, options.fileBoundary) } });
+// Git and the working files can both be ahead of SQL after an interrupted save.
+// Observe all three under the publisher lock before an author can use a base.
+const filesStatus = (options: TopicOptions) => PageWriter.observe(topicCoreOptions(options), async verified => {
+  const status = await datedFileStatus({ ...options, group: "topic" });
+  const { state } = status;
+  const settled = verified.active && !verified.enrolling && verified.projected === verified.revision &&
+    status.revision === verified.revision && state?.revision === verified.revision && !state.pending &&
+    status.notes.every(n => state.synced[n.slug] === fileDigest(n.published));
+  return { ...status, installation: verified.installation, active: verified.active, enrolling: verified.enrolling, settled };
+});
+
 export const InstalledTopicWriter = {
   prepare: (options: TopicOptions, confirmation: string) => markDatedRepository(options.repository, options.prefix, confirmation, options.databaseUrl),
   inspect: (options: TopicOptions) => PageWriter.inspect(topicCoreOptions(options)),
@@ -24,22 +36,19 @@ export const InstalledTopicWriter = {
   },
   restoreGuards: (options: TopicOptions, confirmation: string) => PageWriter.restoreGuards(topicCoreOptions(options), confirmation),
   removeGuards: (options: TopicOptions, confirmation: string) => PageWriter.removeGuards(topicCoreOptions(options), confirmation),
-  filesStatus: (options: TopicOptions) => PageWriter.observe(topicCoreOptions(options), async verified => ({ ...await datedFileStatus({ ...options, group: "topic" }), installation: verified.installation, active: verified.active, enrolling: verified.enrolling })),
+  filesStatus,
   resolveFiles: (options: TopicOptions, installation: string, observed: string, confirmation: string) => PageWriter.observe(topicCoreOptions(options), async verified => {
     if (!verified.active || verified.installation !== installation) throw new Refused("file-unverified", "active reviewed installation required");
     await createTopicFiles(options).resolve(observed, confirmation);
   }),
-  reviewFile: (options: TopicOptions, slug: string): Promise<TopicReview> => PageWriter.observe(topicCoreOptions(options), async verified => {
-    if (!verified.active) throw new Refused("file-unverified", "active installation required");
-    const status = await datedFileStatus({ ...options, group: "topic" });
+  reviewFile: async (options: TopicOptions, slug: string): Promise<TopicReview> => {
+    const status = await filesStatus(options);
     const note = status.notes.find(n => n.slug === slug);
-    if (verified.enrolling || verified.projected !== verified.revision || !status.state || status.state.pending ||
-        status.state.revision !== verified.revision || status.revision !== verified.revision ||
-        !note || note.draft === null || note.digest === null) {
+    if (!status.settled || !note || note.draft === null || note.digest === null) {
       throw new Refused("file-unverified", "finish publication and resolve pending files before reviewing an enrolled draft");
     }
-    return { installation: verified.installation, slug, base: note.version, digest: note.digest, body: note.draft };
-  }),
+    return { installation: status.installation, slug, base: note.version, digest: note.digest, body: note.draft };
+  },
   async importReviewed(options: TopicOptions, review: TopicReview, operationId: string) {
     // Recheck the installed identity on the opened handle, then mutate under the same writer lock.
     const writer = await PageWriter.open(topicCoreOptions(options));
