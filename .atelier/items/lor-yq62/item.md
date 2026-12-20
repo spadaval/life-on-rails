@@ -150,3 +150,4 @@ lead owns review, merge, publication and any later installation.
 ### Responses
 
 - 1-w3wq.1: fixed in b6f33a7aa45d304aee0a12706a88b78e3c05acc7
+- 1-w3wq.2: fixed in b6f33a7aa45d304aee0a12706a88b78e3c05acc7
