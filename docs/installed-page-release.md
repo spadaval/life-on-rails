@@ -160,6 +160,10 @@ dated and archive source/target variables to their distinct disposable databases
 with `LOR_BACKUP_TARGET_URL` and `LOR_DATED_BACKUP_URL` on the spare. Run serially
 inside a network namespace with only the assigned Unix socket available:
 
+The release driver mounts a fresh private `/dev`. A filesystem sandbox for these
+separate suites must do the same (`bwrap --dev /dev`); Git opens `/dev/null` for
+reading and writing even when application inputs are read-only.
+
 ```bash
 node node_modules/typescript/bin/tsc --noEmit
 node node_modules/vitest/vitest.mjs run --config vitest.installed-topic-writer.config.ts
