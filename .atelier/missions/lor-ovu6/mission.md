@@ -79,3 +79,7 @@ digest and capture owners. Stop for a decision on a change in product
 direction, spending, credential access or possible data loss.
 
 ## Result
+
+## Plan responses
+
+- 1-7m8d.1: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
