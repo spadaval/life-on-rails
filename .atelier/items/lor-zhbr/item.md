@@ -48,6 +48,15 @@ SQL body and a project card must not leak it. Implement
   omitted links, paths and excerpts, editor survival and recovery in a
   browser. Retain existing SQL and publisher receipt behavior. Keep the
   phone receipt transaction on one connection.
+- [ ] Check subject-targeted creates even at excluded roots. Exercise
+  both subject columns and concurrent attempts. Withhold the message
+  and `detail.existing` slug on unavailable duplicates through API and
+  CLI. Keep earlier-format bound behavior only with positive evidence.
+- [ ] Verify the operational write replies and compare all People,
+  device, task and card callers named in the decisions. Keep the person
+  hub in one verified transaction. Hold a concurrent transfer between
+  queries and check page-only importance after redaction. Replace
+  reader refusals without re-entering locks from write transactions.
 
 ## Scope
 

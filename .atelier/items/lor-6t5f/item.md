@@ -54,6 +54,16 @@ identity, evidence, ownership and projection contracts in
   readers and writers, including mixed and cached paths. Identify the
   temporary checks and publish validated APIs and fixtures for each
   dependent item. Test earlier controls, matched sets and journal behavior.
+- [ ] Share `subjectTextSnapshot` across marked admission, online and
+  offline verification, ordinary projection and recovery. Compare the
+  full linked approval, the Git page with null bindings and the live
+  SQL page with a verified current link. Refuse a wrong link even when
+  every other field matches. Prove mutations leave each original input
+  intact.
+- [ ] Supply the transaction and pool identity check, subject lookup
+  and omission scope. Gate subject-bearing creates even outside nested
+  slugs. Keep temporary refusals at the outer entity, deletion, worker
+  and card entry points until their owning items replace them.
 
 ## Scope
 

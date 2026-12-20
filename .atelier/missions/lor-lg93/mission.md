@@ -61,12 +61,14 @@ restore returns the links and wording together as of its capture.
 5. [Prove the shipped editor, worker context and restore agree after a merge](../../items/lor-s1cj/item.md).
 
 The first item waits for the [unbound release](../../items/lor-ylym/item.md).
-Its checked interfaces let operations and serving proceed in parallel.
-Recovery also needs the link operations. Final acceptance needs all four.
+Implement link operations next. Once the transactional helpers and
+fixtures are available, readers and recovery can proceed in parallel.
+Final acceptance needs all four.
 
 Use the [decisions](decisions.md#decisions) with the installed publisher
-from [reviewed admission](../lor-ovu6/mission.md). Leave new-page
-creation, auto-import, contact matching, the capture inbox, roles,
+from [reviewed admission](../lor-ovu6/mission.md). Preserve ordinary
+page creation and withhold unavailable duplicate targets. Leave
+auto-import, contact matching, the capture inbox, roles,
 digest policy and generated pages alone. This work changes neither
 who a worker is nor which pages the worker is allowed to see.
 

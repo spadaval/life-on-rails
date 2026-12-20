@@ -176,6 +176,34 @@ A first cancellation remains in the new SQL format with zero completed
 subject additions. Later unbound admissions must keep that format and
 all earlier evidence.
 
+### Compare the same text at every boundary
+
+Export one pure `subjectTextSnapshot` from
+[the admission contracts](../../../scripts/topic-admission.ts). It takes
+a snapshot, a validated set of subject identities and the expected links
+for that comparison. Verify IDs, slugs and binding columns **before**
+copying pages and setting only the two binding columns of those IDs to
+null. No mutation of inputs. Keep the original linked snapshot inside
+the immutable approval. `admissionDigest` covers that exact approval,
+cancellation and transition evidence.
+
+- For a marked child, compare added pages to the approval through
+  this function using the reviewed links. Require both columns null
+  in the child's Git page entries and every later Git page entry.
+  Validate unchanged unbound pages exactly as before. Online
+  `validateTopicTransition` and offline `verifyHistory` must agree
+  without needing today's subjects to exist.
+- For active SQL, first verify the current map and actual subject rows
+  in the transaction. Pass those current links to the same function
+  from `checkedProjection`, admission, ordinary save, import, receipts,
+  reconciliation, reversal and matched restore. Compare the resulting
+  text snapshot exactly with Git. Neither a conflict update nor a
+  missing-row insert can supply a link. The actual SQL row and its
+  current binding remain the source of views.
+- After reversal compare the historical Git sequence to its frozen
+  map and the later SQL inventory to the matched dump independently.
+  Never normalize a later SQL row against the frozen links.
+
 ### Verify each link change in the operational transaction
 
 Keep the original page guard on the full row. Add one narrow internal
@@ -220,6 +248,39 @@ null current subject. A two-page merge also names the kept subject and
 its page, which need not be enrolled. Check those at the time of the
 operation. They may themselves change later. A merge or delete that
 does not change a member binding does not append a transition.
+
+### Decide whether an operation may change a link
+
+The shared SQL check receives the expected local database URL with
+the caller's pool registration. Use boot settings for the application
+pool, explicit settings for a caller-owned pool. Do not adopt a URL
+from the rows being checked. Use [checkConnection](../../../scripts/page-archive.ts)
+on the actual transaction. On PostgreSQL 18 its independent socket
+probe can verify that backend without borrowing another pool slot.
+Check the current database fingerprint, installation ID, original
+database and approval lineage against the validated control and
+admission record. A relocated copy retains its verified origin.
+If that evidence or the trusted locator is missing, refuse a member
+transition. No Git, marker or working file is needed to commit a
+pure link change.
+
+Acquire the topic lock before subject or page locks for any operation
+that can change a binding. Inspect both sides under lock. No subject
+pages, no installation, a verified earlier format, or positively
+excluded pages need no subject transition. Preserve ordinary operations
+on proved nonmembers even when disk is unavailable. Never infer
+nonmembership from an absent row. If an affected page could be enrolled,
+check SQL inventory, surviving claims by ID and slug, map and guards
+before changing anything. A missing member or damaged evidence must
+not route a possible member to the ordinary path.
+
+Any pending admission, including an unbound one, blocks a member
+transition. A pending ordinary edit does not. If a required transition
+cannot be validated or recorded, refuse the entire merge or delete.
+Never fall through to `ON DELETE SET NULL`. Recheck database constraints
+and the actual deletion in the same transaction. Preserve the existing
+merge observation for recovery, including the original page reference.
+Do not expose it through a public result while the page is withheld.
 
 ### Evidence and compatibility
 
@@ -292,6 +353,45 @@ error. [The worker](../../../runner/work.sh) requests that context
 after launch. Keep the launch contract and standing role intact. Keep
 unrelated tasks available. Names, prefixes, transitive parents and
 digest flags must not expand task selection.
+
+### Prevent indirect disclosure
+
+Use `possibleTopicMember` for the original and expanded candidate set.
+A proven format 2 or 3 keeps the existing non-topic bound-row exception.
+For format 4 or an uncertain format, every `validAdditionSlug` can be
+a subject note. Match any live or surviving claim by page ID **or**
+slug, including after detachment. If inventory is unprovable, withhold
+all candidates, including bound rows and absent targets. Only a proved
+digest exclusion without a claim remains available within that set.
+A missing schema with configured storage or newer visible Git history
+cannot establish the older format. A real `lor context --task <id> --md`
+must refuse before emitting Markdown when its selection is uncertain.
+
+Check a requested `entityId` or `intentId` in
+[page creation](../../../src/server/memory/pages.ts) regardless of the
+new slug, including an excluded root. Under the same transaction
+verify the subject's existing page before emitting a duplicate result.
+An unavailable or ambiguous target gets a fixed refusal with no
+`detail.existing`, slug, SQL or path. Cover racing unique violations,
+API and CLI. Ordinary creation still works and enrolls nothing.
+
+In `upsertEntity`, `updateEntity` and `mergeEntities`, take any publisher
+locks at the outer operation boundary. Supply the verified omission
+scope to `viewOf` and filter `detached_page` as well. Never acquire that
+lock from a row-locked formatter. A bare transaction cannot prove page
+visibility. Keep operational writes available by omitting an uncertain
+page reference. Test nested transactions, contact sync and held row
+locks. Do not replay a committed operation to refresh its answer.
+
+Check [the person hub](../../../src/server/functions/memory.ts) in one
+verified read across the entity, page, waiting tasks and directory data.
+A transfer between queries must not combine two identities. Preserve
+the operational `important` filter and counts using internal presence
+before redacting the link. Exercise page-only importance, device and
+[context people lists](../../../src/server/memory/peopleSection.ts),
+[Next](../../../src/server/nextAction.ts), [History](../../../src/server/history.ts)
+and [Review](../../../src/server/review.ts) card previews. Test both
+direct calls and the containing requests on a saturated pool.
 
 ### Integration
 

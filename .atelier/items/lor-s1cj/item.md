@@ -46,6 +46,9 @@ against a production build and synthetic data.
   and archive checks. Document the operator drain, verification, release,
   recovery and refusal steps. Fix material failures in their owning scope
   before relying on the integrated result.
+- [ ] Check the posted worker command, card and person responses,
+  and duplicate create errors for a unique withheld test slug and
+  body. Prove unrelated operational results survive the same outage.
 
 ## Scope
 

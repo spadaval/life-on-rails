@@ -44,6 +44,17 @@ Give the owner the same result with or without an enrolled page.
   moving either ref for a pure merge. Test a saturated pool and earlier
   control formats. Prove an unrelated task, journal and phone Note still
   work under an isolated failure.
+- [ ] Test the shared SQL check with explicit pool identity, a hidden
+  PostgreSQL 18 socket setting, no marker, wrong origin, missing member
+  and either type of pending admission. Prove failure leaves links,
+  observation and subjects intact without foreign-key fallback.
+  Compare the post-merge page through `subjectTextSnapshot`. Keep
+  unrelated unenrolled merges available without Git.
+- [ ] Own the outer entity write transactions and their `viewOf` and
+  `detached_page` results. Use the shared omission scope before taking
+  row locks. Test no stale slug, second pool checkout, inverted lock
+  order or duplicate observation. Publish the write fixtures and the
+  verified projection interface before the reader work begins.
 
 ## Scope
 

@@ -46,6 +46,10 @@ before rebinding a checkout.
   archived map stays frozen. Refuse Git-only rebuild with a subject
   history. Run backup followed directly by archive on disposable
   fixtures and document commands and recovery limits.
+- [ ] Compare the exact immutable approval and historical Git page
+  through `subjectTextSnapshot`. Check restored current SQL links
+  separately before any rebind. Include a rename, a transfer and a
+  detached page whose former subject no longer exists.
 
 ## Scope
 
