@@ -64,3 +64,4 @@ expanding membership and changing assistant authority are separate decisions.
 ## Plan responses
 
 - 1-mu2s.1: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
+- 1-mu2s.2: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
