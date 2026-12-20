@@ -105,6 +105,29 @@ No device was used. Actual stop/reopen, proxy fault delivery and matched
 restore remain the separate `lor-nkfp` rehearsal. No live data, services,
 settings, credentials, backup, publisher, merge or push were touched.
 
+### Verification after review
+
+`ead77c89` fixes [the four review findings](reviews/1-r5r4.md).
+The SDK records `InputStream.readNBytes` as API 33. The minimum is 31.
+The APK disassembly previously called that method directly. The new
+`NoteHttp` calls `readNoteReply`, which uses `InputStream.read(byte[], int, int)`.
+A fragmented response can fill all 16,384 bytes. The first excess byte
+stops the read. No Android 12 device was used.
+
+Each restart review belongs to a single status check. Checking again
+clears the confirmation and a callback for the previous check cannot
+send anything. The test crosses two server restarts, refuses the stale
+callback, then verifies the new instance, original operation, inbox,
+text, device and accepted receipt on the reviewed retry.
+
+Both exporters now clear the merged manifests on the build host and at
+the output destination. The Mac commands above produced 191 debug, 191
+release, 357 shared Android, 355 Wasm and one isolated settings test,
+all passing. The manifest checker passed. After the full build, a
+second run of the isolated task exported only its own manifest and
+removed a stale output sentinel. The boat script passed syntax inspection.
+The same server command passed typechecking and all 110 checks.
+
 ### Responses
 
 - 1-r5r4.1: fixed in ead77c89de0b1ddf294748c00d08f13681c3c2f0
