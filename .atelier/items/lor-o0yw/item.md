@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-o0yw
 title: Recover the same submitted Note when Quick Capture reopens and keep newer typing
-status: open
+status: building
 mission: lor-7oif
 labels: []
 priority: medium
 blocked_by:
 - lor-i1a0
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A68bc97ea-04db-4871-b0b2-b3b4a6b3d975
 ready: null
 trivial: null
 caused_by: null
