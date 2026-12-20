@@ -101,3 +101,7 @@ and interruptions at both publication boundaries.
 No build, independent review, push, merge or live operation was performed.
 Independent review and the integrated production build and owner exercise
 remain with the delegating lead and lor-b29s.
+
+### Responses
+
+- 1-13wo.1: fixed in f65e620f1d86da2038f86d93b7d9ac2abd3ca493
