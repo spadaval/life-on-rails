@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ad24
 title: Check 48 private note paths in six Git commands instead of 270
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
