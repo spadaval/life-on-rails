@@ -148,6 +148,13 @@
       "when": 1797402573125,
       "tag": "0020_assistant_work",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797760000000,
+      "tag": "0021_note_receipt",
+      "breakpoints": true
     }
   ]
 }

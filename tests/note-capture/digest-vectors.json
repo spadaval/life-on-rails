@@ -1,0 +1,47 @@
+[
+  {
+    "request": {
+      "inbox_id": "00000000-0000-4000-8000-000000000108",
+      "text": "Fictional note",
+      "device": "fictional-phone"
+    },
+    "utf8_lengths": [
+      1,
+      4,
+      36,
+      14,
+      15
+    ],
+    "digest": "e8143e9a962eaaba062c89b9459255043731a94225b9bb952c9e9ef47cde40e8"
+  },
+  {
+    "request": {
+      "inbox_id": "00000000-0000-4000-8000-000000000108",
+      "text": "雪, café, 🛤️\r\nSecond line: “yes”; \\\"quoted\\\" / #1!?",
+      "device": "fictional-fold"
+    },
+    "utf8_lengths": [
+      1,
+      4,
+      36,
+      62,
+      14
+    ],
+    "digest": "5222b75107789d508e29ee3dc85917323d9a386df9a8055d0592647f758a4d0d"
+  },
+  {
+    "request": {
+      "inbox_id": "00000000-0000-4000-8000-000000000108",
+      "text": "café\nA\tB C​D",
+      "device": "fictional-2"
+    },
+    "utf8_lengths": [
+      1,
+      4,
+      36,
+      17,
+      11
+    ],
+    "digest": "2f7a68019223cbd6b7cd6ad263425aadb2a28fa77e5694233e541b169f25fcd4"
+  }
+]
