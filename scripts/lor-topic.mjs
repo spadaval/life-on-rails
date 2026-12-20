@@ -7,12 +7,14 @@ import { parseEnv } from "node:util";
 import { tsImport } from "tsx/esm/api";
 
 const help = `lor-topic status
-lor-topic review topics/SLUG
+lor-topic review SLUG
 lor-topic import SLUG --base N --digest SHA256 --installation UUID --ack SHA256
 lor-topic claim SLUG --base N --session ID
 lor-topic release SLUG --session ID
 
 Save and close the editor before importing or releasing ownership.
+Use an enrolled topic or an operator-admitted note's original slug.
+This helper never admits a page or resumes a pending admission.
 Source checkout: node scripts/lor-topic.mjs --test-config /absolute/fixture.json COMMAND
 The test config must select a temporary synthetic vault and local _test socket database.
 `;

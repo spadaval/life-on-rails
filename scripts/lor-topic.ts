@@ -1,9 +1,8 @@
 // Author facade over the installed operator API. No app startup, activation or journal access.
 import { InstalledTopicWriter as Topic, type TopicReview } from "./installed-topic-writer.js";
 import { fileDigest, fingerprint } from "./dated-contract.js";
-import { validTopicSlug } from "./topic-contract.js";
 import { localDatabase } from "./page-archive.js";
-import { refuseTopicExtension } from "./topic-admission.js";
+import { discoverTopicEvidence, topicPath, validInstalledTopicSlug } from "./topic-admission.js";
 import postgres from "postgres";
 import { userInfo } from "node:os";
 import { WriterOperation } from "./page-writer-core.js";
@@ -27,7 +26,7 @@ export async function topic(args: string[], config: Config, invocation: string[]
     import: ["base", "digest", "installation", "ack"], claim: ["base", "session"], release: ["session"] };
   need(command && Object.hasOwn(required, command), "unknown command; use --help");
   const fields = required[command]!, slug = command === "status" ? undefined : rest.shift();
-  need(command === "status" || slug && validTopicSlug(slug), "use a supported topics/ slug, including nested topics");
+  need(command === "status" || slug && validInstalledTopicSlug(slug), "use a supported enrolled slug, including nested notes");
   const flags = new Map<string, string>();
   for (let i = 0; i < rest.length; i += 2) {
     const key = rest[i]!, value = rest[i + 1];
@@ -49,7 +48,11 @@ export async function topic(args: string[], config: Config, invocation: string[]
 
   try {
     const gate = postgres({...target,username:userInfo().username,password:()=>"",ssl:false,max:1,onnotice:()=>{}});
-    try { await gate.begin(async tx => { await tx`SELECT pg_advisory_xact_lock(190027,1)`; await refuseTopicExtension(tx); }); }
+    try { await gate.begin(async tx => {
+      await tx`SELECT pg_advisory_xact_lock(190027,1)`;
+      const proof = await discoverTopicEvidence(tx);
+      need(!proof.pending, "admission is pending; preserve all drafts and use the exact operator resume or cancellation in docs/topic-admission.md");
+    }); }
     finally { await gate.end(); }
     // Observation verifies SQL ownership, guards and history without completing pending files.
     const status = await Topic.filesStatus(options);
@@ -60,6 +63,7 @@ export async function topic(args: string[], config: Config, invocation: string[]
       (status.untracked.length ? `Unenrolled files: ${status.untracked.length}. Preserve them; new topics stay on their SQL path.\n` : "");
     const note = status.notes.find(n => n.slug === slug);
     need(note, "topic is not enrolled; preserve its file and use the ordinary LoR page commands");
+    need(note.file === topicPath(options.prefix, note.slug), "verified file path differs; preserve drafts and use docs/topic-admission.md");
     if (command === "review") {
       const header = `File: ${quoted(note.file)}\nInstallation: ${status.installation}\nBase: ${note.version}\nStatus: ${note.status}${note.session ? " (claimed)" : ""}\n`;
       if (note.draft === null || note.digest === null) return header + "No import command: saved file is missing or invalid UTF-8. Preserve drafts and use docs/installed-topic-writer.md.\n";
