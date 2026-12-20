@@ -209,7 +209,7 @@ function run(cmd, args, { cwd = ROOT, env = {}, input, quiet = false, inherit = 
   if (env.DATABASE_URL !== undefined && dbOf(env.DATABASE_URL).database !== TEST_DB) {
     throw new Refused(`refusing to start ${cmd} with DATABASE_URL=${env.DATABASE_URL}. Instead: use ${TEST_DB}.`);
   }
-  const r = spawnSync(cmd, args, { cwd, env: { ...base, ...env, LOR_DATED_MODE: "", LOR_DATED_REPOSITORY: "", LOR_DATED_PREFIX: "" }, input, encoding: "utf8", stdio: inherit ? ["ignore", 2, 2] : "pipe", maxBuffer: 64 << 20 });
+  const r = spawnSync(cmd, args, { cwd, env: { ...base, ...env, LOR_DATED_MODE: "", LOR_DATED_REPOSITORY: "", LOR_DATED_PREFIX: "", LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "" }, input, encoding: "utf8", stdio: inherit ? ["ignore", 2, 2] : "pipe", maxBuffer: 64 << 20 });
   if (r.error && !quiet) throw new Failed(`${cmd}: ${r.error.message}`);
   return { status: r.status ?? (r.error ? 127 : 1), stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 }

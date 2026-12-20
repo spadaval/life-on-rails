@@ -1,0 +1,300 @@
+import { rename, writeFile, readFile } from "node:fs/promises";
+import path from "node:path";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { PageWriter } from "../../scripts/page-writer-core.js";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { checkedDatabase, clean, fixture, agent, topicSlug, nestedSlug, daySlug } from "../installed-topic-writer/fixture.js";
+import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION } from "../../scripts/installed-topic-writer.js";
+import { DatedWriter } from "../../scripts/dated-writer.js";
+import { installPageServing, type ServingSettings } from "../../src/server/memory/pageServing.js";
+import * as pages from "../../src/server/memory/pages.js";
+import { getNotes, saveNote } from "../../src/server/memory/notes.js";
+import { withPageRead } from "../../src/server/memory/client.js";
+const url = process.env.LOR_TOPIC_SOURCE_URL!;
+let db: Awaited<ReturnType<typeof checkedDatabase>>, observer: typeof db;
+let f: Awaited<ReturnType<typeof fixture>>, topic: Awaited<ReturnType<typeof Topic.open>>;
+let serving: ReturnType<typeof installPageServing> | undefined;
+let settings: ServingSettings;
+const handles: { close(): Promise<void> }[] = [];
+let topicFault = "", dateFault = "";
+async function bind(overrides: Partial<ServingSettings> = {}) {
+  await serving?.close();
+  serving = installPageServing(db, { ...settings, ...overrides });
+  return serving;
+}
+beforeAll(async () => { db = await checkedDatabase(url); observer = await checkedDatabase(url); });
+beforeEach(async () => {
+  await clean(db); f = await fixture(db, url); topicFault = dateFault = "";
+  const options = { ...f.options, boundary: async (p: string) => { if (p === topicFault) throw Error("fictional interruption"); } };
+  const plan = await Topic.inspect(options); topic = await Topic.activate(options, plan.members, plan.pin, TOPIC_CONFIRMATION);
+  settings = { DATABASE_URL: url, LOR_TOPIC_MODE: "git", LOR_TOPIC_REPOSITORY: f.options.repository, LOR_TOPIC_PREFIX: "Wiki",
+    LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" };
+});
+afterEach(async () => { vi.restoreAllMocks(); await serving?.close(); serving = undefined; for (const h of handles.splice(0)) await h.close(); await topic?.close(); await f?.close(); await clean(db); });
+afterAll(async () => { await db?.end(); await observer?.end(); });
+
+it.each([["topics", "dated"], ["dated", "topics"]] as const)("repairs both ref moves on the first mixed read, order %j", async (...order) => {
+  const dated = await DatedWriter.open({ ...f.datedOptions, boundary: async p => { if (p === dateFault) throw Error("fictional interruption"); } }); handles.push(dated);
+  const prior = await observer`SELECT slug, head_version FROM page ORDER BY slug`;
+  for (const group of order) {
+    if (group === "topics") topicFault = "after-ref"; else dateFault = "after-ref";
+    await expect((group === "topics" ? topic : dated).update({ slug: group === "topics" ? topicSlug : daySlug, base: 4, append: `Published ${group} 雪\r\n`, ...agent }, "pending-" + group)).rejects.toMatchObject({ code: "publication-pending" });
+    topicFault = dateFault = "";
+  }
+  expect(await observer`SELECT slug, head_version FROM page ORDER BY slug`).toEqual(prior);
+  await bind();
+  const notes = await getNotes(db, { slug: topicSlug, graph: true });
+  expect(notes.unavailable).toBeNull(); expect(notes.page?.view.body).toContain("Published topics 雪\r\n");
+  expect(notes.pages.filter(p => [topicSlug, daySlug].includes(p.slug)).map(p => p.head_version)).toEqual([5, 5]);
+  expect(notes.page).toMatchObject({ destination: "Wiki/topics/airship.md", fileCommand: "lor-topic review topics/airship" });
+});
+
+it("rolls back both SQL repairs on callback failure, then retries without duplicate versions", async () => {
+  const dated = await DatedWriter.open({ ...f.datedOptions, boundary: async p => { if (p === "after-ref") throw Error("fictional interruption"); } }); handles.push(dated);
+  topicFault = "after-ref";
+  for (const [writer, slug] of [[topic, topicSlug], [dated, daySlug]] as const)
+    await expect(writer.update({ slug, base: 4, body: "Pending published bytes", ...agent }, "pending-" + slug.replaceAll('/', '-'))).rejects.toMatchObject({ code: "publication-pending" });
+  topicFault = ""; await bind();
+  const failure = Error("reader failed after repair");
+  await expect(withPageRead(db, async () => { throw failure; })).rejects.toBe(failure);
+  expect((await observer`SELECT head_version FROM page WHERE slug IN (${topicSlug}, ${daySlug})`).map(p => p.head_version)).toEqual([4, 4]);
+  const notes = await getNotes(db, {}); expect(notes.unavailable).toBeNull();
+  expect((await observer`SELECT head_version FROM page WHERE slug IN (${topicSlug}, ${daySlug})`).map(p => p.head_version)).toEqual([5, 5]);
+});
+
+it.each(["topic", "dated", "both"])("keeps exact healthy reads and writes during %s marker loss", async lost => {
+  await bind(); await getNotes(db, {});
+  const markers = (lost === "both" ? ["topic", "dated"] : [lost]).map(g => path.join(f.options.repository, `.git/lor-${g}-writer.json`));
+  for (const marker of markers) await rename(marker, marker + ".offline");
+  try {
+    const dead = (slug: string) => slug.startsWith("topics/") ? lost !== "dated" : slug.startsWith("days/") ? lost !== "topic" : false;
+    for (const slug of [topicSlug, daySlug, "notes/control"]) {
+      const notes = await getNotes(db, { slug, graph: true });
+      expect(notes.unavailable).not.toBeNull();
+      expect(notes.pages.some(p => dead(p.slug))).toBe(false);
+      expect(notes.pages.flatMap(p => p.links).some(dead)).toBe(false);
+      expect(Object.keys(notes.layout ?? {}).some(dead)).toBe(false);
+      if (dead(slug)) {
+        expect(notes.page).toBeNull();
+        await expect(pages.readPage(db, slug, 1)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+        expect(await saveNote(db, { slug, base: 4, body: "Keep this refused draft", operationId: "refused-draft" })).toMatchObject({ status: "refused" });
+      } else {
+        expect(notes.page?.view.slug).toBe(slug);
+        await pages.updatePage(db, { slug, base: 4, body: "Healthy exact save", ...agent }, slug === "notes/control" ? undefined : "healthy-save");
+      }
+    }
+    await expect(pages.searchPages(db, "Fictional")).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  } finally { for (const marker of markers) await rename(marker + ".offline", marker); }
+  expect((await getNotes(db, { slug: topicSlug })).unavailable).toBeNull();
+});
+
+it.each(["topics", "dated"] as const)("keeps the other group usable with omitted, partial, wrong and disconnected %s settings", async group => {
+  const key = group === "topics" ? "LOR_TOPIC" : "LOR_DATED";
+  const configurations = [
+    { [`${key}_MODE`]: "", [`${key}_REPOSITORY`]: "", [`${key}_PREFIX`]: "" },
+    { [`${key}_REPOSITORY`]: "" }, { [`${key}_PREFIX`]: "Wrong" },
+    { [`${key}_MODE`]: "off" }, { [`${key}_REPOSITORY`]: path.join(f.root, "disconnected") },
+  ];
+  for (const configuration of configurations) {
+    await bind(configuration);
+    const bad = group === "topics" ? topicSlug : daySlug, good = group === "topics" ? daySlug : topicSlug;
+    await expect(pages.readPage(db, bad)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    expect((await pages.readPage(db, good)).version).toBe(4);
+    expect((await pages.readPage(db, "notes/control")).version).toBe(4);
+    const notes = await getNotes(db, { slug: good, graph: true });
+    expect(notes.page?.view.slug).toBe(good); expect(notes.pages.some(p => p.slug === bad)).toBe(false);
+  }
+});
+
+it.each(["member", "control", "guard", "member-row", "trial"])("excludes all topic paths for damaged %s without blocking the journal", async damaged => {
+  await bind(); await getNotes(db, {});
+  if (damaged === "member") await db`DROP TABLE lor_topic_writer.member`;
+  if (damaged === "control") await db`DROP TABLE lor_topic_writer.control`;
+  if (damaged === "guard") await db`ALTER TABLE page DISABLE TRIGGER lor_topic_guard`;
+  if (damaged === "member-row") await db`DELETE FROM lor_topic_writer.member WHERE slug=${topicSlug}`;
+  if (damaged === "trial") await db`CREATE SCHEMA lor_topic_trial`;
+  const notes = await getNotes(db, { slug: "notes/control", graph: true });
+  expect(notes.unavailableGroups.topicNamespace).toBe(true);
+  expect(notes.pages.some(p => p.slug.startsWith("topics/"))).toBe(false);
+  expect(notes.page?.missing).not.toContain(topicSlug);
+  await expect(pages.createPage(db, { slug: topicSlug, title: "Duplicate", body: "Refused", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect((await pages.readPage(db, daySlug)).version).toBe(4);
+});
+
+it("distinguishes a missing new topic, duplicate enrolled create, dates and SQL topics", async () => {
+  await bind();
+  await expect(pages.readPage(db, "topics/not-created")).rejects.toMatchObject({ name: "NotFound" });
+  await expect(pages.createPage(db, { slug: topicSlug, title: "Duplicate", body: "Never replaces", ...agent })).rejects.toMatchObject({ code: "page-exists" });
+  expect((await pages.createPage(db, { slug: "topics/new", title: "New SQL", body: "Ordinary new topic", ...agent })).version).toBe(1);
+  expect((await getNotes(db, { slug: "topics/new" })).page?.destination).toBeNull();
+  expect((await pages.createPage(db, { slug: "days/2026-12-02", title: "New date", body: "Published date", ...agent }, "new-day")).version).toBe(1);
+  expect((await getNotes(db, { slug: "days/2026-12-02" })).page?.destination).toBe("Journal/days/2026-12-02.md");
+  expect((await getNotes(db, { slug: topicSlug, version: 1 })).page?.destination).toBeNull();
+  expect((await pages.createPage(db, { slug: "briefs/2026-12-02", title: "Brief", body: "SQL brief", ...agent })).version).toBe(1);
+});
+
+it("serves newer SQL after reversal with omitted or matching off settings, refusing contradictions", async () => {
+  await topic.reverse();
+  await pages.updatePage(db, { slug: topicSlug, base: 4, body: "Newer SQL after reversal", ...agent });
+  for (const overrides of [
+    { LOR_TOPIC_MODE: "off" }, { LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "" },
+  ]) {
+    await bind(overrides);
+    expect((await pages.readPage(db, topicSlug)).body).toBe("Newer SQL after reversal");
+    expect((await getNotes(db, { slug: topicSlug })).page?.destination).toBeNull();
+    expect((await pages.readPage(db, daySlug)).version).toBe(4);
+  }
+  for (const overrides of [{}, { LOR_TOPIC_MODE: "off", LOR_TOPIC_PREFIX: "Wrong" }, { LOR_TOPIC_MODE: "off", LOR_TOPIC_REPOSITORY: "" }]) {
+    await bind(overrides); await expect(pages.readPage(db, topicSlug)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  }
+});
+
+it("preserves file drafts and exact editor receipts, rejecting a reused request and stale base", async () => {
+  await bind(); const file = path.join(f.options.repository, "Wiki", topicSlug + ".md");
+  await writeFile(file, "Unimported disk draft 雪\r\n");
+  const input = { slug: topicSlug, base: 4, body: "Browser draft 雪\r\n", operationId: "exact-editor" };
+  expect(await saveNote(db, input)).toMatchObject({ status: "refused" });
+  expect(await readFile(file, "utf8")).toBe("Unimported disk draft 雪\r\n");
+  const published = (await pages.readPage(db, topicSlug)).body; expect(published).not.toBe(input.body);
+  await writeFile(file, published);
+  expect(await saveNote(db, input)).toMatchObject({ status: "saved", version: 5 });
+  expect(await saveNote(db, input)).toMatchObject({ status: "saved", version: 5, changed: false });
+  expect(await saveNote(db, { ...input, body: "New typing during lost reply" })).toMatchObject({ code: "operation-id-reused" });
+  expect(await saveNote(db, { ...input, operationId: "fresh-request" })).toMatchObject({ code: "stale-base" });
+  expect((await pages.pageHistory(db, topicSlug)).map(p => p.version)).toEqual([5, 4, 1]);
+});
+
+it("keeps replacement registrations attached and rejects a binding to a closed pool", async () => {
+  const first = await bind(); await first.close();
+  const second = installPageServing(db, settings); serving = second;
+  first.detach(); expect((await pages.readPage(db, topicSlug)).version).toBe(4);
+  const other = await checkedDatabase(url), binding = installPageServing(other, settings);
+  await other.end();
+  await expect(pages.readPage(other, topicSlug)).rejects.toBeDefined(); await binding.close();
+});
+
+
+it("rolls back the first repair when the second repair fails, then retries both", async () => {
+  const dated = await DatedWriter.open({ ...f.datedOptions, boundary: async p => { if (p === "after-ref") throw Error("fictional interruption"); } }); handles.push(dated);
+  topicFault = "after-ref";
+  for (const [w, slug] of [[topic, topicSlug], [dated, daySlug]] as const)
+    await expect(w.update({ slug, base: 4, body: "Pending at both refs", ...agent }, "between-" + slug.replaceAll('/', '-'))).rejects.toMatchObject({ code: "publication-pending" });
+  topicFault = ""; await bind();
+  const original = PageWriter.prototype.prepareRead; let count = 0;
+  const spy = vi.spyOn(PageWriter.prototype, "prepareRead").mockImplementation(async function (this: PageWriter, tx) {
+    if (++count === 2) throw Error("failure between repairs");
+    return original.call(this, tx);
+  });
+  await expect(withPageRead(db, async () => "no result can escape")).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect(count).toBe(2);
+  expect((await observer`SELECT head_version FROM page WHERE slug IN (${topicSlug}, ${daySlug})`).map(p => p.head_version)).toEqual([4, 4]);
+  expect((await observer`SELECT projected FROM lor_topic_writer.control`)[0]!.projected).not.toBeNull();
+  spy.mockRestore();
+  expect((await getNotes(db, {})).pages.filter(p => [topicSlug, daySlug].includes(p.slug)).map(p => p.head_version)).toEqual([5, 5]);
+});
+
+it.each(["boot", "direct"])("discovers independent groups after restart through %s", async entry => {
+  const exec = promisify(execFile);
+  const worker = async (overrides: Record<string, string>) => {
+    const result = await exec(process.execPath, ["--import", "tsx", "tests/installed-page-serving/serving-worker.ts", entry], {
+      env: { ...process.env, ...settings, ...overrides, HOME: f.root }, maxBuffer: 1 << 20,
+    });
+    return JSON.parse(result.stdout.trim().split("\n").at(-1)!);
+  };
+  for (const group of ["TOPIC", "DATED"]) {
+    const bad = group === "TOPIC" ? topicSlug : daySlug, good = group === "TOPIC" ? daySlug : topicSlug;
+    for (const overrides of [
+      { [`LOR_${group}_MODE`]: "", [`LOR_${group}_REPOSITORY`]: "", [`LOR_${group}_PREFIX`]: "" },
+      { [`LOR_${group}_REPOSITORY`]: "" }, { [`LOR_${group}_PREFIX`]: "Wrong" },
+      { [`LOR_${group}_REPOSITORY`]: path.join(f.root, "missing") },
+    ]) {
+      const r = await worker(overrides);
+      expect(r.results[bad]).toMatchObject({ code: "topic-writer-unavailable" });
+      expect(r.results[good]).toMatchObject({ version: 4 }); expect(r.results["notes/control"]).toMatchObject({ version: 4 });
+      expect(r.slugs).not.toContain(bad); expect(r.traces).toEqual({ topics: true, dated: true });
+    }
+  }
+  const r = await worker({ LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "", LOR_DATED_MODE: "", LOR_DATED_REPOSITORY: "", LOR_DATED_PREFIX: "" });
+  expect(r.slugs).toEqual(["agent", "inbox", "me", "messaging-rules", "notes/control"].filter(s => r.slugs.includes(s)));
+  expect(r.results[topicSlug].code).toBe("topic-writer-unavailable"); expect(r.results[daySlug].code).toBe("topic-writer-unavailable");
+});
+
+it("does not install a group from settings in ordinary SQL and preserves digest guidance", async () => {
+  await topic.reverse(); await f.dated.reverse();
+  await db`DROP SCHEMA lor_topic_writer CASCADE`; await db`DROP SCHEMA lor_dated_writer CASCADE`;
+  await bind();
+  const notes = await getNotes(db, { slug: "notes/control" });
+  expect(notes.page?.view.slug).toBe("notes/control");
+  expect((await observer`SELECT to_regnamespace('lor_topic_writer') AS topics, to_regnamespace('lor_dated_writer') AS dated`)[0]).toMatchObject({ topics: null, dated: null });
+  await bind({ LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "", LOR_DATED_MODE: "", LOR_DATED_REPOSITORY: "", LOR_DATED_PREFIX: "" });
+  await pages.setInDigest(db, "notes/control", true);
+  expect((await getNotes(db, { slug: "notes/control" })).page?.view.in_digest).toBe(true);
+});
+
+it("serializes a concurrent exact save with the first mixed read", async () => {
+  await bind();
+  const [notes] = await Promise.all([
+    getNotes(db, { slug: topicSlug }),
+    pages.updatePage(db, { slug: topicSlug, base: 4, body: "Concurrent published topic", ...agent }, "concurrent-save"),
+  ]);
+  expect([4, 5]).toContain(notes.page?.view.head_version);
+  expect((await pages.readPage(db, topicSlug)).body).toBe("Concurrent published topic");
+  expect((await pages.pageHistory(db, topicSlug)).map(p => p.version)).toEqual([5, 4, 1]);
+});
+
+it("runs ordinary readers, search, context, API and CLI with exact receipts", async () => {
+  await bind();
+  const { sql } = await import("../../src/db/client.js");
+  const { env } = await import("../../src/server/env.js");
+  const app = installPageServing(sql, settings);
+  const { handleApi: api } = await import("../../src/server/api/v1.js");
+  env.LOR_AGENT_TOKEN = "fictional-mixed-token";
+  const request = async (method: string, suffix: string, body?: object) => {
+    const response = await api(new Request("http://127.0.0.1/api/v1" + suffix, { method,
+      headers: { authorization: "Bearer fictional-mixed-token", "content-type": "application/json" },
+      ...(body ? { body: JSON.stringify({ ...body, thread: "fictional-mixed" }) } : {}) }));
+    return { status: response.status, body: await response.json() };
+  };
+  try {
+    for (const slug of [topicSlug, daySlug]) {
+      expect(await request("GET", "/pages/" + slug)).toMatchObject({ status: 200, body: { version: 4 } });
+      expect(await pages.pageHistory(db, slug)).toMatchObject([{ version: 4 }, { version: 1 }]);
+      expect(await pages.readPage(db, slug, 1)).toMatchObject({ title: "Old fictional title", body: "Historical fictional body\r\n" });
+      expect((await pages.searchPages(db, "Fictional")).map(p => p.slug)).toContain(slug);
+      expect(await request("PUT", "/pages/" + slug, { base: 4, append: "API append 雪\r\n", operation_id: "api-" + slug.replace("/", "-") })).toMatchObject({ status: 200 });
+      expect(await request("PUT", "/pages/" + slug, { base: 4, append: "API append 雪\r\n", operation_id: "api-" + slug.replace("/", "-") })).toMatchObject({ status: 409, body: { error: { code: "already-published", detail: { version: 5 } } } });
+    }
+    const { search } = await import("../../src/server/memory/search.js");
+    expect((await search(db, { q: "Fictional", in: ["page"] })).map(p => p.id)).toEqual(expect.arrayContaining([topicSlug, daySlug]));
+    const { getChanges } = await import("../../src/server/memory/changes.js");
+    const { getContext } = await import("../../src/server/memory/context.js");
+    expect((await getChanges(db, new Date("2025-01-01"))).results.find(g => g.kind === "page")?.items.map(p => p.id)).toEqual(expect.arrayContaining([topicSlug, daySlug]));
+    expect((await getContext(db)).recent_pages.map(p => p.slug)).toEqual(expect.arrayContaining([topicSlug, daySlug]));
+    expect(await request("POST", "/pages", { slug: "days/2026-12-02", title: "First date", body: "First fictional date." })).toMatchObject({ status: 200 });
+    const server = createServer(async (req, res) => {
+      const chunks = []; for await (const c of req) chunks.push(Buffer.from(c));
+      const body = Buffer.concat(chunks), response = await api(new Request(`http://127.0.0.1:${port}${req.url}`, { method: req.method,
+        headers: req.headers as Record<string, string>, ...(body.length ? { body } : {}) }));
+      res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(await response.text());
+    });
+    server.listen(0, "127.0.0.1"); await once(server, "listening");
+    const port = (server.address() as { port: number }).port;
+    const cli = (args: string[], text?: string) => new Promise<{ code: number; stdout: string; stderr: string }>(resolve => {
+      const child = execFile(process.execPath, ["cli/lor.mjs", ...args], { env: { PATH: process.env.PATH, HOME: f.root, LOR_ENV_FILE: "/dev/null", LOR_PORT: String(port), LOR_AGENT_TOKEN: "fictional-mixed-token", LOR_THREAD: "fictional-cli" } },
+        (err, stdout, stderr) => resolve({ code: err ? Number(err.code) : 0, stdout, stderr })); child.stdin!.end(text);
+    });
+    try {
+      for (const slug of [topicSlug, daySlug]) {
+        expect((await cli(["page", "read", slug])).code).toBe(0);
+        const args = ["page", "update", slug, "--append", "--operation-id", "cli-" + slug.replace("/", "-")];
+        expect((await cli(args, "CLI exact append 雪\r\n")).code).toBe(0);
+        expect(await cli(args, "CLI exact append 雪\r\n")).toMatchObject({ code: 6, stderr: expect.stringContaining("already-published") });
+        expect((await pages.pageHistory(db, slug)).map(v => v.version)).toEqual([6, 5, 4, 1]);
+        expect((await pages.readPage(db, slug)).body.match(/CLI exact append/g)).toHaveLength(1);
+      }
+    } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+  } finally { await app.close(); await sql.end(); }
+});

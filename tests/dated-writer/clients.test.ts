@@ -84,7 +84,7 @@ it("routes clients through one day/week writer, preserves every consumer, contro
   const before = await views();
   const w = await activate();
   const switched = await views();
-  expect(switched).toEqual({ ...before, notes: { ...before.notes, page: { ...before.notes.page, destination: "Journal/" + slug + ".md" } } });
+  expect(switched).toEqual({ ...before, notes: { ...before.notes, page: { ...before.notes.page, destination: "Journal/" + slug + ".md", fileCommand: "lor-journal review " + slug } } });
   expect(pageWriter(sql, slug)).toBe(pageWriter(sql, "weeks/2027-w01"));
   expect(pageWriter(sql, "briefs/2026-12-01")).toBeUndefined();
   expect(switched.day.page).toBe(original);
@@ -113,7 +113,7 @@ it("routes clients through one day/week writer, preserves every consumer, contro
   await expect(readPage(sql, slug)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   await closeDatedServing(); env.LOR_DATED_MODE = ""; env.LOR_DATED_REPOSITORY = ""; env.LOR_DATED_PREFIX = "";
   const reversed = await views();
-  expect(reversed).toEqual({ ...latest, notes: { ...latest.notes, page: { ...latest.notes.page, destination: null } } });
+  expect(reversed).toEqual({ ...latest, notes: { ...latest.notes, page: { ...latest.notes.page, destination: null, fileCommand: null } } });
   expect(await sql.begin(tx => readSnapshot(tx))).toEqual(snap);
   await updatePage(sql, { slug, base: 6, body: "Later ordinary database edit", ...agent });
   expect((await git(path.join(repository, ".git"), ["rev-parse", "refs/lor/dated-pages"])).toString().trim()).toBe(ref);

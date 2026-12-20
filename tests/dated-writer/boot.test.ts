@@ -2,7 +2,7 @@
 // replacing the complete client module, never by connecting env's default URL.
 import { afterEach, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({
-  sql: Object.assign(vi.fn(async () => [{ present: false }]), { begin: vi.fn(() => { throw Error("dated pool must not be consulted"); }) }),
+  sql: Object.assign(vi.fn(async () => [{ present: false }]), { begin: vi.fn() }),
   seed: vi.fn(async () => {}),
   env: { LOR_AGENT_TOKEN: "", DATABASE_URL: "postgres:///ordinary-default-mock-only", LOR_DATED_MODE: "", LOR_DATED_REPOSITORY: "", LOR_DATED_PREFIX: "" },
 }));
@@ -17,6 +17,12 @@ import { initializePageWriter, withPageRead } from "../../src/server/memory/clie
 import { closeDatedServing } from "../../src/server/memory/datedServing.js";
 import type { Sql } from "../../src/db/client.js";
 const previous = process.env.DATABASE_URL;
+// The serving coordinator may transact on the existing pool; it must never
+// open a publisher connection with an implicit database or absent installation.
+const tx = Object.assign(vi.fn(async () => [{ present: false }]), {
+  savepoint: vi.fn(async (fn: (tx: unknown) => unknown) => fn(tx)),
+});
+mock.sql.begin.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx));
 afterEach(async () => {
   if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous;
   delete globalThis.__lorReady;
@@ -30,9 +36,7 @@ it.each([
   process.env.LOR_RUN_JOBS = "1"; process.env.LOR_NO_JOBS = "1";
   boot(); await globalThis.__lorReady;
   expect(mock.seed).toHaveBeenCalledOnce();
-  expect(mock.sql.begin).not.toHaveBeenCalled();
   const db = mock.sql as unknown as Sql;
   expect(await withPageRead(db, async () => "ordinary brief available", "briefs/2026-12-01")).toBe("ordinary brief available");
-  if (mode || repository || prefix) await expect(initializePageWriter(db, "days/2026-12-01")).rejects.toMatchObject({ code: "topic-writer-unavailable" });
-  expect(mock.sql.begin).not.toHaveBeenCalled();
+  if (mode || repository || prefix) await expect(withPageRead(db, async () => "must refuse", "days/2026-12-01")).rejects.toMatchObject({ code: "topic-writer-unavailable" });
 });
