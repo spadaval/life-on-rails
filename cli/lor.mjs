@@ -29,8 +29,9 @@ read
   lor page search <query> [--limit N]
   lor page read <slug> [--version N] [--md]
   lor page history <slug>
+  lor page create <slug> --title "..." [--operation-id ID] < body.md
   lor page update <slug> --base N [--operation-id ID] < body.md
-    --append requires a stable --operation-id on a rehearsal page; retain it after a lost reply.
+    --append requires a stable --operation-id in dated Git mode; retain it after a lost reply.
   lor entity show <id|name|email|phone>
   lor people [<search>] [--overdue | --birthdays [--days N] | --groups | --all] [--limit N]
   lor day [<YYYY-MM-DD>]
@@ -285,7 +286,7 @@ function plan(positionals, flags) {
           return {
             method: "POST",
             path: "/pages",
-            body: write({ slug: need(c, "<slug>"), title: need(flags.title, "--title"), body: readBody(flags), entity_id: flags.entity, intent_id: flags.intent, note: flags.note }),
+            body: write({ operation_id: flags["operation-id"], slug: need(c, "<slug>"), title: need(flags.title, "--title"), body: readBody(flags), entity_id: flags.entity, intent_id: flags.intent, note: flags.note }),
           };
         case "update": {
           const body = { operation_id: flags["operation-id"], base: int(flags.base, "base"), title: flags.title, note: flags.note, dry_run: flags["dry-run"] === true };

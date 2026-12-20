@@ -188,6 +188,8 @@ it("reconciles a same-process publication failure and isolates disconnected or o
   try {
     expect(await api("GET", "/pages/" + topic)).toMatchObject({ status: 409, data: { error: { code: "topic-writer-unavailable" } } });
     await expect(getNotes(sql, { slug: topic })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    await expect(getNotes(sql, { graph: true })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    await expect(getNotes(sql, { slug: "notes/outside" })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     await expect(getChanges(sql, new Date("2025-01-01"))).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     expect((await put({ base: 5, body: "draft kept by caller" })).status).toBe(409);
     await updatePage(sql, { slug: "notes/outside", append: "Still writable.", ...agent });

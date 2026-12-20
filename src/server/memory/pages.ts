@@ -8,7 +8,8 @@ import { type Author, blame, takeBack } from "../../shared/merge.js";
 import { uuidv7 } from "../../shared/ids.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { clockNow } from "../clock.js";
-import { pageWriter, requireOperationWriter, withPageRead } from "./client.js";
+import { pageWriter, selectedPageWriter, requireOperationWriter, withPageRead } from "./client.js";
+import { datedCandidate, validDatedSlug } from "../../../scripts/dated-contract.js";
 
 const SLUG = /^[a-z0-9][a-z0-9/-]*$/;
 
@@ -130,7 +131,11 @@ export interface CreatePageInput extends WriteMeta {
   intentId?: string | null;
 }
 
-export async function createPage(db: Sql, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
+export async function createPage(db: Sql, input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }> {
+  validateDatedSlug(input.slug);
+  const writer = await selectedPageWriter(db, input.slug);
+  if (writer?.create) return writer.create(input, operationId);
+  requireOperationWriter(operationId);
   const page = await createPageRow(db, input);
   return { ...page, warnings: footnoteWarnings(page.body) };
 }
@@ -144,11 +149,26 @@ async function createPageRow(db: Sql, input: CreatePageInput): Promise<PageView>
       if ((err as { code?: string }).code === "23505") {
         throw new Refused("page-exists", `a page for that slug or subject was just created: search, then update it`);
       }
-      throw err;
+      throwWriterGuard(err);
     }) as Promise<PageView>;
 }
 
+function validateDatedSlug(slug: string): void {
+  if (datedCandidate(slug) && !validDatedSlug(slug)) {
+    throw new BadInput("dated pages require a real days/YYYY-MM-DD or weeks/YYYY-wWW date");
+  }
+}
+
+function throwWriterGuard(err: unknown): never {
+  if (err instanceof Error && "code" in err && err.code === "55000" &&
+      ["enrolled topic requires the Git writer", "enrolled page requires the Git writer"].includes(err.message)) {
+    throw new Refused("topic-writer-unavailable", "this page requires its configured Git writer; keep the draft and reconnect");
+  }
+  throw err;
+}
+
 function validateCreateInput(input: CreatePageInput): void {
+  validateDatedSlug(input.slug);
   if (!SLUG.test(input.slug)) {
     throw new BadInput(`bad slug ${JSON.stringify(input.slug)}: lowercase letters, digits, "-" and "/" only`);
   }
@@ -254,16 +274,11 @@ function appendTo(head: string, fragment: string): string {
 }
 
 export async function updatePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
-  const writer = pageWriter(db, input.slug);
+  const writer = await selectedPageWriter(db, input.slug);
   if (writer) return writer.update(input, operationId);
   requireOperationWriter(operationId);
   return db.begin((tx) => updatePageInTransaction(tx, input)).catch((err: unknown) => {
-    // An unconfigured client still meets the database guard. Explain the refusal without
-    // treating unrelated PostgreSQL errors as a disconnected writer.
-    if (err instanceof Error && "code" in err && err.code === "55000" && err.message === "enrolled topic requires the Git writer") {
-      throw new Refused("topic-writer-unavailable", "this page requires its configured Git writer; keep the draft and reconnect");
-    }
-    throw err;
+    throwWriterGuard(err);
   });
 }
 
@@ -371,6 +386,7 @@ export async function revertPage(db: Sql, slug: string, toVersion: number, meta:
 }
 
 export async function setInDigest(db: Tx, slug: string, value: boolean): Promise<void> {
+  if ("begin" in db) await selectedPageWriter(db as Sql, slug);
   if (pageWriter(db, slug)) throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
   const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`;
   if (rows.length === 0) throw new NotFound(`no page with slug ${slug}`);
@@ -390,12 +406,18 @@ export async function listPages(db: Tx, prefix = ""): Promise<PageListItem[]> {
   return withPageRead(db, (tx) => listPagesRows(tx, prefix));
 }
 
-async function listPagesRows(db: Tx, prefix = ""): Promise<PageListItem[]> {
+/** An outage view may expose only ordinary rows, never the stale dated projection. */
+export function listOrdinaryPages(db: Tx): Promise<PageListItem[]> {
+  return listPagesRows(db, "", true);
+}
+
+async function listPagesRows(db: Tx, prefix = "", ordinaryOnly = false): Promise<PageListItem[]> {
   const rows = await db<(Omit<PageListItem, "updated_at"> & { updated_at: Date })[]>`
     SELECT p.slug, p.title, p.in_digest, p.head_version, p.updated_at,
            v.via AS last_via, v.source_ref AS last_source_ref
     FROM page p JOIN page_version v ON v.page_id = p.id AND v.version = p.head_version
     WHERE p.slug LIKE ${prefix.replace(/[%_\\]/g, "\\$&") + "%"}
+    AND (NOT ${ordinaryOnly} OR (p.slug NOT LIKE 'days/%' AND p.slug NOT LIKE 'weeks/%'))
     ORDER BY p.slug`;
   return rows.map((r) => ({ ...r, updated_at: r.updated_at.toISOString() }));
 }

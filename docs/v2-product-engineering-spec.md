@@ -344,6 +344,25 @@ Write rules:
 
 The agent searches for an existing page before creating one and prefers updating it.
 
+Daily and weekly notes may explicitly use one Git original plus ordinary Markdown
+files in an operator-selected private vault. `LOR_DATED_MODE=git`,
+`LOR_DATED_REPOSITORY` and `LOR_DATED_PREFIX` resume a previously activated
+installation on the explicit `DATABASE_URL`; startup never enrolls pages or
+installs guards. Days and weeks share one publisher and freshness gate.
+Briefs, subjects, digest pages and every other group remain in ordinary SQL.
+Today, Review, Notes, page commands, search, changes and context verify the
+projected dated view before showing it. An unconfigured process with an active
+dated installation refuses affected reads; SQL guards refuse its writes.
+A disconnected dated view reports unavailable while independent brief and
+unrelated page reads work. Notes keeps the editor mounted across refused loads
+and focus refresh; Review keeps its textarea and save operation ID across a lost
+reply. The day API returns original bytes separately from trimmed Markdown.
+The editing destination is shown as a relative Markdown path. Explicit file
+sessions or unclaimed saved drafts block app saves to that note; saved file
+imports retain a new `via=file` version. [Operator settings, recovery, independent
+backup and reversal](dated-writer.md) are required before adoption. With the
+settings empty and no active installation the ordinary page behavior is unchanged.
+
 ### `lor` CLI
 
 `cli/lor.mjs`, plain JavaScript with no build step, symlinked as `~/.local/bin/lor`. It reads `LOR_AGENT_TOKEN` and `LOR_PORT` from the env file, calls `http://127.0.0.1:$LOR_PORT/api/v1/…`, and prints JSON, or markdown with `--md`. Exit codes: `0` ok, `2` usage, `3` empty, `4` auth, `5` not found, `6` refused by a write rule, `8` server unavailable. Only the installed symlink reaches the real LoR: run by its own path (`node cli/lor.mjs`), the file wants `LOR_PORT` or `LOR_URL` in the environment and refuses lor-web's ports with `6`, so trying out a checkout's copy cannot write to the owner's data.

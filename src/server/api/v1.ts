@@ -42,7 +42,7 @@ import { wallOne } from "../trmnl/device.js";
 import { clearPin, getPin, setPin } from "../trmnl/pin.js";
 import { localTimeOnDay, localYmd } from "../../shared/localTime.js";
 import { clockNow } from "../clock.js";
-import { pageWriter } from "../memory/client.js";
+import { selectedPageWriter, withPageRead } from "../memory/client.js";
 
 export interface ApiRequest {
   query: URLSearchParams;
@@ -128,7 +128,7 @@ route("GET", /^\/changes$/, async ({ query }) => {
 route("GET", /^\/day$/, async ({ query }) => {
   const date = resolveDate(query.get("date"));
   const day = await getToday(sql, date);
-  const page = await sql<{ body: string }[]>`SELECT body FROM page WHERE slug = ${"days/" + date}`;
+  const page = await withPageRead(sql, (tx) => tx<{ body: string }[]>`SELECT body FROM page WHERE slug = ${"days/" + date}`, "days/" + date);
   const notes = page[0]?.body ?? null;
   return { ...day, page: notes, markdown: renderToday(day) + (notes ? `\n## Day page\n\n${notes.trim()}\n` : "") };
 });
@@ -165,7 +165,12 @@ route("GET", /^\/pages\/(.+)$/, async ({ params, query }) => {
   return readPage(sql, slug, intParam(query, "version"));
 });
 
+// The nightly CLI has always sent --mail as mail_id on page writes. Accept
+// that known context field while refusing typos that would drop a receipt.
+const PageMail = z.string().min(1).nullish();
 const CreatePage = z.object({
+  mail_id: PageMail,
+  operation_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/).optional(),
   slug: z.string(),
   title: z.string(),
   body: z.string(),
@@ -176,7 +181,8 @@ const CreatePage = z.object({
 });
 
 route("POST", /^\/pages$/, async ({ body }) => {
-  const d = CreatePage.parse(body);
+  const parsed = CreatePage.parse(body);
+  const d = (await selectedPageWriter(sql, parsed.slug) ? CreatePage.strict() : CreatePage).parse(body);
   return createPage(sql, {
     slug: d.slug,
     title: d.title,
@@ -186,10 +192,11 @@ route("POST", /^\/pages$/, async ({ body }) => {
     via: "agent",
     sourceRef: d.thread,
     note: d.note,
-  });
+  }, d.operation_id);
 });
 
 const UpdatePage = z.object({
+  mail_id: PageMail,
   operation_id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/).optional(),
   base: z.number().int().optional(),
   body: z.string().optional(),
@@ -203,7 +210,7 @@ const UpdatePage = z.object({
 });
 
 route("PUT", /^\/pages\/(.+)$/, async ({ params, body }) => {
-  const d = (pageWriter(sql, slugOf(params)) ? UpdatePage.strict() : UpdatePage).parse(body);
+  const d = (await selectedPageWriter(sql, slugOf(params)) ? UpdatePage.strict() : UpdatePage).parse(body);
   return updatePage(sql, {
     slug: slugOf(params),
     base: d.base,

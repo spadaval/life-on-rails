@@ -42,7 +42,7 @@ type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 const DATED = new Set(["days", "weeks", "briefs"]);
 
 function writer(via?: string) {
-  return via === "ui" ? "you" : via === "agent" ? "the agent" : via === "seed" ? "LoR setup" : "unknown";
+  return via === "ui" ? "you" : via === "agent" ? "the agent" : via === "seed" ? "LoR setup" : via === "file" ? "the file editor" : "unknown";
 }
 
 function Notes() {
@@ -50,6 +50,13 @@ function Notes() {
   const search = Route.useSearch();
   const router = useRouter();
   const navigate = useNavigate({ from: "/notes" });
+  // Refresh the mixed index and connections as well as LiveBody's head.
+  // Otherwise an unavailable head leaves cached dated metadata on screen.
+  useEffect(() => {
+    const refresh = () => { void router.invalidate(); };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [router]);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const noteDraft = useLocation({ select: (location) => location.state.noteDraft });
@@ -86,7 +93,8 @@ function Notes() {
 
   return (
     <div className="space-y-5 pb-4">
-      <PageHead title="Notebook" sub={`${data.pages.length} pages in LoR`}>
+      {data.unavailable ? <p role="status">Dated pages unavailable. Keep any open draft here until the journal reconnects. Other pages are still available.</p> : null}
+      <PageHead title="Notebook" sub={`${data.pages.length} ${data.unavailable ? "available " : ""}pages in LoR`}>
         <GlobalActions />
       </PageHead>
 
@@ -184,8 +192,18 @@ function LinkList({ title, pages, graph = false }: { title: string; pages: { slu
   );
 }
 
-function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (slug: string, label: string | null) => void }) {
+function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFollow: (slug: string, label: string | null) => void }) {
   const { history, slug, version } = Route.useSearch();
+  // Keep only this mounted editor alive during an outage. Graph and history
+  // navigation must never reopen an unavailable head from a previous view.
+  const editor = useRef<Data["page"]>(null);
+  if (version !== undefined || !/^(days|weeks)\//.test(slug ?? "")) editor.current = null;
+  else if (!loaded.unavailable) editor.current = loaded.page;
+  else if (editor.current?.view.slug !== slug) editor.current = null;
+  const prior = editor.current;
+  const data = loaded.unavailable && prior
+    ? { ...loaded, page: { ...prior, history: [], backlinks: [], missing: [], diff: null } }
+    : loaded;
   const current = data.page?.view.slug ?? null;
   const [filter, setFilter] = useState("");
   const [mine, setMine] = useState(false);
@@ -277,13 +295,13 @@ function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (s
         />
       ) : (
         <div className={`min-w-0 space-y-4 ${f ? "hidden lg:block" : ""}`}>
-          {slug ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
+          {slug && !(data.unavailable && /^(days|weeks)\//.test(slug)) ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
           <Panel title="Recently changed" aside={
             <label className="flex cursor-pointer items-center gap-2 py-1">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Started by me
             </label>
           }>
-          {!recent.length ? <Empty>{mine ? "No pages started by you yet." : "Your first note will appear here."}</Empty> : null}
+          {!recent.length ? <Empty>{mine ? "No pages started by you yet." : data.unavailable ? "No ordinary pages available." : "Your first note will appear here."}</Empty> : null}
           <ul>
             {recent.map((p) => (
               <li key={p.slug} className="border-t border-line first:border-t-0">
@@ -384,7 +402,7 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
           bodyClass="sm:px-7 sm:py-5"
         >
           <p className="mb-4 border-b border-line pb-3 text-small wrap-anywhere text-mute">
-            LoR / {view.slug} · started by {writer(history.at(-1)?.via)} · version {view.version} of {view.head_version} by {writer(view.via)}
+            LoR / {view.slug}{page.destination ? ` · Markdown original: ${page.destination}` : ""} · started by {writer(history.at(-1)?.via)} · version {view.version} of {view.head_version} by {writer(view.via)}
             {view.source_ref && view.via === "agent" ? ` · thread ${view.source_ref.slice(0, 8)}` : ""} · <Ago iso={view.written_at} />
             {view.entity_id ? (
               <>
@@ -507,6 +525,15 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
 }
 
 type View = NonNullable<Data["page"]>["view"];
+/** Keep operator diagnostics private; point a dated draft at the owner's local review. */
+function pageSaveProblem(err: unknown, slug: string): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/^(days|weeks)\//.test(slug) && /file session|saved draft|files-status|file step|published file/i.test(message)) {
+    return `This note has a file edit to review. Keep your text here and run lor-journal review ${slug} locally.`;
+  }
+  return message;
+}
+
 type SaveState = "saved" | "unsaved" | "saving" | "clash" | "error";
 interface Head {
   version: number;
@@ -591,7 +618,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
     } catch (err) {
       if (generation !== readGeneration.current) return;
       setState("error");
-      setProblem(err instanceof Error ? err.message : String(err));
+      setProblem(pageSaveProblem(err, view.slug));
     }
   };
 
@@ -619,7 +646,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
         }
       }
       setState("error");
-      setProblem(err instanceof Error ? err.message : String(err));
+      setProblem(pageSaveProblem(err, view.slug));
     }
   };
 
