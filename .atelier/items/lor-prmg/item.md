@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-prmg
 title: Protect an existing note from competing SQL writes as it joins the installed topic history
-status: open
+status: building
 mission: lor-ovu6
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A117a4d3e-83f8-4140-97be-971ed994fb8c
 ready: null
 trivial: null
 caused_by: null
