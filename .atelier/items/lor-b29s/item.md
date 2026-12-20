@@ -45,6 +45,12 @@ save, and recover the two histories from the same release.
 - [ ] Record counts, the regression commands from the mission, failures and
   limits. Distinguish browser, operator, integration and simulated checks.
   Leave a tested recovery and rollback procedure before operator adoption.
+- [ ] Use a single checkout. Disconnect one marker at a time and then
+  both as specified in [decisions](../../missions/lor-pki9/decisions.md#installation-and-serving-boundaries).
+  Confirm the full eligible set and refuse a subset. Exercise file
+  recovery after a racing save. Restore Git exclusion, verify the
+  relocated inactive control and use one off-mode settings file for
+  serving and scheduled recovery after reversal.
 
 ## Scope
 

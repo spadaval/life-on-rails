@@ -18,12 +18,12 @@ An author should be able to edit a topic in a Markdown editor, keep an
 unfinished draft there, and still see the latest published text on another
 screen. [The coexistence trial](../lor-kpru/mission.md#result) did that
 only in a disposable database. A server without the right settings, or a
-restore with just one of the repositories, could still lose an edit.
+restore with just one of the two Git histories, could still lose an edit.
 
 ## Outcome
 
-An operator can adopt an explicit list of existing, unbound, non-digest
-topics next to an installed journal. Git owns their published text and
+An operator confirms the complete inspected list of existing, unbound,
+non-digest topics in the journal's checkout. A subset must refuse. Git owns their published text and
 history. Notes, file edits, the API and the CLI share those versions.
 An operator can restore both histories, or return just the latest topics
 to SQL, without resetting the journal or granting a new assistant role.

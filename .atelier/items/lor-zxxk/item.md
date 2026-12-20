@@ -47,6 +47,15 @@ reopen from the operator interface before handing it to the other items.
   edit them in SQL, keep old handles refused and save in the journal.
   Publish a typed operator API and commands for the next items. Verify
   the ordinary journal and trial suites still pass.
+- [ ] Apply the [shared-vault checks](../../missions/lor-pki9/decisions.md#installation-and-serving-boundaries).
+  Reject a subset, a second Git directory or missing exclusion. Prove
+  both Git and working paths. Verify journal identity during adoption
+  only. Reopen a topic with the journal marker absent and vice versa.
+- [ ] Exercise [file recovery and interim safeguards](../../missions/lor-pki9/decisions.md#recovery-and-intermediate-releases).
+  Show files-status, a pinned resolve-files after a race, guard repair
+  and removal, and explicit rebuild. Block stale production reads and
+  prove the scheduled entry point refuses either topic schema before
+  any incomplete backup or rotation. Take both locks in order.
 
 ## Scope
 
@@ -54,5 +63,6 @@ Own the common publisher, installed topic adapter, controls and low-level
 operator commands, tests and reference. Reuse the dated implementation
 where safe. Preserve its persisted format. Provide explicit hooks for
 the serving coordinator, file review and backup, including pending ref
-recovery. Leave application registration, scheduled backup and user-facing
-file commands to the dependent items.
+recovery. Include the temporary refusal checks in the app and scheduled entry
+point. Leave full registration, matched capture and user-facing file
+commands to the dependent items.

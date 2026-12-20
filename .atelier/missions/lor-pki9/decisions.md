@@ -143,3 +143,78 @@ backup settings, reject stale handles and reopen the journal independently.
 A later SQL edit must survive backup and restore without frozen topic
 history overwriting it. No automatic reactivation. A re-enrollment policy
 is a separate decision.
+
+### Installation and serving boundaries
+
+Use one canonical checkout and the same real Git directory for both
+publishers. At inspection and activation compare the topic repository
+against the journal control under both locks, with both connected and
+the dated identity, guards, marker, files and ref verified. Refuse another
+repository, a trial marker or schema, or any nested Git directory along
+the selected paths. Never remove the dated ref to make a preflight pass.
+Only the production variant may use this same-checkout layout. Both the
+working path and the topic manifest's Git body path are exactly
+`<topic prefix>/<slug>.md`. Preserve the branch and index throughout.
+The operator confirms the full eligible inventory returned by inspect.
+A subset, duplicate, changed binding or content change invalidates it.
+
+Require a literal anchored `/<topic prefix>/topics/` line in the normal
+local `.git/info/exclude`. Validate it with system, global and inherited
+Git overrides disabled. Require an empty index selection for that subtree
+and effective Git ignores for the directory and each destination. A
+tracked ignore file alone is insufficient. Verify at adoption, open,
+reconciliation, import, publication, backup and restore. Restrict changes
+to explicit operator setup and fresh restore. Preserve every existing
+rule and protect both prefixes before placing files in a fresh vault.
+Missing protection blocks the affected publisher. These safeguards do
+not protect against deliberate forced staging by the owner.
+
+An exact topic operation after activation verifies only the topic
+installation. It never opens the journal. Apply the reciprocal rule to
+the journal. A mixed read or scheduled capture verifies both. For a
+one-sided outage in the shared checkout, move only that publisher's
+marker to an isolated location, then put the same bytes back. Remove
+both markers to exercise a dual outage. Test lost settings separately
+in new processes. A missing common checkout disables both.
+
+### Settings after a switch
+
+Both services consume the same environment. Keep the verified active
+dated settings. The following table uses the topic mode, repository and
+prefix together. A matching pair is the exact canonical vault and prefix
+recorded in the control. A partial pair or contradictory mode is invalid.
+
+| Topic control | Topic settings | Page service | Scheduled command |
+| --- | --- | --- | --- |
+| Absent, no installation traces | All unset | Ordinary SQL topics | Existing backup policy |
+| Active | `git`, matching pair | Verify and use Git | Require both histories |
+| Active | Anything else | Topics unavailable | Refuse |
+| Inactive | `off`, matching pair | SQL topics, no Git publisher | Require the inactive history too |
+| Inactive | All unset | SQL topics after checking inactive control | Refuse |
+| Any other combination or damaged control | Any | Affected scope unavailable | Refuse |
+
+On reversal stop the users of this environment, set `LOR_TOPIC_MODE=off`
+and keep both location values. On restore, verify the saved control,
+marker, ref and prior paths first. Rebind the restored database's active
+and inactive controls together to the fresh vault with the same prefixes
+before startup. Never change a source control or infer an installation
+from configuration. Do not let trial schemas qualify as production.
+
+### Recovery and intermediate releases
+
+The installation item must block a stale mixed or topic read on the
+normal app path until installed serving is supported. It must also make
+the current scheduled command refuse a production or trial topic schema
+under the correct lock order, without claiming a dated-only success
+or rotating anything. The backup item replaces the production refusal
+with verified matched capture. Trial refusal stays. Do not operate a live
+installation using an intermediate release.
+
+Provide `files-status` and `resolve-files` against a pinned, reviewed
+observation. A post-publication race must retain the displaced draft and
+support an explicit choice of contents without silently publishing them.
+Test a new change between inspection and resolution. Provide explicit
+`rebuild`, `restore-guards` and inactive-only `remove-guards` with
+installation identity and confirmation checks. Preserve the inactive
+control. Prove rebuild and repair on copies. A partial restore never
+grants ownership to the application.

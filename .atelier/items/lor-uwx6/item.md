@@ -40,6 +40,12 @@ capture after losing the checkout. Reversed topics keep later SQL edits.
 - [ ] Provide a repeatable recovery command and operator recipe. Run the
   existing scheduled, SQL-only and dated recovery checks and exercise an
   old dated set without requiring the new topic files.
+- [ ] Replace the interim production refusal under both locks. Cover
+  the [settings table](../../missions/lor-pki9/decisions.md#settings-after-a-switch)
+  and retain trial refusal. Rebind both restored controls, including an
+  inactive topic control, only on verified copies. Install and verify
+  local Git exclusion before writing either group's destinations. Test
+  missing protection and confirm the restored index is clean.
 
 ## Scope
 
