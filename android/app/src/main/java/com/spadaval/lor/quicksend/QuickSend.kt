@@ -50,17 +50,18 @@ object QuickSend {
 
     fun open(context: Context, from: From, text: String? = null) = context.startActivity(intent(context, from, text))
 
-    fun text(intent: Intent?): String = intent?.getStringExtra(EXTRA_TEXT).orEmpty()
+    fun text(intent: Intent?): String = intent?.getStringExtra(EXTRA_TEXT)
+        ?: intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
 
     fun from(intent: Intent?): From =
         intent?.getStringExtra(EXTRA_FROM)?.let { name -> From.entries.firstOrNull { it.name == name } } ?: From.AGENT
 
-    /**
-     * Sends a Task or a Note to LoR (`POST /device/capture`), then has the reader read again so My
-     * Day shows it. [done] gets null on success, else why it failed in plain words
-     * ([LorClient.describe]); it runs on the main thread even if the sheet is gone.
-     */
+    /** Task's existing capture path. Note has its own durable editor and recovery controls. */
     fun save(context: Context, mode: CaptureMode, text: String, done: (String?) -> Unit) {
+        if (mode != CaptureMode.TASK) {
+            done("Use the Note recovery controls to save a Note.")
+            return
+        }
         val kind = mode.wire ?: return
         if (_sending.value) return
         _sending.value = true

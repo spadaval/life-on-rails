@@ -309,7 +309,7 @@ fun LabHome(scene: LabScene) {
         else HomeScreen(apps, load, layout, 0, stats, search, ui, platform)
         // A page's capture button opens the sheet over home, as the phone's does in its own task.
         platform.capturing?.let { mode ->
-            com.spadaval.lor.quicksend.QuickSendSheet(
+            LabQuickCapture(
                 LabPanels.sheet(f, mode),
                 com.spadaval.lor.quicksend.SheetActions(close = { platform.capturing = null }, send = { _, _, _, _, done -> done(null) }, save = { _, _, done -> done(null) }),
             )

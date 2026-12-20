@@ -12,6 +12,8 @@
 # one) into <out-dir>. Fails, without
 # resuming it, if the VM is stopped (`boat resume bx_fxc6p2bw`; it stops itself 30 min after use).
 # It sets the VM's remaining lifetime to 30 min, which cuts any longer one set by hand.
+# Explicit :app:assembleNoteRehearsal also exports outputs/apk/noteRehearsal/ and merged manifests.
+# The common Note digest vectors are transferred with the Android sources.
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n 3,14p "$0"; exit 2; }
 B=${LOR_BOAT_VM:-bx_fxc6p2bw}
@@ -32,7 +34,7 @@ cleanup() {
   boat exec "$B" -- "rm -rf ~/src-$RUN.tgz ~/build-$RUN.log ~/out-$RUN.tgz ~/stage-$RUN" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-(cd "$ROOT" && git ls-files -co --exclude-standard android | grep -v '^android/local.properties$' \
+(cd "$ROOT" && git ls-files -co --exclude-standard android tests/note-capture/digest-vectors.json | grep -v '^android/local.properties$' \
   | while IFS= read -r f; do if [ -e "$f" ]; then echo "$f"; fi; done | tar czf "$TGZ" -T -)
 boat extend "$B" --ttl 1800 >/dev/null
 boat scp "$TGZ" "$B:/home/user/src-$RUN.tgz" >/dev/null
@@ -44,7 +46,7 @@ INNER="source ~/lor-env.sh; D=~/w/$NAME/android; mkdir -p \$D;
   rm -rf \$D/app/build/outputs/apk \$D/app/build/reports/tests \$D/app/build/test-results \$D/homecore/build/test-results \$D/homecore/build/reports/tests \$D/homecore/build/dist;
   { tar xzf ~/src-$RUN.tgz -C ~/w/$NAME && rm ~/src-$RUN.tgz && cd \$D && echo sdk.dir=\$ANDROID_HOME > local.properties &&
   ./gradlew --console=plain $TASKS; } > ~/build-$RUN.log 2>&1;
-  rc=\$?; mkdir -p ~/stage-$RUN/homecore; cd \$D/app/build 2>/dev/null && cp -r --parents \$(ls -d outputs/apk/debug/app-debug.apk reports/tests test-results 2>/dev/null) ~/stage-$RUN/ 2>/dev/null;
+  rc=\$?; mkdir -p ~/stage-$RUN/homecore; cd \$D/app/build 2>/dev/null && cp -r --parents \$(ls -d outputs/apk/debug outputs/apk/noteRehearsal intermediates/merged_manifests reports/tests test-results 2>/dev/null) ~/stage-$RUN/ 2>/dev/null;
   [ -d \$D/homecore/build/test-results ] && cp -r \$D/homecore/build/test-results ~/stage-$RUN/homecore/;
   if [ -d \$D/homecore/build/dist/wasmJs/productionExecutable ]; then cp -r \$D/homecore/build/dist/wasmJs/productionExecutable ~/stage-$RUN/lab;
   elif [ -d \$D/homecore/build/dist/wasmJs/developmentExecutable ]; then cp -r \$D/homecore/build/dist/wasmJs/developmentExecutable ~/stage-$RUN/lab; fi;

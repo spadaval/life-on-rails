@@ -3,6 +3,8 @@ package com.spadaval.lor.quicksend
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,15 +94,17 @@ data class SheetUi(
     val opened: Int = 0,
     /** The kind the sheet opens on: Ask Agent from the Agent page, Home, the tile and the assistant; Task from My Day. */
     val mode: CaptureMode = CaptureMode.ASK,
+    val note: NoteUi = NoteUi(),
 )
 
 /**
  * The sheet's actions. [send] starts a thread in a project with the text, and the screenshot when
- * [attach]; [save] sends a Task or a Note to LoR. Each one's last argument gets null on success,
+ * [attach]; [save] sends a Task to LoR and [note] owns durable Note actions. Each one's last argument gets null on success,
  * else why it failed, in plain words.
  */
 class SheetActions(
     val close: () -> Unit = {},
+    val note: NoteActions = NoteActions(),
     val send: (projectId: String, projectTitle: String, text: String, attach: Boolean, done: (String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
     val save: (mode: CaptureMode, text: String, done: (String?) -> Unit) -> Unit = { _, _, _ -> },
 )
@@ -107,16 +113,28 @@ class SheetActions(
 fun QuickSendSheet(ui: SheetUi, on: SheetActions) {
     // Saved, so a fold, unfold or rotation keeps a half-typed prompt; a new opening starts over.
     var text by rememberSaveable(ui.opened) { mutableStateOf(ui.initial) }
+    var editorGeneration by rememberSaveable(ui.opened) { mutableStateOf(0L) }
     var mode by rememberSaveable(ui.opened) { mutableStateOf(ui.mode) }
     var picked by rememberSaveable(ui.opened) { mutableStateOf<String?>(null) }
     var attach by rememberSaveable(ui.opened) { mutableStateOf(true) }
     var failure by rememberSaveable(ui.opened) { mutableStateOf<String?>(null) }
+    var retiring by rememberSaveable(ui.opened, ui.note.operation) { mutableStateOf(false) }
+    var reviewing by rememberSaveable(ui.opened, ui.note.operation) { mutableStateOf(false) }
+    val note = mode == CaptureMode.NOTE
     val ask = mode == CaptureMode.ASK
     val capture = ui.shot
     val choice = Destination.choose(text, ui.projects, ui.threads, capture?.let { Destination.Screen(it.uris) }, picked)
     val target = choice.projectId
     val dismiss = { if (!ui.sending) on.close() }
-    val done: (String?) -> Unit = { error -> if (error == null) on.close() else failure = error }
+    val lifetime = remember(ui.opened) { SheetLifetime() }
+    DisposableEffect(lifetime) { onDispose { lifetime.active = false } }
+    val completionKey = SheetEdit(ui.opened, mode, editorGeneration)
+    val currentEdit by rememberUpdatedState(completionKey)
+    val done: (String?) -> Unit = { error ->
+        if (lifetime.active && completionKey == currentEdit) {
+            if (error == null) on.close() else failure = error
+        }
+    }
 
     Box(
         Modifier
@@ -135,6 +153,7 @@ fun QuickSendSheet(ui: SheetUi, on: SheetActions) {
                 .framedPanel(PanelFace)
                 // Taps on the sheet itself don't reach the scrim.
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -143,7 +162,36 @@ fun QuickSendSheet(ui: SheetUi, on: SheetActions) {
                 mode = CaptureMode.entries[it]
                 failure = null
             }
-            PromptField(text, mode.hint, ui.opened) { text = it; failure = null }
+            if (note) {
+                Text("Note draft", style = SmallText)
+                PromptField(ui.field(mode, text), mode.hint, ui.opened) { editorGeneration++; on.note.edit(it) }
+                if (ui.initial.isNotEmpty()) ActionButton("Use incoming text", enabled = !ui.note.storageBlocked) { editorGeneration++; on.note.edit(ui.initial) }
+                ui.note.submitted?.let { original ->
+                    Text("Original submitted Note", style = Type.title)
+                    SelectionContainer { Text(original, style = BodyText) }
+                    Text("Recovery uses these original words. Your draft above is separate.", style = SmallText)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionButton("Check status", enabled = !ui.note.busy) { on.note.check() }
+                        if (!ui.note.reviewRequired) ActionButton("Retry submitted Note", enabled = !ui.note.busy) { on.note.retry() }
+                    }
+                    if (ui.note.reviewRequired) {
+                        ActionButton("I reviewed the inbox", enabled = !ui.note.busy) { reviewing = true }
+                        if (reviewing) {
+                            Text("A missing receipt after restart cannot prove the original was not saved. Retry only after reviewing the inbox.", style = SmallText)
+                            ActionButton("Retry after inbox review", enabled = !ui.note.busy) { reviewing = false; on.note.reviewedRetry() }
+                        }
+                    }
+                    ActionButton("Remove phone copy", enabled = !ui.note.busy) { retiring = true }
+                    if (retiring) {
+                        Text("This cannot undo a server save. Remove only after reviewing the original Note and its status.", style = SmallText)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ActionButton("Keep submission") { retiring = false }
+                            ActionButton("Confirm removal", enabled = !ui.note.busy) { retiring = false; on.note.retire() }
+                        }
+                    }
+                }
+                ui.note.message?.let { Text(it, style = SmallText) }
+            } else PromptField(ui.field(mode, text), mode.hint, ui.opened) { editorGeneration++; text = it; failure = null }
             if (ask) {
                 val line = askLine(ui, target)
                 if (line != null) Text(line, style = SmallText)
@@ -157,10 +205,11 @@ fun QuickSendSheet(ui: SheetUi, on: SheetActions) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 Box(Modifier.labAnchor("capture-cancel")) { ActionButton("Cancel", enabled = !ui.sending) { on.close() } }
-                val ready = if (ask) ui.link == T3Link.LIVE && target != null && choice.text.isNotBlank() else text.isNotBlank()
+                val ready = if (note) ui.note.canSave() else if (ask) ui.link == T3Link.LIVE && target != null && choice.text.isNotBlank() else text.isNotBlank()
                 Box(Modifier.labAnchor("capture-send")) {
-                    ActionButton(if (ui.sending) "Sending…" else mode.send, primary = true, enabled = ready && !ui.sending) {
-                        if (ask) on.send(target!!, ui.projects[target] ?: target, choice.text, attach, done)
+                    ActionButton(if (ui.busy(mode)) "Sending…" else mode.send, primary = true, enabled = ready && !ui.busy(mode)) {
+                        if (note) on.note.save()
+                        else if (ask) on.send(target!!, ui.projects[target] ?: target, choice.text, attach, done)
                         else on.save(mode, text.trim(), done)
                     }
                 }

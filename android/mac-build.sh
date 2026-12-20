@@ -9,6 +9,8 @@
 # boat-build.sh with the same arguments. A build that fails on the Mac fails here: it is not
 # retried on boat. Builds on the Mac run one at a time, under a lock on /tmp/lor-build.lock.
 # LOR_MAC_HOST names another ssh host with the same Homebrew JDK and Android SDK.
+# Explicit :app:assembleNoteRehearsal also exports outputs/apk/noteRehearsal/ and merged manifests.
+# The common Note digest vectors are transferred with the Android sources.
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n 2,11p "$0"; exit 2; }
 M=${LOR_MAC_HOST:-mac}
@@ -43,7 +45,7 @@ trap 'exit 143' TERM HUP
 mkdir "$T/$RUN"
 # Preserve exact task argument boundaries without remote shell interpolation.
 printf '%s\0' "${TASKS[@]}" > "$T/$RUN/tasks.nul"
-(cd "$ROOT" && git ls-files -co --exclude-standard android | grep -v '^android/local.properties$' \
+(cd "$ROOT" && git ls-files -co --exclude-standard android tests/note-capture/digest-vectors.json | grep -v '^android/local.properties$' \
   | while IFS= read -r f; do if [ -e "$f" ]; then echo "$f"; fi; done | tar czf "$T/$RUN/src.tgz" -T -)
 # What runs on the Mac (macOS bash 3.2, BSD tools). It runs twice: first to take the lock, then,
 # as --locked, to build. macOS has no flock(1), so python3 holds an fcntl lock for as long as the
@@ -97,9 +99,14 @@ fi
 # Optional outputs are skipped only when absent; any copy or archive failure propagates.
 A=$D/app/build; H=$D/homecore/build
 mkdir -p "$S"
-if [ -f "$A/outputs/apk/debug/app-debug.apk" ]; then
-  mkdir -p "$S/outputs/apk/debug"
-  cp "$A/outputs/apk/debug/app-debug.apk" "$S/outputs/apk/debug/"
+for variant in debug noteRehearsal; do
+  if [ -d "$A/outputs/apk/$variant" ]; then
+    mkdir -p "$S/outputs/apk/$variant"
+    cp -R "$A/outputs/apk/$variant/." "$S/outputs/apk/$variant/"
+  fi
+done
+if [ -d "$A/intermediates/merged_manifests" ]; then
+  cp -R "$A/intermediates/merged_manifests" "$S/"
 fi
 if [ -d "$A/reports/tests" ]; then
   mkdir -p "$S/reports"

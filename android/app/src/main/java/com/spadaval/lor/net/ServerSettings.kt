@@ -34,6 +34,13 @@ class ServerSettings(
 
     fun deviceUrl(path: String): URL {
         val server = origin(baseUrl)
+        if (com.spadaval.lor.BuildConfig.NOTE_REHEARSAL) {
+            require(server.scheme == "http" && server.host in setOf("127.0.0.1", "[::1]", "::1") && server.port in 1024..65535 &&
+                cfAccessClientId.isEmpty() && cfAccessClientSecret.isEmpty() && whatsappBackupUrl.isEmpty() && whatsappBackupToken.isEmpty()) {
+                "Use a loopback fixture address without credentials."
+            }
+            return URL(server.toString().trimEnd('/') + path)
+        }
         require(server.scheme == "https" || (cfAccessClientId.isEmpty() && cfAccessClientSecret.isEmpty() &&
             (privateAddress(server.host) != null || server.toString().trimEnd('/') == com.spadaval.lor.data.Prefs.DEFAULT_SERVER))) {
             "Use HTTPS for the LoR address"

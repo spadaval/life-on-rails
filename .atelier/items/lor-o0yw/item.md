@@ -25,22 +25,22 @@ silently change who receives the Note.
 
 ## Ready for review
 
-- [ ] Use the published protocol, access gate and common digest vectors.
+- [x] Use the published protocol, access gate and common digest vectors.
   Validate limits, device and settings before freezing. Only a matching
   receipt can clear a submission, even if instance_id changed. With missing
   evidence on a new instance require explicit review. Block changed origin,
   label or inbox, redirects and older servers. Never fall back.
-- [ ] Retry in the still-open sheet after a dropped response. Verify the
+- [x] Retry in the still-open sheet after a dropped response. Verify the
   same bytes and UUID, including when the user changed and undid the text.
   Test a fold, new sheet, failed durable commit, late callback and
   interruption at every storage and send boundary. Reopening alone cannot
   contact the Note endpoint.
-- [ ] Exercise the sheet with a separate Note draft and sending state.
+- [x] Exercise the sheet with a separate Note draft and sending state.
   Verify accessible recovery actions, private storage and safe errors. Test
   shared text, mode changes, Task and Ask during a pending Note and a later
   intentional Note. Run Android and shared UI tests on the designated build
   host.
-- [ ] Provide an isolated test APK for lor-nkfp. Verify its merged
+- [x] Provide an isolated test APK for lor-nkfp. Verify its merged
   manifest, unique ID, loopback-only configuration, absence of Home and
   boot registration and disabled collectors. Check the release
   configuration stays unchanged.
@@ -51,3 +51,55 @@ Own the [phone recovery flow](../../missions/lor-7oif/decisions.md#preserve-the-
 Preserve today's capture entry points. Do not touch the sensor queue,
 credential setup or real devices. Keep fictional test settings out of
 production builds.
+
+
+## Report
+
+Quick Capture keeps the frozen submitted Note and the current Note draft in
+separate private durable state. Every edit advances its generation, including
+change-and-undo. A save checkpoints the operation before checking and the
+checked destination before sending. Matching receipts are checkpointed before
+clearing a submission. Later typing survives a completion, another sheet or
+process recreation. Recovery, restart review and retirement are explicit
+sheet actions. Address, device or inbox changes cannot redirect a retry.
+Note never uses the legacy capture route. Task and Ask retain their owners,
+entry points and independent sending state. Incoming text requires a choice.
+
+The `noteRehearsal` build starts unconfigured, accepts only numeric loopback
+fixture addresses without credentials, and uses a separate package and task
+affinity. Its merged manifest contains only Internet permission, its two
+activities and no Home, receiver, service or provider. Startup collection
+and T3 holds are disabled in this build. Release settings and registration
+retain their existing behavior. Both build scripts export the isolated APK
+and merged manifests, and transfer the canonical digest vectors.
+
+Validation:
+
+- On the Mac through `android/mac-build.sh`: `:app:assembleNoteRehearsal`,
+  `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`, `:homecore:allTests`
+  and `:app:processReleaseMainManifest`. The isolated settings test also
+  passes through `:app:testNoteRehearsalUnitTest --tests
+  com.spadaval.lor.quicksend.NoteIsolationTest`.
+- `NotesTest` covers dropped replies, stable request bytes and UUIDs,
+  changed-and-undone drafts, reopen without requests, failed commits and
+  interruption after each durable boundary, late completion, changed
+  settings/inboxes, restart review and later intentional Notes.
+  `NoteFileTest` checks the real private atomic file and an unfinished write.
+  Protocol tests consume the published Unicode vectors and reject generic,
+  altered and redirected replies. Shared sheet tests cover field and busy
+  state separation. Test JVMs use private HOME and no operator LoR env.
+- `python3 android/check-note-rehearsal.py <private-build-output>` passes
+  against isolated and release merged manifests. Both build scripts pass
+  `bash -n`; the Mac exported the APK. The boat export change is checked
+  statically; no fallback build was needed.
+- `LOR_NOTE_NODE_BIN=<approved Node bin> bash tests/note-capture/run.sh all`
+  passes TypeScript and 110 tests in fresh private fixtures with jobs, boot
+  and operator env disabled. `legacy` passes again after the final narrow
+  source-assertion update. The real legacy duplicate and Task/Ask contracts
+  remain intact. `git diff --check` passes.
+
+The operator commands and fictional inputs are in `android/NOTE_REHEARSAL.md`.
+APK location and SHA-256 are supplied privately, outside the repository.
+No device was used. Actual stop/reopen, proxy fault delivery and matched
+restore remain the separate `lor-nkfp` rehearsal. No live data, services,
+settings, credentials, backup, publisher, merge or push were touched.
