@@ -1,6 +1,6 @@
 // Offline page recovery rehearsal. Deliberately never imports the app's env or pool.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath } from "node:fs/promises";
 import { userInfo } from "node:os";
@@ -101,13 +101,47 @@ function connect(opts: LocalDatabase, readonly: boolean) {
       default_transaction_read_only: readonly } });
 }
 async function checkConnection(tx: postgres.TransactionSql, opts: LocalDatabase): Promise<void> {
+  // Follow directory aliases, but never a link replacing the socket file itself.
+  requireThat((await lstat(path.join(opts.host, `.s.PGSQL.${opts.port}`))).isSocket(), "database socket identity mismatch");
   const [actual] = await tx`SELECT current_database() AS name, inet_server_addr() AS address,
-    current_setting('port') AS port, current_setting('unix_socket_directories') AS sockets`;
+    current_setting('port') AS port, pg_backend_pid() AS pid,
+    (SELECT setting FROM pg_catalog.pg_settings WHERE name = 'unix_socket_directories') AS sockets`;
   requireThat(actual?.name === opts.database && actual.address === null && actual.port === String(opts.port), "database connection identity mismatch");
-  const sockets = await Promise.all(String(actual.sockets).split(",").map(async (s) => {
-    try { return await realpath(s.trim()); } catch { return null; }
-  }));
-  requireThat(sockets.includes(await realpath(opts.host)), "database socket identity mismatch");
+  if (actual.sockets !== null) {
+    const sockets = await Promise.all(String(actual.sockets).split(",").map(async (s) => {
+      // Abstract sockets have no filesystem path. Another configured directory may be gone.
+      if (!path.isAbsolute(s.trim())) return null;
+      try { return await realpath(s.trim()); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error as NodeJS.ErrnoException).code === "ENOTDIR") return null;
+        throw error;
+      }
+    }));
+    requireThat(sockets.includes(await realpath(opts.host)), "database socket identity mismatch");
+    return;
+  }
+  // PG18 hides this setting from ordinary owners. Prove that this very backend
+  // is reachable through the requested socket, without rights or persistent writes.
+  // A fresh nonce and an absent-then-present observation rule out stale PID matches.
+  const nonce = randomBytes(8), key1 = nonce.readInt32BE(0), key2 = nonce.readInt32BE(4);
+  const peer = connect(opts, true);
+  try {
+    await peer.begin("read only", async (probe) => {
+      const [identity] = await probe`SELECT current_database() AS name, inet_server_addr() AS address,
+        current_setting('port') AS port, pg_backend_pid() AS pid`;
+      requireThat(identity?.name === opts.database && identity.address === null && identity.port === String(opts.port) &&
+        identity.pid !== actual.pid, "database connection identity mismatch");
+      const observed = async () => {
+        const [lock] = await probe`SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks
+          WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+            AND pid = ${actual.pid} AND classid = ${key1 >>> 0}::oid AND objid = ${key2 >>> 0}::oid
+            AND objsubid = 2 AND mode = 'ShareLock' AND granted) AS held`;
+        return lock!.held;
+      };
+      requireThat(!await observed(), "database socket identity mismatch");
+      const [lock] = await tx`SELECT pg_catalog.pg_try_advisory_xact_lock_shared(${key1}::int, ${key2}::int) AS held`;
+      requireThat(lock?.held && await observed(), "database socket identity mismatch");
+    });
+  } finally { await peer.end(); }
 }
 export type AfterPagesRead = (tx: postgres.TransactionSql) => Promise<void>;
 // Text casts avoid the driver's millisecond Date conversion. No generated search column is stored.
