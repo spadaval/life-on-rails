@@ -28,6 +28,8 @@ export interface FileContext {
 export interface DatedFiles {
   kind: "vault" | "disposable";
   preflight(context: FileContext): Promise<void>;
+  /** Installed topics reserve their private state before any Git publication. */
+  enrollmentState?(prepare: boolean): Promise<void>;
   install(context: FileContext): Promise<void>;
   verify(context: FileContext): Promise<void>;
   writable(context: FileContext, slug: string): Promise<void>;
