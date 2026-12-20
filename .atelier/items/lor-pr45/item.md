@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-pr45
 title: Check the latest draft reaches both Notes retries when a page guard is damaged
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
