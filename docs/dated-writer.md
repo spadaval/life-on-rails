@@ -353,7 +353,68 @@ edit `state.json` or delete a recovery file to force progress.
 
 ### Private backup and isolated restore
 
-Drain app, agent and file writers and close saved editor buffers. Run:
+The existing nightly command remains `scripts/backup-postgres.sh` from the
+selected release. It resolves its loader relative to that script, so it also
+runs from outside the checkout with Node 22 and `/usr/bin:/bin` on PATH.
+It needs that release's installed dependencies, Git and PostgreSQL client
+tools. This change does not install a release or alter the timer or service.
+Activation is still a separate, explicit operation.
+
+The command parses the normal LoR env file as data, with existing environment
+values taking precedence. It reads only `DATABASE_URL`, `LOR_DATED_MODE`,
+`LOR_DATED_REPOSITORY` and `LOR_DATED_PREFIX`. Without a configured database
+it retains the original local `life_on_rails` socket target. Only explicit
+local socket URLs are accepted. It does not import the app's configuration
+or start jobs. Output reports the backup kind or a generic refusal, without
+vault paths, note names or contents.
+
+The launcher prefers the service runtime at `~/.local/opt/node/bin/node`
+and falls back to `node` on PATH for development. Leave `LOR_ENV_FILE` unset
+to use the default settings file. Explicit empty or missing paths refuse.
+Blank values for all three dated settings select ordinary serving. Each
+dump uses the verified database name, local socket, port and current system
+user. Inherited `PG*` settings cannot redirect the dump.
+
+SQL ownership is inspected under the dated publisher's advisory lock before
+choosing the backup form. With no dated ownership or dated settings it saves
+a custom-format `lor-*.dump` under the existing private
+`~/.local/share/life-on-rails/backup` directory. Keep the current dump and the six most
+recent previous successes by modification time, including the original
+naming scheme. A clock change cannot rotate away the current dump. Later
+names win timestamp ties. Failed dumps remain as `.dump.partial` and do not count toward
+retention. Unrelated backup files are left alone. Verify a SQL dump with
+`pg_restore --list "$DUMP"`, then restore it into an independent empty
+database with `pg_restore --no-owner --no-acl --exit-on-error --dbname
+"$RESTORE_DB" "$DUMP"`. Compare the rows and read a page through a fresh
+client before using the copy.
+
+An installed dated control schema requires matching explicit database,
+repository and prefix settings. Active ownership additionally requires
+`LOR_DATED_MODE=git` and all four enabled write guards. Missing, incomplete,
+mismatched, disabled-active or unenrolled Git settings refuse. Reversal
+retains the inactive control schema. Clear all three dated settings for
+the app. Give the backup command its own private settings file using
+`LOR_ENV_FILE` in the backup service only. Keep the matching database,
+repository and prefix there with `LOR_DATED_MODE=off`. This preserves
+history and saved drafts alongside SQL changes made after reversal.
+Without those backup settings the command refuses to rotate any dumps.
+
+Dated captures use the same machinery as the explicit operator backup below.
+Each gets a new `lor-*.dated` directory. Dated sets, incomplete captures and
+earlier SQL dumps are retained without automatic deletion. Check space and
+remove only sets you have deliberately retired after verifying another copy.
+
+The backup holds the publisher lock and SHARE locks on page/history tables
+through capture. SQL writes to those tables wait; PostgreSQL dump reads can
+proceed. Dated control and member tables are also held stable. The dump uses
+an exported PostgreSQL snapshot, before any Git/file artifacts are written.
+It includes the whole database, not just pages. The command never opens or
+reconciles the writer, so a saved pending publication remains available for
+explicit recovery on restore. Other database tables retain normal pg_dump
+snapshot semantics.
+
+For a deliberate operator backup, drain app, agent and file writers and
+save and close editor buffers. Run:
 
 ```sh
 "${OP[@]}" backup "${FLAGS[@]}" --destination "$NEW_PRIVATE_BACKUP"
@@ -373,6 +434,13 @@ refuses and has no `COMPLETE.json`; retain that partial capture. Completion
 records the baseline, projected revision and SHA-256 of all three artifacts.
 Verify those hashes before restoring. This is a dated installation backup;
 unrelated vault directories and refs need the vault's own backup.
+
+Ordinary text editors do not take the SQL lock. Saved file bytes are covered
+by the before/after comparison, but there is no atomic filesystem snapshot
+against an arbitrary editor, Git command or file sync tool. Quiesce those
+tools for a guaranteed capture. A later save belongs to the next backup;
+unsaved editor buffers are never captured. A refusal preserves the previous
+successful backup and the incomplete capture and does not retry or rotate.
 
 Restore only into a clean, independent database and new vault. Never use
 `--clean` against a database containing data to keep. With writers still
@@ -397,11 +465,17 @@ drained:
    recovery digests. For this deliberate offline relocation only, update
    `lor_dated_writer.control.repository` to the new canonical vault path in
    the independent restored database. No source database or settings change.
-5. Inspect `files-status`. If the backup captured an unresolved race, use its
+5. For active ownership, inspect `files-status`. If the backup captured an unresolved race, use its
    restored fingerprint and the resolution command above. Open/reconcile the
    restored writer. Import any owned saved draft, then compare exact retained
    rows and unrelated control pages. Never run source and restored databases
    as publishers against the same vault.
+
+For an inactive, reversed installation, keep dated mode off and verify the
+restored SQL with ordinary clients. Retain its frozen Git and files without
+opening or reconciling the dated writer. SQL changes made after reversal
+are authoritative and can differ from frozen Git. Do not rebuild that old
+Git projection over newer SQL or try to reactivate it by restoring guards.
 
 Reversal remains `reverse`, followed by optional `remove-guards` from the
 existing interface. It refuses pending drafts/sessions, preserves files and
@@ -423,3 +497,27 @@ owned saved draft. Topic suites remain
 sequential regressions. These are process-loss tests; no power-cut hardware
 test, network filesystem, live data, deployment or client/browser activation
 was exercised.
+
+The existing shell entry point also has a two-database regression suite.
+Use only dedicated, pre-migrated, empty local socket databases. Set `PGHOST`
+to their private socket, `DATABASE_URL` and `LOR_TEST_DATABASE_URL` to the
+source `*_test` URL, and `LOR_BACKUP_TARGET_URL` to a different `*_test` URL
+on that same socket. Both databases are reset by the suite. Then run:
+
+```sh
+LOR_ENV_FILE=/dev/null LOR_NO_JOBS=1 LOR_TEST_SKIP_BOOT=1 \
+  pnpm test:dated-writer tests/dated-writer/backup-postgres.test.ts
+pnpm typecheck
+bash -n scripts/backup-postgres.sh
+git diff --check
+```
+
+The suite invokes the executable shell script from outside the checkout,
+using a fictional HOME and `/usr/bin:/bin`. It restores a later edit and
+owned saved draft without access to the source vault, verifies checksums,
+SQL rows, receipts, sessions, Git history, file status and write guards,
+and reads through a fresh writer. It also restores displaced and attached
+pending file states, checks reversal, seven-success rotation, failure
+retention, missing configuration/vaults, queued app writes, and a concurrent
+editor save. Controlled FIFO boundaries exercise the actual pg_dump command
+without sleeps; no installed services or schedules are used.
