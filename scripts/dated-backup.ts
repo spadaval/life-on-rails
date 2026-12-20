@@ -28,6 +28,18 @@ export async function withBackupLock<T>(databaseUrl: string, capture: (tx: postg
     return capture(tx);
   })) as Promise<T>;
 }
+/** Match the socket, role and database of the transaction owning the snapshot.
+ * Do not let ambient libpq settings select a different cluster or alter the dump. */
+export async function dumpSnapshot(tx: postgres.TransactionSql, databaseUrl: string, file: string) {
+  const { host, port, database } = localDatabase(databaseUrl);
+  const [snapshot] = await tx`SELECT pg_export_snapshot() AS id`;
+  await exec("pg_dump", ["--host", host, "--port", String(port), "--username", userInfo().username, "--no-password",
+    "--dbname", database, "--snapshot", snapshot!.id, "--format=custom", "--no-owner", "--no-acl", "--file", file],
+  { env: { PATH: process.env.PATH, LANG: "C.UTF-8" } });
+  const dump = await open(file, "r+");
+  try { await dump.chmod(0o600); await dump.sync(); } finally { await dump.close(); }
+}
+
 /** Approval only: completion still runs through DatedWriter.open and the ordinary publisher lock. */
 export async function resolveDatedFiles(options: BackupOptions, observed: string, confirmation: string) {
   return connection(options, db => db.begin(async tx => {
@@ -64,10 +76,7 @@ export async function captureDatedBackup(db: postgres.TransactionSql, options: B
       beforeSql.control[0]?.baseline && beforeSql.control[0]?.projected, "backup installation differs");
     check(!beforeSql.control[0]?.active || await datedGuardsEnabled(db), "active backup guards differ");
     // SQL first. pg_dump is internally consistent; the before/after checks reject a moving capture.
-    const [snapshot] = await db`SELECT pg_export_snapshot() AS id`;
-    await exec("pg_dump", ["--dbname", options.databaseUrl, "--snapshot", snapshot!.id, "--format=custom", "--no-owner", "--no-acl", "--file", `${base}/database.dump`]);
-    const dump = await open(`${base}/database.dump`, "r+");
-    try { await dump.chmod(0o600); await dump.sync(); } finally { await dump.close(); }
+    await dumpSnapshot(db, options.databaseUrl, `${base}/database.dump`);
     const marker = JSON.parse(before.files.get(".git/lor-dated-writer.json")!.toString("utf8"));
     check(marker.format === 1 && marker.id === beforeSql.control[0]?.marker && marker.prefix === options.prefix && marker.baseline === beforeSql.control[0]?.baseline,
       "backup marker differs from SQL installation");

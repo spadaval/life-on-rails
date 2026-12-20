@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, writeFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, writeFile, rename, rm, stat, symlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -76,9 +76,9 @@ async function restore(destination: string) {
 async function gatedDump() {
   const bin = path.join(temp, "bin"), ready = path.join(temp, "ready"), release = path.join(temp, "release");
   await mkdir(bin); await exec("mkfifo", [ready, release]);
-  await writeFile(path.join(bin, "pg_dump"), '#!/bin/bash\nprintf ready > "$TEST_READY"\nread -r signal < "$TEST_RELEASE"\nexec /usr/bin/pg_dump "$@"\n', { mode: 0o700 });
+  await writeFile(path.join(bin, "pg_dump"), '#!/bin/bash\ngate=$(dirname "$0")/..\nprintf ready > "$gate/ready"\nread -r signal < "$gate/release"\nexec /usr/bin/pg_dump "$@"\n', { mode: 0o700 });
   const arrived = readFile(ready, "utf8");
-  return { env: { PATH: bin + ":/usr/bin:/bin", TEST_READY: ready, TEST_RELEASE: release }, arrived,
+  return { env: { PATH: bin + ":/usr/bin:/bin" }, arrived,
     release: () => writeFile(release, "go\n") };
 }
 beforeAll(async () => {
@@ -104,6 +104,54 @@ afterEach(async () => {
   await clean(db); await clean(target); await rm(temp, { recursive: true, force: true });
 });
 afterAll(async () => { await db?.end(); await target?.end(); });
+
+it("uses the installed service Node and default settings even when PATH has an unusable node", async () => {
+  const bin = path.join(home, ".local/opt/node/bin"), shadow = path.join(temp, "shadow");
+  const settings = path.join(home, ".config/life-on-rails");
+  for (const dir of [bin, shadow, settings]) await mkdir(dir, { recursive: true });
+  await symlink(process.execPath, path.join(bin, "node"));
+  await writeFile(path.join(shadow, "node"), "#!/bin/sh\nexit 71\n", { mode: 0o700 });
+  const service = { PATH: shadow + ":/usr/bin:/bin", LOR_ENV_FILE: undefined };
+  await writeFile(path.join(settings, "env"), "LOR_DATED_MODE=\nLOR_DATED_PREFIX=\nLOR_DATED_REPOSITORY=\n");
+  expect(await run(service)).toEqual({ code: 0, out: "backup ok: SQL dump\n", err: "" });
+  await writeFile(path.join(settings, "env"), Object.entries(dated()).map(([k, v]) => k + "=" + JSON.stringify(v)).join("\n"));
+  expect((await run(service)).code).toBe(1);
+  await activate();
+  expect(await run(service)).toEqual({ code: 0, out: "backup ok: dated set\n", err: "" });
+  expect((await run({ ...service, LOR_DATED_MODE: "" })).code).toBe(1);
+});
+
+it("refuses an explicit empty settings path and uses the ordinary path for empty dated values", async () => {
+  expect((await run({ LOR_ENV_FILE: "" })).code).toBe(1);
+  expect((await run({ LOR_ENV_FILE: path.join(temp, "missing") })).code).toBe(1);
+  expect(await run({ LOR_DATED_MODE: "", LOR_DATED_PREFIX: "", LOR_DATED_REPOSITORY: "" }))
+    .toEqual({ code: 0, out: "backup ok: SQL dump\n", err: "" });
+});
+
+it("keeps this dump and the six newest previous successes even after the clock moves backward", async () => {
+  await mkdir(out, { recursive: true });
+  const future = new Date("2099-01-08T00:00Z");
+  for (let i = 1; i <= 7; i++) {
+    const previous = path.join(out, "lor-2099010" + i + "T000000.dump");
+    await writeFile(previous, "same timestamp");
+    await utimes(previous, future, future);
+  }
+  expect((await run()).code).toBe(0);
+  const kept = await readdir(out);
+  expect(kept).toHaveLength(7);
+  expect(kept).not.toContain("lor-20990101T000000.dump");
+  expect(kept).toContain("lor-20990107T000000.dump");
+  const fresh = kept.find(n => !n.startsWith("lor-2099"));
+  expect(fresh).toBeDefined();
+  await exec("pg_restore", ["--list", path.join(out, fresh!)]);
+});
+
+it("binds both dumps to the verified socket instead of inherited libpq variables", async () => {
+  const ambient = { PGPORT: "59999", PGUSER: "fictional_wrong_user", PGDATABASE: "wrong", PGOPTIONS: "-c fictional_bad_setting=1" };
+  expect(await run(ambient)).toEqual({ code: 0, out: "backup ok: SQL dump\n", err: "" });
+  await activate();
+  expect(await run({ ...dated(), ...ambient })).toEqual({ code: 0, out: "backup ok: dated set\n", err: "" });
+});
 
 it("runs SQL-only from outside the checkout on Node 22's minimal PATH, keeps seven successes, restores SQL and retains failures", async () => {
   await mkdir(out, { recursive: true });

@@ -99,11 +99,19 @@ git diff --check
 atelier check
 ```
 
-The focused suites pass 40 tests: eight command/restore tests and 32
-existing dated-writer regressions. Typecheck, shell and JavaScript syntax,
+All 44 tests pass, including 12 command and restore tests and 32 existing
+dated writer regressions. Four new regressions first failed on the original
+implementation. A service with an unusable PATH node now uses the installed
+runtime and discovers the default settings file. An explicit missing or
+empty settings path refuses, while three blank dated values work without
+an enrollment. Both dump paths ignore conflicting libpq environment
+variables. A backwards clock and tied timestamps keep the fresh dump and
+six previous successes. The test pauses the dump using pipes relative to
+the fixture executable so it needs no additional environment variables.
+Typecheck, shell and JavaScript syntax,
 diff whitespace and Atelier record/component checks pass. The actual
 executable shell command runs from a fictional directory and HOME with
-`/usr/bin:/bin`; the race tests prepend only a local FIFO gate for the real
+`/usr/bin:/bin`. The race tests prepend only a local FIFO gate for the real
 `pg_dump`. SQL-only rotation includes the original dump naming scheme and
 verifies the latest rows survive restore. Simulated failure keeps partial
 output without rotating good dumps or leaking stderr contents.

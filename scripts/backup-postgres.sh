@@ -3,4 +3,7 @@
 # Verification and isolated restore: docs/dated-writer.md.
 set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-exec node "$SCRIPT_DIR/backup-postgres.mjs" "$@"
+# Match lor-web.service even when the service manager's PATH omits Node.
+NODE="$HOME/.local/opt/node/bin/node"
+if [[ ! -x "$NODE" ]]; then NODE=node; fi
+exec "$NODE" "$SCRIPT_DIR/backup-postgres.mjs" "$@"

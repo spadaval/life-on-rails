@@ -10,7 +10,7 @@ try {
   const file = process.env.LOR_ENV_FILE ?? path.join(homedir(), ".config/life-on-rails/env");
   let settings = {};
   try { settings = parseEnv(readFileSync(file, "utf8")); }
-  catch (error) { if (process.env.LOR_ENV_FILE || error.code !== "ENOENT") throw error; }
+  catch (error) { if (process.env.LOR_ENV_FILE !== undefined || error.code !== "ENOENT") throw error; }
   const config = Object.fromEntries(["DATABASE_URL", "LOR_DATED_MODE", "LOR_DATED_REPOSITORY", "LOR_DATED_PREFIX"]
     .map(key => [key, process.env[key] ?? settings[key]]));
   // Lazy page helpers must not load unrelated settings or boot the application.

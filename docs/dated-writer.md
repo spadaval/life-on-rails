@@ -368,12 +368,20 @@ local socket URLs are accepted. It does not import the app's configuration
 or start jobs. Output reports the backup kind or a generic refusal, without
 vault paths, note names or contents.
 
+The launcher prefers the service runtime at `~/.local/opt/node/bin/node`
+and falls back to `node` on PATH for development. Leave `LOR_ENV_FILE` unset
+to use the default settings file. Explicit empty or missing paths refuse.
+Blank values for all three dated settings select ordinary serving. Each
+dump uses the verified database name, local socket, port and current system
+user. Inherited `PG*` settings cannot redirect the dump.
+
 SQL ownership is inspected under the dated publisher's advisory lock before
 choosing the backup form. With no dated ownership or dated settings it saves
 a custom-format `lor-*.dump` under the existing private
-`~/.local/share/life-on-rails/backup` directory. The seven newest successful
-SQL dumps by modification time are retained, including the original naming
-scheme. Failed dumps remain as `.dump.partial` and do not count toward
+`~/.local/share/life-on-rails/backup` directory. Keep the current dump and the six most
+recent previous successes by modification time, including the original
+naming scheme. A clock change cannot rotate away the current dump. Later
+names win timestamp ties. Failed dumps remain as `.dump.partial` and do not count toward
 retention. Unrelated backup files are left alone. Verify a SQL dump with
 `pg_restore --list "$DUMP"`, then restore it into an independent empty
 database with `pg_restore --no-owner --no-acl --exit-on-error --dbname
@@ -384,10 +392,12 @@ An installed dated control schema requires matching explicit database,
 repository and prefix settings. Active ownership additionally requires
 `LOR_DATED_MODE=git` and all four enabled write guards. Missing, incomplete,
 mismatched, disabled-active or unenrolled Git settings refuse. Reversal
-retains the inactive control schema and still produces a dated set; keep
-the repository and prefix configured even when mode is `off`. This prevents
-reversal from silently dropping Git history and drafts from future backups.
-The reversed SQL projection may legitimately be newer than frozen Git.
+retains the inactive control schema. Clear all three dated settings for
+the app. Give the backup command its own private settings file using
+`LOR_ENV_FILE` in the backup service only. Keep the matching database,
+repository and prefix there with `LOR_DATED_MODE=off`. This preserves
+history and saved drafts alongside SQL changes made after reversal.
+Without those backup settings the command refuses to rotate any dumps.
 
 Dated captures use the same machinery as the explicit operator backup below.
 Each gets a new `lor-*.dated` directory. Dated sets, incomplete captures and
