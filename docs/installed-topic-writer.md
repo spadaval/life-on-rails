@@ -223,6 +223,10 @@ mixed-writer, memory and pure suites must continue to pass serially.
 
 ## Serving and editing in Notes
 
+[Expanded serving](topic-admission-serving.md) applies these same rules to
+explicitly admitted existing notes and explains the independent inventory,
+cold outage exclusions and format 3 browser fixture.
+
 After explicit activation, set `LOR_TOPIC_MODE=git`,
 `LOR_TOPIC_REPOSITORY` to the canonical checkout and `LOR_TOPIC_PREFIX` to
 its recorded relative prefix. Keep the independent dated settings. Boot,

@@ -135,7 +135,7 @@ export interface CreatePageInput extends WriteMeta {
 
 export async function createPage(db: Sql, input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }> {
   validateDatedSlug(input.slug);
-  const writer = await selectedPageWriter(db, input.slug);
+  const writer = await selectedPageWriter(db, input.slug, db, "create");
   if (writer?.create) return writer.create(input, operationId).catch(throwPageWriteError);
   requireOperationWriter(operationId);
   const page = await createPageRow(db, input);
@@ -263,7 +263,7 @@ function appendTo(head: string, fragment: string): string {
 }
 
 export async function updatePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
-  const writer = await selectedPageWriter(db, input.slug);
+  const writer = await selectedPageWriter(db, input.slug, db, "update");
   if (writer) return writer.update(input, operationId).catch(throwPageWriteError);
   requireOperationWriter(operationId);
   return db.begin((tx) => updatePageInTransaction(tx, input)).catch((err: unknown) => {
@@ -376,8 +376,8 @@ export async function revertPage(db: Sql, slug: string, toVersion: number, meta:
 }
 
 export async function setInDigest(db: Tx, slug: string, value: boolean): Promise<void> {
-  if ("begin" in db) await selectedPageWriter(db as Sql, slug);
-  if (pageWriter(db, slug)) throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
+  const selected = "begin" in db ? await selectedPageWriter(db as Sql, slug, db, "digest") : pageWriter(db, slug);
+  if (selected) throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
   const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`.catch(throwPageWriteError);
   if (rows.length === 0) throw new NotFound(`no page with slug ${slug}`);
 }

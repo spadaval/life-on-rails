@@ -4,7 +4,7 @@ import { folderOf, wikiLayout, wikiLinks } from "../../shared/wiki.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { notebookFilesEnabled } from "../notebookFiles.js";
 import { listOrdinaryPages, listPages, pageAuthors, pageHistory, readPage, updatePage } from "./pages.js";
-import { pageDestination, notesReadScope, pageWriter, selectedPageWriter, withPageRead } from "./client.js";
+import { pageDestination, pageOmitted, pageOmissionGroups, notesReadScope, pageWriter, selectedPageWriter, withPageRead } from "./client.js";
 
 /** Only an uncertain publication needs the original request on retry. */
 export async function saveNote(db: Sql, data: { slug: string; base: number; body: string; operationId?: string }) {
@@ -32,7 +32,7 @@ export async function saveNote(db: Sql, data: { slug: string; base: number; body
 
 type Selection = { slug?: string; version?: number; graph?: boolean };
 const dated = (slug: string) => /^(days|weeks)\//.test(slug);
-type UnavailableGroups = { topics: readonly string[]; topicNamespace?: boolean; dated: boolean };
+type UnavailableGroups = { topics: readonly string[]; topicNamespace?: boolean; topicCandidates?: boolean; topicExceptions?: string[]; dated: boolean };
 const available: UnavailableGroups = { topics: [], dated: false };
 /** A mixed refusal may degrade only with the coordinator's exact frozen membership. */
 export async function getNotes(db: Tx, data: Selection) {
@@ -45,7 +45,7 @@ export async function getNotes(db: Tx, data: Selection) {
       for (const scope of [{ topics: true, dated: false }, { topics: false, dated: true }, { topics: false, dated: false }]) {
         try {
           return await scoped.read(tx => notesView(tx, data, err.message,
-            { topics: scope.topics ? [] : scoped.topicSlugs, ...(!scope.topics && scoped.topicNamespace ? { topicNamespace: true } : {}), dated: !scope.dated }), scope);
+            { topics: scope.topics ? [] : scoped.topicSlugs, ...(!scope.topics && scoped.topicNamespace ? { topicNamespace: true } : {}), dated: !scope.dated }, false, scoped.verifiedOmissions), scope);
         } catch (failure) {
           if (!(failure instanceof Refused) || failure.code !== "topic-writer-unavailable") throw failure;
         }
@@ -56,8 +56,8 @@ export async function getNotes(db: Tx, data: Selection) {
   }
 }
 
-async function notesView(sql: Tx, data: Selection, unavailable: string | null, unavailableGroups: UnavailableGroups, legacy = false) {
-  const excluded = (slug: string) => (unavailableGroups.topicNamespace && slug.startsWith("topics/")) || unavailableGroups.topics.includes(slug) || (unavailableGroups.dated && dated(slug));
+async function notesView(sql: Tx, data: Selection, unavailable: string | null, unavailableGroups: UnavailableGroups, legacy = false, verifiedOmissions = false) {
+  const excluded = (slug: string) => verifiedOmissions ? pageOmitted(sql, slug) : (unavailableGroups.topicNamespace && slug.startsWith("topics/")) || unavailableGroups.topics.includes(slug) || (unavailableGroups.dated && dated(slug));
   const [allPages, allBodies] = await Promise.all([legacy ? listOrdinaryPages(sql) : listPages(sql), sql<{ slug: string; body: string; entity_id: string | null; created_via: string }[]>`
     SELECT p.slug, p.body, p.entity_id,
       (SELECT via FROM page_version WHERE page_id = p.id ORDER BY version LIMIT 1) AS created_via
@@ -100,5 +100,12 @@ async function notesView(sql: Tx, data: Selection, unavailable: string | null, u
   const layout = data.graph
     ? Object.fromEntries(wikiLayout(pages.map((p) => ({ id: p.slug, group: folderOf(p.slug) })), pages.flatMap((p) => p.links.map((l) => [p.slug, l] as [string, string]))))
     : null;
+  if (verifiedOmissions) {
+    // Return broad scope plus only visible exceptions. Hidden inventory names
+    // must not leak through outage metadata or missing-link creation offers.
+    const exceptions = new Set([...pages.map(p => p.slug), ...bodies.flatMap(p => wikiLinks(p.body))].filter(slug => !excluded(slug)));
+    const groups = pageOmissionGroups(sql);
+    unavailableGroups = { topics: [], topicNamespace: groups.topics, topicCandidates: groups.topicCandidates, topicExceptions: [...exceptions], dated: groups.dated };
+  }
   return { unavailable, unavailableGroups, pages, page, layout, filesEnabled: notebookFilesEnabled() };
 }

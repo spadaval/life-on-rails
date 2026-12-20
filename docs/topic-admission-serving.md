@@ -1,0 +1,105 @@
+# Keep SQL neighbors usable when reviewed notes are offline
+
+The application serves additions through the existing installed topic writer.
+It never approves, resumes or cancels an addition. A reserved addition makes
+that writer's entire group unavailable; the journal remains independent.
+The file command and scheduled backup have their own integration and release
+checks. Do not deploy an intermediate combination.
+
+## Ownership on every request
+
+Discovery calls the publisher's `discoverTopicEvidence`, which uses
+`validateTopicEvidence`. Original installations use SQL format 2 and disk
+format 2. Expanded installations, including the first cancelled addition,
+use SQL format 3 and disk format 2. Journal formats remain 1. Missing or
+altered admission evidence does not downgrade an installation to format 2.
+
+Take the topic advisory lock before reading any possible topic member:
+every `topics/` slug and every syntactically eligible nested addition. Check
+control identity, strict format constraint, canonical member rows, independent
+evidence and its digest, active guards, and current page IDs and slugs. Lock
+page identities through the read. If the configured disk marker is present,
+also verify its installation and history with the publisher. An ID or slug
+claim protects both identities; a mismatched pair refuses.
+
+| Evidence and operation | Result |
+| --- | --- |
+| Healthy settled member | Read and update through the publisher; show its verified relative path and `lor-topic review <slug>` on the first Notes head read. |
+| Reserved member, or another member while admission is pending | Refuse direct reads, history and mutations; omit it from Notes. |
+| Verified unselected sibling, even during a marker or settings outage | Keep SQL reads, updates, creates and digest operations available. |
+| Unverifiable expanded inventory | Withhold possible members, including missing targets. Refuse candidate creation and digest changes. |
+| Confirmed bound or digest row during inventory damage | Keep reads and ordinary updates available only if no surviving ID or slug evidence claims it. |
+| Root or excluded family, or healthy journal | Keep its existing owner and scope. |
+| Reversed expanded installation | Use SQL with matching `off` settings or all topic settings unset. Never replay the frozen history onto newer SQL edits. |
+
+A provable format 2 installation retains its narrower topic scope. Ordinary
+SQL pools and disposable trial registrations retain their existing behavior.
+An older registration cannot bypass installed ownership. It must be drained
+and replaced by `installPageServing`; jobs-off and direct handlers use that
+same discovery path. The inbox receipt transaction continues using its supplied
+probe connection and does not acquire a second pool connection.
+
+Selection is rechecked before dispatch. A retained handle cannot restore
+reversed ownership. SQL guards remain the reservation barrier if a normal SQL
+selection races with admission. An operation ID is passed only to an actual
+publisher; ordinary SQL operations retain their existing contract.
+
+## Notes during an outage
+
+Mixed readers, including search, context, API collections and CLI collections,
+refuse when a selected publisher cannot prove freshness. Notes alone can return
+a partial view. Each fallback transaction acquires topic then journal locks,
+rediscovers ownership, and locks row identities before choosing exclusions.
+A prior successful read or a missing member row is never sufficient evidence.
+
+Omit hidden pages from the index, graph, links, backlinks, history, missing-link
+suggestions and file destinations. Outage metadata contains broad candidate
+scope and visible exceptions, without listing hidden inventory names. A new-note
+path in that withheld scope cannot be offered as a recreation. Healthy historical
+Markdown also suppresses destinations to hidden wiki pages.
+
+Keep the mounted editor and exact draft through focus and refused saves. Clear
+its cached destination, command and history while unavailable. Fresh navigation
+or an older version cannot mount a cached hidden head. Restoring the identical
+marker allows a deliberate save retry. Files remain drafts until reviewed import.
+
+A missing SQL control or member table with surviving triggers is structural
+guard damage. Do not repair or bypass it in serving. The existing
+`page-guard-damaged` write refusal remains distinct from a marker/settings outage,
+and its refused transaction preserves both text and history.
+
+## Reproduce the checks
+
+Use the assigned three disposable, migrated PostgreSQL 18 URLs, private test
+HOME and prescribed Node/PostgreSQL PATH. Set `LOR_ENV_FILE=/dev/null`,
+`LOR_NO_JOBS=1` and `LOR_TEST_SKIP_BOOT=1` before importing application modules.
+Run database suites serially. The config validates the exact source/recovery
+names and socket before loading them.
+
+```sh
+node node_modules/vitest/vitest.mjs run --config vitest.installed-page-serving.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.installed-topic-writer.config.ts tests/installed-topic-writer/admission.test.ts
+node node_modules/vitest/vitest.mjs run
+node node_modules/typescript/bin/tsc --noEmit
+node --import tsx tests/installed-page-serving/admission.playwright.ts
+LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all
+```
+
+The browser runner resets only the assigned source fixtures. It uses Vite with
+`.env` loading disabled, strict loopback port 3985, a fresh home/profile and
+requests restricted to that origin. A busy port is a failure. It moves only the
+synthetic topic marker, exercises real storage refusal and recovery, then stops
+its own server and deletes its temporary fixture. It does not build or deploy.
+
+For the separate release owner's production build exercise, run:
+
+```sh
+node --import tsx tests/installed-page-serving/admission-browser-fixture.ts
+```
+
+Retain the printed synthetic root and start the built application with the
+printed environment. The fixture has two admitted nested notes at version 2,
+an unselected project neighbor at version 2, original topics and a journal day
+at version 4 with sparse 1/4 history. It leaves the fixture intact for that
+exercise. Stop its readers before removing that root. These source checks and
+the dev browser result do not replace the final production release exercise.

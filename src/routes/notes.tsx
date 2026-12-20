@@ -10,6 +10,7 @@ import { Empty, Notice, PageHead, Panel, Star } from "../components/ui.js";
 import { createPageFn, getNotesFn, pageHeadFn, revertPageFn, savePageFn, searchNotesFn, setInDigestFn, takeBackFn } from "../server/functions/memory.js";
 import { type Merge, carry, join, mergeDraft } from "../shared/merge.js";
 import { NoteEditor } from "../components/NoteEditor.js";
+import { possibleTopicMember } from "../shared/topicScope.js";
 import { folderOf, titleFromSlug, wikiExcerpt } from "../shared/wiki.js";
 import { GlobalActions } from "./__root.js";
 
@@ -37,7 +38,7 @@ export const Route = createFileRoute("/notes")({
 type Data = Awaited<ReturnType<typeof getNotesFn>>;
 type Page = Data["pages"][number];
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-const unavailablePage = (data: Data, slug: string) => (data.unavailableGroups.topicNamespace && slug.startsWith("topics/")) || data.unavailableGroups.topics.includes(slug) || (data.unavailableGroups.dated && /^(days|weeks)\//.test(slug));
+const unavailablePage = (data: Data, slug: string) => (data.unavailableGroups.topicCandidates && possibleTopicMember(slug) && !data.unavailableGroups.topicExceptions?.includes(slug)) || (data.unavailableGroups.topicNamespace && slug.startsWith("topics/") && !data.unavailableGroups.topicExceptions?.includes(slug)) || data.unavailableGroups.topics.includes(slug) || (data.unavailableGroups.dated && /^(days|weeks)\//.test(slug));
 
 /** Folders whose pages are dated: newest first, and folded away unless open. */
 const DATED = new Set(["days", "weeks", "briefs"]);
@@ -96,7 +97,7 @@ function Notes() {
   return (
     <div className="space-y-5 pb-4">
       {data.unavailableGroups.dated ? <p role="status">Dated pages unavailable. Keep any open draft here until the journal reconnects. Other available pages can still be edited.</p> : null}
-      {data.unavailableGroups.topicNamespace || data.unavailableGroups.topics.length ? <p role="status">Topic pages unavailable. Keep any open draft here until the topic repository reconnects. Other available pages can still be edited.</p> : null}
+      {data.unavailableGroups.topicCandidates || data.unavailableGroups.topicNamespace || data.unavailableGroups.topics.length ? <p role="status">Topic pages unavailable. Keep any open draft here until the topic repository reconnects. Other available pages can still be edited.</p> : null}
       <PageHead title="Notebook" sub={`${data.pages.length} ${data.unavailable ? "available " : ""}pages in LoR`}>
         <GlobalActions />
       </PageHead>
@@ -117,6 +118,7 @@ function Notes() {
       {draft !== null ? (
         <NewPage
           initialBody={draft}
+          unavailable={slug => unavailablePage(data, slug)}
           pages={data.pages}
           onCancel={() => setDraft(null)}
           onCreate={(input) =>
@@ -327,8 +329,9 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
   );
 }
 
-function NewPage({ pages, initialBody, onCreate, onCancel }: {
+function NewPage({ pages, initialBody, unavailable, onCreate, onCancel }: {
   initialBody: string;
+  unavailable: (slug: string) => boolean;
   pages: Page[];
   onCreate: (input: { slug: string; title: string; body: string }) => Promise<boolean>;
   onCancel: () => void;
@@ -346,6 +349,7 @@ function NewPage({ pages, initialBody, onCreate, onCancel }: {
   for (let i = 2; used.has(suggestion); i++) suggestion = `${stem}-${i}`;
   const slug = path?.trim() ?? suggestion;
   const duplicate = used.has(slug);
+  const withheld = unavailable(slug);
   const dirty = () => !saved.current && !!(title || body || path);
   const discard = () => !saving && (!dirty() || window.confirm("Discard this unsaved note?"));
   useBlocker({
@@ -361,7 +365,7 @@ function NewPage({ pages, initialBody, onCreate, onCancel }: {
   return (
     <form className="space-y-3 bg-panel p-4" onSubmit={async (e) => {
       e.preventDefault();
-      if (!heading || !slug || duplicate || saving) return;
+      if (!heading || !slug || duplicate || withheld || saving) return;
       setSaving(true);
       const text = title.trim() ? `# ${heading}\n\n${body}` : body;
       if (await onCreate({ slug, title: heading, body: text })) {
@@ -376,9 +380,10 @@ function NewPage({ pages, initialBody, onCreate, onCancel }: {
         <label className="flex w-full min-w-0 items-center gap-2 text-small text-mute sm:w-auto sm:flex-1">
           LoR <input className="input min-w-0" aria-label="Page path" value={path ?? suggestion} onChange={(e) => setPath(e.target.value)} disabled={saving} />
         </label>
-        <button className="btn btn-secondary" type="submit" disabled={!heading || !slug || duplicate || saving}>{saving ? "Saving…" : "Save note"}</button>
+        <button className="btn btn-secondary" type="submit" disabled={!heading || !slug || duplicate || withheld || saving}>{saving ? "Saving…" : "Save note"}</button>
         <button className="btn btn-quiet" type="button" onClick={() => { if (discard()) onCancel(); }} disabled={saving}>Cancel</button>
       </div>
+      {withheld ? <p role="status">That page’s storage is unavailable. Keep your draft until it reconnects.</p> : null}
       {duplicate ? <p role="status">That path already exists. Choose a different path.</p> : null}
     </form>
   );
@@ -441,7 +446,7 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
           {isHead ? (
             <LiveBody key={view.slug} view={view} authors={page.authors} pages={pages} unavailable={unavailable} onFollow={onFollow} />
           ) : (
-            <Markdown source={view.body} />
+            <Markdown source={view.body} unavailable={unavailable} />
           )}
 
           {isHead ? (

@@ -205,7 +205,7 @@ it("retains raced files, refuses cancellation after preparation and resolves onl
   await Topic.resumeAdmission(f.options,approval);
   expect((await Topic.filesStatus(f.options)).recovery.some(r=>r.body==="Raced external draft 雪\r\n")).toBe(true);
 });
-it.each(["pending","settled","cancelled"])("refuses app, old registration, Notes fallback, author helper and scheduled backup for %s traces",async state=>{
+it.each(["pending","settled","cancelled"])("handles pending, settled and cancelled admission evidence: %s",async state=>{
   const settings={DATABASE_URL:source,LOR_TOPIC_MODE:"git",LOR_TOPIC_REPOSITORY:f.options.repository,LOR_TOPIC_PREFIX:"Wiki",
     LOR_DATED_MODE:"git",LOR_DATED_REPOSITORY:f.options.repository,LOR_DATED_PREFIX:"Journal"} as const;
   // Exercise both commands with the same valid configuration on each side of the upgrade.
@@ -228,12 +228,22 @@ it.each(["pending","settled","cancelled"])("refuses app, old registration, Notes
     if(state==="cancelled") await Topic.cancelAdmission(f.options,approval); }
   const serving=installPageServing(db,settings);
   try {
-    await expect(readPage(db,project)).rejects.toMatchObject({code:"installed-topic-admission-unavailable"});
-    await expect(getNotes(db,{slug:project})).rejects.toMatchObject({code:"installed-topic-admission-unavailable"});
-    await expect(serving.writer.notesScope!.read(async tx=>readPage(tx,project),{topics:true,dated:false})).rejects.toMatchObject({code:"installed-topic-admission-unavailable"});
+    if(state==="pending") {
+      await expect(readPage(db,project)).rejects.toMatchObject({code:"topic-writer-unavailable"});
+      expect(await getNotes(db,{slug:project})).toMatchObject({page:null});
+      await expect(serving.writer.notesScope!.read(async tx=>readPage(tx,project),{topics:true,dated:false})).rejects.toMatchObject({code:"topic-writer-unavailable"});
+    } else {
+      expect((await readPage(db,project)).version).toBe(4);
+      expect((await getNotes(db,{slug:project})).page).toMatchObject({
+        destination:state==="settled"?"Wiki/authored/projects/observatory.md":null,
+        fileCommand:state==="settled"?"lor-topic review projects/observatory":null,
+      });
+    }
+    expect((await readPage(db,"projects/neighbor")).version).toBe(4);
+    expect((await readPage(db,daySlug)).version).toBe(4);
   } finally {await serving.close();}
   const unregister=registerPageWriter(db,{read:reader=>db.begin(reader) as never,update:async()=>{throw Error("old bypass");}},[project]);
-  try { await expect(readPage(db,project)).rejects.toMatchObject({code:"installed-topic-admission-unavailable"}); }
+  try { await expect(readPage(db,project)).rejects.toMatchObject({code:"installed-topic-serving-unavailable"}); }
   finally {unregister();}
   await expect(author()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("file or writer check refused")});
   await expect(capture()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("backup refused")});
