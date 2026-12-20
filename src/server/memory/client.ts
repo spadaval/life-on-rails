@@ -73,8 +73,9 @@ export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db
       to_regclass('lor_topic_writer.admission') IS NOT NULL OR EXISTS (
         SELECT 1 FROM information_schema.columns WHERE table_schema='lor_topic_writer'
         AND table_name='control' AND column_name='admission_digest') AS expanded`;
+    // Caller-owned disposable trial pools retain their prior registrations.
     if (existing && (trace?.expanded || (slug === undefined || slug.startsWith("topics/")) &&
-      (trace?.installed || trace?.trial && !existing.trial)) || db !== sql && trace?.expanded) {
+      (trace?.installed || db === sql && trace?.trial && !existing.trial)) || db !== sql && trace?.expanded) {
       throw new Refused("installed-topic-serving-unavailable", "drain the old page registration and reopen the installed serving coordinator");
     }
   }
