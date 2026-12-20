@@ -50,6 +50,7 @@ Ran serially in fresh private temporary `HOME` directories with `PATH=/home/supa
 ## Finding 1: Useful: Playwright retry assertions match `"Not saved yet"` and do not verify retry payloads
 
 Recommendation: defer
+Taken: lor-pr45 by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 
 In `tests/page-guard/notes.browser.mjs` (lines 28–34 and 53–57), after the `focus` reread sets the status banner back to `"Not saved yet"`, the manual-retry and blocked-navigation checks wait only on `writes === 2 && status().includes("Not saved")` and `writes === 3 && status().includes("Not saved")`, and the `window.fetch` wrapper only reads the response for `writes === 1`. Because `"Not saved yet"` already contains `"Not saved"`, a fast localhost round-trip could satisfy the `until` predicate before React renders the new `"Not saved. ... missing installation metadata ..."` error state, and the script does not directly assert that writes 2 and 3 submitted the newer `draft` text (rather than `"Earlier attempted draft\n"`) and received `{ status: "refused", code: "page-guard-damaged" }`.
 
