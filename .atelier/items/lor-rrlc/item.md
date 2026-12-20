@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: lor-rrlc
-title: Keep the latest Notes draft editable when a stale write and its comparison both fail
+title: Let Notes compare and autosave again after a stale save and failed head read
 status: open
 mission: null
 labels: []
