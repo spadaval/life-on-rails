@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-nkfp
 title: Prove one saved inbox entry across phone death, a server restart and an offline restore
-status: in_review
+status: approved
 mission: lor-7oif
 labels: []
 priority: medium
