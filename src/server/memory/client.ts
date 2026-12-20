@@ -6,18 +6,23 @@ import { env } from "../env.js";
 import type { CreatePageInput, PageView, UpdatePageInput, UpdateResult } from "./pages.js";
 
 export interface PageWriter {
-  read<T>(reader: (tx: Tx) => Promise<T>): Promise<T>;
+  read<T>(reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T>;
   create?(input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }>;
   update(input: UpdatePageInput, operationId?: string): Promise<UpdateResult>;
 }
 interface Registration { writer: PageWriter; owns: (slug: string) => boolean }
 const clients = new WeakMap<Tx, Registration>();
 
+/** Bootstrap preflight before opening or reconciling another publisher. */
+export function requirePageWriterUnselected(db: Sql): void {
+  if (clients.has(db)) throw new Refused("writer-already-selected", "this pool already has a page writer");
+}
+
 /** Trusted bootstrap only. The caller verifies the database and selected group. */
 export function registerPageWriter(db: Sql, writer: PageWriter, slugs: readonly string[] | ((slug: string) => boolean)): () => void {
   // Each writer reconciles in its own transaction. A query on a second
   // connection cannot see the first writer's still-uncommitted changes.
-  if (clients.has(db)) throw new Refused("writer-already-selected", "this pool already has a page writer");
+  requirePageWriterUnselected(db);
   const selected = typeof slugs === "function" ? slugs : new Set(slugs);
   const entry = { writer, owns: typeof selected === "function" ? selected : (slug: string) => selected.has(slug) };
   clients.set(db, entry);
@@ -35,7 +40,7 @@ export function pageWriter(db: Tx, slug: string): PageWriter | undefined {
 export async function withPageRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T> {
   await initializePageWriter(db, slug);
   const writer = slug === undefined ? clients.get(db)?.writer : pageWriter(db, slug);
-  return writer ? writer.read(reader) : reader(db);
+  return writer ? writer.read(reader, slug) : reader(db);
 }
 
 export function requireOperationWriter(operationId: string | undefined): void {

@@ -23,29 +23,29 @@ topic query can still work while a journal is disconnected, and vice versa.
 
 ## Ready for review
 
-- [ ] Add an explicit disposable coordinator for the existing topic and
+- [x] Add an explicit disposable coordinator for the existing topic and
   dated publishers. Verify the same database and server, repository and
   guard identities, disjoint membership and the pool binding. Reject
   unrelated databases, duplicate publishers, overlapping membership,
   unmarked repositories and missing or altered guards before a mixed read.
-- [ ] Reuse reconciliation under both transaction locks in a stable order.
+- [x] Reuse reconciliation under both transaction locks in a stable order.
   Run the mixed callback on that transaction, with neither group's write
   override. After a failure, readers get no partial result. Prove that a
   concurrent save cannot pass mid-read and that locks release on error.
-- [ ] Route reads and mutations for each group through one registration.
+- [x] Route reads and mutations for each group through one registration.
   Keep single-group operations isolated. Route a first day or week create
   to the dated writer. New topics stay on SQL. Refuse a stale writer.
-- [ ] Exercise two pending publications, each alone and both together,
+- [x] Exercise two pending publications, each alone and both together,
   an interruption between repairs, recovery by a new process, a repeated
   request after a lost reply and a mismatch in either chain. Verify the
   latest projection, file, receipts, exact history and count of updates.
-- [ ] Implement the selection contract in decisions.md. Test exact slug
+- [x] Implement the selection contract in decisions.md. Test exact slug
   forwarding, mixed prefix listings, the duplicate-topic create refusal
   and new-topic SQL path. Take both locks before touching either table.
   Verify all topic triggers and clear each write permission immediately.
   Fail the second repair and verify with independent SQL that neither
   projection advanced before a fallback or another read.
-- [ ] Keep the dated, topic, archive and serving tests green. Document
+- [x] Keep the dated, topic, archive and serving tests green. Document
   lifecycle, caller responsibilities, lock order and limits.
 
 ## Scope
@@ -55,3 +55,32 @@ tests. Use local socket databases with explicit test names, real
 disposable repositories and synthetic records. Keep the single-writer
 contracts and production boot intact. Never relax the topic safeguards.
 Coordinate fixture and documentation paths with lor-6a6z.
+
+## Report
+
+Mixed reads now repair both Git projections and run their callback on the
+consuming pool's transaction. Both advisory locks precede all page reads;
+each repair clears its write permission. A second repair failure exposes no
+partial SQL projection. Single-group reads and saves remain independent.
+
+The disposable `installMixedPageTrial` factory verifies the database/server,
+repositories, markers, guards, disjoint membership and pool registration.
+Trusted slug selection preserves ordinary new topics and delegates first
+date creates. Topic guards now verify all four triggers and their function.
+Ordinary boot and standalone writer signatures remain unchanged.
+
+Serial checks: 25 mixed tests, 27 topic/client tests, 103 dated/serving tests,
+34 archive tests and 21 unchanged memory tests; typecheck, diff whitespace
+and Atelier validation pass. Tests cover exact retained history, receipts,
+physical update counts, callback failure, competing saves, both publication
+orders, process death between repairs, fresh-process recovery and topic-only
+reversal with a saved dated draft. The vault suite needed its separate
+backup URL configured before its successful run. Existing client suites
+used loopback HTTP for CLI tests; no external endpoint was contacted.
+
+The integration hooks and fictional fixtures were sent to the lead.
+`docs/mixed-page-writer.md` documents lifecycle and scoped-read filtering.
+The following item owns Notes/UI fallback and full client recovery; scoped
+callbacks must exclude every unselected group's derived data. No live
+configuration, normal workspace data, build, push, merge or lor-6a6z file
+was changed. Independent review remains the lead's next step.
