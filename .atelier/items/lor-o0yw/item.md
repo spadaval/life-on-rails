@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-o0yw
 title: Recover the same submitted Note when Quick Capture reopens and keep newer typing
-status: in_review
+status: approved
 mission: lor-7oif
 labels: []
 priority: medium
