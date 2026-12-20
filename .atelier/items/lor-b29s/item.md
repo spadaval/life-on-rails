@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-b29s
 title: Prove the shipped Notes editor and scheduled recovery against one two-group installation
-status: open
+status: building
 mission: lor-pki9
 labels: []
 priority: medium
@@ -11,7 +11,8 @@ blocked_by:
 - lor-jly1
 - lor-uwx6
 - lor-6h1r
-implementers: []
+implementers:
+- mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready: null
 trivial: null
 caused_by: null
