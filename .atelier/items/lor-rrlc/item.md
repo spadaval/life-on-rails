@@ -40,4 +40,23 @@ Taken from deferred finding lor-u1zs/1-ei3b.1, in .atelier/items/lor-u1zs/review
 
 ## Ready for review
 
+- [ ] Reproduce a stale-base refusal followed by a failed head read.
+  Demonstrate that a fresh save was definitely refused and the mounted
+  editor still contains the latest text. A further edit must be able to
+  autosave. A focus read or explicit reread must be able to compare the
+  new head without first resending the refused request.
+- [ ] Preserve an undo made during the stale write even if the comparison
+  fails and the undo matches the previous base. Never overwrite different
+  changes silently. Keep the navigation guard through unresolved edits.
+- [ ] Cover a lost transport reply, pending publication and an outage
+  during a retry. Preserve exact base, body and operation identity until
+  resolved. Prove a successful retry makes no second publication.
+- [ ] Add regression coverage and document an isolated browser check.
+  Check the ordinary SQL editor and both Git-backed trial groups. Confirm
+  no change in the Review editor or normal serving setup.
+
 ## Scope
+
+Limit the fix to the Notes editor and necessary shared state helpers,
+tests and repeat instructions. Use synthetic data only. Do not change
+installed settings, ownership, database schema or backup behavior.
