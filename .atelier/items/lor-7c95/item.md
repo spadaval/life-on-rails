@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-7c95
 title: Restore the reviewed additions, earlier topic backups and later SQL edits without either source
-status: open
+status: building
 mission: lor-ovu6
 labels: []
 priority: medium
 blocked_by:
 - lor-prmg
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3Ad6e88537-362b-4720-a3f9-93a568bd13b5
 ready: null
 trivial: null
 caused_by: null
