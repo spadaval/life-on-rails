@@ -89,3 +89,7 @@ The insert failed after acceptance. A new receiver and restarted server
 recovered the single matching sequence using a fresh two-minute grant.
 Both dispatch sessions were revoked. No WhatsApp operations or actual
 conversations participated.
+
+### Responses
+
+- 1-qltv.1: fixed in 9d281e203c090c2486d0b3f7cbf63e90e9d71dcb
