@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-6fm8
 title: Recover two consecutive interrupted saves without accepting an acknowledged rollback
-status: building
+status: in_review
 mission: null
 labels: []
 priority: high
