@@ -120,3 +120,7 @@ control-reader edits are limited to the prepared-result-shape cause described ab
 
 Implementation commits: `1959b7a3`, `e3528150`, and `fef91576`. The last is the
 final application input; the following record commit only completes this report.
+
+### Responses
+
+- 1-tm55.1: fixed in 27ccccb064713b8a14c017703c0eacddf2fc4c40
