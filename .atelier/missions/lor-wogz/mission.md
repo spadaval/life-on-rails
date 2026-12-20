@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-wogz
 title: Keep daily and weekly notes as editable Git Markdown while briefs stay in LoR
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
@@ -56,6 +56,35 @@ unsolicited delivery, role change or deletion of originals in this
 mission. An operator controls installation separately.
 
 ## Result
+
+A day or week can now use one Git history and an ordinary editable
+file. [The writer](../../../docs/dated-writer.md) handles first saves
+from Notes, Review, the API and CLI. Today reads past days. A user
+can [review and import one saved draft](../../../docs/lor-journal.md)
+without printing the rest. Briefs remain database pages.
+
+On the product tree merged at 92e37c42 a fresh run under an ordinary
+PostgreSQL 18 owner passed 103 dated tests, 34 archive and connection
+tests and 439 unit tests. The original socket check asked for a setting
+that owner could not read. The replacement proves the same backend
+through an independent connection to the selected socket. It needs
+a trusted socket directory and one extra connection slot.
+
+In the production build, a lost weekly reply kept its operation key and
+the newer draft. An editor import and an app draft both survived a
+conflict. During a dated outage, ordinary pages and briefs stayed usable.
+Returning from Graph no longer brought back an unavailable page.
+
+With the source offline a scheduled-command backup restored all 34
+tables, 14 file and control entries, both saved drafts and a held edit.
+A later edit survived reversal and restart. An ordinary save left the
+frozen files and Git history alone. A separate fictional installation
+recovered after a failed start and after a stop just past reversal.
+
+This is an operator opt-in on Linux. Coordinate external editors for a
+guaranteed backup. Unsaved buffers, a power cut, physical phone behavior
+and storage on another machine were outside these tests. The private
+Git ref and all dated backup sets need separate protection and retention.
 
 ## Plan responses
 

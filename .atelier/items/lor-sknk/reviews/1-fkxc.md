@@ -129,6 +129,7 @@ Reject malformed `days/*` and `weeks/*` slugs cleanly before SQL insert (or via 
 ## Finding 5: Useful: `POST /api/v1/pages` does not use strict schema validation in dated mode
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: 108c5058 checks dated creates strictly and still accepts the documented legacy mail_id field.
 
 `PUT /api/v1/pages/:slug` (`src/server/api/v1.ts:207`) switches to `UpdatePage.strict()` when `selectedPageWriter` is active so misspelled keys like `operationId` are rejected with `400 bad-input` instead of silently turning an identified write into an unidentified one. `POST /api/v1/pages` (`src/server/api/v1.ts:180`) always uses non-strict `CreatePage.parse(body)`.
 

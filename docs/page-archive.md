@@ -29,6 +29,67 @@ the server port, a Unix connection and the server's socket directory before
 reading pages or locking/writing a target. Export and compare use
 `REPEATABLE READ READ ONLY`, with connection read-only mode enabled too.
 
+### Socket identity as an ordinary owner
+
+The archive, journal writer, serving preflight and backup share
+`checkConnection` in `scripts/page-archive.ts`. It checks the database name,
+Unix transport and server port, and uses `lstat` on `.s.PGSQL.<port>` to
+require an actual socket. A symlink of the socket file is refused even if
+connecting through it succeeds. A symlink of its directory remains valid.
+
+When `pg_catalog.pg_settings` exposes `unix_socket_directories`, the requested
+directory must resolve to one of the server's directories. A visible mismatch
+refuses immediately. PostgreSQL 18 omits that row
+for an ordinary owner, and querying `current_setting` directly fails with
+`42501`. The scalar settings query returns `NULL` without aborting the
+transaction. Only that absence selects this proof:
+
+1. Generate a new random 64-bit advisory-lock key for this check.
+2. Open a separate connection to the explicit socket, port and database,
+   using the OS login, no password or SSL, and read-only mode. Verify its
+   name, Unix transport, port and distinct backend PID.
+3. Require that peer's `pg_catalog.pg_locks` view to show no matching granted
+   shared lock for the inspected backend PID in the requested database.
+4. Have the inspected transaction acquire a nonblocking shared transaction
+   advisory lock on the key. Require the peer to observe it, matching both
+   key halves, two-integer key namespace, database, PID, mode and grant.
+
+The fresh absent-then-present signal prevents a coincidentally reused PID,
+matching database name or stale lock from identifying another cluster.
+The peer closes on success or failure. The proof lock lasts until the
+inspected transaction commits or rolls back. It works inside repeatable-read
+read-only transactions without writing tables, assigning rights or changing
+server settings. Lock contention, unavailable peer connections and query
+errors refuse without retries or permission-error catches. Hidden settings
+require one extra connection slot for the duration of the check.
+
+This supports a directly reachable local PostgreSQL 18 server with a trusted
+socket directory and the OS user's ordinary peer-authenticated database owner.
+It proves that the inspected backend belongs to the database reachable
+through that socket. It does not authenticate a hostile proxy or server
+controlled by someone who can replace that trusted socket. It creates no
+standing authorization to enroll a writer or to access another database.
+
+Use independently provisioned, dedicated PostgreSQL 18 test databases to
+reproduce. An ordinary owner needs neither `pg_monitor` nor
+`pg_read_all_settings`. The role should have no superuser, role-creation,
+database-creation or replication rights. The archive suite migrates and
+resets its two explicit databases; never use a valuable database here.
+
+```sh
+pnpm exec vitest run tests/page-connection.test.ts
+LOR_ARCHIVE_SOURCE_URL="$archive_source_url" \
+  LOR_ARCHIVE_TARGET_URL="$archive_target_url" pnpm test:page-archive
+```
+
+The pure suite covers visible settings, mismatched clusters with coincident
+PIDs, stale signals, contention, TCP/database/port mismatches, unsigned key
+representation and error propagation. The real socket suite reproduces the
+permission refusal, verifies read-only checks, lock cleanup on commit and
+rollback, repeated checks, wrong database refusal, directory aliases,
+socket-file symlinks and hostile ambient libpq settings. It also withholds
+the actual lock from a live backend to prove that metadata alone cannot pass.
+
 Provision two disposable databases independently in a local PostgreSQL 18
 cluster. The recovery name must end in `_test` and differ from the exported
 source name, even when a different socket is used. This naming guard is
