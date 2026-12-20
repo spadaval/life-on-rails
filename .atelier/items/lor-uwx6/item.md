@@ -158,3 +158,7 @@ but before rebinding; a refusal leaves the restored original identities for
 inspection. Drain restore clients and external editors. Partial attempts
 remain private and inspectable. Unsaved editor buffers are not captured.
 Pending file recovery and draft import still require explicit operator review.
+
+### Responses
+
+- 1-b55y.1: fixed in 9b4a191cee8a815cfd0291050824d25cd6970097
