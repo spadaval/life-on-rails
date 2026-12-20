@@ -144,11 +144,12 @@ it.each(["topic", "dated"] as const)("acknowledges the exact %s editor request o
   const slug = group === "topic" ? topicSlug : daySlug;
   const input = { slug, base: 4, body: (await pages.readPage(db, slug)).body + "Exact editor draft 雪\r\n", operationId: "editor-request" };
   if (group === "topic") topicFault = "after-ref"; else datedFault = "after-ref";
-  await expect(saveNote(db, input)).rejects.toMatchObject({ code: "publication-pending" });
+  expect(await saveNote(db, input)).toMatchObject({ status: "pending", code: "publication-pending" });
   topicFault = datedFault = "";
-  expect(await saveNote(db, input)).toEqual({ version: 5, changed: false, warnings: [] });
-  expect(await saveNote(db, input)).toEqual({ version: 5, changed: false, warnings: [] });
-  await expect(saveNote(db, { ...input, body: "Changed retry bytes" })).rejects.toMatchObject({ code: "operation-id-reused" });
+  expect(await saveNote(db, input)).toEqual({ status: "saved", version: 5, changed: false, warnings: [] });
+  expect(await saveNote(db, input)).toEqual({ status: "saved", version: 5, changed: false, warnings: [] });
+  expect(await saveNote(db, { ...input, body: "Changed retry bytes" })).toMatchObject({ status: "refused", code: "operation-id-reused" });
+  expect(await saveNote(db, { ...input, operationId: "fresh-but-stale" })).toMatchObject({ status: "refused", code: "stale-base" });
   expect((await pages.readPage(db, slug)).body).toBe(input.body);
   expect((await pages.pageHistory(db, slug)).map(v => v.version)).toEqual([5, 4, 1]);
   // Ordinary SQL editing has no receipt contract and keeps its existing write path.

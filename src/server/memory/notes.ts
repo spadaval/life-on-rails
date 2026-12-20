@@ -1,22 +1,30 @@
 import type { Sql, Tx } from "../../db/client.js";
 import { diffLines, renderDiff } from "../../shared/diff.js";
 import { folderOf, wikiLayout, wikiLinks } from "../../shared/wiki.js";
-import { NotFound, Refused } from "../errors.js";
+import { BadInput, NotFound, Refused } from "../errors.js";
 import { notebookFilesEnabled } from "../notebookFiles.js";
 import { listOrdinaryPages, listPages, pageAuthors, pageHistory, readPage, updatePage } from "./pages.js";
 import { datedDestination, notesReadScope, pageWriter, selectedPageWriter, withPageRead } from "./client.js";
 
-/** An editor retries the same attempted write until its publisher acknowledges it. */
+/** Only an uncertain publication needs the original request on retry. */
 export async function saveNote(db: Sql, data: { slug: string; base: number; body: string; operationId?: string }) {
   const { operationId, ...input } = data;
-  const identified = operationId && await selectedPageWriter(db, input.slug) ? operationId : undefined;
+  let identified: string | undefined;
   try {
+    identified = operationId && await selectedPageWriter(db, input.slug) ? operationId : undefined;
     const r = await updatePage(db, { ...input, via: "ui" }, identified);
-    return { version: r.page.version, changed: r.changed, warnings: r.warnings };
+    return { status: "saved" as const, version: r.page.version, changed: r.changed, warnings: r.warnings };
   } catch (err) {
     // Only the publisher's exact request receipt can acknowledge a lost reply.
     if (identified && err instanceof Refused && err.code === "already-published" && typeof err.detail.version === "number") {
-      return { version: err.detail.version, changed: false, warnings: [] as string[] };
+      return { status: "saved" as const, version: err.detail.version, changed: false, warnings: [] as string[] };
+    }
+    if (err instanceof Refused || err instanceof BadInput || err instanceof NotFound) {
+      return {
+        status: err instanceof Refused && err.code === "publication-pending" ? "pending" as const : "refused" as const,
+        code: err instanceof Refused ? err.code : err instanceof NotFound ? "not-found" : "bad-input",
+        message: err.message,
+      };
     }
     throw err;
   }

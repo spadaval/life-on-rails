@@ -108,6 +108,23 @@ export function merge3(base: string, mine: string, theirs: string): Merge {
   return { chunks, conflicts, text: conflicts ? null : join(chunks, () => []) };
 }
 
+/** Compare a mounted editor after a save and a newer read overlapped.
+ * The submitted text can differ from both the editor and its last known base. */
+export function mergeDraft(base: string, mine: string, head: string, submitted?: string): Merge {
+  // The edit already landed. Everything typed since then, including an undo
+  // to the original bytes, belongs on top of this new base.
+  if (submitted === head) return merge3(head, mine, head);
+  // Undoing a stale write is deliberate. Ordinary merge3 would treat the
+  // draft as unchanged and silently replace it with the other writer's work.
+  if (submitted !== undefined && submitted !== base && mine === base && head !== mine) {
+    return {
+      text: null, conflicts: 1,
+      chunks: [{ kind: "conflict", base: base.split("\n"), mine: mine.split("\n"), theirs: head.split("\n") }],
+    };
+  }
+  return merge3(base, mine, head);
+}
+
 /** The merged text, with each conflict settled by `pick`. */
 export function join(chunks: Chunk[], pick: (c: Extract<Chunk, { kind: "conflict" }>, index: number) => string[]): string {
   const out: string[] = [];

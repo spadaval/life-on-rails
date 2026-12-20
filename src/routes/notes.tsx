@@ -8,7 +8,7 @@ import { Markdown } from "../components/Markdown.js";
 import { StarMap } from "../components/StarMap.js";
 import { Empty, Notice, PageHead, Panel, Star } from "../components/ui.js";
 import { createPageFn, getNotesFn, pageHeadFn, revertPageFn, savePageFn, searchNotesFn, setInDigestFn, takeBackFn } from "../server/functions/memory.js";
-import { type Merge, carry, join, merge3 } from "../shared/merge.js";
+import { type Merge, carry, join, mergeDraft } from "../shared/merge.js";
 import { NoteEditor } from "../components/NoteEditor.js";
 import { folderOf, titleFromSlug, wikiExcerpt } from "../shared/wiki.js";
 import { GlobalActions } from "./__root.js";
@@ -585,11 +585,15 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
   };
 
   /** Bring a newer version in under what is typed here. */
-  const mergeWith = (head: Head) => {
+  const mergeWith = (head: Head, stale?: string) => {
     if (head.version <= base.current) return;
+    // A different head cannot settle a lost reply. Retry the exact operation
+    // before merging so its receipt can establish the true base.
+    if (attempt.current && attempt.current.body !== head.body) return;
+    const submitted = attempt.current?.body ?? stale;
     attempt.current = null;
     readGeneration.current++;
-    const m = merge3(saved.current, current.current, head.body);
+    const m = mergeDraft(saved.current, current.current, head.body, submitted);
     const who = head.via === "agent" ? "the agent's" : "another";
     if (m.text === null) {
       clashOpen.current = true;
@@ -603,7 +607,7 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
     current.current = m.text;
     show(m.text, head);
     if (mine) {
-      setMerged(`Merged with ${who} edit.`);
+      setMerged(head.body === submitted ? "Earlier draft saved. Saving your newer text." : `Merged with ${who} edit.`);
       setState("unsaved");
       schedule();
     } else {
@@ -618,6 +622,7 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
       const head = await pageHeadFn({ data: { slug: view.slug } });
       if (generation !== readGeneration.current) return;
       mergeWith(head);
+      if (attempt.current) return;
       if (head.version <= base.current && !clashOpen.current) {
         setState(current.current === saved.current ? "saved" : "unsaved");
       }
@@ -631,9 +636,26 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
 
   const write = async (body: string) => {
     setState("saving");
-    const input = attempt.current ??= { slug: view.slug, base: base.current, body, operationId: crypto.randomUUID() };
+    const input = attempt.current ?? { slug: view.slug, base: base.current, body, operationId: crypto.randomUUID() };
     try {
       const r = await savePageFn({ data: input });
+      if (r.status !== "saved") {
+        if (r.status === "pending") attempt.current = input;
+        if (r.code === "stale-base") {
+          // A stale retry found no receipt. Compare against the current head.
+          const head = await pageHeadFn({ data: { slug: view.slug } });
+          if (head.version > base.current) {
+            attempt.current = null;
+            mergeWith(head, input.body);
+            return;
+          }
+        }
+        // A fresh, refused draft was never published. A refused retry
+        // during an outage says nothing about the earlier lost reply.
+        setState("error");
+        setProblem(pageSaveProblem(r.message, view.slug));
+        return;
+      }
       base.current = r.version;
       saved.current = input.body;
       attempt.current = null;
@@ -646,14 +668,9 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
         schedule();
       }
     } catch (err) {
-      if (err instanceof Error && /is at version/.test(err.message)) {
-        try {
-          mergeWith(await pageHeadFn({ data: { slug: view.slug } }));
-          return;
-        } catch (readError) {
-          err = readError;
-        }
-      }
+      // No server outcome arrived. Keep the operation ID even if the
+      // editor now contains a different draft.
+      attempt.current = input;
       setState("error");
       setProblem(pageSaveProblem(err, view.slug));
     }
@@ -753,7 +770,7 @@ function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View;
           current.current = text;
           // Acknowledging this write schedules any newer text. A lost reply
           // must leave both versions available without an automatic retry.
-          if (inflight.current) return;
+          if (inflight.current || attempt.current) return;
           setState("unsaved");
           schedule();
         }}
