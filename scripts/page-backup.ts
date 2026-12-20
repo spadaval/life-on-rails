@@ -15,6 +15,7 @@ import { fingerprint } from "./dated-contract.js";
 import { topicGuardsEnabled, datedGuardsEnabled } from "./page-writer-core.js";
 import { verifyTopicProtection } from "./topic-contract.js";
 import { checkBackupPath, verifyHistory, verifySqlGroup, requireBackup as check, type GroupControl, type GroupCapture } from "./page-backup-history.js";
+import { checkRestoreLocale } from "./page-backup-locale.js";
 const exec = promisify(execFile);
 export const RESTORE_CONFIRMATION = "restore page backup into this empty database and new vault";
 export interface RestoreOptions { databaseUrl: string; repository: string }
@@ -257,7 +258,6 @@ async function rebindFiles(info: SetInfo, options: RestoreOptions) {
 /** Restores only to an independently checked empty database and a new vault. Never projects Git onto SQL. */
 export async function restorePageBackup(source: string, options: RestoreOptions, confirmation: string) {
   check(confirmation === RESTORE_CONFIRMATION, "explicit restore confirmation required");
-  await verifyPageBackup(source);
   const info = await readSet(source), target = localDatabase(options.databaseUrl);
   if (info.matched) check(fingerprint(target) !== fingerprint(info.metadata.database) && options.repository !== info.metadata.repository, "independent restore required");
   check(path.isAbsolute(options.repository) && path.resolve(options.repository) === options.repository &&
@@ -267,6 +267,9 @@ export async function restorePageBackup(source: string, options: RestoreOptions,
   try { await lstat(options.repository); check(false, "fresh absent vault required"); }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
   await connection(options.databaseUrl, async db => {
+    const dump = path.join(source, info.matched ? "dated/database.dump" : "database.dump");
+    await checkRestoreLocale(dump, db);
+    await verifyPageBackup(source);
     await db.begin(async tx => {
       // A filtered SELECT cannot establish emptiness. PostgreSQL must reject it.
       await tx`SET LOCAL row_security = off`;
@@ -276,7 +279,6 @@ export async function restorePageBackup(source: string, options: RestoreOptions,
       for (const t of tables) { const [row] = await tx`SELECT EXISTS (SELECT 1 FROM ${tx(t.schemaname + "." + t.tablename)}) AS occupied`; check(!row?.occupied, "restore target contains data"); }
     });
     await populate(info, options.repository);
-    const dump = path.join(source, info.matched ? "dated/database.dump" : "database.dump");
     await exec("pg_restore", ["--host", target.host, "--port", String(target.port), "--username", userInfo().username, "--no-password", "--dbname", target.database,
       "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction", dump], { env: { PATH: process.env.PATH, LANG: "C.UTF-8" } });
     // Verify original controls and the entire captured SQL inventory before rebinding this copy.
