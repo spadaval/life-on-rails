@@ -263,6 +263,28 @@ dbDescribe("short-lived native inbound receipts", () => {
     await pending();
   });
 
+  it("accepts T3's group-writable environment ID only under the private directories", async () => {
+    const data = path.join(dir, "userdata");
+    const id = path.join(data, "environment-id");
+    chmodSync(id, 0o664);
+    expect(native().binding.environment).toBe("fictional-environment");
+    for (const [file, mode] of [[dir, 0o700], [data, 0o700], [fixture.bin, 0o700],
+      [path.join(data, "statev2.sqlite"), 0o600], [path.join(data, "server-runtime.json"), 0o600]] as const) {
+      chmodSync(file, mode | 0o020);
+      expect(native).toThrow();
+      chmodSync(file, mode);
+    }
+    chmodSync(fixture.bin, 0o600);
+    expect(native).toThrow();
+    chmodSync(fixture.bin, 0o700);
+    chmodSync(id, 0o666);
+    expect(native).toThrow();
+    expect(fixture.cliCalls()).toHaveLength(0);
+    chmodSync(id, 0o664);
+    await run();
+    expect(fixture.state.accepted).toBe(1);
+  });
+
   it("configuration inspection never invokes the CLI and rejects unsafe files/targets", () => {
     native(); native();
     expect(fixture.cliCalls()).toHaveLength(0);

@@ -42,11 +42,18 @@ function privateDirectory(file: string): void {
   const s = lstatSync(file);
   if (!s.isDirectory() || s.uid !== process.getuid?.() || (s.mode & 0o077)) nativeFailure("owned private base and userdata directories are required");
 }
-function inspect(file: string, read: boolean): { identity: string; text: string } {
+function inspect(file: string, kind: "environment" | "runtime" | "store" | "executable"): { identity: string; text: string } {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const s = fstatSync(fd, { bigint: true });
-    if (!s.isFile() || s.uid !== BigInt(process.getuid!()) || s.nlink !== 1n || (s.mode & 0o022n) || (read && s.size > BigInt(LIMIT))) nativeFailure("invalid owned installation file");
+    const read = kind === "environment" || kind === "runtime";
+    // T3 creates its environment ID as 0666 & ~umask. The directory gates
+    // access. Accept the owner's primary group only for that one file.
+    const forbidden = kind === "environment" && s.gid === BigInt(process.getgid!()) ? 0o002n : 0o022n;
+    if (!s.isFile() || s.uid !== BigInt(process.getuid!()) || s.nlink !== 1n || (s.mode & forbidden) ||
+        (kind === "executable" && !(s.mode & 0o100n)) || (read && s.size > BigInt(LIMIT))) {
+      nativeFailure("invalid owned installation file");
+    }
     return { identity: identity(s), text: read ? readFileSync(fd, "utf8").trim() : "" };
   } finally { closeSync(fd); }
 }
@@ -63,14 +70,14 @@ export function localNative(baseDir: string, origin: string, thread: string, exe
     const bin = realpathSync(executable);
     privateDirectory(base);
     privateDirectory(path.join(base, "userdata"));
-    const store = inspect(path.join(base, "userdata/statev2.sqlite"), false).identity;
-    const environment = inspect(path.join(base, "userdata/environment-id"), true).text;
+    const store = inspect(path.join(base, "userdata/statev2.sqlite"), "store").identity;
+    const environment = inspect(path.join(base, "userdata/environment-id"), "environment").text;
     if (!environment || environment.length > 200) nativeFailure("missing environment identity");
-    const runtime = object(JSON.parse(inspect(path.join(base, "userdata/server-runtime.json"), true).text));
+    const runtime = object(JSON.parse(inspect(path.join(base, "userdata/server-runtime.json"), "runtime").text));
     if (runtime?.version !== 1 || runtime.origin !== endpoint || runtime.port !== Number(origin.split(":").at(-1)) ||
         !Number.isSafeInteger(runtime.pid) || Number(runtime.pid) <= 0 || typeof runtime.ownerId !== "string" || !runtime.ownerId) nativeFailure("runtime and loopback target differ");
     process.kill(Number(runtime.pid), 0);
-    const binding: NativeBinding = { base, endpoint, thread, environment, store, executable: bin, executableIdentity: inspect(bin, false).identity };
+    const binding: NativeBinding = { base, endpoint, thread, environment, store, executable: bin, executableIdentity: inspect(bin, "executable").identity };
     // The closure pins the configured paths too, catching symlink retargets.
     const check = () => {
       const current = localNative(baseDir, origin, thread, executable);

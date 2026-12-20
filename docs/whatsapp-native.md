@@ -22,17 +22,23 @@ LOR_CHANNEL_T3_MCP_URL=
 LOR_CHANNEL_T3_MCP_TOKEN_FILE=
 ```
 
-Use the supported installed CLI, not a source launcher or package installer.
+Point directly to a supported installed CLI owned and executable by the
+service user. Root-owned system executables, group- or world-writable
+launchers and source launchers are outside this installation contract.
 The native URL must be a literal `127.0.0.1` or `[::1]` HTTP origin with an
 explicit port and no trailing slash, credentials, path, query or fragment.
 Both native settings are required; either alone or any mixed MCP setting
 refuses delivery. Empty native settings preserve ordinary/MCP behavior.
 
 The canonical base and its `userdata` directory must exist, be owned by the
-service user and private (0700). LoR checks the owned, regular, unlinked
-`userdata/environment-id`, `userdata/server-runtime.json` and
-`userdata/statev2.sqlite`, refusing symlinked files and group/other writable
-files. It reads only metadata for the SQLite file, never its contents or SQL.
+service user and private (0700). T3 sets that mode on `userdata`. Check
+the base separately before enabling the poller. LoR requires single-link
+regular files owned by the service user for `userdata/environment-id`,
+`userdata/server-runtime.json` and `userdata/statev2.sqlite`. Symlinks and
+world writes are refused. T3 can create its environment ID with mode 0664
+under umask 0002. Only that file can be group writable, and only for the
+service user's primary group inside these private directories. LoR checks
+only the SQLite file's metadata. It never reads that file's contents.
 The runtime must name exactly the configured origin and port, a live PID and
 a nonempty owner ID. The runtime owner ID may change on a server restart.
 It is not the durable receipt identity. The executable's canonical path and
@@ -147,9 +153,18 @@ The adapter follows T3's native Effect RPC contract (`Request`/`Exit`/`Success`,
 not JSON-RPC). The separate authorized interoperability proof exercised
 0.1.16 source and packaged `0.1.17-nightly.20261217.6373`: replay after session
 revocation/rotation returned the same sequence and left pending questions
-open. That proof is evidence for T3's contract; this item's tests use only
-fictional executables and local endpoints. Packaged integration of this
-adapter remains a separate check; do not infer support for older versions.
+open. The integrated receiver was then checked with that same packaged
+nightly, its real 0664 environment ID, a private temporary base and a
+fictional Replay thread. A disposable database trigger refused the
+observation insert after dispatch. The receiver retained the attempt.
+After restarting the server, removing the trigger and repeating the event,
+the observation matched the original receipt sequence. Messages and runs
+each rose from four to five on the first dispatch and stayed at five.
+Both two-minute dispatch grants were revoked. The two original questions
+were still pending. The restart cancelled the new run, which demonstrates
+why recovering acceptance says nothing about completed work. A third
+delivery did no work. Other releases still need their own compatibility
+check.
 
 `tests/fixtures/t3-native.ts` implements a fake CLI, ticket endpoint and raw
 WebSocket peer. `tests/db/channel-native.test.ts` drives the real coordinator,

@@ -72,3 +72,20 @@ Caveats: in-place receipt restore requires operator hold/reconciliation;
 operate authority remains broad; failed cleanup relies on TTL. Packaged
 adapter interoperability and independent review belong to the parent after
 submission. No real T3, external sends, builds, agents, push or merge ran.
+
+### Service integration
+
+The first review identified a real 0664 environment ID under umask
+0002. Allow primary-group write only there, inside two checked 0700
+directories. Refuse a non-executable CLI during inspection. The runbook
+now calls out ownership of the installed CLI and base directory. The
+three serial database suites passed 65 tests, the focused unit suites
+passed 17, and typecheck, diff and record checks passed on the combined
+tree.
+
+The [packaged trial](../../../docs/whatsapp-native.md#bounded-fictional-verification)
+used one isolated devReplay conversation and disposable PostgreSQL.
+The insert failed after acceptance. A new receiver and restarted server
+recovered the single matching sequence using a fresh two-minute grant.
+Both dispatch sessions were revoked. No WhatsApp operations or actual
+conversations participated.
