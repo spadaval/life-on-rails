@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-gcos
 title: Show a recovered journal note’s destination on its first read and reject stale writers
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
