@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { throwPageWriteError } from "../src/server/memory/pageWriteError.js";
 
 it.each(["lor_topic_writer", "lor_dated_writer"])("translates only missing %s guard metadata without exposing SQL", schema => {
+  expect.assertions(10);
   for (const table of ["control", "member"]) {
     const error = Object.assign(Error(`relation "${schema}.${table}" does not exist`), {
       code: "42P01", where: `PL/pgSQL function ${schema}.guard() line 4 at ${table === "control" ? "IF" : "assignment"}`,
