@@ -33,7 +33,11 @@ export const InstalledTopicWriter = {
     if (!verified.active) throw new Refused("file-unverified", "active installation required");
     const status = await datedFileStatus({ ...options, group: "topic" });
     const note = status.notes.find(n => n.slug === slug);
-    if (!note || note.draft === null || note.digest === null || status.state?.pending) throw new Refused("file-unverified", "resolve pending files before reviewing an enrolled draft");
+    if (verified.enrolling || verified.projected !== verified.revision || !status.state || status.state.pending ||
+        status.state.revision !== verified.revision || status.revision !== verified.revision ||
+        !note || note.draft === null || note.digest === null) {
+      throw new Refused("file-unverified", "finish publication and resolve pending files before reviewing an enrolled draft");
+    }
     return { installation: verified.installation, slug, base: note.version, digest: note.digest, body: note.draft };
   }),
   async importReviewed(options: TopicOptions, review: TopicReview, operationId: string) {

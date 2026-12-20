@@ -7,6 +7,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import postgres from "postgres";
 import { z } from "zod";
+import { canAmendPage } from "../src/server/memory/pageAmendment.js";
 import { Refused } from "../src/server/errors.js";
 import type { CreatePageInput, PageView, UpdatePageInput, UpdateResult } from "../src/server/memory/pages.js";
 import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, checkConnection, localDatabase,
@@ -75,6 +76,26 @@ function validateGroup(snapshot: Snapshot): Snapshot {
   const parsed = validateSnapshot(snapshot);
   requireThat(parsed.pages.length > 0 && eligible(parsed).length === parsed.pages.length, "only non-digest unbound topics can enroll");
   return parsed;
+}
+/** An editor can fold its latest burst of typing into the next head. No
+ * other publication may erase or rewrite a retained version. */
+function verifyTopicHistory(before: Snapshot, after: Snapshot) {
+  const versions = new Map(after.versions.map(v => [v.page_id + "/" + v.version, v]));
+  const previousHeads = new Map(before.pages.map(p => [p.id, p.head_version]));
+  const heads = new Map(after.pages.map(p => [p.id, p.head_version]));
+  for (const p of before.pages) {
+    const head = heads.get(p.id);
+    requireThat(head === p.head_version || head === p.head_version + 1, "unexpected topic version sequence");
+  }
+  for (const old of before.versions) {
+    const retained = versions.get(old.page_id + "/" + old.version);
+    if (retained && isDeepStrictEqual(retained, old)) continue;
+    const next = versions.get(old.page_id + "/" + (old.version + 1));
+    requireThat(!retained && next && previousHeads.get(old.page_id) === old.version &&
+      heads.get(old.page_id) === next.version && next.source_ref === old.source_ref && next.note === old.note &&
+      canAmendPage(old, next, Date.parse(next.created_at) - Date.parse(old.created_at)),
+      "a retained topic version changed or disappeared");
+  }
 }
 function canonical(input: UpdatePageInput, file = false) {
   const schema = file ? FileRequest : Request;
@@ -176,7 +197,7 @@ async function guardsEnabled(tx: postgres.TransactionSql, dated: boolean, topic 
   const body = guardDDL(dated, topic).split("AS $$")[1]!.split("$$;")[0]!;
   const rows = await tx`SELECT c.relname, t.tgname, t.tgtype, t.tgenabled,
     n.nspname, p.proname, p.prosrc, p.prosecdef, p.pronargs, p.prorettype = 'trigger'::regtype AS returns_trigger,
-    l.lanname, t.tgnargs, t.tgqual IS NULL AS unconditional
+    l.lanname, t.tgnargs, t.tgqual IS NULL AND cardinality(t.tgattr) = 0 AS unconditional
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
     JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_namespace n ON n.oid = p.pronamespace
     JOIN pg_language l ON l.oid = p.prolang
@@ -326,7 +347,7 @@ export class PageWriter {
     }
     await this.mode!.files.verify(this.context(state, revision, previous));
   }
-  private async guards(tx: postgres.TransactionSql) {
+  private async guards(tx: postgres.TransactionSql, observing = false) {
     if (this.opts.topic) {
       const [trial] = await tx`SELECT to_regnamespace('lor_topic_trial') AS present`;
       requireThat(!trial?.present, "trial control cannot coexist with installed ownership");
@@ -336,6 +357,9 @@ export class PageWriter {
       const c = rows[0];
       requireThat(rows.length === 1 && c?.format === (this.opts.topic ? 2 : 1) && c.marker === this.markerId && c.prefix === this.mode.prefix &&
         (!this.opts.topic || c.database_identity === this.databaseIdentity), "guard format or installation differs");
+      // A reversed installation keeps its history for backup even after the
+      // operator removes its guards. Reads through the writer still refuse.
+      if (observing && this.opts.topic && c.active === false) return;
     }
     requireThat(await guardsEnabled(tx, !!this.opts.dated, !!this.opts.topic), "publisher guards are missing or altered");
   }
@@ -382,8 +406,9 @@ export class PageWriter {
   /** Trusted coordinator hook; caller acquires ALL selected locks before calling either group. */
   async prepareRead(tx: postgres.TransactionSql): Promise<void> {
     await tx`SELECT pg_advisory_xact_lock(190027, ${this.opts.dated ? 2 : 1})`;
-    await checkConnection(tx, localDatabase(this.opts.databaseUrl));
-    await this.location(); await this.reconcile(tx);
+    await checkConnection(tx, localDatabase(this.opts.databaseUrl)).catch(unavailable);
+    await this.location().catch(unavailable);
+    await this.reconcile(tx).catch(unavailable);
     await tx`SELECT set_config(${this.schema + '.writing'}, '', true)`;
   }
   /** Disposable coordinator only. Connect without independently repairing either group. */
@@ -449,13 +474,13 @@ export class PageWriter {
     return c;
   }
   private async group(tx: postgres.TransactionSql): Promise<Member[]> {
-    const rows = await tx<Member[]>`SELECT id, slug FROM ${tx.unsafe(this.schema + ".member")} ORDER BY slug`;
+    const rows = await tx<Member[]>`SELECT id, slug FROM ${tx.unsafe(this.schema + ".member")} ORDER BY slug COLLATE "C"`;
     const group = rows.map(({ id, slug }) => ({ id, slug }));
     if (this.opts.dated) {
       // A restored member table can omit a date created while the guards
       // were absent. Looking up the listed IDs alone cannot detect that.
       const dates = await tx<Member[]>`SELECT id, slug FROM public.page
-        WHERE slug LIKE 'days/%' OR slug LIKE 'weeks/%' ORDER BY slug`;
+        WHERE slug LIKE 'days/%' OR slug LIKE 'weeks/%' ORDER BY slug COLLATE "C"`;
       requireThat(isDeepStrictEqual(group, dates.map(({ id, slug }) => ({ id, slug }))),
         "dated membership differs from the complete set of days and weeks");
     }
@@ -552,6 +577,7 @@ export class PageWriter {
         const ordered = [...chain.values()].reverse();
         for (let i = 1; i < ordered.length; i++) {
           const before = ordered[i - 1]!, after = ordered[i]!;
+          if (this.opts.topic) verifyTopicHistory(before.snapshot, after.snapshot);
           requireThat((this.opts.dated ? members(before.snapshot).every(p => after.snapshot.pages.some(q => q.id === p.id && q.slug === p.slug)) : isDeepStrictEqual(members(before.snapshot), members(after.snapshot))) &&
             isDeepStrictEqual(after.receipts.slice(0, before.receipts.length), before.receipts), "topic membership or receipts changed");
         }
@@ -578,17 +604,21 @@ export class PageWriter {
         VALUES (${v.page_id}, ${v.version}, ${v.title}, ${v.body}, ${v.via}, ${v.source_ref}, ${v.note}, ${tx.typed(v.created_at, 25)}::timestamptz)`;
     }
   }
-  private async reconcile(tx: postgres.TransactionSql): Promise<{ state: State; head: string }> {
-    const c = await this.control(tx);
-    await this.resumePublication(c.baseline, c.projected).catch(unavailable);
-    const head = await this.ref();
-    requireThat(c.baseline && c.projected, "unfinished enrollment: reopen to finish it");
-    const chain = await this.chain(head, c.baseline), prior = chain.get(c.projected), state = chain.get(head)!;
+  private async checkedProjection(tx: postgres.TransactionSql, head: string, baseline: string, projected: string) {
+    const chain = await this.chain(head, baseline), prior = chain.get(projected), state = chain.get(head)!;
     requireThat(prior, "projected revision is not in topic ancestry");
     const group = await this.group(tx);
     requireThat(isDeepStrictEqual(members(prior.snapshot), group), "topic membership differs from ownership");
     const current = await readGroup(tx, group);
     requireThat(isDeepStrictEqual(current, prior.snapshot), "topic view diverged from its recorded projection");
+    return { state, prior };
+  }
+  private async reconcile(tx: postgres.TransactionSql): Promise<{ state: State; head: string }> {
+    const c = await this.control(tx);
+    await this.resumePublication(c.baseline, c.projected).catch(unavailable);
+    const head = await this.ref();
+    requireThat(c.baseline && c.projected, "unfinished enrollment: reopen to finish it");
+    const { state, prior } = await this.checkedProjection(tx, head, c.baseline, c.projected);
     await this.files(state, head, prior.snapshot, head !== c.projected);
     if (head !== c.projected) {
       await this.project(tx, state.snapshot, prior.snapshot);
@@ -619,8 +649,15 @@ export class PageWriter {
       dated: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix }) } });
     try {
       requireThat(journal.identity.dev === this.identity.dev && journal.identity.ino === this.identity.ino, "journal Git identity differs");
-      await journal.reconcile(tx);
-      await tx`SELECT set_config('lor_dated_writer.writing', '', true)`;
+      // Only the journal operator can finish a pending publication. Even a failed
+      // topic inspection must leave its ref, publication marker and worktree untouched.
+      const { baseline, projected } = await journal.control(tx);
+      const marker = await journal.marker(), head = await journal.ref();
+      requireThat(baseline && projected === head && marker.heads.length === 1 && marker.heads[0] === head,
+        "finish the pending journal publication before adopting topics");
+      const { state } = await journal.checkedProjection(tx, head, baseline, projected);
+      await journal.files(state, head, state.snapshot, false);
+      await journal.verifyRef(head);
     } finally { await journal.close(); }
   }
   private async preflight(tx: postgres.TransactionSql) {
@@ -797,7 +834,7 @@ export class PageWriter {
   }
   /** Operator hook which verifies identity/history/projection but does not complete pending files.
    * Caller runs under the topic advisory lock; callbacks are trusted code, never vault data. */
-  static async observe<T>(opts: CoreOptions, fn: (verified: { installation: string; baseline: string; revision: string; snapshot: Snapshot; active: boolean; enrolling: boolean }, tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
+  static async observe<T>(opts: CoreOptions, fn: (verified: { installation: string; baseline: string; revision: string; snapshot: Snapshot; active: boolean; enrolling: boolean; projected: string | null }, tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
     requireThat(opts.topic, "installed topic observation required");
     const writer = await this.connect(opts).catch(unavailable);
     try { return await writer.lock(async tx => fn(await writer.inspectForCapture(tx), tx)); }
@@ -807,12 +844,18 @@ export class PageWriter {
    * Verifies active or inactive ownership without completing pending file installation. */
   async inspectForCapture(tx: postgres.TransactionSql) {
     requireThat(this.opts.topic, "installed topic capture required");
-    await checkConnection(tx, localDatabase(this.opts.databaseUrl));
-    await this.location(); await this.guards(tx);
+    await checkConnection(tx, localDatabase(this.opts.databaseUrl)).catch(unavailable);
+    await this.location().catch(unavailable);
+    await this.guards(tx, true).catch(unavailable);
     const [c] = await tx`SELECT * FROM lor_topic_writer.control FOR UPDATE`;
     requireThat(c?.repository === this.opts.repository, "matching installation required");
     requireThat((c.baseline === null) === (c.projected === null), "partial SQL installation pointers refused");
-    await this.resumePublication(c.baseline, c.projected);
+    if (c.active) await this.resumePublication(c.baseline, c.projected).catch(unavailable);
+    else {
+      const marker = await this.marker().catch(unavailable);
+      requireThat(c.baseline && c.baseline === marker.baseline && marker.heads.length === 1 &&
+        marker.heads[0] === c.projected && await this.ref() === c.projected, "reversed publication differs");
+    }
     if (c.baseline === null) {
       requireThat(c.active, "unfinished inactive enrollment refused");
       const revision = await this.ref(), state = await this.load(revision), group = await this.group(tx);
@@ -820,12 +863,12 @@ export class PageWriter {
         (await this.marker()).baseline === revision && fingerprint(state.snapshot) === c.enrollment_pin &&
         isDeepStrictEqual(members(state.snapshot), group) && isDeepStrictEqual(await readGroup(tx, group), state.snapshot),
         "unfinished enrollment differs from its pinned publication");
-      return { installation: this.markerId!, baseline: revision, revision, snapshot: structuredClone(state.snapshot), active: true, enrolling: true };
+      return { installation: this.markerId!, baseline: revision, revision, snapshot: structuredClone(state.snapshot), active: true, enrolling: true, projected: null };
     }
     const revision = await this.ref(), chain = await this.chain(revision, c.baseline), prior = chain.get(c.projected), state = chain.get(revision)!;
     requireThat(prior && isDeepStrictEqual(members(prior.snapshot), await this.group(tx)), "ownership differs from history");
     requireThat(!c.active || isDeepStrictEqual(await readGroup(tx, members(prior.snapshot)), prior.snapshot), "projection differs from history");
-    return { installation: this.markerId!, baseline: c.baseline as string, revision, snapshot: structuredClone(state.snapshot), active: c.active as boolean, enrolling: false };
+    return { installation: this.markerId!, baseline: c.baseline as string, revision, snapshot: structuredClone(state.snapshot), active: c.active as boolean, enrolling: false, projected: c.projected as string };
   }
   /** Holds ownership while the caller reads; use this for every trial read, including direct handlers. */
   async read<T>(read: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {

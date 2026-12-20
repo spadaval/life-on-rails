@@ -136,7 +136,7 @@ clears the synthetic public tables so preceding archive/memory runs cannot leak
 records into it. The interim gate also explicitly preserves active registered
 trials and inactive trial reversal.
 
-All required serial checks passed: installed topics 37, dated writer/journal/backup
+The first round passed 37 installed-topic checks, dated writer/journal/backup
 103, disposable topics 27, mixed writer 37, matched recovery 1, archive 34,
 unchanged memory 21, and pure functions 443 (49 files). TypeScript, `atelier check`
 and `git diff --check` pass. The new suite also refuses an unsafe fixture
@@ -145,7 +145,39 @@ of DB/reset fixtures. The installed suite exercises all operator operations,
 same-vault drafts, process kills, pending enrollment recovery, exact published
 paths, source-unavailable rebuild and the interim normal/scheduled refusals.
 
-No live deployment or full backup was attempted. The parent thread will arrange
-independent review. The next items should replace the deliberately temporary
+No live deployment or full backup was attempted. The next items should replace the deliberately temporary
 read/backup gates using the documented coordinator/capture hooks and preserve
 inactive control and settings when adding matched restore.
+
+### After independent review
+
+Topic setup leaves a pending journal save for the journal operator. I
+reproduced a missing working draft during both inspection and activation,
+after interrupting a save at each publication boundary. The four cases now
+refuse without changing any reference, marker, working file, private file
+state or SQL row. The same read-only check applies to rebuilding topics.
+
+A title-only trigger failed to protect a body change. Verification now
+checks for an empty column filter. Membership uses the archive's sort
+order. An ICU fixture which orders `aa` after `ab` now reads and reverses
+successfully. The history check refuses a descendant that drops an imported
+version despite retaining its receipt. It shares the editor's amendment
+rule and write time so genuine rapid edits still combine.
+
+Relocation requires every enrolled working file. It replaces the directory
+identities with those of the new checkout. A reversed group remains visible
+to recovery after guard removal. Draft review refuses until the file state,
+Git and SQL agree. The nested import test recovers the receipt without
+releasing another file's session. The coordinator reports connection and
+location failures as unavailable.
+
+With identical settings, the scheduled command first produced a journal
+backup. It then refused active, reversed and trial topics while preserving
+that set and eight rotation candidates. Keep this release out of service
+until serving and matched backup support land.
+
+I reran the installed checks (46), disposable topics (27), mixed reads (37),
+matched recovery (1), journal (103), archive (34), topic memory (21) and
+pure tests (443) serially on the isolated fixture. All 712 checks passed.
+TypeScript, whitespace and Atelier checks passed. The production build
+and combined owner exercise belong to the final item.

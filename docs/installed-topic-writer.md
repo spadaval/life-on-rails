@@ -79,6 +79,9 @@ try {
 
 Inspection and adoption take advisory locks `(190027,1)` then `(190027,2)`
 before page-table access. They verify the active journal and disjoint paths.
+If a journal save is pending, finish it with the journal operator before
+inspecting or activating topics. Neither action repairs the journal or
+moves a saved draft.
 Adoption checks the complete exact ordered ID/slug inventory and content/history
 pin again under table locks. A subset, duplicate, changed binding or changed
 history refuses. Later topic operations take only the topic lock and never open
@@ -91,7 +94,8 @@ SQL baseline/projection. `read(callback)` holds verification through the callbac
 `update(input, operationId)` uses the existing page semantics and retains exact
 text, titles and provenance. An append requires an operation ID. Reusing an ID
 with another request refuses; matching retries return an `already-published`
-receipt rather than another version. `publication-pending` means Git publication
+receipt. Replaying history checks every retained version. Only a new save
+in the same ten-minute editor window can replace the previous editor head. `publication-pending` means Git publication
 succeeded and the caller must reconcile and retry the exact request.
 
 The trusted coordinator hooks are `topicCoreOptions(options)`,
@@ -105,8 +109,10 @@ same transaction. Acquire neither group's lock after reading a page table.
 capture alone does not verify SQL ownership or constitute a complete backup.
 `writer.inspectForCapture(tx)` verifies pending topic history in an already locked
 matched transaction, without completing file installation. `PageWriter.observe`
-uses that hook in its own single-group transaction and verifies identity, history and the recorded SQL projection
-without completing pending file installation, for recovery tooling.
+uses that hook in its own transaction. Compare `projected` with `revision`
+to tell whether SQL has caught up. An inactive control remains observable
+after guard removal. Its Git snapshot describes the moment of reversal.
+Use the current SQL rows for any subsequent edits.
 
 ## Drafts, sessions and recovery
 
@@ -116,8 +122,9 @@ session with `writer.beginSession(slug, version, sessionId)`. Sessions are store
 in topic Git independently of journal sessions. `endSession` requires clean bytes.
 
 `reviewFile(options, slug)` returns `TopicReview` with installation UUID, slug,
-base version, observed digest and exact body. Review those bytes before passing
-it to `importReviewed(options, review, operationId)`. Import rechecks the
+base version, observed digest and exact body. The operator refuses review
+until the file state, Git head and SQL projection agree. Finish the pending
+save first. Review the exact bytes before passing the result to `importReviewed(options, review, operationId)`. Import rechecks the
 installation, base and file digest under the publisher lock. Changing the file
 after review invalidates import. Import releases that topic's session and records
 file provenance and the receipt. New topics continue to use SQL.
@@ -157,8 +164,11 @@ rows/control from a complete private copy with its existing file state. Rebuild
 refuses collisions, partial files and unverified journal ownership. For a fresh
 checkout/database copy, pass the explicit prior `{ databaseUrl, repository }` as
 `restore`; it verifies the old marker and complete ancestry before rebinding
-only the copy. It preserves the installation and origin-history identity. This
-is a low-level rebuild, not a substitute for the dependent full backup/restore.
+only the copy. Bring every enrolled working file, including each nested
+directory. Rebinding refuses missing files and records the identities of the
+restored directories. The installation and origin-history identity stay
+unchanged. A complete restore also requires the matching database and
+journal backup.
 
 ## Low-level commands and tests
 

@@ -102,7 +102,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         for (const d of held) check(!savedDirectories?.[d.relative] || savedDirectories[d.relative] === d.identity, "installed topic directory changed");
       }
       async function save() {
-        if (topic) state.directories = { ...state.directories, ...Object.fromEntries(held.map(d => [d.relative, d.identity])) };
+        if (topic) state.directories = { ...(rebind ? {} : state.directories), ...Object.fromEntries(held.map(d => [d.relative, d.identity])) };
         check(privateDir && stateFile, "private file state missing"); await stable();
         const temp = `${fdPath(privateDir)}/${randomUUID()}.tmp`;
         const h = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -181,7 +181,8 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       check(s.state.revision === c.revision && !s.state.pending, "complete copied file state required for rebuild");
       for (const p of c.snapshot.pages) {
         check(s.state.synced[p.slug] === fileDigest(p.body), "copied file inventory differs");
-        const dest = await s.destination(p.slug); if (dest) await regular(dest.file);
+        const dest = await s.destination(p.slug);
+        check(dest && await regular(dest.file) !== null, "missing working file in relocated topic copy");
       }
       await s.save();
     }, true); },

@@ -1,3 +1,4 @@
+import { WriterGit } from "../../scripts/writer-git.js";
 import { fork, execFile } from "node:child_process";
 import { once } from "node:events";
 import { promisify } from "node:util";
@@ -34,6 +35,31 @@ afterAll(async () => { await db?.end(); await target?.end(); });
 it("validates an ordinary production name without connecting or passing it to a reset helper", () => {
   expect(topicDatabase("postgres:///wiki_catalog?host=" + process.env.PGHOST).database).toBe("wiki_catalog");
   expect(() => topicDatabase("postgres://remote/wiki_catalog")).toThrow();
+});
+
+it.each(["after-journal", "after-ref"])("never repairs an interrupted journal save at %s during inspection or activation", async point => {
+  const plan = await Topic.inspect(options());
+  const dated = await track(DatedWriter.open({ ...f.datedOptions, boundary: async stage => {
+    if (stage === point) throw Error("interrupted journal save");
+  } }));
+  await expect(dated.update({ slug: daySlug, base: 4, body: "Pending journal edit", ...agent }, "saved-day")).rejects.toMatchObject({ code: "publication-pending" });
+  const journal = path.join(options().repository, "Journal", daySlug + ".md");
+  await writeFile(journal, "Newer local draft 雪\r\n");
+  const repo = path.join(options().repository, ".git");
+  const record = async () => ({
+    body: await readFile(journal),
+    refs: await git(repo, ["show-ref"]),
+    marker: await readFile(path.join(repo, "lor-dated-writer.json")),
+    files: await Promise.all((await readdir(path.join(repo, "lor-dated-files"))).sort().map(async name =>
+      [name, await readFile(path.join(repo, "lor-dated-files", name))])),
+    control: await db`SELECT * FROM lor_dated_writer.control`,
+    pages: await snap(),
+  });
+  const before = await record();
+  await expect(Topic.inspect(options())).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect(await record()).toEqual(before);
+  await expect(Topic.activate(options(), plan.members, plan.pin, TOPIC_CONFIRMATION)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect(await record()).toEqual(before);
 });
 
 it("adopts all topics including nested paths while preserving journal drafts, refs, branch and index", async () => {
@@ -149,6 +175,90 @@ it("preserves exact large current/history bodies, sparse versions, microseconds 
   expect(after.pages.find(p => p.id === page.id)!.created_at).toBe(page.created_at);
 });
 
+it("orders member slugs like the archive, independently of database sort rules", async () => {
+  await db`UPDATE public.page SET slug = 'topics/aa' WHERE slug = ${topicSlug}`;
+  await db`UPDATE public.page SET slug = 'topics/ab' WHERE slug = ${nestedSlug}`;
+  const writer = await activate();
+  // On ICU installations the Danish alphabet sorts aa after ab. Keep the
+  // same order check on PostgreSQL builds with only the built-in collations.
+  const [icu] = await db`SELECT 1 FROM pg_collation WHERE collname = 'da-DK-x-icu' AND collnamespace = 'pg_catalog'::regnamespace`;
+  if (icu) await db`ALTER TABLE lor_topic_writer.member ALTER COLUMN slug TYPE text COLLATE pg_catalog."da-DK-x-icu"`;
+  expect((await writer.status()).members.map(m => m.slug)).toEqual(["topics/aa", "topics/ab"]);
+  await writer.reverse();
+});
+
+it.each(["after-ref", "after-files"])("refuses to review a draft against a pending head at %s", async point => {
+  let armed = false;
+  const writer = await activate({ boundary: async stage => {
+    if (armed && stage === point) throw Error("lost reply");
+  } });
+  armed = true;
+  await expect(writer.update({ slug: topicSlug, base: 4, body: "Published body", ...agent }, "stored"))
+    .rejects.toMatchObject({ code: "publication-pending" });
+  await expect(Topic.reviewFile(options(), topicSlug)).rejects.toMatchObject({ code: "file-unverified" });
+  armed = false;
+  await writer.ensureFresh();
+  expect(await Topic.reviewFile(options(), topicSlug)).toMatchObject({ base: 5, body: "Published body" });
+});
+
+it("recovers a reviewed edit of a nested file and releases only its own session", async () => {
+  const writer = await activate();
+  await writer.beginSession(nestedSlug, 4, "harbor-review");
+  await writer.beginSession(topicSlug, 4, "another-editor");
+  const draft = "Draft in a nested directory 雪\r\n";
+  await writeFile(file(nestedSlug), draft);
+  const review = await Topic.reviewFile(options(), nestedSlug);
+  expect(review).toMatchObject({ slug: nestedSlug, body: draft, base: 4 });
+  await Topic.importReviewed(options(), review, "nested-save");
+  await expect(Topic.importReviewed(options(), review, "nested-save")).rejects.toMatchObject({ code: "already-published" });
+  const reopened = await track(Topic.open(options()));
+  expect((await reopened.status()).sessions?.map(s => s.slug)).toEqual([topicSlug]);
+  expect((await snap()).pages.find(p => p.slug === nestedSlug)).toMatchObject({ body: draft, head_version: 5 });
+  expect(await readFile(file(nestedSlug), "utf8")).toBe(draft);
+});
+
+it("does not mistake a guard restricted to title writes for a full page guard", async () => {
+  const writer = await activate();
+  await db`DROP TRIGGER lor_topic_guard ON public.page`;
+  await db`CREATE TRIGGER lor_topic_guard BEFORE INSERT OR UPDATE OF title OR DELETE ON public.page
+    FOR EACH ROW EXECUTE FUNCTION lor_topic_writer.guard()`;
+  await expect(writer.ensureFresh()).rejects.toThrow("guards");
+  await Topic.restoreGuards(options(), TOPIC_CONFIRMATION);
+  await writer.ensureFresh();
+  await expect(db`UPDATE public.page SET body = 'unverified' WHERE slug = ${topicSlug}`).rejects.toThrow("Git writer");
+});
+
+it("rejects a descendant which drops an imported version but keeps its receipt", async () => {
+  const writer = await activate();
+  await editor("Reviewed copy\r\n");
+  await Topic.importReviewed(options(), await Topic.reviewFile(options(), topicSlug), "checked-import");
+  await writer.update({ slug: topicSlug, base: 5, body: "Later version", ...agent }, "after-import");
+  const dir = path.join(options().repository, ".git"), ref = "refs/lor/topic-pages";
+  const head = (await git(dir, ["rev-parse", ref])).toString().trim();
+  const tree = new WriterGit(dir), files = await tree.files(head);
+  const meta = ".lor/manifest.json", manifest = JSON.parse(files.get(meta)!);
+  const { page_id } = manifest.receipts.find((r: { id: string }) => r.id === "checked-import");
+  manifest.versions = manifest.versions.filter((v: { page_id: string; version: number }) => v.page_id !== page_id || v.version !== 5);
+  expect(files.delete(`.lor/history/${page_id}/5.md`)).toBe(true);
+  files.set(meta, JSON.stringify(manifest, null, 2) + "\n");
+  const revision = (await git(dir, ["commit-tree", await tree.tree(files), "-p", manifest.parent], "Lost version\n")).toString().trim();
+  const marker = path.join(dir, "lor-topic-writer.json");
+  await writeFile(marker, JSON.stringify({ ...JSON.parse(await readFile(marker, "utf8")), heads: [revision] }));
+  await git(dir, ["update-ref", ref, revision, head]);
+  // Verify before comparing the projected head. Otherwise a different error
+  // would hide the missing historical row on a fresh rebuild.
+  await expect(writer.ensureFresh()).rejects.toThrow("retained topic version");
+});
+
+it("accepts a genuine UI amendment and preserves the sparse history", async () => {
+  const writer = await activate();
+  await writer.update({ slug: topicSlug, base: 4, body: "A", via: "ui" }, "key-a");
+  await writer.update({ slug: topicSlug, base: 5, body: "AB", via: "ui" }, "key-b");
+  await writer.ensureFresh();
+  const snapshot = await snap(), id = snapshot.pages.find(p => p.slug === topicSlug)!.id;
+  expect(snapshot.versions.filter(v => v.page_id === id).map(v => v.version)).toEqual([1, 4, 6]);
+});
+
 it("protects text, history, membership and binding with full function and trigger checks", async () => {
   const writer = await activate();
   for (const query of ["UPDATE page SET body = 'old writer' WHERE slug = 'topics/airship'", "UPDATE page SET in_digest = true WHERE slug = 'topics/airship'", "DELETE FROM page_version WHERE page_id IN (SELECT id FROM page WHERE slug = 'topics/airship')", "TRUNCATE page, page_version"])
@@ -180,6 +290,9 @@ it("reviews exact identity, version and digest; retains sessions/drafts and retu
   await expect(writer.ensureFresh()).rejects.toThrow("inactive"); await expect(Topic.open(options())).rejects.toThrow("inactive");
   await f.dated.update({ slug: daySlug, base: 4, body: "Journal still works", ...agent }, "dated-after-reverse");
   await Topic.removeGuards(options(), TOPIC_CONFIRMATION);
+  expect(await Topic.filesStatus(options())).toMatchObject({ active: false, enrolling: false });
+  await expect(Topic.open(options())).rejects.toThrow();
+  await expect(Topic.reviewFile(options(), topicSlug)).rejects.toMatchObject({ code: "file-unverified" });
   expect((await db`SELECT active FROM lor_topic_writer.control`)[0]!.active).toBe(false);
   await Topic.restoreGuards(options(), TOPIC_CONFIRMATION);
   expect((await snap()).pages.find(p => p.slug === topicSlug)!.body).toBe("Newest SQL after reversal");
@@ -241,7 +354,17 @@ it("rebuilds both groups on a private copy with the source unavailable and expli
     const dates = { databaseUrl: targetUrl, repository: copy, prefix: "Journal", files: createDatedFiles({ repository: copy, prefix: "Journal" }) };
     await track(DatedWriter.rebuild(dates, datedBaseline, "enroll dated pages in this database and vault"));
     await expect(Topic.open({ ...options(), databaseUrl: targetUrl, repository: copy })).rejects.toThrow("marker changed");
-    const rebuilt = await track(Topic.rebuild({ ...options(), databaseUrl: targetUrl, repository: copy }, baseline, TOPIC_CONFIRMATION, { databaseUrl: sourceUrl, repository: options().repository }));
+    const copyOpts = { ...options(), databaseUrl: targetUrl, repository: copy };
+    const origin = { databaseUrl: sourceUrl, repository: options().repository };
+    const folder = path.join(copy, "Wiki/topics/maps");
+    for (const missing of [folder, path.join(folder, "harbor.md")]) {
+      await rename(missing, missing + ".missing");
+      try {
+        await expect(Topic.rebuild(copyOpts, baseline, TOPIC_CONFIRMATION, origin)).rejects.toThrow("missing working file");
+        expect((await target`SELECT to_regnamespace('lor_topic_writer') AS installed`)[0]!.installed).toBeNull();
+      } finally { await rename(missing + ".missing", missing); }
+    }
+    const rebuilt = await track(Topic.rebuild(copyOpts, baseline, TOPIC_CONFIRMATION, origin));
     await rebuilt.ensureFresh(); await track(Topic.open({ ...options(), databaseUrl: targetUrl, repository: copy }));
     const restored = await snap(target);
     expect(restored.pages).toEqual(before.pages.filter(p => p.slug !== "notes/control"));
@@ -251,16 +374,30 @@ it("rebuilds both groups on a private copy with the source unavailable and expli
 
 it("refuses scheduled production and trial topics before creating or rotating backups, including after reversal", async () => {
   const home = path.join(f.root, "fake-home"), out = path.join(home, ".local/share/life-on-rails/backup"); await mkdir(out, { recursive: true });
-  await writeFile(path.join(out, "prior.dump"), "Prior good synthetic backup");
-  const run = () => exec("bash", ["scripts/backup-postgres.sh"], { env: { ...process.env, HOME: home }, maxBuffer: 1024 * 1024 });
-  const writer = await activate();
-  for (let i = 0; i < 2; i++) {
+  const retained = Array.from({ length: 8 }, (_, i) => "lor-20260101T00000" + i + ".dump");
+  for (const name of retained) await writeFile(path.join(out, name), "Retain " + name);
+  // The journal alone must succeed with these exact settings. Otherwise a
+  // refusal could just mean the service was missing its journal configuration.
+  const run = () => exec("bash", ["scripts/backup-postgres.sh"], { env: {
+    ...process.env, HOME: home, PATH: path.dirname(process.execPath) + path.delimiter + process.env.PATH,
+    LOR_DATED_MODE: "git", LOR_DATED_PREFIX: f.datedOptions.prefix, LOR_DATED_REPOSITORY: options().repository,
+  }, maxBuffer: 1024 * 1024 });
+  expect((await run()).stdout.trim()).toBe("backup ok: dated set");
+  const prior = (await readdir(out)).sort();
+  expect(prior).toHaveLength(retained.length + 1);
+  expect(prior.filter(name => name.endsWith(".dated"))).toHaveLength(1);
+  const refused = async () => {
     await expect(run()).rejects.toThrow("backup refused");
-    expect(await readdir(out)).toEqual(["prior.dump"]); expect(await readFile(path.join(out, "prior.dump"), "utf8")).toBe("Prior good synthetic backup");
-    if (i === 0) await writer.reverse();
-  }
-  await db`DROP SCHEMA lor_topic_writer CASCADE`; await db`CREATE SCHEMA lor_topic_trial`;
-  await expect(run()).rejects.toThrow("backup refused"); expect(await readdir(out)).toEqual(["prior.dump"]);
+    expect((await readdir(out)).sort()).toEqual(prior);
+    for (const name of retained) expect(await readFile(path.join(out, name), "utf8")).toBe("Retain " + name);
+  };
+  const writer = await activate();
+  await refused();
+  await writer.reverse();
+  await refused();
+  await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  await db`CREATE SCHEMA lor_topic_trial`;
+  await refused();
 });
 
 it("refuses stale mixed, topic and Notes reads in fresh normal processes even with a dated writer registered", async () => {
