@@ -74,6 +74,35 @@ recovery route working until the replacement is proven.
 
 ## Result
 
+An operator can give the full inspected set of existing topics its own
+Git history beside the journal. Both use one checkout. The journal keeps
+its ref, files and sessions. [Installation](../../items/lor-zxxk/item.md#report)
+refused a partial list. [The author command](../../items/lor-6h1r/item.md#report)
+bound an import to the reviewed file and returned its receipt on retry.
+
+[Serving](../../items/lor-jly1/item.md#report) and the
+[first-read correction](../../items/lor-gcos/item.md#report) kept healthy
+pages available when one publisher was offline. The
+[production exercise](../../items/lor-b29s/item.md#report) kept separate
+browser and disk drafts, cleared stale connections and preserved edits
+through twelve lost replies. A damaged database trigger can still block
+unrelated writes. [Recovery on a copy](../../items/lor-vvtl/item.md#report)
+preserved the mounted text through all four missing-table cases.
+
+[Scheduled recovery](../../items/lor-uwx6/item.md#report) saved both refs,
+SQL, working files and recovery state. With both sources absent, the
+release exercise restored 36 tables and 21 retained versions. A second
+restore after reversal kept the latest SQL topic at version 19 and the
+journal at version 18, with 23 retained versions, the weekly draft and
+session, and both displaced drafts. The [interruption checks](../../items/lor-6fm8/item.md#report)
+also cover two consecutive stopped saves.
+
+The [runbook](../../../docs/installed-page-release.md) uses fictional
+data and calls the scheduled command directly. It establishes neither
+timer dispatch nor a live installation. Use matching PostgreSQL locales
+when restoring generated search columns. The [early refusal](../../items/lor-b4lp/item.md)
+is separate work. New topics remain on the ordinary SQL path.
+
 ## Plan responses
 
 - 1-iaxr.1: fixed in 86a38108c17217c977ee29bdfd3f82b11b5721d7
