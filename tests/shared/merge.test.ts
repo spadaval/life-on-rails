@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blame, join, merge3, takeBack } from "../../src/shared/merge.js";
+import { blame, join, merge3, mergeDraft, takeBack } from "../../src/shared/merge.js";
 
 const base = "# Wedding\n\nVenue: open\nCaterer: open\nFlorist: open\n\nNotes.\n";
 
@@ -75,5 +75,33 @@ describe("who wrote what", () => {
       { version: 2, via: "agent", body: "a\nb\nc\nd" },
     ]);
     expect(who.map((w) => `${w.via}${w.version}`)).toEqual(["seed1", "ui3", "seed1", "agent2"]);
+  });
+});
+
+describe("draft edits during a save", () => {
+  const sent = "Fictional version\n";
+  it("preserves an undo and later typing if a lost reply's bytes reached the head", () => {
+    for (const mine of [base, "", "Another line\n雪\n", sent]) {
+      const result = mergeDraft(base, mine, sent, sent);
+      expect(result.text).toBe(mine);
+      expect(result.conflicts).toBe(0);
+    }
+  });
+
+  it("asks before replacing a deliberate undo with a different writer's newer head", () => {
+    const other = "Later writing\n";
+    const result = mergeDraft(base, base, other, sent);
+    expect(result.text).toBeNull();
+    expect(result.conflicts).toBe(1);
+    expect(join(result.chunks, c => c.mine)).toBe(base);
+    expect(join(result.chunks, c => c.theirs)).toBe(other);
+    expect(mergeDraft(base, base, base, sent).text).toBe(base);
+  });
+
+  it("still refreshes a clean editor and merges independent edits after a refusal", () => {
+    const mine = base.replace("Venue: open", "Venue: garden");
+    const head = base.replace("Caterer: open", "Caterer: kitchen");
+    expect(mergeDraft(base, base, head).text).toBe(head);
+    expect(mergeDraft(base, mine, head, sent)).toEqual(merge3(base, mine, head));
   });
 });

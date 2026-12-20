@@ -245,7 +245,7 @@ it("maps missing topic schema to storage refusal for mixed reads and new trials,
   await expect(writer.read(reader)).rejects.toMatchObject(refused);
   expect(reader).not.toHaveBeenCalled();
   await expect(listPages(db)).rejects.toMatchObject(refused);
-  await expect(getNotes(db, { slug: topicSlug })).rejects.toMatchObject(refused);
+  expect(await getNotes(db, { slug: topicSlug })).toMatchObject({ page: null, unavailableGroups: { topics: [topicSlug], dated: false }, pages: [{ slug: daySlug }] });
   await expect(installMixedPageTrial(observer, f.options)).rejects.toMatchObject(refused);
   expect((await readPage(db, daySlug)).version).toBe(4);
 });

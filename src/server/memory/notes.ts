@@ -1,31 +1,71 @@
-import type { Tx } from "../../db/client.js";
+import type { Sql, Tx } from "../../db/client.js";
 import { diffLines, renderDiff } from "../../shared/diff.js";
 import { folderOf, wikiLayout, wikiLinks } from "../../shared/wiki.js";
-import { NotFound, Refused } from "../errors.js";
+import { BadInput, NotFound, Refused } from "../errors.js";
 import { notebookFilesEnabled } from "../notebookFiles.js";
-import { listOrdinaryPages, listPages, pageAuthors, pageHistory, readPage } from "./pages.js";
-import { datedDestination, pageWriter, withPageRead } from "./client.js";
+import { listOrdinaryPages, listPages, pageAuthors, pageHistory, readPage, updatePage } from "./pages.js";
+import { datedDestination, notesReadScope, pageWriter, selectedPageWriter, withPageRead } from "./client.js";
 
-type Selection = { slug?: string; version?: number; graph?: boolean };
-const dated = (slug: string) => /^(days|weeks)\//.test(slug);
-/** Verify dated rows together; on refusal serve only ordinary pages with an explicit outage. */
-export async function getNotes(db: Tx, data: Selection) {
-  try { return await withPageRead(db, (tx) => notesView(tx, data, null)); }
-  catch (err) {
-    if (!(err instanceof Refused)) throw err;
-    return notesView(db, data, err.message);
+/** Only an uncertain publication needs the original request on retry. */
+export async function saveNote(db: Sql, data: { slug: string; base: number; body: string; operationId?: string }) {
+  const { operationId, ...input } = data;
+  let identified: string | undefined;
+  try {
+    identified = operationId && await selectedPageWriter(db, input.slug) ? operationId : undefined;
+    const r = await updatePage(db, { ...input, via: "ui" }, identified);
+    return { status: "saved" as const, version: r.page.version, changed: r.changed, warnings: r.warnings };
+  } catch (err) {
+    // Only the publisher's exact request receipt can acknowledge a lost reply.
+    if (identified && err instanceof Refused && err.code === "already-published" && typeof err.detail.version === "number") {
+      return { status: "saved" as const, version: err.detail.version, changed: false, warnings: [] as string[] };
+    }
+    if (err instanceof Refused || err instanceof BadInput || err instanceof NotFound) {
+      return {
+        status: err instanceof Refused && err.code === "publication-pending" ? "pending" as const : "refused" as const,
+        code: err instanceof Refused ? err.code : err instanceof NotFound ? "not-found" : "bad-input",
+        message: err.message,
+      };
+    }
+    throw err;
   }
 }
 
-async function notesView(sql: Tx, data: Selection, unavailable: string | null) {
-  const ordinaryOnly = unavailable !== null;
-  const [list, bodies] = await Promise.all([ordinaryOnly ? listOrdinaryPages(sql) : listPages(sql), sql<{ slug: string; body: string; entity_id: string | null; created_via: string }[]>`
+type Selection = { slug?: string; version?: number; graph?: boolean };
+const dated = (slug: string) => /^(days|weeks)\//.test(slug);
+type UnavailableGroups = { topics: readonly string[]; dated: boolean };
+const available: UnavailableGroups = { topics: [], dated: false };
+/** A mixed refusal may degrade only with the coordinator's exact frozen membership. */
+export async function getNotes(db: Tx, data: Selection) {
+  try { return await withPageRead(db, (tx) => notesView(tx, data, null, available)); }
+  catch (err) {
+    if (!(err instanceof Refused)) throw err;
+    const scoped = notesReadScope(db);
+    if (scoped) {
+      if (err.code !== "topic-writer-unavailable") throw err;
+      for (const scope of [{ topics: true, dated: false }, { topics: false, dated: true }, { topics: false, dated: false }]) {
+        try {
+          return await scoped.read(tx => notesView(tx, data, err.message,
+            { topics: scope.topics ? [] : scoped.topicSlugs, dated: !scope.dated }), scope);
+        } catch (failure) {
+          if (!(failure instanceof Refused) || failure.code !== "topic-writer-unavailable") throw failure;
+        }
+      }
+      throw err;
+    }
+    return notesView(db, data, err.message, { topics: [], dated: true }, true);
+  }
+}
+
+async function notesView(sql: Tx, data: Selection, unavailable: string | null, unavailableGroups: UnavailableGroups, legacy = false) {
+  const excluded = (slug: string) => unavailableGroups.topics.includes(slug) || (unavailableGroups.dated && dated(slug));
+  const [allPages, allBodies] = await Promise.all([legacy ? listOrdinaryPages(sql) : listPages(sql), sql<{ slug: string; body: string; entity_id: string | null; created_via: string }[]>`
     SELECT p.slug, p.body, p.entity_id,
       (SELECT via FROM page_version WHERE page_id = p.id ORDER BY version LIMIT 1) AS created_via
-    FROM page p WHERE NOT ${ordinaryOnly} OR (p.slug NOT LIKE 'days/%' AND p.slug NOT LIKE 'weeks/%')`]);
+    FROM page p`]);
+  const list = allPages.filter(p => !excluded(p.slug)), bodies = allBodies.filter(p => !excluded(p.slug));
   // This fallback excludes the dated group only. A separately registered
   // topic trial must retain its own refusal rather than expose stale rows.
-  if (ordinaryOnly && list.some(p => pageWriter(sql, p.slug))) {
+  if (legacy && list.some(p => pageWriter(sql, p.slug))) {
     throw new Refused("topic-writer-unavailable", unavailable!);
   }
   const linksOf = new Map(bodies.map((b) => [b.slug, wikiLinks(b.body)]));
@@ -33,7 +73,7 @@ async function notesView(sql: Tx, data: Selection, unavailable: string | null) {
   const pages = list.map((p) => ({ ...p, links: (linksOf.get(p.slug) ?? []).filter((l) => linksOf.has(l) && l !== p.slug), entity_id: bySlug.get(p.slug)?.entity_id ?? null, created_via: bySlug.get(p.slug)?.created_via }));
 
   let page = null;
-  if (data.slug && !(ordinaryOnly && dated(data.slug))) {
+  if (data.slug && !excluded(data.slug)) {
     try {
       const view = await readPage(sql, data.slug, data.version);
       const history = await pageHistory(sql, data.slug);
@@ -46,7 +86,7 @@ async function notesView(sql: Tx, data: Selection, unavailable: string | null) {
         diff = renderDiff(diffLines(before.body, view.body), 1);
       }
       const backlinks = pages.filter((p) => p.links.includes(view.slug)).map((p) => ({ slug: p.slug, title: p.title }));
-      const missing = wikiLinks(view.body).filter((l) => !linksOf.has(l) && !(ordinaryOnly && dated(l)));
+      const missing = wikiLinks(view.body).filter((l) => !linksOf.has(l) && !excluded(l));
       // Who wrote each line now, so the editor can mark the agent's. Only for the newest version.
       const authors = view.version === view.head_version ? (await pageAuthors(sql, data.slug)).map((a) => (a.via === "agent" ? a.version : 0)) : [];
       page = { destination: datedDestination(view.slug), view, history, diff, backlinks, missing, authors };
@@ -59,5 +99,5 @@ async function notesView(sql: Tx, data: Selection, unavailable: string | null) {
   const layout = data.graph
     ? Object.fromEntries(wikiLayout(pages.map((p) => ({ id: p.slug, group: folderOf(p.slug) })), pages.flatMap((p) => p.links.map((l) => [p.slug, l] as [string, string]))))
     : null;
-  return { unavailable, pages, page, layout, filesEnabled: notebookFilesEnabled() };
+  return { unavailable, unavailableGroups, pages, page, layout, filesEnabled: notebookFilesEnabled() };
 }

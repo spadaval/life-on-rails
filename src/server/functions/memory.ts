@@ -5,11 +5,11 @@ import { localYmd } from "../../shared/localTime.js";
 import { env } from "../env.js";
 import { showEntity, updateEntity } from "../memory/entities.js";
 import { PEOPLE_FILTERS, type PeopleFilter, listPeople } from "../people.js";
-import { createPage, pageAuthors, readPage, revertPage, searchPages, setInDigest, takeBackVersion, updatePage } from "../memory/pages.js";
+import { createPage, pageAuthors, readPage, revertPage, searchPages, setInDigest, takeBackVersion } from "../memory/pages.js";
 import { find } from "../find.js";
 import { clockNow } from "../clock.js";
 import { withPageRead } from "../memory/client.js";
-import { getNotes } from "../memory/notes.js";
+import { getNotes, saveNote } from "../memory/notes.js";
 
 const ui = { via: "ui" as const };
 
@@ -55,11 +55,8 @@ export const getPersonFn = createServerFn({ method: "GET" })
   });
 
 export const savePageFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ slug: z.string(), base: z.number().int(), body: z.string() }).parse(d))
-  .handler(async ({ data }) => {
-    const r = await updatePage(sql, { ...data, ...ui });
-    return { version: r.page.version, changed: r.changed, warnings: r.warnings };
-  });
+  .inputValidator((d: unknown) => z.object({ slug: z.string(), base: z.number().int(), body: z.string(), operationId: z.string().optional() }).parse(d))
+  .handler(({ data }) => saveNote(sql, data));
 
 /** The page as it is now: what a refused save merges with. */
 export const pageHeadFn = createServerFn({ method: "GET" })
