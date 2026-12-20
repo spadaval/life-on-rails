@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ylym
 title: Recover a reviewed note, an untouched neighbor and a journal draft in the shipped application
-status: open
+status: building
 mission: lor-ovu6
 labels: []
 priority: medium
@@ -11,7 +11,8 @@ blocked_by:
 - lor-quzl
 - lor-7c95
 - lor-y3j5
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A070a06af-29f3-4ddb-bc49-339f048c43b5
 ready: null
 trivial: null
 caused_by: null
