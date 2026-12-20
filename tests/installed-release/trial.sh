@@ -17,9 +17,10 @@ mounts=()
 for input in "${inputs[@]}"; do
   mounts+=(--ro-bind "$(realpath -e "$input")" "/app/$input")
 done
-root="$(mktemp -d /tmp/lor-two-histories.XXXXXXXX)"
+root="$(mktemp -d "${TMPDIR:-/tmp}/lor-two-histories.XXXXXXXX")"
 echo "Isolated test directory $root"
 mkdir -m 700 "$root"/{socket,evidence,home,temp}
+"$node" tests/installed-release/input-record.mjs "$root/evidence/inputs.json"
 exec bwrap --die-with-parent --new-session --unshare-net --unshare-ipc --unshare-pid \
   --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt/google/chrome /opt/google/chrome \
   --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
@@ -28,7 +29,7 @@ exec bwrap --die-with-parent --new-session --unshare-net --unshare-ipc --unshare
   /usr/bin/env -i PATH="/runtime:$pg_bin:/usr/bin:/bin" HOME="$root/home" TMPDIR="$root/temp" \
   PGHOST="$root/socket" PGPORT=5432 LANG=C.UTF-8 TSX_DISABLE_CACHE=1 \
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
-  LOR_NO_JOBS=1 LOR_ENV_FILE=/dev/null LOR_BIND=127.0.0.1 LOR_PORT=3987 LOR_SERVE_PORT=3988 \
+  LOR_NO_JOBS=1 LOR_TEST_SKIP_BOOT=1 LOR_ENV_FILE=/dev/null LOR_BIND=127.0.0.1 LOR_PORT=3987 LOR_SERVE_PORT=3988 \
   LOR_THREAD=fictional-release \
   DATABASE_URL="postgres:///wiki_release_source_test?host=$root/socket" \
   LOR_TEST_DATABASE_URL="postgres:///wiki_release_source_test?host=$root/socket" \
@@ -36,14 +37,14 @@ exec bwrap --die-with-parent --new-session --unshare-net --unshare-ipc --unshare
 set -euo pipefail
 root=$1
 export LOR_AGENT_TOKEN="$(node -p 'require("node:crypto").randomBytes(32).toString("hex")')"
-[[ $root =~ ^/tmp/lor-two-histories\.[a-zA-Z0-9]{8}$ ]]
+[[ $root == /* && ${root##*/} =~ ^lor-two-histories\.[a-zA-Z0-9]{8}$ ]]
 [[ $(realpath "$root") == "$root" && $(stat -c %a "$root") == 700 ]]
 [[ $(id -u) -ne 0 && $(id -un) != fixture_admin ]]
 initdb -D "$root/data" -U fixture_admin --auth-local=trust --auth-host=reject --no-locale --encoding=UTF8 >"$root/init.log"
 pg_ctl -D "$root/data" -o "-k $PGHOST -h '' -p 5432 -c shared_buffers=32MB -c max_connections=46" -l "$root/pg.log" -w start
 trap 'pg_ctl -D "$root/data" -m fast -w stop' EXIT
 createuser -U fixture_admin -w --no-createdb --no-createrole --no-superuser "$(id -un)"
-for db in wiki_release_{source,before,restored,reversed}_test; do
+for db in wiki_release_{source,before,restored,reversed,admitted,returned}_test; do
   createdb -U fixture_admin -O "$(id -un)" -T template0 "$db"
 done
 node --import tsx src/db/migrate.ts > "$root/migrations.log"

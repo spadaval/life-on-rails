@@ -3,8 +3,9 @@
 The application serves additions through the existing installed topic writer.
 It never approves, resumes or cancels an addition. A reserved addition makes
 that writer's entire group unavailable; the journal remains independent.
-The file command and scheduled backup have their own integration and release
-checks. Do not deploy an intermediate combination.
+The [file command](lor-topic.md), [scheduled backup](topic-admission-backup.md)
+and [compiled release exercise](installed-page-release.md) use the same settled
+membership evidence. Use the same release inputs for all of them.
 
 ## Ownership on every request
 

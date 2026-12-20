@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export async function browserChecks({ app, origin, playwright, executablePath, outage, read, history, saveShot, mode, missing = [], fileConflict }) {
+export async function browserChecks({ app, origin, playwright, executablePath, outage, read, history, saveShot, mode, missing = [], fileConflict,
+  topic = 'topics/airship', journal, ordinary = 'notes/control', brief, surfaces = [] }) {
   const loaded = await import(pathToFileURL(playwright).href);
   const chromium = loaded.chromium ?? loaded.default?.chromium;
   assert(chromium, 'Provide the installed Playwright entry module');
@@ -22,7 +23,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
   assert.equal(site.protocol, 'http:');
   assert.equal(site.origin, origin);
   const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
-  const topic = 'topics/airship', journal = 'days/2026-12-01', ordinary = 'notes/control';
+  assert(journal && brief, 'Pass the release fixture date identities');
   const cases = [['topic', topic, journal], ['journal', journal, topic]];
   const notice = which => which === 'topic' ? 'Topic pages unavailable' : 'Dated pages unavailable';
   const go = async (page, slug, suffix = '') => {
@@ -105,9 +106,11 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
   const restore = async () => { for (const [name] of cases) await outage(name, false); };
   try {
     const destination = async (page, slug, enabled) => {
-      const [prefix, command] = slug.startsWith('topics/') ? ['Wiki', 'lor-topic'] : ['Journal', 'lor-journal'];
+      const [path, command] = slug.startsWith('topics/') ? ['Wiki/' + slug, 'lor-topic']
+        : slug.startsWith('days/') || slug.startsWith('weeks/') ? ['Journal/' + slug, 'lor-journal']
+        : ['Wiki/authored/' + slug, 'lor-topic'];
       const text = await page.locator('body').innerText();
-      assert.equal(text.includes(prefix + '/' + slug + '.md'), enabled, 'verified destination for ' + slug);
+      assert.equal(text.includes(path + '.md'), enabled, 'verified destination for ' + slug);
       assert.equal(text.includes(command + ' review ' + slug), enabled, 'local file command for ' + slug);
     };
     // The fixture has a reciprocal link between each publisher and the ordinary page.
@@ -127,8 +130,39 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       assert.equal(await unwritten.count(), Number(missing.length > 0));
       assert.deepEqual(await unwritten.locator('li').allTextContents(), missing);
     };
-    const controlLinks = ' [[topics/airship]] and [[days/2026-12-01]] and [[notes/unwritten]]';
-    const publishedLinks = ' [[notes/control]] and [[notes/unwritten]]';
+    const controlLinks = ` [[${topic}]] and [[${journal}]] and [[notes/unwritten]]`;
+    const publishedLinks = ` [[${ordinary}]] and [[notes/unwritten]]`;
+    if (mode === 'ownership') {
+      for (const { slug, path, command } of surfaces) {
+        const page = await create();
+        await mounted(page, slug);
+        const text = await page.locator('body').innerText();
+        assert.equal(text.includes('Markdown original:'), path !== null);
+        if (path !== null) {
+          assert(text.includes(path));
+          assert(text.includes(command + ' review ' + slug));
+        }
+        const versions = await history(slug);
+        await page.getByRole('button', { name: /^History \(/ }).click();
+        const links = page.getByRole('link', { name: /^Version \d+$/ });
+        await links.first().waitFor();
+        assert.deepEqual((await links.allTextContents()).map(t => Number(t.split(' ')[1])), versions);
+        await page.getByRole('link', { name: 'Version ' + versions.at(-1), exact: true }).click();
+        await page.getByText('You are looking at an old version.', { exact: true }).waitFor();
+        assert.equal(await editor(page).count(), 0);
+        await page.getByRole('link', { name: 'Version ' + versions[0], exact: true }).click();
+        await editor(page).waitFor();
+        assert.equal(new URL(page.url()).searchParams.get('version'), null);
+        assert.equal(new URL(page.url()).searchParams.get('history'), 'true');
+        assert.equal(await current(page), (await read(slug)).body.replace(/\r\n?/g, '\n'));
+        await saveShot(page, 'ownership-' + slug.replaceAll('/', '-'));
+        await settle(page);
+        await page.close();
+        checks.push({ slug, versions, fileDestination: path, oldVersionReadOnly: true });
+      }
+      assert.deepEqual(failures, []);
+      return checks;
+    }
     if (mode === 'cold') {
       for (const [group, slug] of cases) {
         const page = await create();
@@ -204,6 +238,9 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       await outage(group, true);
       await edit(page, body);
       await refused(page);
+      await unchanged(page, body);
+      await destination(page, slug, false);
+      assert.equal(await page.locator('a[href*="version="]').count(), 0);
       await focus(page, body, [group]);
       await connections(page, []);
       assert(!(await page.locator('a[href*="version="]').count()));
@@ -290,8 +327,8 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       await page.waitForURL(u => u.searchParams.get('view') === 'graph');
       await painted(page);
       await page.locator('svg g[data-slug="' + ordinary + '"]').waitFor();
-      await page.locator('svg g[data-slug="briefs/2026-12-01"]').waitFor();
-      assert.equal(await page.locator('svg g[data-slug^="topics/"],svg g[data-slug^="days/"],svg g[data-slug^="weeks/"]').count(), 0);
+      await page.locator('svg g[data-slug="' + brief + '"]').waitFor();
+      assert.equal(await page.locator('svg g[data-slug^="topics/"],svg g[data-slug^="days/"],svg g[data-slug^="weeks/"],svg g[data-slug="' + topic + '"]').count(), 0);
       await settle(page);
       await page.close();
       checks.push({ ordinary: true, doubleOutage: true });

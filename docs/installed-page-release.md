@@ -112,3 +112,75 @@ SQL edit and a journal save. Take another complete backup and verify
 the restore before declaring recovery. The frozen topic files will
 still show the last Git version. Replaying them over the newer SQL edit
 would lose work.
+
+## Reviewed additions on the same release
+
+The driver also runs [admission checks](../tests/installed-release/admission.mjs)
+against the compiled app. It keeps the earlier dated and matched-format-1 trials.
+It then reviews one existing project note while leaving its SQL neighbor alone,
+rejects exclusions and a stale review, kills the operator after reservation and
+after ref publication, and resumes in a fresh process. Pending backup refuses.
+Full SQL page/history rows, microsecond provenance, original enrollment, journal
+marker and operational bindings must survive the transition unchanged.
+
+The admitted note uses the same production browser checks as the original topic:
+retained CodeMirror drafts, verified authored paths, links and graph, marker
+outages, conflict with a working file, and twelve lost-reply cases. Cold starts
+remove the marker or one setting at a time. The unselected neighbor remains
+editable. A deleted membership row cannot expose or recreate the admitted note.
+The journal, bound project and guidance keep their separate authority.
+
+The installed helper claims, reviews and imports the admitted file outside the
+checkout. Replaying its acknowledged command must return the receipt without
+adding a version. A disk race retains both drafts and refuses a stale resolution.
+Once a later race changes the saved bytes, the old helper command must refuse.
+The rehearsal reviews the newer file before capturing its recovery receipt.
+The scheduled command captures the expanded group, an open topic session, an
+unused file, empty directories and an unpublished journal draft. Restore and
+validate run with both source SQL and source files unavailable. Every SQL table,
+including generated columns and receipts, is compared before opening writers.
+The relocated copy admits a second disjoint list, preserves and releases the
+held topic draft, reverses the entire topic group, and accepts later SQL and
+journal edits. Another source-denied restore must retain those newer edits and
+the frozen files separately.
+
+Select a fresh short disk-backed `TMPDIR` when `/tmp` lacks capacity. The driver
+uses it for its private cluster and evidence; it still mounts a separate empty
+`/tmp` inside the sandbox. `evidence/inputs.json` records the SHA-256 of every
+source, rehearsal and compiled file, aggregate fingerprints, and actual runtime
+versions. `evidence/status.json` records phase results and elapsed times. Neither
+file includes a page body or host configuration. Date identities are derived
+once per run and passed to the browser; fixed old dates are provenance fixtures.
+
+For the accompanying database checks, use only the explicitly assigned, migrated
+source, recovery and backup test URLs, a fresh private `HOME` and disk `TMPDIR`,
+Node 22 and PostgreSQL 18. Export `LOR_ENV_FILE=/dev/null`, `LOR_NO_JOBS=1` and
+`LOR_TEST_SKIP_BOOT=1`. Set the `DATABASE_URL`, `LOR_TEST_DATABASE_URL`, topic,
+dated and archive source/target variables to their distinct disposable databases,
+with `LOR_BACKUP_TARGET_URL` and `LOR_DATED_BACKUP_URL` on the spare. Run serially
+inside a network namespace with only the assigned Unix socket available:
+
+```bash
+node node_modules/typescript/bin/tsc --noEmit
+node node_modules/vitest/vitest.mjs run --config vitest.installed-topic-writer.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.page-archive.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.installed-page-serving.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.topic-writer.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.dated-writer.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.mixed-page-writer.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.mixed-page-recovery.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.page-backup.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.page-archive.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.topic-memory.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.config.ts --no-file-parallelism
+```
+
+The archive regression immediately follows each backup-producing installed or
+backup suite. No test here runs the real timer, installs a release, alters a live
+setting or checks OS permissions beyond the isolated fixture. Initial authoring
+exclusions, explicit purposes and operator drain remain required. Before a live
+addition, follow [review and reserve](topic-admission.md#review-and-reserve).
+Preserve a pending approval and use [resume or cancellation](topic-admission.md#resume-cancel-and-recover-a-file-race).
+For recovery use [offline verify, restore and validate](page-backup.md#offline-commands),
+then inspect drafts and sessions before reconciling or reversing. Never replay
+inactive Git over newer SQL. Older binaries cannot read expanded ownership.

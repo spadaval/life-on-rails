@@ -9,7 +9,7 @@ import postgres from 'postgres';
 
 const [root, playwright] = process.argv.slice(2);
 const { env } = process;
-assert.match(root, /^\/tmp\/lor-two-histories\.[0-9A-Za-z]{8}$/);
+assert.match(root, /^\/.*\/lor-two-histories\.[0-9A-Za-z]{8}$/);
 assert.equal(root, await realpath(root));
 assert.equal((await stat(root)).mode & 0o777, 0o700);
 assert.equal((await stat(root)).uid, process.getuid());
@@ -25,7 +25,12 @@ const { DATED_CONFIRMATION } = await import('../../scripts/dated-writer.ts');
 const { InstalledTopicWriter: Topic, TOPIC_CONFIRMATION } = await import('../../scripts/installed-topic-writer.ts');
 
 const app = process.cwd();
-const topic = 'topics/airship', nested = 'topics/maps/harbor', day = 'days/2026-12-01', week = 'weeks/2026-w49';
+const today = new Date().toISOString().slice(0, 10);
+const thursday = new Date(today + 'T00:00:00Z');
+thursday.setUTCDate(thursday.getUTCDate() + 4 - (thursday.getUTCDay() || 7));
+const weekNumber = Math.ceil(((thursday - new Date(Date.UTC(thursday.getUTCFullYear(), 0, 1))) / 86400000 + 1) / 7);
+const topic = 'topics/airship', nested = 'topics/maps/harbor', day = 'days/' + today,
+  week = `weeks/${thursday.getUTCFullYear()}-w${String(weekNumber).padStart(2, '0')}`, brief = 'briefs/' + today;
 const groups = ['topic', 'journal'];
 const source = env.DATABASE_URL;
 const repository = root + '/vault';
@@ -49,10 +54,10 @@ async function guard() {
     FROM pg_roles WHERE rolname = current_user`;
   assert.equal(self.ordinary, true);
 }
-const controlBody = 'See [[topics/airship]] and [[days/2026-12-01]] and [[notes/unwritten]].';
+const controlBody = `See [[${topic}]] and [[${day}]] and [[notes/unwritten]].`;
 async function seed() {
   // Include sparse versions, a second-level topic, an unrelated brief and a non-empty index.
-  const entries = [topic, nested, day, week, 'notes/control', 'briefs/2026-12-01'];
+  const entries = [topic, nested, day, week, 'notes/control', brief];
   const bodies = ['A fictional flight\r\n[[notes/control]] and [[notes/unwritten]]', 'Harbor ☁\r\n'.repeat(14000),
     'December log. [[notes/control]] and [[notes/unwritten]]', 'Earlier week', controlBody, 'Fictional forecast'];
   await db.begin(async tx => {
@@ -186,7 +191,7 @@ async function serving(name, options, exercise) {
 }
 const image = (page, name) => page.screenshot({ path: at('evidence/' + name + '.png') });
 async function controls() {
-  const slugs = [topic, nested, day, week, 'notes/control', 'briefs/2026-12-01'];
+  const slugs = [topic, nested, day, week, 'notes/control', brief];
   for (const slug of slugs) {
     const [row] = await db`SELECT body,head_version FROM page WHERE slug = ${slug}`;
     const head = await read(slug);
@@ -234,10 +239,10 @@ async function fileConflict(step, published, draft) {
   assert.equal(await readFile(file, 'utf8'), other);
   await writeFile(file, published);
 }
-async function browserTrial(mode = 'both', missing = []) {
+async function browserTrial(mode = 'both', missing = [], extra = {}) {
   const { browserChecks } = await import('./browser.mjs');
   return browserChecks({ app, origin, playwright, executablePath: '/usr/bin/google-chrome',
-    outage, read, history, saveShot: image, mode, missing, fileConflict });
+    outage, read, history, saveShot: image, mode, missing, fileConflict, journal: day, brief, ...extra });
 }
 
 const bin = env.HOME + '/.local/bin';
@@ -262,7 +267,8 @@ function helper(group, args, refused = false) {
   assert.equal(result.status, refused ? 1 : 0, result.stderr.slice(0, 180));
   return result.stdout;
 }
-const fileFor = (slug, repo = repository) => repo + (slug.startsWith('topics/') ? '/Wiki/' : '/Journal/') + slug + '.md';
+const fileFor = (slug, repo = repository) => repo + (slug.startsWith('topics/') ? '/Wiki/'
+  : slug.startsWith('days/') || slug.startsWith('weeks/') ? '/Journal/' : '/Wiki/authored/') + slug + '.md';
 const localBody = 'Published from a text editor ☀\r\n[[notes/control]] without a final newline';
 let acknowledgement;
 async function diskEdit() {
@@ -344,6 +350,7 @@ async function optionalPort() {
 // Deliberately exercise the operator commands in separate processes after losing the source.
 const destinations = {
   source: repository, before: at('pre-adoption'), restored: at('restored'), reversed: at('reversed'),
+  admitted: at('admitted'), returned: at('returned'),
 };
 const names = Object.keys(destinations);
 function allowConnections(key, allow) {
@@ -384,7 +391,8 @@ async function inventory(key) {
 }
 async function checkRestoredGuards(destination) {
   const sql = copyConnection(destination);
-  const slugs = destination === 'restored' ? [day, topic] : [day];
+  const slugs = destination === 'restored' ? [day, topic]
+    : destination === 'admitted' ? [day, topic, 'projects/observatory'] : [day];
   try {
     for (const slug of slugs) {
       const expected = { code: '55000', message: 'enrolled ' + (slug === day ? 'page' : 'topic') + ' requires the Git writer' };
@@ -420,7 +428,9 @@ async function recover(set, from, into, whileOffline) {
     assert.deepEqual(await inventory(into), before);
     assert.equal((await git(repo + '/.git', ['ls-files'])).length, 0);
     const exclude = await readFile(repo + '/.git/info/exclude', 'utf8');
-    for (const rule of ['/Journal/days/', '/Journal/weeks/', ...(into === 'before' ? [] : ['/Wiki/topics/'])])
+    const expanded = JSON.parse(await readFile(set + '/COMPLETE.json', 'utf8')).format === 'lor-page-backup-2';
+    for (const rule of ['/Journal/days/', '/Journal/weeks/', ...(into === 'before' ? [] : ['/Wiki/topics/']),
+      ...(expanded ? ['/Wiki/authored/'] : [])])
       assert(exclude.split('\n').includes(rule));
     const state = operate('journal', 'files-status', {}, false, target(into), repo);
     assert(state.notes.find(n => n.slug === day));
@@ -429,13 +439,13 @@ async function recover(set, from, into, whileOffline) {
       assert.equal(draft?.draft, weekDraft);
       assert.equal(draft.session?.id, 'fictional-week');
       const current = operate('topic', 'files-status', {}, false, target(into), repo);
-      assert.equal(current.active, into !== 'reversed');
+      assert.equal(current.active, !['reversed', 'returned'].includes(into));
       for (const original of displaced) assert(current.recovery.some(file => file.body === original));
     }
     // Retry, reverse and test the next generation before allowing either source back.
     if (whileOffline) await whileOffline();
     return { blockedWrites, tables: Object.keys(before).length, pages: before['public.page'].length,
-      versions: before['public.page_version'].length, withoutSource: true, active: into === 'restored' };
+      versions: before['public.page_version'].length, withoutSource: true, active: ['restored', 'admitted'].includes(into) };
   } finally {
     try {
       allowConnections(from, true);
@@ -501,7 +511,7 @@ async function reverseRestored() {
       assert.equal((await read(topic)).body, localBody);
       await change(topic, afterReverse, topicVersion.v, false);
       await change(day, laterDay, dateVersion.v);
-      assert.equal((await read('briefs/2026-12-01')).body, 'Fictional forecast');
+      assert.equal((await read(brief)).body, 'Fictional forecast');
     });
     const [datedAfter, topicAfter] = await heads();
     assert.equal(datedAfter.v, dateVersion.v + 1);
@@ -610,6 +620,10 @@ try {
   await claimWeek();
   const matched = await scheduled(active, 'matched');
   await measure('restoreActive', () => recover(matched, 'source', 'restored', () => measure('reverse', reverseRestored)));
+  const { admissionChecks } = await import('./admission.mjs');
+  await admissionChecks({ root, app, source, repository, topic, nested, day, week, brief, env, Topic, git,
+    db: () => db, measure, run, operate, environment, settings, scheduled, serving, read, history, browserTrial,
+    helper, fileFor, switchSettings, recover, target, destinations, copyConnection, outage, acknowledgement, weekDraft });
   assert.deepEqual(await index(), staged);
   assert.equal(await readFile(repository + '/sketch.md', 'utf8'), 'Leave these bytes alone.\n');
   await writeFile(root + '/evidence/status.json', JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
