@@ -3,6 +3,9 @@ import { InstalledTopicWriter as Topic, type TopicReview } from "./installed-top
 import { fileDigest, fingerprint } from "./dated-contract.js";
 import { validTopicSlug } from "./topic-contract.js";
 import { localDatabase } from "./page-archive.js";
+import { refuseTopicExtension } from "./topic-admission.js";
+import postgres from "postgres";
+import { userInfo } from "node:os";
 import { WriterOperation } from "./page-writer-core.js";
 import { diffSeq } from "../src/shared/diff.js";
 
@@ -45,6 +48,9 @@ export async function topic(args: string[], config: Config, invocation: string[]
   const options = { databaseUrl: config.DATABASE_URL, repository: config.LOR_TOPIC_REPOSITORY, prefix: config.LOR_TOPIC_PREFIX };
 
   try {
+    const gate = postgres({...target,username:userInfo().username,password:()=>"",ssl:false,max:1,onnotice:()=>{}});
+    try { await gate.begin(async tx => { await tx`SELECT pg_advisory_xact_lock(190027,1)`; await refuseTopicExtension(tx); }); }
+    finally { await gate.end(); }
     // Observation verifies SQL ownership, guards and history without completing pending files.
     const status = await Topic.filesStatus(options);
     need(status.active, "topic writer is inactive or reversed; this helper cannot enable it");

@@ -7,7 +7,9 @@ import xml.etree.ElementTree as ET
 
 out = pathlib.Path(sys.argv[1])
 a = "{http://schemas.android.com/apk/res/android}"
-manifests = list(out.rglob("AndroidManifest.xml"))
+# Both builders clear and replace this directory on each run. Old fallback
+# exports below intermediates/ cannot supply a missing variant.
+manifests = list((out / "merged_manifests").rglob("AndroidManifest.xml"))
 
 def load(variant):
     paths = [p for p in manifests if variant in p.parts and "process" + variant[0].upper() + variant[1:] + "Manifest" in p.parts]

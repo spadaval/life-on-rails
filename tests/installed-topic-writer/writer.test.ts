@@ -472,3 +472,26 @@ it("resolves a raced draft during first enrollment before SQL has any baseline/p
   expect(await snap()).toEqual(before);
   expect((await Topic.filesStatus(options())).recovery.some(r => r.body === "Raced external draft 雪\r\n")).toBe(true);
 });
+
+it.each(["after-journal", "after-ref", "after-files"])("requires the original enrollment directory after process loss at %s", async point => {
+  await killAt(point, "activate");
+  const dir = path.join(options().repository, ".git"), location = path.join(dir, "lor-topic-files");
+  const marker = path.join(dir, "lor-topic-writer.json"), saved = path.join(f.root, "enrollment-state");
+  const heads = () => git(dir, ["for-each-ref", "--format=%(objectname)", "refs/lor/topic-pages"]);
+  const before = await heads(), publication = await readFile(marker);
+  await rename(location, saved);
+  await expect(track(Topic.open(options()))).rejects.toThrow();
+  await expect(readdir(location)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await heads()).toEqual(before);
+  expect(await readFile(marker)).toEqual(publication);
+  expect((await db`SELECT baseline FROM lor_topic_writer.control`)[0]!.baseline).toBeNull();
+  await mkdir(location, { mode: 0o700 });
+  await expect(track(Topic.open(options()))).rejects.toThrow();
+  expect(await readdir(location)).toEqual([]);
+  expect(await heads()).toEqual(before);
+  expect(await readFile(marker)).toEqual(publication);
+  await rm(location, { recursive: true });
+  await rename(saved, location);
+  const writer = await track(Topic.open(options()));
+  expect((await writer.status()).members).toHaveLength(2);
+});

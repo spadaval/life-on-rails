@@ -38,7 +38,7 @@ const available: UnavailableGroups = { topics: [], dated: false };
 export async function getNotes(db: Tx, data: Selection) {
   try { return await withPageRead(db, (tx) => notesView(tx, data, null, available)); }
   catch (err) {
-    if (!(err instanceof Refused) || err.code === "installed-topic-serving-unavailable") throw err;
+    if (!(err instanceof Refused) || ["installed-topic-serving-unavailable", "installed-topic-admission-unavailable"].includes(err.code)) throw err;
     const scoped = notesReadScope(db);
     if (scoped) {
       if (err.code !== "topic-writer-unavailable") throw err;

@@ -9,6 +9,9 @@ const commands: Record<string, string[]> = {
   update: ["request", "operation-id"], edit: ["slug", "version", "session"], release: ["slug", "session"],
   "review-file": ["slug"], "import-reviewed": ["review", "operation-id"], "files-status": [],
   "resolve-files": ["installation", "observed", "confirmation"], rebuild: ["baseline", "confirmation"],
+  "inspect-admission": ["selection", "operation-id"], "approve-admission": ["approval", "confirmation"],
+  "admission-status": [], "resume-admission": ["approval"], "cancel-admission": ["approval"],
+  "admission-files-status": ["approval"], "resolve-admission-files": ["approval","observed","confirmation"],
   "restore-guards": ["confirmation"], "remove-guards": ["confirmation"],
 };
 export async function topicPages(argv: string[]) {
@@ -26,6 +29,13 @@ export async function topicPages(argv: string[]) {
   localDatabase(options.databaseUrl);
   for (const key of ["session", "operation-id"]) if (required.includes(key)) WriterOperation.parse(get(key));
   const json = async (key: string) => JSON.parse(await readFile(get(key), "utf8"));
+  if (command === "inspect-admission") return Topic.inspectAdmission(options,await json("selection"),get("operation-id"));
+  if (command === "approve-admission") return Topic.approveAdmission(options,await json("approval"),get("confirmation"));
+  if (command === "admission-status") return Topic.admissionStatus(options);
+  if (command === "resume-admission") return Topic.resumeAdmission(options,await json("approval"));
+  if (command === "cancel-admission") return Topic.cancelAdmission(options,await json("approval"));
+  if (command === "admission-files-status") return Topic.admissionFilesStatus(options,await json("approval"));
+  if (command === "resolve-admission-files") return Topic.resolveAdmissionFiles(options,await json("approval"),get("observed"),get("confirmation"));
   if (command === "mark") return Topic.prepare(options, get("confirmation"));
   if (command === "inspect") return Topic.inspect(options);
   if (command === "files-status") return Topic.filesStatus(options);

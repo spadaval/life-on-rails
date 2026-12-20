@@ -16,6 +16,13 @@ production requirement. Drain old readers and writers before adoption, reversal
 or relocation. SQL triggers prevent older writes but cannot repair an older
 binary's reads. Quiesce external editors for guaranteed capture or relocation.
 
+Explicit reviewed additions use the [admission operator](topic-admission.md). It
+reserves existing unbound non-digest notes, preserves the original enrollment and
+history, and maps additions to `<prefix>/authored/<slug>.md`. A first reservation
+or cancellation upgrades SQL control to 3 while marker and file state remain 2.
+This intermediate revision refuses application, author-helper and scheduled backup
+access to format 3 until the dependent integrations are installed.
+
 ## Installation contract
 
 Keep the active dated installation's settings, ref, marker, files and history.
@@ -56,7 +63,11 @@ is `lor-installed-topic-writer-1`; it binds the installation and origin database
 Both Git body paths and working paths are exactly `<prefix>/<slug>.md`.
 File state and retained copies are in `.git/lor-topic-files`, format 2. Its
 persisted directory inventory detects substituted private paths on a fresh open.
-The dated format and all its names remain unchanged.
+Initial enrollment saves the private directory identity before preparing the
+first Git publication. A missing directory or state file after that point
+halts recovery even when the SQL baseline is still empty. Restore the
+original directory intact. Finish any interrupted enrollment with its
+original release before upgrading. The dated format and names are unchanged.
 
 ## Typed operator API
 

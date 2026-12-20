@@ -3,6 +3,7 @@ import { chmod, mkdir, open, readdir, rename, stat, unlink } from "node:fs/promi
 import { homedir } from "node:os";
 import path from "node:path";
 import { captureDatedBackup, dumpSnapshot, withBackupLock } from "./dated-backup.js";
+import { refuseTopicExtension } from "./topic-admission.js";
 import { capturePageBackup } from "./page-backup.js";
 
 type Config = { DATABASE_URL?: string; LOR_DATED_MODE?: string; LOR_DATED_REPOSITORY?: string; LOR_DATED_PREFIX?: string;
@@ -16,6 +17,7 @@ async function syncDirectory(directory: string) {
 export async function backupPostgres(config: Config) {
   const databaseUrl = config.DATABASE_URL ?? "postgres:///life_on_rails?host=/var/run/postgresql";
   return withBackupLock(databaseUrl, async tx => {
+    await refuseTopicExtension(tx);
     const [topics] = await tx`SELECT to_regnamespace('lor_topic_writer') AS installed, to_regnamespace('lor_topic_trial') AS trial`;
     need(!topics?.trial);
     // Inspect SQL ownership first. Missing or disabled settings never hide an installation.

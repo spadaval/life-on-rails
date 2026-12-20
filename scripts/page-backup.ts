@@ -15,6 +15,7 @@ import { fingerprint } from "./dated-contract.js";
 import { topicGuardsEnabled, datedGuardsEnabled } from "./page-writer-core.js";
 import { verifyTopicProtection } from "./topic-contract.js";
 import { checkBackupPath, verifyHistory, verifySqlGroup, requireBackup as check, type GroupControl, type GroupCapture } from "./page-backup-history.js";
+import { refuseTopicExtension } from "./topic-admission.js";
 import { checkRestoreLocale } from "./page-backup-locale.js";
 const exec = promisify(execFile);
 export const RESTORE_CONFIRMATION = "restore page backup into this empty database and new vault";
@@ -91,6 +92,7 @@ export async function capturePageBackup(tx: postgres.TransactionSql, dated: Back
     !dated.prefix.startsWith(topic.prefix + "/") && !topic.prefix.startsWith(dated.prefix + "/"), "one database, one vault, disjoint prefixes required");
   check(path.isAbsolute(destination) && path.normalize(destination) === destination && !destination.startsWith(dated.repository + "/") && destination !== dated.repository, "new destination outside vault required");
   const [trace] = await tx`SELECT to_regnamespace('lor_topic_trial') AS trial`; check(!trace?.trial, "trial backup refused");
+  await refuseTopicExtension(tx);
   await mkdir(destination, { mode: 0o700 });
   const beforeD = await verified(tx, dated, false), beforeT = await verified(tx, topic, true);
   const [snapshot] = await tx`SELECT pg_export_snapshot() AS id`;

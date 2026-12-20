@@ -6,16 +6,17 @@ import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import { fileDigest, fingerprint, validDatedSlug, type DatedFiles, type FileContext, type FileSession } from "./dated-contract.js";
 import { archiveGit as git } from "./page-archive.js";
-import { validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
+import { verifyTopicProtection } from "./topic-contract.js";
+import { validInstalledTopicSlug, validAdditionSlug, topicPath } from "./topic-admission.js";
 import { Refused } from "../src/server/errors.js";
 
 export const FILE_RESOLUTION = "retain all drafts and finish the published file";
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const pendingSchema = z.object({ slug: z.string().refine(s => validDatedSlug(s) || validTopicSlug(s)), revision: z.string().regex(/^[a-f0-9]{40}$/),
+const pendingSchema = z.object({ slug: z.string().refine(s => validDatedSlug(s) || validInstalledTopicSlug(s)), revision: z.string().regex(/^[a-f0-9]{40}$/),
   expected: digest.nullable(), target: digest, next: z.string().uuid(), captures: z.array(z.string().uuid()), approved: z.array(digest),
   missingApproved: z.boolean().optional() }).strict();
 const stateSchema = z.object({ format: z.union([z.literal(1), z.literal(2)]), prefix: z.string(), revision: z.string().regex(/^(?:[a-f0-9]{40})?$/),
-  synced: z.record(z.string().refine(s => validDatedSlug(s) || validTopicSlug(s)), digest), directories: z.record(z.string(), z.string()).optional(), pending: pendingSchema.optional() }).strict();
+  synced: z.record(z.string().refine(s => validDatedSlug(s) || validInstalledTopicSlug(s)), digest), directories: z.record(z.string(), z.string()).optional(), pending: pendingSchema.optional() }).strict();
 type State = z.infer<typeof stateSchema>;
 const absent = (err: unknown) => (err as NodeJS.ErrnoException).code === "ENOENT";
 function check(ok: unknown, message: string): asserts ok { if (!ok) throw new Refused("file-unverified", message); }
@@ -46,38 +47,39 @@ async function regular(file: string, other?: string): Promise<Buffer | null> {
 
 /** Shared persisted-state parser. Directory names are authority-bearing paths, never arbitrary data. */
 export function parseDatedFileState(bytes: Buffer, prefix: string, topic: boolean) {
-  const state = stateSchema.parse(JSON.parse(decode(bytes))), validSlug = topic ? validTopicSlug : validDatedSlug;
+  const state = stateSchema.parse(JSON.parse(decode(bytes))), validSlug = topic ? validInstalledTopicSlug : validDatedSlug;
   check(state.prefix === prefix && state.format === (topic ? 2 : 1) && (topic || state.directories === undefined) &&
     Object.keys(state.synced).every(validSlug) && (!state.pending || validSlug(state.pending.slug)), "file state format or prefix differs");
   if (topic) {
     check(!state.revision || !!state.directories, "installed topic directory inventory missing");
-    const root = prefix + "/topics";
+    const roots = [prefix + "/topics", prefix + "/authored"];
     for (const [name, identity] of Object.entries(state.directories ?? {})) {
-      check((name === "" || name === ".git" || name === ".git/lor-topic-files" || root === name || root.startsWith(name + "/") ||
-        name.startsWith(root + "/") && validTopicSlug("topics/" + name.slice(root.length + 1))) && /^[0-9]+:[0-9]+$/.test(identity), "unsafe directory inventory");
+      check((name === "" || name === ".git" || name === ".git/lor-topic-files" || roots.some(root => root === name || root.startsWith(name + "/") ||
+        name.startsWith(root + "/") && /^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(name.slice(root.length + 1)))) && /^[0-9]+:[0-9]+$/.test(identity), "unsafe directory inventory");
       if (name) check(Object.hasOwn(state.directories!, path.posix.dirname(name) === "." ? "" : path.posix.dirname(name)), "incomplete directory inventory");
     }
   }
   return state;
 }
 
-export interface VaultOptions { repository: string; prefix: string; group?: "topic" }
+export interface VaultOptions { repository: string; prefix: string; group?: "topic"; expanded?: boolean }
 /** Boundary injection is for process-loss/race tests; never configured by vault contents. */
 export function createDatedFiles(options: VaultOptions, boundary?: (point: string) => Promise<void>): DatedFiles & { resolve(observed: string, confirmation: string): Promise<void> } {
   const { repository, prefix } = options;
   const topic = options.group === "topic", stateDir = topic ? "lor-topic-files" : "lor-dated-files";
-  const validSlug = topic ? validTopicSlug : validDatedSlug;
+  const validSlug = topic ? validInstalledTopicSlug : validDatedSlug;
   check(path.isAbsolute(repository) && path.normalize(repository) === repository && repository !== "/", "canonical vault required");
   check(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix), "clean relative prefix required");
   // Remember directories across calls, but hold descriptors only for the duration of a call.
   const identities = new Map<string, string>();
-  async function scope<T>(create: boolean, fn: (s: Scope) => Promise<T>, rebind = false) {
+  async function scope<T>(install: FileContext | false | "prepare", fn: (s: Scope) => Promise<T>, rebind = false) {
+    const create = !!install;
     const held: { relative: string; handle: FileHandle; identity: string }[] = [];
     let savedDirectories: Record<string, string> | undefined;
     const identity = (s: { dev: bigint; ino: bigint }) => `${s.dev}:${s.ino}`;
     try {
       check(await realpath(repository) === repository, "vault moved");
-      if (topic) await verifyTopicProtection(repository, prefix);
+      if (topic) await verifyTopicProtection(repository, prefix, [], options.expanded);
       async function directory(relative: string, make = create): Promise<FileHandle | null> {
         const cached = held.find(d => d.relative === relative); if (cached) return cached.handle;
         const parent = relative ? await directory(path.posix.dirname(relative) === "." ? "" : path.posix.dirname(relative), make) : null;
@@ -102,19 +104,31 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         return handle;
       }
       async function stable() {
-        if (topic) await verifyTopicProtection(repository, prefix);
+        if (topic) await verifyTopicProtection(repository, prefix, [], options.expanded);
         check(await realpath(repository) === repository, "vault moved");
         for (const d of held) check(identity(await lstat(path.join(repository, d.relative), { bigint: true })) === d.identity, "vault directory moved");
       }
       const root = await directory("");
-      const privateDir = await directory(`.git/${stateDir}`);
+      // Replaying an update may need new working directories, but must leave
+      // the location of missing private state free for its original directory.
+      const provision = install === "prepare" || (install && (install.rebuild === true || (!topic && !install.previous)));
+      const privateDir = await directory(`.git/${stateDir}`, provision);
+      if (install) check(privateDir, "private file state missing");
       if (privateDir) check((await privateDir.stat()).dev === (await root!.stat()).dev && ((await privateDir.stat()).mode & 0o077) === 0, "private same-filesystem state required");
       const stateFile = privateDir ? `${fdPath(privateDir)}/state.json` : null;
       const bytes = stateFile ? await regular(stateFile) : null;
       const state: State = bytes ? parseDatedFileState(bytes, prefix, topic) : { format: topic ? 2 : 1, prefix, revision: "", synced: {} };
       if (topic && !rebind) {
         savedDirectories = state.directories;
+        if (install && install !== "prepare" && !install.rebuild) {
+          check(savedDirectories?.[".git/lor-topic-files"], "private enrollment state missing");
+        }
         check(!state.revision || !!savedDirectories, "installed topic directory inventory missing");
+        // A missing note is a draft. A missing recorded directory has lost
+        // its verified identity. Never recreate it during file publication.
+        for (const name of Object.keys(savedDirectories ?? {})) {
+          check(await directory(name, false), "recorded topic directory missing");
+        }
         for (const d of held) check(!savedDirectories?.[d.relative] || savedDirectories[d.relative] === d.identity, "installed topic directory changed");
       }
       async function save() {
@@ -128,7 +142,7 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
       async function destination(slug: string) {
         check(validSlug(slug), "valid publisher path required");
         if (topic) await verifyTopicProtection(repository, prefix, [slug]);
-        const dir = await directory(`${prefix}/${path.posix.dirname(slug)}`);
+        const dir = await directory(path.posix.dirname(topic ? topicPath(prefix, slug) : `${prefix}/${slug}.md`));
         if (!dir) return null;
         check(!privateDir || (await privateDir.stat()).dev === (await dir.stat()).dev, "same-filesystem vault required");
         return { dir, file: `${fdPath(dir)}/${path.posix.basename(slug)}.md` };
@@ -221,12 +235,23 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
         await s.save();
       });
     },
+    async enrollmentState(prepare) {
+      check(topic, "topic installation required");
+      await scope(prepare ? "prepare" : false, async s => {
+        if (prepare) {
+          check(!s.state.revision && !s.state.pending && !Object.keys(s.state.synced).length, "unexpected enrollment file state");
+          await s.save();
+        } else {
+          check(s.state.directories?.[".git/lor-topic-files"], "private enrollment state missing");
+        }
+      });
+    },
     async preflight(c) { context(c); await scope(false, async s => {
       check(!s.state.revision && !s.state.pending, "file adapter already installed");
       for (const p of c.snapshot.pages) { const dest = await s.destination(p.slug), bytes = dest ? await regular(dest.file) : null;
         check(bytes === null || decode(bytes) === p.body, "destination has an unrelated draft"); }
     }); },
-    async install(c) { context(c); await scope(true, async s => {
+    async install(c) { context(c); await scope(c, async s => {
       // A stale ref can name the last completed revision while the synchronized
       // hashes already belong to its successor. Never rewrite those as old files.
       if (s.state.revision === c.revision) return synchronized(s.state, c);
@@ -268,9 +293,10 @@ export function createDatedFiles(options: VaultOptions, boundary?: (point: strin
  * Returns exact bytes; callers never follow a path found in a note or manifest. */
 export async function captureDatedVault(options: VaultOptions) {
   const { repository, prefix } = options;
+  let expanded = options.expanded === true;
   const topic = options.group === "topic", stateDir = topic ? "lor-topic-files" : "lor-dated-files";
-  const validSlug = topic ? validTopicSlug : validDatedSlug;
-  if (topic) await verifyTopicProtection(repository, prefix);
+  const validSlug = topic ? validInstalledTopicSlug : validDatedSlug;
+  if (topic) await verifyTopicProtection(repository, prefix, [], options.expanded);
   check(path.isAbsolute(repository) && await realpath(repository) === repository &&
     /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix), "canonical vault and clean prefix required");
   const held: { h: FileHandle; name: string; id: string }[] = [];
@@ -311,21 +337,23 @@ export async function captureDatedVault(options: VaultOptions) {
     if (stateBytes) {
       const state = parseDatedFileState(stateBytes, prefix, topic);
       if (topic) {
+        expanded ||= Object.keys(state.synced).some(validAdditionSlug) || !!state.pending && validAdditionSlug(state.pending.slug);
+        if (expanded) await verifyTopicProtection(repository,prefix,[],true);
         savedDirectories = state.directories;
         check(!state.revision || !!savedDirectories, "installed topic directory inventory missing");
         for (const d of held) check(!savedDirectories?.[d.name] || savedDirectories[d.name] === d.id, "installed topic directory changed");
       }
       if (state.pending) {
-        const p = state.pending, dir = await directory(`${prefix}/${path.posix.dirname(p.slug)}`);
+        const p = state.pending, dir = await directory(path.posix.dirname(topic ? topicPath(prefix, p.slug) : `${prefix}/${p.slug}.md`));
         if (dir) {
-          pair.set(`${prefix}/${p.slug}.md`, `${fdPath(privateDir!)}/${p.next}.next`);
+          pair.set((topic ? topicPath(prefix, p.slug) : `${prefix}/${p.slug}.md`), `${fdPath(privateDir!)}/${p.next}.next`);
           pair.set(`.git/${stateDir}/${p.next}.next`, `${fdPath(dir)}/${path.posix.basename(p.slug)}.md`);
         }
       }
     }
     // The prefix can be a shared folder. Only the two dated directories
     // and our own recovery state belong to this writer.
-    if (topic) await walk(`${prefix}/topics`);
+    if (topic) { await walk(`${prefix}/topics`); if (expanded) await walk(`${prefix}/authored`); }
     else { await walk(`${prefix}/days`); await walk(`${prefix}/weeks`); }
     await walk(`.git/${stateDir}`);
     check(stateBytes === null ? !files.has(`.git/${stateDir}/state.json`) :
@@ -340,11 +368,11 @@ export async function captureDatedVault(options: VaultOptions) {
     for (const p of manifest.pages) {
       check(validSlug(p.slug), "invalid manifest path");
       if (topic) await verifyTopicProtection(repository, prefix, [p.slug]);
-      published.set(p.slug, (await git(fdPath(gitDir), ["show", `${revision}:${prefix}/${p.slug}.md`])).toString("utf8"));
+      published.set(p.slug, (await git(fdPath(gitDir), ["show", `${revision}:${topic ? topicPath(prefix,p.slug) : `${prefix}/${p.slug}.md`}`])).toString("utf8"));
     }
     check(await realpath(repository) === repository, "vault moved during capture");
     for (const d of held) check(id(await lstat(path.join(repository, d.name), { bigint: true })) === d.id, "directory moved during capture");
-    return { revision, manifest, published, files };
+    return { revision, manifest, published, files, directories: held.map(d => d.name).sort() };
   } finally { for (const d of held.reverse()) await d.h.close(); }
 }
 
@@ -356,11 +384,11 @@ export async function datedFileStatus(options: VaultOptions) {
   const notes: { slug: string; version: number; session: FileSession | null; status: string; file: string;
     difference: { before: string; after: string | null } | null; digest: string | null; published: string; draft: string | null }[] = [];
   for (const p of manifest.pages) {
-    const saved = files.get(`${options.prefix}/${p.slug}.md`), body = saved === undefined ? null : text(saved);
+    const saved = files.get((options.group === "topic" ? topicPath(options.prefix, p.slug) : `${options.prefix}/${p.slug}.md`)), body = saved === undefined ? null : text(saved);
     notes.push({ slug: p.slug as string, version: p.head_version as number,
       session: manifest.sessions?.find((s: { slug: string }) => s.slug === p.slug) ?? null,
       status: saved === undefined ? "missing" : body === null ? "invalid-utf8" : body === published.get(p.slug) ? "clean" : "draft",
-      file: `${options.prefix}/${p.slug}.md`,
+      file: (options.group === "topic" ? topicPath(options.prefix, p.slug) : `${options.prefix}/${p.slug}.md`),
       difference: body === published.get(p.slug) ? null : { before: published.get(p.slug)!, after: body },
       digest: saved === undefined ? null : byteDigest(saved), published: published.get(p.slug)!, draft: body });
   }
@@ -369,7 +397,7 @@ export async function datedFileStatus(options: VaultOptions) {
   const recovery = [...files].filter(([name]) => new RegExp(`^\.git/${stateDir}/[a-f0-9-]+\.(draft|next)$`).test(name))
     .map(([file, bytes]) => ({ file, digest: byteDigest(bytes), body: text(bytes) }));
   const untracked = [...files].filter(([name]) => name.startsWith(options.prefix + "/") &&
-    !notes.some(n => name === `${options.prefix}/${n.slug}.md`)).map(([file, bytes]) => ({ file, digest: byteDigest(bytes),
+    !notes.some(n => name === (options.group === "topic" ? topicPath(options.prefix, n.slug) : `${options.prefix}/${n.slug}.md`))).map(([file, bytes]) => ({ file, digest: byteDigest(bytes),
       action: options.group === "topic" ? "preserve this file; new topics remain SQL-owned and cannot enroll through file import" : "preserve this file; new dates must be created through LoR before explicit import" }));
   const result = { revision, notes, state, recovery, untracked }; return { ...result, observed: fingerprint(result) };
 }

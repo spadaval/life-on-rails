@@ -8,6 +8,7 @@ import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } 
 import { createDatedFiles } from "../../../scripts/dated-files.js";
 import { validDatedSlug } from "../../../scripts/dated-contract.js";
 import { validTopicSlug } from "../../../scripts/topic-contract.js";
+import { refuseTopicExtension, possibleTopicMember } from "../../../scripts/topic-admission.js";
 import { fingerprint } from "../../../scripts/dated-contract.js";
 import { checkConnection, localDatabase } from "../../../scripts/page-archive.js";
 
@@ -110,10 +111,18 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       // Both locks precede every control, membership and page access.
       if (scope.topics) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
       if (scope.dated) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
+      if (scope.topics) await refuseTopicExtension(tx);
       const verified = new Map<Group, Discovery>();
       try {
         const selected = [];
         for (const group of groups) {
+          // The temporary format 3 gate above already refuses extension traces.
+          // Earlier installations never owned non-topic SQL notes, even when
+          // their own control/member tables need operator recovery. Keep their
+          // former dispatch scope while still taking the candidate lock first.
+          if (group === "topics" && exact !== undefined && !exact.startsWith("topics/")) {
+            verified.set(group, empty()); continue;
+          }
           const found = await discover(tx, group);
           verified.set(group, found);
           // A verified unchanged inventory proves a later topic is SQL-owned,
@@ -139,7 +148,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       }, () => reader(tx, verified));
     }) as T;
   }
-  const scopeFor = (slug?: string): Scope => ({ topics: slug === undefined || slug.startsWith("topics/"), dated: slug === undefined || dateNamespace(slug) });
+  const scopeFor = (slug?: string): Scope => ({ topics: slug === undefined || possibleTopicMember(slug), dated: slug === undefined || dateNamespace(slug) });
   const owns = (slug: string) => (dateNamespace(slug) && active.get("dated")) || (slug.startsWith("topics/") && (topicNamespace || topicSlugs.includes(slug)));
   function selectedHandle(group: Group) {
     open();
