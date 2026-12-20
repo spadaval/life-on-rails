@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-zxxk
 title: Adopt a frozen topic history beside an active journal and reverse the latest edits
-status: open
+status: building
 mission: lor-pki9
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3Ac3781934-1935-4f51-b711-6b6e7e3595ba
 ready: null
 trivial: null
 caused_by: null
