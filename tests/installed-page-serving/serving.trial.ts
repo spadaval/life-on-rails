@@ -144,9 +144,32 @@ it.each([
     // Structural SQL damage is outside the serving guarantee. Surviving
     // triggers fail closed even for unrelated rows; never bypass or repair them.
     const before = await pages.readPage(db, "notes/control"), history = await pages.pageHistory(db, "notes/control");
-    await expect(pages.updatePage(db, { slug: "notes/control", base: before.head_version, body: "Refused candidate must never commit", ...agent })).rejects.toMatchObject({ code: "42P01" });
+    const rows = await db`SELECT * FROM public.page ORDER BY id`, versions = await db`SELECT * FROM public.page_version ORDER BY page_id, version`;
+    // The underlying guard still refuses, independently of app error translation.
+    await expect(db`UPDATE public.page SET body=body WHERE slug='notes/control'`).rejects.toMatchObject({ code: "42P01" });
+    await expect(pages.updatePage(db, { slug: "notes/control", base: before.head_version, body: "Refused candidate must never commit", ...agent })).rejects.toMatchObject({ code: "page-guard-damaged" });
+    for (const slug of ["notes/control", good]) {
+      const refused = await saveNote(db, { slug, base: 4, body: `Latest retained ${slug} draft 雪\n`, operationId: "never-published" });
+      expect(refused).toMatchObject({ status: "refused", code: "page-guard-damaged" });
+      expect("message" in refused && refused.message).toContain("separate copy");
+      expect(JSON.stringify(refused)).not.toMatch(/lor_(topic|dated)_writer|42P01|SELECT|\/tmp\//);
+    }
+    await expect(pages.createPage(db, { slug: "notes/new", title: "New ordinary note", body: "Retained new draft", ...agent })).rejects.toMatchObject({ code: "page-guard-damaged" });
+    await expect(pages.setInDigest(db, "notes/control", true)).rejects.toMatchObject({ code: "page-guard-damaged" });
+    expect(await db`SELECT * FROM public.page ORDER BY id`).toEqual(rows);
+    expect(await db`SELECT * FROM public.page_version ORDER BY page_id, version`).toEqual(versions);
     expect(await pages.readPage(db, "notes/control")).toEqual(before);
     expect(await pages.pageHistory(db, "notes/control")).toEqual(history);
+    expect(await db`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('lor_topic_guard','lor_dated_guard','lor_topic_truncate','lor_dated_truncate') AND tgenabled='O'`).toMatchObject([{ n: 8 }]);
+  }
+});
+
+it("does not report unrelated application and database errors as a known Notes refusal", async () => {
+  const binding = await bind();
+  for (const error of [new TypeError("unexpected application state"), Object.assign(Error('relation "unrelated" does not exist'), { code: "42P01" })]) {
+    const spy = vi.spyOn(binding.writer, "select").mockRejectedValue(error);
+    await expect(saveNote(db, { slug: "notes/control", base: 4, body: "Keep draft" })).rejects.toBe(error);
+    spy.mockRestore();
   }
 });
 

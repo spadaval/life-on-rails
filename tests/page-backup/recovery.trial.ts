@@ -12,7 +12,9 @@ import { createDatedFiles, datedFileStatus } from "../../scripts/dated-files.js"
 import { readSnapshot, archiveGit as git, localDatabase } from "../../scripts/page-archive.js";
 import { fingerprint } from "../../scripts/dated-contract.js";
 import { WriterGit } from "../../scripts/writer-git.js";
-import { updatePage, readPage } from "../../src/server/memory/pages.js";
+import { updatePage, readPage, pageHistory } from "../../src/server/memory/pages.js";
+import { saveNote } from "../../src/server/memory/notes.js";
+import { installPageServing } from "../../src/server/memory/pageServing.js";
 import { restorePageBackup, validatePageBackup, verifyPageBackup, RESTORE_CONFIRMATION } from "../../scripts/page-backup.js";
 const offlineSource = vi.hoisted(() => ({ denied: false, connections: 0 }));
 vi.mock("postgres", async original => {
@@ -105,6 +107,65 @@ it("restores both sparse histories, lost-reply receipts, active journal session/
   await rw.update({ slug: topicSlug, base: 5, body: "Fresh recovered save", ...agent }, "fresh-recovered-save");
   const dw = await DatedWriter.open({ ...options, prefix: "Journal", files: createDatedFiles({ ...options, prefix: "Journal" }) }); handles.push(dw);
   expect((await dw.status()).sessions).toMatchObject([{ id: "journal-draft-session" }]);
+});
+it.each([
+  ["lor_topic_writer", "control"], ["lor_topic_writer", "member"],
+  ["lor_dated_writer", "control"], ["lor_dated_writer", "member"],
+])("recovers %s missing %s on a separate copy, then saves both retained drafts once", async (schema, table) => {
+  const topic = await activate();
+  const requests = [
+    { slug: topicSlug, base: 4, append: "Confirmed topic receipt 雪\n", ...agent },
+    { slug: daySlug, base: 4, append: "Confirmed journal receipt 雪\n", ...agent },
+  ];
+  await topic.update(requests[0]!, "confirmed-topic");
+  await f.dated.update(requests[1]!, "confirmed-journal");
+  const before = await snap(db), set = await capture();
+  const originalControls = {
+    topic: (await db`SELECT marker, baseline, projected FROM lor_topic_writer.control`)[0],
+    dated: (await db`SELECT marker, baseline, projected FROM lor_dated_writer.control`)[0],
+  };
+  const healthy = schema === "lor_topic_writer" ? daySlug : topicSlug;
+  const retained = [
+    { slug: "notes/control", base: 4, body: "Latest retained ordinary draft 雪\n", operationId: "ordinary-attempt" },
+    { slug: healthy, base: 5, body: `Latest retained ${healthy} draft 雪\n`, operationId: "retained-healthy" },
+  ];
+  const binding = installPageServing(db, { DATABASE_URL: source, ...settings() });
+  try {
+    await db.unsafe(`DROP TABLE ${schema}.${table}`);
+    for (const draft of retained) {
+      expect(await saveNote(db, draft)).toMatchObject({ status: "refused", code: "page-guard-damaged" });
+      expect((await readPage(db, draft.slug)).body).not.toBe(draft.body);
+    }
+    expect(await snap(db)).toEqual(before);
+    // A new capture cannot certify the damaged installation. Preserve the last good set.
+    await expect(run(settings())).rejects.toThrow("backup refused");
+    expect(await verifyPageBackup(set)).toMatchObject({ format: "lor-page-backup-1" });
+  } finally { await binding.close(); }
+  await rename(f.options.repository, f.options.repository + "-offline");
+  const options = restored("guard-recovery"); offlineSource.denied = true;
+  try { await restorePageBackup(set, options, RESTORE_CONFIRMATION); }
+  finally { offlineSource.denied = false; }
+  expect(await validatePageBackup(set, options)).toMatchObject({ valid: true, topicActive: true });
+  expect(await snap(target)).toEqual(before);
+  expect(await target`SELECT marker, baseline, projected FROM lor_topic_writer.control`).toEqual([originalControls.topic]);
+  expect(await target`SELECT marker, baseline, projected FROM lor_dated_writer.control`).toEqual([originalControls.dated]);
+  expect(await db`SELECT to_regclass(${schema + '.' + table}) AS damaged`).toMatchObject([{ damaged: null }]);
+  const rt = await Topic.open({ ...options, prefix: "Wiki" }); handles.push(rt);
+  const rd = await DatedWriter.open({ ...options, prefix: "Journal", files: createDatedFiles({ ...options, prefix: "Journal" }) }); handles.push(rd);
+  await expect(rt.update(requests[0]!, "confirmed-topic")).rejects.toMatchObject({ code: "already-published", detail: { version: 5 } });
+  await expect(rd.update(requests[1]!, "confirmed-journal")).rejects.toMatchObject({ code: "already-published", detail: { version: 5 } });
+  const recovered = installPageServing(target, { DATABASE_URL: targetUrl, ...settings(),
+    LOR_TOPIC_REPOSITORY: options.repository, LOR_DATED_REPOSITORY: options.repository });
+  try {
+    for (const draft of retained) {
+      const history = await pageHistory(target, draft.slug);
+      expect(await saveNote(target, draft)).toMatchObject({ status: "saved", changed: true, version: draft.base + 1 });
+      expect((await readPage(target, draft.slug)).body).toBe(draft.body);
+      const retry = await saveNote(target, draft);
+      expect(retry).toMatchObject(draft.slug === healthy ? { status: "saved", changed: false } : { status: "refused", code: "stale-base" });
+      expect((await pageHistory(target, draft.slug)).length).toBe(history.length + 1);
+    }
+  } finally { await recovered.close(); }
 });
 it.each([["after-journal", topicSlug], ["after-ref", topicSlug], ["after-displace", topicSlug], ["after-link", topicSlug], ["after-displace", nestedSlug], ["after-prepare", nestedSlug], ["after-file-state", nestedSlug]])("captures pending topic publication at %s for %s, including candidates and recovery bytes", async (point, slug) => {
   let armed = false;

@@ -8,6 +8,7 @@ import { type Author, blame, takeBack } from "../../shared/merge.js";
 import { uuidv7 } from "../../shared/ids.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { canAmendPage } from "./pageAmendment.js";
+import { throwPageWriteError } from "./pageWriteError.js";
 import { clockNow } from "../clock.js";
 import { pageWriter, selectedPageWriter, requireOperationWriter, withPageRead } from "./client.js";
 import { datedCandidate, validDatedSlug } from "../../../scripts/dated-contract.js";
@@ -135,7 +136,7 @@ export interface CreatePageInput extends WriteMeta {
 export async function createPage(db: Sql, input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }> {
   validateDatedSlug(input.slug);
   const writer = await selectedPageWriter(db, input.slug);
-  if (writer?.create) return writer.create(input, operationId);
+  if (writer?.create) return writer.create(input, operationId).catch(throwPageWriteError);
   requireOperationWriter(operationId);
   const page = await createPageRow(db, input);
   return { ...page, warnings: footnoteWarnings(page.body) };
@@ -150,7 +151,7 @@ async function createPageRow(db: Sql, input: CreatePageInput): Promise<PageView>
       if ((err as { code?: string }).code === "23505") {
         throw new Refused("page-exists", `a page for that slug or subject was just created: search, then update it`);
       }
-      throwWriterGuard(err);
+      throwPageWriteError(err);
     }) as Promise<PageView>;
 }
 
@@ -158,14 +159,6 @@ function validateDatedSlug(slug: string): void {
   if (datedCandidate(slug) && !validDatedSlug(slug)) {
     throw new BadInput("dated pages require a real days/YYYY-MM-DD or weeks/YYYY-wWW date");
   }
-}
-
-function throwWriterGuard(err: unknown): never {
-  if (err instanceof Error && "code" in err && err.code === "55000" &&
-      ["enrolled topic requires the Git writer", "enrolled page requires the Git writer"].includes(err.message)) {
-    throw new Refused("topic-writer-unavailable", "this page requires its configured Git writer; keep the draft and reconnect");
-  }
-  throw err;
 }
 
 function validateCreateInput(input: CreatePageInput): void {
@@ -271,10 +264,10 @@ function appendTo(head: string, fragment: string): string {
 
 export async function updatePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
   const writer = await selectedPageWriter(db, input.slug);
-  if (writer) return writer.update(input, operationId);
+  if (writer) return writer.update(input, operationId).catch(throwPageWriteError);
   requireOperationWriter(operationId);
   return db.begin((tx) => updatePageInTransaction(tx, input)).catch((err: unknown) => {
-    throwWriterGuard(err);
+    throwPageWriteError(err);
   });
 }
 
@@ -385,7 +378,7 @@ export async function revertPage(db: Sql, slug: string, toVersion: number, meta:
 export async function setInDigest(db: Tx, slug: string, value: boolean): Promise<void> {
   if ("begin" in db) await selectedPageWriter(db as Sql, slug);
   if (pageWriter(db, slug)) throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
-  const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`;
+  const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`.catch(throwPageWriteError);
   if (rows.length === 0) throw new NotFound(`no page with slug ${slug}`);
 }
 
