@@ -57,6 +57,8 @@ serving.
 
 ## Report
 
+### First submission
+
 An admitted or reserved note no longer hides an unselected SQL sibling during a
 publisher outage. Discovery uses the shared evidence contract under the topic
 lock, checks current IDs and slugs, and keeps the journal independent. Notes
@@ -118,8 +120,74 @@ performed. The author helper, scheduled command, installation policy, Android,
 the owner’s Markdown files and private configuration were not changed. Shared
 control-reader edits are limited to the prepared-result-shape cause described above.
 
-Implementation commits: `1959b7a3`, `e3528150`, and `fef91576`. The last is the
-final application input; the following record commit only completes this report.
+Implementation commits: `1959b7a3`, `e3528150`, and `fef91576`. The last was the
+first submission’s application input; the following record commit only completes this report.
+
+### Second submission
+
+The first submission could wait forever for a previous publisher to close.
+A save already using that publisher needed the topic lock held by the reader
+waiting for it to close. In `27ccccb0`, the reader releases its transaction
+before draining replaced publishers, including when the read fails. An edit
+on an earlier handle rechecks current ownership and protection under its
+own lock. The same revision aligns `owns` with the last discovery, checks
+the disk inventory even during a settings outage, and gives a draft refusal
+the correct review command. Async selection still verifies each operation.
+
+Several additional failures appeared when a database alone was restored
+or the app shut down during a read. I also merged main through `5ac4eb5a`
+for the reviewed helper, protection and backup changes.
+
+- `4081185f` and `bbd785dc` check the installation during shutdown, compare
+  older and pending SQL states with surviving Git claims, and follow the page
+  ID even if its slug moved outside the usual families. A prepared admission
+  stays pending. Serving cannot publish it.
+- `5afb4300` and `8f595378` check the private ref and marker independently.
+  A broken ref or missing object cannot hide a readable prepared child.
+  A surviving local control can identify a conflicting Git claim when the
+  application URL has extra options and publisher settings are missing.
+  Such a claim can withhold a page. Only full publisher verification can
+  authorize an edit there. I reproduced both damaged-ref failures and both
+  option-only failures before the fixes. A genuine phone inbox still works
+  on a single caller connection.
+- A refused save now clears its stale file destination, command and history
+  without a focus event. The current History link keeps the live editor when
+  another editor publishes during the outage. A truly historical version
+  remains read-only. Unrelated file changes triggered full page reloads in
+  the Vite test. `058bf6c1` disables watching and hot module replacement in
+  that fixture only. It leaves the shipped app and the wait bounds unchanged.
+
+#### Checks at `8f595378`
+
+I used synthetic fixtures, PostgreSQL 18 on private Unix sockets, a fresh
+home, disabled jobs and `LOR_ENV_FILE=/dev/null`. I ran the database suites
+serially with the three distinct test roles. The browser runs used a separate
+copy of the same sources, a private cluster and loopback.
+
+- `node node_modules/typescript/bin/tsc --noEmit` passed. Using the Vitest
+  commands above, installed serving passed 90 tests, installed topic writer
+  158, dated writer 110, mixed writer 37, earlier topic writer 27 and topic
+  memory 21. `vitest.config.ts --no-file-parallelism` passed 475.
+- `vitest.page-backup.config.ts` passed 87 tests including locale recovery.
+  `vitest.page-archive.config.ts` passed 34 immediately after installed
+  writer and again immediately after backup. The fixtures used disk-backed
+  temporary storage. `bash tests/note-capture/run.sh all` passed typecheck
+  and 110 tests.
+- `node --import tsx tests/page-guard/notes.playwright.ts` passed the four
+  missing-control and missing-member cases. With
+  `node --import tsx tests/installed-page-serving/admission.playwright.ts`,
+  the usual editor and `LOR_ADMISSION_HISTORY=1` each kept the same draft
+  and editor through refusal and retry. Each submitted twice, adding one
+  version and one receipt. With `LOR_ADMISSION_HISTORY=conflict`, a second
+  editor advanced the head. **Keep both** preserved both changes with two
+  new versions and two receipts in total.
+
+Keep operators and earlier transactions drained during admission or restore.
+If both the SQL inventory and all accessible Git evidence are replaced,
+the reader cannot infer the lost history. Use a matched backup. These
+checks cover application serving. [The release exercise](../lor-ylym/item.md)
+owns the integrated production and recovery decision. No live enrollment,
+service change or permission change was part of this submission.
 
 ### Responses
 
