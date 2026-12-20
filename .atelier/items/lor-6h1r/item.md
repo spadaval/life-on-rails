@@ -103,3 +103,7 @@ app and file saves, sessions, journal isolation, new SQL topics and all four
 publication interruptions. The updated operator and helper still need a
 second review. The integrated build and browser rehearsal belong to
 `lor-b29s`. No live workspace or database was used.
+
+### Responses
+
+- 1-13wo.1: fixed in f65e620f1d86da2038f86d93b7d9ac2abd3ca493
