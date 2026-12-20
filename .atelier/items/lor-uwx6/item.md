@@ -139,6 +139,21 @@ new checkout, push or merge was used. Independent review and integrated
 production verification remain with the owner. Local submit requests a new
 review and leaves `lor-uwx6` checked out.
 
+### Checking the captured names before completion
+
+After round two, a Linux filename with a literal backslash exposed a
+difference between capture and verification. The scheduled command
+certified extra drafts in the day, week and nested topic directories
+that the restore command would refuse. `5eb1311c` uses the same check in
+both places. The reader also decodes filenames strictly so an invalid
+byte cannot hide a second draft with the same displayed name.
+
+On the revised tree, 49 backup checks passed, followed by 34 archive
+checks. All three invalid names refused without a new completion marker
+or a change to the file. Each supported replacement name restored the
+same bytes. The two filenames that would have collided on decoding
+both survived the refusal. TypeScript and whitespace checks passed.
+
 ### Operator contract and limits
 
 The operator interfaces remain `verify`, `restore` and `validate` in
