@@ -229,11 +229,14 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
   const { history, slug, version } = Route.useSearch();
   // Keep only this mounted editor alive during an outage. Graph and history
   // navigation must never reopen an unavailable head from a previous view.
-  const editor = useRef<Data["page"]>(null);
-  if (version !== undefined) editor.current = null;
-  else if (!slug || !unavailablePage(loaded, slug)) editor.current = loaded.page;
-  else if (editor.current?.view.slug !== slug) editor.current = null;
-  const prior = editor.current;
+  // A History link to the current version mounts the live editor too.
+  // Retain only the very same request, never another version or route.
+  const editor = useRef<{ requested?: number; page: NonNullable<Data["page"]> } | null>(null);
+  if (!slug || !unavailablePage(loaded, slug)) {
+    const page = loaded.page;
+    editor.current = page && page.view.version === page.view.head_version ? { requested: version, page } : null;
+  } else if (editor.current?.page.view.slug !== slug || editor.current.requested !== version) editor.current = null;
+  const prior = editor.current?.page;
   const data = slug && unavailablePage(loaded, slug) && prior
     ? { ...loaded, page: { ...prior, destination: null, fileCommand: null, history: [], backlinks: [], missing: [], authors: [], diff: null } }
     : loaded;
@@ -591,6 +594,8 @@ type Pick = "mine" | "theirs" | "both";
 function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: { view: View; fileCommand: string | null; authors: number[]; pages: Page[]; unavailable: (slug: string) => boolean; onFollow: (slug: string, label: string | null) => void }) {
   const router = useRouter();
   const refreshRefusal = useContext(RefreshRefusal);
+  const { version: requestedVersion } = Route.useSearch();
+  const navigate = useNavigate({ from: "/notes" });
   const base = useRef(view.head_version);
   /** The text of the base version: what both your typing and any other edit started from. */
   const saved = useRef(view.body);
@@ -721,7 +726,12 @@ function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: 
     setProblem(null);
     if (current.current === input.body) {
       setState("saved");
-      void router.invalidate();
+      // A link to what was the head is historical after this save. Keep
+      // editing the current page instead of switching to the old version.
+      if (requestedVersion !== undefined && router.state.location.pathname === "/notes" &&
+          router.state.location.search.slug === view.slug && router.state.location.search.version === requestedVersion) {
+        void navigate({ replace: true, search: { slug: view.slug, history: true } });
+      } else void router.invalidate();
     } else {
       setState("unsaved");
       schedule();

@@ -14,7 +14,7 @@ export interface PageWriter {
     read<T>(reader: (tx: Tx) => Promise<T>, scope: { topics: boolean; dated: boolean }): Promise<T>;
   };
   managesAllReads?: boolean;
-  select?(slug: string, operation?: "read" | "create" | "update" | "digest"): Promise<boolean>;
+  select?(slug: string, operation?: "read" | "create" | "update" | "digest", probe?: Tx): Promise<boolean>;
   read<T>(reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T>;
   create?(input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }>;
   update(input: UpdatePageInput, operationId?: string): Promise<UpdateResult>;
@@ -90,8 +90,12 @@ export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db
   }
   if (existing || db !== sql) return existing;
   const { initializePageServing } = await import("./pageServing.js");
-  await initializePageServing(probe);
-  return clients.get(db);
+  const coordinator = await initializePageServing(probe);
+  const registered = clients.get(db);
+  if (coordinator && registered?.writer !== coordinator) {
+    throw new Refused("installed-topic-serving-unavailable", "page serving closed during this request; keep your draft and reopen the page");
+  }
+  return registered;
 }
 
 /** Keep registration on its pool while discovery uses an already-held transaction. */
@@ -99,7 +103,7 @@ export async function selectedPageWriter(db: Sql, slug: string, probe: Tx = db, 
   const entry = await initializePageWriter(db, slug, probe);
   const registered = currentRegistration(db, entry);
   if (registered?.select) {
-    const selected = await registered.select(slug, operation);
+    const selected = await registered.select(slug, operation, probe);
     if (!selected) currentRegistration(db, entry);
     return selected ? registered : undefined;
   }

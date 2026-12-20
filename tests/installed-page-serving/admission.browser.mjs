@@ -49,6 +49,8 @@ export async function admissionDraftTrial() {
   await until(()=>status().includes('Saved')&&!status().includes('Not saved'),'same draft saves after identical marker returns');
   assert(editor()===mounted && mounted.state.doc.toString()===draft,'same editor survives recovery');
   await window.verifyPublication(3,1);
+  await until(()=>document.body.innerText.includes('version 3 of 3') && !new URL(location.href).searchParams.has('version'),'continue editing the new head');
+  assert(editor()===mounted && mounted.state.doc.toString()===draft,'editor keeps new head after history refresh');
   assert(writes.length===2,'one refused save and one completed retry, without a duplicate submission');
   window.fetch=realFetch;
   return {writeMilliseconds,writes:writes.length,publishedVersions:1,receipts:1,retainedDraft:true,sameEditor:true,refusedSave:true,clearedDestination:true,clearedHistory:true,recoveredSave:true};

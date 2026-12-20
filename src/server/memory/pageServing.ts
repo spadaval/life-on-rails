@@ -16,7 +16,7 @@ type Group = "topics" | "dated";
 type Scope = { topics: boolean; dated: boolean };
 export type ServingSettings = Pick<typeof env, "DATABASE_URL" | "LOR_TOPIC_MODE" | "LOR_TOPIC_REPOSITORY" | "LOR_TOPIC_PREFIX" | "LOR_DATED_MODE" | "LOR_DATED_REPOSITORY" | "LOR_DATED_PREFIX">;
 type Control = { repository: string; prefix: string; marker: string; format: number; active: boolean; baseline: string; projected: string; database_identity?: string };
-type Discovery = { active: boolean; control?: Control; members: TopicMember[]; signature: string; invalid: boolean; legacy: boolean; pending: boolean; inventory: boolean };
+type Discovery = { active: boolean; control?: Control; members: TopicMember[]; signature: string; invalid: boolean; legacy: boolean; pending: boolean; pendingStart?: number; inventory: boolean };
 type Identity = TopicMember & { entity_id: string | null; intent_id: string | null; in_digest: boolean };
 const dateNamespace = (slug: string) => /^(days|weeks)\//.test(slug);
 const unavailable = () => new Refused("topic-writer-unavailable", "page storage or settings are unavailable; keep your draft and ask the operator to check this group");
@@ -50,7 +50,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     const [mode, repository, prefix] = values(group);
     // Retain claims even if validation fails. A bound/digest row is not an
     // exclusion when surviving independent evidence claims its ID or slug.
-    let found = { ...empty(), legacy: group !== "topics" };
+    let found: Discovery = { ...empty(), legacy: group !== "topics" };
     const result = await tx.savepoint(async q => {
       const [trace] = await q`SELECT to_regnamespace(${schema}) IS NOT NULL OR
         EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=${schema}) OR
@@ -92,6 +92,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         !c.marker || !c.repository?.startsWith('/') || !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(c.prefix)) throw unavailable();
       if (!c.active && (!/^[a-f0-9]{40}$/.test(c.baseline ?? "") || !/^[a-f0-9]{40}$/.test(c.projected ?? ""))) throw unavailable();
       if (group === "topics" && c.database_identity !== fingerprint(localDatabase(config.DATABASE_URL))) throw unavailable();
+      found.control = c; // Keep the verified local locator even if later inventory checks fail.
       const proof = group === "topics" ? await discoverTopicEvidence(q) : validateTopicEvidence({ group: "dated", control: c, members: found.members });
       const members = group === "topics" ? [...proof.settled, ...(proof.pending?.additions.map(({id,slug}) => ({id,slug})) ?? [])] : found.members;
       // ID and slug must agree on the first read as well as a warm fallback.
@@ -105,7 +106,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       const configured = !!(mode || repository || prefix), matching = repository === c.repository && prefix === c.prefix;
       const invalid = c.active ? mode !== "git" || !matching : configured && (mode !== "off" || !matching);
       found = { active: c.active, control: c, members, signature: JSON.stringify([c, members]), invalid,
-        legacy: group !== "topics" || proof.format === 2, pending: !!proof.pending, inventory: true };
+        legacy: group !== "topics" || proof.format === 2, pending: !!proof.pending, pendingStart: proof.settled.length, inventory: true };
       return found;
     }).catch(() => ({ ...found, invalid: true, inventory: false }));
     active.set(group, result.active && !result.invalid);
@@ -115,8 +116,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   // Prove just the original scope, even when a missing guard table or row
   // prevents ordinary verification. The topic group itself stays withheld.
   async function originalScope(tx: import("postgres").TransactionSql, found: Discovery) {
-    const [mode, repository, prefix] = values("topics");
-    if (mode !== "git" || !repository || !prefix) return false;
+    const [mode, configuredRepository, configuredPrefix] = values("topics");
+    const repository = found.control?.repository ?? configuredRepository, prefix = found.control?.prefix ?? configuredPrefix;
+    if (!repository || !prefix) return false;
     return tx.savepoint(async q => {
       const [trace] = await q`SELECT to_regclass('lor_topic_writer.control') IS NOT NULL AS control,
         to_regclass('lor_topic_writer.member') IS NOT NULL AS member,
@@ -133,7 +135,8 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         // One surviving claim is enough to prevent a stale SQL binding or
         // digest flag from making the same page look ineligible for Git.
         found.members = [...surviving, ...members];
-        if (!original || !trace || trace.expanded || !(trace.control || trace.member)) return false;
+        if (mode !== "git" || configuredRepository !== repository || configuredPrefix !== prefix ||
+            !original || !trace || trace.expanded || !(trace.control || trace.member)) return false;
         if (!trace.control) {
           return surviving.length === members.length &&
             members.every(p => surviving.some(r => r.id === p.id && r.slug === p.slug)) && await topicGuardsEnabled(q);
@@ -145,7 +148,13 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           c.marker === marker.id && c.baseline === marker.baseline && c.prefix === prefix && c.repository === repository &&
           c.database_identity === marker.database && c.enrollment_pin === pin && revisions.has(c.projected);
       } finally { await publisher.close(); }
-    }).catch(() => false);
+    }).catch(async () => {
+      // The marker can itself be damaged. A surviving tip still claims
+      // its page IDs, even though it can never widen serving permissions.
+      const tip = await PageWriter.topicRefClaims(repository).catch(() => null);
+      if (tip) found.members = [...found.members, ...tip.members];
+      return false;
+    });
   }
   async function checkDiskInventory(tx: import("postgres").TransactionSql, found: Discovery, retire: (writer: PageWriter) => void) {
     if (!found.inventory) {
@@ -153,7 +162,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       rememberTopics(found);
       return;
     }
-    if (found.pending || !found.control) return;
+    if (!found.control) return;
     const c = found.control;
     try {
       await tx.savepoint(async probe => {
@@ -163,13 +172,33 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           if (["ENOENT", "ENOTDIR"].includes(error.code)) return false;
           throw error;
         });
-        if (!present) return;
-        const coordinator = c.active && !found.invalid;
+        if (!present) {
+          // The marker can be missing while Git still proves the SQL copy
+          // predates an admission. A tip can veto SQL, never authorize writes.
+          const tip = await PageWriter.topicRefClaims(c.repository).catch(error => {
+            if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+            throw error;
+          });
+          if (tip) {
+            const expected = found.pending && tip.head === c.projected ? found.members.slice(0, found.pendingStart) : found.members;
+            const extra = tip.members.some(p => !expected.some(m => m.id === p.id && m.slug === p.slug));
+            if (extra || tip.installation !== c.marker || tip.prefix !== c.prefix ||
+                tip.members.length !== expected.length) {
+              found.members = [...found.members, ...tip.members];
+              throw unavailable();
+            }
+          }
+          return;
+        }
+        const coordinator = c.active && !found.invalid && !found.pending;
         const publisher = coordinator ? await handle(probe, "topics", found, retire) : await PageWriter.connectForCoordinator({
           databaseUrl: config.DATABASE_URL, repository: c.repository,
           topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: c.format === 3 }) },
         });
-        try { await publisher!.inspectForCapture(probe); }
+        try {
+          if (found.pending) await publisher!.checkPendingForServing(probe);
+          else await publisher!.inspectForCapture(probe);
+        }
         finally { if (!coordinator) await publisher!.close(); }
       });
     } catch {
@@ -205,6 +234,20 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     (!found.inventory && (found.legacy ? slug.startsWith("topics/") : possibleTopicMember(slug)) &&
       !(validAdditionSlug(slug) && row && (row.entity_id || row.intent_id || row.in_digest)));
 
+  // An excluded root or a generated slug stays independent of the topic
+  // publisher. A row moved there with an enrolled ID is not such a page.
+  // Use the supplied transaction (especially on inbox capture), without
+  // checking out a second connection or acquiring the topic advisory lock.
+  async function checkExcludedId(probe: Tx, slug: string) {
+    const [trace] = await probe`SELECT p.id, to_regclass('lor_topic_writer.member') IS NOT NULL AS members,
+      to_regclass('lor_topic_writer.admission') IS NOT NULL AS evidence FROM public.page p WHERE p.slug=${slug}`;
+    if (!trace) return;
+    if (trace.members && (await probe`SELECT 1 FROM lor_topic_writer.member m WHERE to_jsonb(m)->>'id'=${trace.id} LIMIT 1`).length) throw unavailable();
+    if (trace.evidence && (await probe`SELECT 1 FROM lor_topic_writer.admission a WHERE
+      to_jsonb(a)->'evidence'->'settled' @> jsonb_build_array(jsonb_build_object('id', ${trace.id}::text))
+      OR to_jsonb(a)->'evidence'->'pending'->'additions' @> jsonb_build_array(jsonb_build_object('id', ${trace.id}::text)) LIMIT 1`).length) throw unavailable();
+  }
+
   async function readScoped<T>(reader: (tx: Tx, verified: Map<Group, Discovery>) => Promise<T>, scope: Scope, exact?: string,
     operation: "read" | "create" | "update" | "digest" = "read"): Promise<T> {
     open();
@@ -218,6 +261,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       retiring.add(done);
     }
     const transaction = db.begin(async tx => {
+      if (!scope.topics && exact !== undefined) await checkExcludedId(tx, exact);
       // Partial Notes reads also hold both locks before discovery and all rows.
       if (scope.topics || exact === undefined) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
       if (scope.dated || exact === undefined) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
@@ -295,8 +339,12 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     managesAllReads: true,
     notesScope: { get topicSlugs() { return topicSlugs; }, get topicNamespace() { return topicNamespace; }, verifiedOmissions: true, read: readScoped },
     read: (reader, slug) => readScoped(reader, scopeFor(slug), slug),
-    async select(slug, operation = "read") {
-      if (!possibleTopicMember(slug) && !dateNamespace(slug)) return false;
+    async select(slug, operation = "read", probe = db) {
+      open();
+      if (!possibleTopicMember(slug) && !dateNamespace(slug)) {
+        await checkExcludedId(probe, slug);
+        return false;
+      }
       return readScoped(async (tx, verified) => {
         const found = verified.get(dateNamespace(slug) ? "dated" : "topics");
         if (!found?.active) return false;
@@ -326,7 +374,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
 }
 let current: ReturnType<typeof installPageServing> | undefined;
 export async function initializePageServing(probe: Tx = sql) {
-  if (current) return;
+  if (current) return current.writer;
   const configured = env.LOR_TOPIC_MODE || env.LOR_TOPIC_REPOSITORY || env.LOR_TOPIC_PREFIX ||
     env.LOR_DATED_MODE || env.LOR_DATED_REPOSITORY || env.LOR_DATED_PREFIX;
   const [trace] = await probe`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL OR
@@ -334,5 +382,6 @@ export async function initializePageServing(probe: Tx = sql) {
     EXISTS (SELECT 1 FROM pg_trigger WHERE tgname LIKE 'lor_topic_%' OR tgname LIKE 'lor_dated_%') AS present`;
   if (!configured && !trace?.present) return;
   current ??= installPageServing(sql, env);
+  return current.writer;
 }
 export async function closePageServing() { await current?.close(); current = undefined; }

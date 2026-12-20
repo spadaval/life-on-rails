@@ -60,7 +60,9 @@ try {
   });
   const page=await browser.newPage();
   page.on("pageerror",error=>console.error("browser error:",error.message));
-  await page.goto(origin+"/notes?slug=projects%2Fobservatory");
+  // The History link to the head mounts the same live editor.
+  const historyHead = process.env.LOR_ADMISSION_HISTORY === "1";
+  await page.goto(origin+"/notes?slug=projects%2Fobservatory"+(historyHead ? "&version=2" : ""));
   await page.locator(".cm-content").waitFor({timeout:60_000});
   const result=await page.evaluate(async()=>{
     // @ts-expect-error browser-only module supplied by Vite

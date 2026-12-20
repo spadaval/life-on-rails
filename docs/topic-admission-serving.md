@@ -37,7 +37,10 @@ schema with topic settings still configured cannot establish this boundary.
 Even with older SQL, verify any present marker and history before treating
 a nested page as ordinary. If Git still claims the page, a stale digest or
 binding flag cannot make it visible. This read-only check includes a prepared
-child and never moves the ref or settles its marker.
+child and never moves the ref or settles its marker. If the marker is
+missing, the private Git tip can still contradict the SQL inventory.
+A pending approval permits only its recorded parent and the exact approved
+candidate. A later Git admission invalidates an older pending SQL copy.
 
 A missing original guard table still blocks writes. The original Git
 history and surviving control or exact members with intact triggers can
@@ -63,7 +66,13 @@ three-selection Notes path repeated disk and projection checks six times
 before the mutation; it now has one preparation and one locked mutation check.
 
 A pool that loses or replaces its registration during discovery refuses
-the request. If a cached publisher changes, release the advisory locks
+the request. The default pool checks that the coordinator it initialized
+remains registered even while shutdown drains an edit. A page moved to
+an excluded root or reserved slug can still have an enrolled ID. Check
+for that conflict using the caller's connection, without taking a topic
+lock on unrelated pages.
+
+If a cached publisher changes, release the advisory locks
 before closing its pool. An earlier save can still be waiting on that
 lock. It verifies the current format inside its own mutation transaction
 and extends file protection to the authored tree on the same adapter.
@@ -102,8 +111,9 @@ its cached destination, command and history on refusal even if focus never
 changes. A fresh mixed read can then restore available siblings. A separate
 file-draft refusal uses the verified page command, including on nested paths.
 Fresh navigation
-or an older version cannot mount a cached hidden head. Restoring the identical
-marker allows a deliberate save retry. Files remain drafts until reviewed import.
+or an older version cannot mount a cached hidden head. A link to the current
+version also mounts the live editor. Keep that draft on the same request
+and follow the new head when retry succeeds. Files remain drafts until reviewed import.
 
 A missing SQL control or member table with surviving triggers is structural
 guard damage. Do not repair or bypass it in serving. The existing
@@ -125,6 +135,7 @@ node node_modules/vitest/vitest.mjs run --config vitest.page-archive.config.ts
 node node_modules/vitest/vitest.mjs run --config vitest.config.ts --no-file-parallelism
 node node_modules/typescript/bin/tsc --noEmit
 node --import tsx tests/installed-page-serving/admission.playwright.ts
+LOR_ADMISSION_HISTORY=1 node --import tsx tests/installed-page-serving/admission.playwright.ts
 node --import tsx tests/page-guard/notes.playwright.ts
 LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all
 ```

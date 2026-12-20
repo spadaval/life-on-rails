@@ -256,31 +256,48 @@ export class PageWriter {
     if (this.mode) requireThat((await this.marker().catch(unavailable)).heads.at(-1) === value, "private ref changed outside the publisher");
     return value;
   }
-  private async verifyRef(expected?: string | null): Promise<string | null> {
+  private verifyRef(expected?: string | null) {
+    return PageWriter.privateRevision(this.repo, this.privateRef, expected);
+  }
+  private static async privateRevision(repo: string, privateRef: string, expected?: string | null): Promise<string | null> {
     // for-each-ref omits a dangling symbolic ref. Check the loose reference too,
     // and never let a symlinked refs directory redirect the publisher's writes.
     for (const dir of ["refs", "refs/lor"]) {
-      try { requireThat((await lstat(`${this.repo}/${dir}`)).isDirectory(), "unsafe private ref directory"); }
+      try { requireThat((await lstat(`${repo}/${dir}`)).isDirectory(), "unsafe private ref directory"); }
       catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
     }
     let loose: FileHandle | undefined;
     try {
-      loose = await open(`${this.repo}/${this.privateRef}`, constants.O_RDONLY | constants.O_NOFOLLOW);
+      loose = await open(`${repo}/${privateRef}`, constants.O_RDONLY | constants.O_NOFOLLOW);
       requireThat((await loose.stat()).isFile(), "unsafe private ref file");
       requireThat(/^[a-f0-9]{40}\n?$/.test(await loose.readFile("utf8")), "symbolic or malformed private ref");
     } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
     finally { await loose?.close(); }
-    const lines = (await git(this.repo, ["for-each-ref", "--format=%(refname) %(objectname) %(symref)", this.privateRef]))
+    const lines = (await git(repo, ["for-each-ref", "--format=%(refname) %(objectname) %(symref)", privateRef]))
       .toString().trim().split("\n").filter(Boolean);
     requireThat(lines.length <= 1, "unexpected private ref inventory");
     let value: string | null = null;
     if (lines.length) {
       const match = /^(\S+) ([a-f0-9]{40})$/.exec(lines[0]!);
-      requireThat(match && match[1] === this.privateRef, "symbolic or unexpected private ref");
+      requireThat(match && match[1] === privateRef, "symbolic or unexpected private ref");
       value = match[2]!;
     }
     if (expected !== undefined) requireThat(value === expected, "private ref changed before publication");
     return value;
+  }
+  /** With no marker we cannot open or recover a writer. A remaining published
+   * tip can still contradict older SQL. Return only claims, never page bodies. */
+  static async topicRefClaims(repository: string) {
+    requireThat(path.isAbsolute(repository) && await realpath(repository) === repository, "canonical vault required");
+    const dir = await open(path.join(repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+      const repo = `/proc/${process.pid}/fd/${dir.fd}`, head = await PageWriter.privateRevision(repo, TOPIC_REF);
+      if (!head) return null;
+      const manifest = Manifest.parse(JSON.parse((await git(repo, ["cat-file", "blob", head + ":.lor/manifest.json"])).toString("utf8")));
+      requireThat(manifest.format === "lor-installed-topic-writer-1", "unexpected topic ref");
+      return { head, prefix: manifest.prefix, installation: manifest.installation,
+        members: manifest.pages.map(({ id, slug }) => ({ id, slug })) };
+    } finally { await dir.close(); }
   }
   private async marker(): Promise<Marker> {
     const handle = await open(`${this.repo}/${this.markerName}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -415,6 +432,16 @@ export class PageWriter {
   static async connectForCoordinator(opts: CoreOptions): Promise<PageWriter> {
     requireThat(opts.dated || opts.topic, "installed publisher required");
     return this.connect(opts).catch(unavailable);
+  }
+  /** Prove the approved prefix and its only possible pending suffix.
+   * Reads of unrelated pages must never advance this publication. */
+  async checkPendingForServing(tx: postgres.TransactionSql) {
+    const proof = await this.topicEvidence(tx);
+    requireThat(proof.pending && proof.control.active && proof.control.projected === proof.pending.parent &&
+      proof.control.baseline, "expected an active reservation");
+    const chain = await this.chain(proof.pending.parent, proof.control.baseline);
+    await this.checkAdmissionHistory(tx, chain);
+    await this.admissionCandidate(proof.pending, chain.get(proof.pending.parent)!);
   }
   /** Read-only membership proof when the SQL inventory cannot be trusted.
    * A prepared child counts as a claim. Never settle it from this path. */

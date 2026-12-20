@@ -9,7 +9,9 @@ import { promisify } from "node:util";
 import { checkedDatabase, clean, fixture, agent, topicSlug, daySlug } from "../installed-topic-writer/fixture.js";
 import { PageWriter } from "../../scripts/page-writer-core.js";
 import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION, ADMISSION_CONFIRMATION } from "../../scripts/installed-topic-writer.js";
-import { installPageServing, type ServingSettings } from "../../src/server/memory/pageServing.js";
+import { sql } from "../../src/db/client.js";
+import { env } from "../../src/server/env.js";
+import { closePageServing, installPageServing, type ServingSettings } from "../../src/server/memory/pageServing.js";
 import { pageWriter, selectedPageWriter } from "../../src/server/memory/client.js";
 import * as pages from "../../src/server/memory/pages.js";
 import { getNotes, saveNote } from "../../src/server/memory/notes.js";
@@ -51,7 +53,7 @@ afterEach(async () => {
   await serving?.close(); serving = undefined; await topic?.close(); await f?.close(); await clean(db);
   await db`DELETE FROM entity WHERE id IN ('00000000-0000-4000-8000-000000008888','00000000-0000-4000-8000-000000008889')`;
 });
-afterAll(async () => { await db?.end(); await peer?.end(); });
+afterAll(async () => { await db?.end(); await peer?.end(); await sql.end(); });
 
 it("serves SQL format 3 with disk format 2 and dispatches the first read and every exact operation", async () => {
   await expand(); const app = await bind();
@@ -105,14 +107,15 @@ it.each(["marker", "settings", "pending"])("proves cold and warm SQL siblings du
   }
 });
 
-it.each(["member-row", "admission", "digest", "guard", "renamed-id", "replaced-id"])("withholds uncertain candidates and protects confirmed exclusions after %s damage", async fault => {
+it.each(["member-row", "admission", "digest", "guard", "renamed-id", "renamed-outside", "renamed-root", "replaced-id"])("withholds uncertain candidates and protects confirmed exclusions after %s damage", async fault => {
   await expand(); await bind(); await pages.readPage(db, member);
   if (fault === "member-row") await db`DELETE FROM lor_topic_writer.member WHERE slug=${member}`;
   if (fault === "admission") await db`DELETE FROM lor_topic_writer.admission`;
   if (fault === "digest") await db`UPDATE lor_topic_writer.control SET admission_digest=repeat('a',64)`;
-  if (["guard", "renamed-id", "replaced-id"].includes(fault)) {
+  const displaced = fault === "renamed-id" ? "projects/renamed" : fault === "renamed-root" ? "summary" : fault === "renamed-outside" ? "generated/displaced" : null;
+  if (["guard", "renamed-id", "renamed-outside", "renamed-root", "replaced-id"].includes(fault)) {
     await db`ALTER TABLE page DISABLE TRIGGER lor_topic_guard`;
-    if (fault === "renamed-id") await db`UPDATE page SET slug='projects/renamed' WHERE slug=${member}`;
+    if (displaced) await db`UPDATE page SET slug=${displaced} WHERE slug=${member}`;
     if (fault === "replaced-id") {
       await db`UPDATE page SET slug='projects/displaced' WHERE slug=${member}`;
       await db`INSERT INTO page(id,slug,title,body,head_version) VALUES ('00000000-0000-4000-8000-000000007777',${member},'Wrong identity','Stale replacement',1)`;
@@ -120,10 +123,14 @@ it.each(["member-row", "admission", "digest", "guard", "renamed-id", "replaced-i
     }
   }
   await bind(); // cold evidence, no cached membership
-  for (const slug of [member, neighbor, "drafts/unselected", "projects/absent", ...(fault === "renamed-id" ? ["projects/renamed"] : [])]) {
+  for (const slug of [member, neighbor, "drafts/unselected", "projects/absent", ...(displaced ? [displaced] : [])]) {
     await expect(pages.readPage(db, slug)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     await expect(pages.setInDigest(db, slug, true)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
     await expect(pages.createPage(db, { slug, title: "No recreation", body: "No", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  }
+  if (displaced) {
+    expect((await getNotes(db, { slug: displaced })).page).toBeNull();
+    await expect(pages.updatePage(db, { slug: displaced, base: 1, body: "Never", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   }
   for (const slug of [member, neighbor, "projects/absent"]) expect(pageWriter(db, slug)).toBe(serving!.writer);
   for (const slug of [bound, digest, "agent", "inbox", "generated/report", daySlug]) expect((await pages.readPage(db, slug)).slug).toBe(slug);
@@ -274,7 +281,7 @@ it("protects an SQL Notes save whose selection finishes before another pool rese
   expect(await saveNote(peer,{slug:member,base:1,body:"Healthy member after format crossing",operationId:"after-format-crossing"})).toMatchObject({status:"saved",version:2});
 });
 
-it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest", "missing-schema-digest"])("withholds nested candidates after %s, even on cold start", async fault => {
+it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest", "missing-schema-digest", "old-sql-unconfigured-digest", "old-sql-offline-digest", "old-sql-invalid-marker-digest"])("withholds nested candidates after %s, even on cold start", async fault => {
   const [original] = await db`SELECT body, updated_at::text FROM public.page WHERE slug=${member}`;
   await expand();
   const current = await Topic.open(f.options);
@@ -282,6 +289,7 @@ it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest",
     await current.update({ slug: member, base: 1, body: "Newer Git history", ...agent }, "before-sql-loss");
   } finally { await current.close(); }
   const marker = path.join(f.options.repository, ".git/lor-topic-writer.json");
+  if (fault === "old-sql-invalid-marker-digest") await writeFile(marker, "{}");
   const publication = await readFile(marker, "utf8");
   if (fault.startsWith("missing-schema")) {
     await db`DROP SCHEMA lor_topic_writer CASCADE`;
@@ -302,7 +310,8 @@ it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest",
   // An older snapshot may include a digest flag cleared before admission.
   // A surviving claim in Git still takes precedence over this SQL exception.
   if (fault.endsWith("-digest")) await db`UPDATE public.page SET in_digest=true WHERE slug=${member}`;
-  await bind();
+  if (fault === "old-sql-offline-digest") await rename(marker, marker + ".offline");
+  await bind(fault === "old-sql-unconfigured-digest" ? { LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "" } : {});
   const rows = await db`SELECT * FROM public.page ORDER BY id`, versions = await db`SELECT * FROM public.page_version ORDER BY page_id, version`;
   await expect(pages.readPage(db, member)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   await expect(pages.pageHistory(db, member)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
@@ -319,7 +328,7 @@ it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest",
   for (const slug of [bound, digest, "agent", "inbox", daySlug]) expect((await pages.readPage(db, slug)).slug).toBe(slug);
   expect(await db`SELECT * FROM public.page ORDER BY id`).toEqual(rows);
   expect(await db`SELECT * FROM public.page_version ORDER BY page_id, version`).toEqual(versions);
-  expect(await readFile(marker, "utf8")).toBe(publication);
+  expect(await readFile(fault === "old-sql-offline-digest" ? marker + ".offline" : marker, "utf8")).toBe(publication);
 });
 
 it("never dispatches an unverified read or save when a registration closes during discovery", async () => {
@@ -437,4 +446,66 @@ it("refreshes authored protection for a direct save queued on the original handl
   expect(result.page.version).toBe(2);
   expect(upgrade).toHaveBeenCalled();
   expect((await pages.readPage(db, member)).body).toBe("A direct new edit");
+});
+
+it.each(["after-journal", "after-ref", "after-files"])("keeps an SQL sibling usable without advancing the reservation at %s", async stop => {
+  await expect(Topic.approveAdmission({ ...f.options, boundary: async point => {
+    if (point === stop) throw Error("stop pending");
+  } }, approval, ADMISSION_CONFIRMATION)).rejects.toThrow("stop pending");
+  const marker = path.join(f.options.repository, ".git/lor-topic-writer.json");
+  const publication = await readFile(marker, "utf8");
+  await bind();
+  expect((await pages.readPage(db, neighbor)).version).toBe(2);
+  await expect(pages.readPage(db, member)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  const notes = await getNotes(db, {slug: neighbor});
+  expect(notes.page?.view.slug).toBe(neighbor);
+  expect(notes.pages.map(p => p.slug)).not.toContain(member);
+  expect(await readFile(marker, "utf8")).toBe(publication);
+  expect((await Topic.admissionStatus(f.options)).evidence?.pending).toEqual(approval);
+});
+
+it("keeps a later Git admission private on a restore to an earlier pending approval", async () => {
+  await expand(true);
+  const [parent] = await db`SELECT projected, admission_digest FROM lor_topic_writer.control`;
+  const [row] = await db`SELECT evidence FROM lor_topic_writer.admission`;
+  await Topic.resumeAdmission(f.options, approval);
+  const [later] = await db`SELECT id,slug FROM public.page WHERE slug=${neighbor}`;
+  const second = await Topic.inspectAdmission(f.options, [{ id: later!.id, slug: neighbor, purpose: "authored-note" }], "second-admission");
+  await Topic.approveAdmission(f.options, second, ADMISSION_CONFIRMATION);
+  const marker = path.join(f.options.repository, ".git/lor-topic-writer.json");
+  const publication = await readFile(marker, "utf8");
+  await db.begin(async tx => {
+    await tx`DELETE FROM lor_topic_writer.member WHERE slug=${neighbor}`;
+    await tx`UPDATE lor_topic_writer.admission SET evidence=${tx.json(row!.evidence)}`;
+    await tx`UPDATE lor_topic_writer.control SET projected=${parent!.projected}, admission_digest=${parent!.admission_digest}`;
+  });
+  await bind();
+  await expect(pages.readPage(db, neighbor)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect((await getNotes(db, { slug: neighbor, graph: true })).page).toBeNull();
+  expect(await saveNote(db, { slug: neighbor, base: 2, body: "Must never land", operationId: "old-pending" }))
+    .toMatchObject({ status: "refused", code: "topic-writer-unavailable" });
+  expect(await readFile(marker, "utf8")).toBe(publication);
+  expect((await db`SELECT head_version FROM public.page WHERE slug=${neighbor}`)[0]?.head_version).toBe(2);
+});
+
+it("does not fall through to unverified SQL while the default pool is closing", async () => {
+  await expand();
+  const original = { ...env };
+  Object.assign(env, settings);
+  let release!: () => void, closing: Promise<void> | undefined;
+  const draining = new Promise<void>(resolve => { release = resolve; });
+  try {
+    expect((await pages.readPage(sql, member)).slug).toBe(member);
+    const close = PageWriter.prototype.close;
+    vi.spyOn(PageWriter.prototype, "close").mockImplementationOnce(async function(this: PageWriter) {
+      await draining;
+      await close.call(this);
+    });
+    await rename(path.join(f.options.repository, ".git/lor-topic-writer.json"), path.join(f.options.repository, ".git/lor-topic-writer.offline"));
+    closing = closePageServing();
+    await expect(pages.readPage(sql, member)).rejects.toMatchObject({ code: "installed-topic-serving-unavailable" });
+  } finally {
+    release(); await closing; await closePageServing();
+    Object.assign(env, original);
+  }
 });
