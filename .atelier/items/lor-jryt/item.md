@@ -91,3 +91,7 @@ The following item owns Notes/UI fallback and full client recovery; scoped
 callbacks must exclude every unselected group's derived data. No live
 configuration, normal workspace data, build, push, merge or lor-6a6z file
 was changed. Independent review remains the lead's next step.
+
+### Responses
+
+- 1-pztp.1: fixed in f6992148e62d28be55827691d98e0dfca67177be
