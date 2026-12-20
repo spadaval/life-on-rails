@@ -124,3 +124,4 @@ final application input; the following record commit only completes this report.
 ### Responses
 
 - 1-tm55.1: fixed in 27ccccb064713b8a14c017703c0eacddf2fc4c40
+- 1-tm55.2: fixed in 27ccccb064713b8a14c017703c0eacddf2fc4c40
