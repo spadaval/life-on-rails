@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-b29s
 title: Prove the shipped Notes editor and scheduled recovery against one two-group installation
-status: changes_requested
+status: in_review
 mission: lor-pki9
 labels: []
 priority: medium
