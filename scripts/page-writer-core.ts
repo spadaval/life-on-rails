@@ -404,12 +404,13 @@ export class PageWriter {
     return this.connect(opts).catch(unavailable);
   }
   /** Trusted coordinator hook; caller acquires ALL selected locks before calling either group. */
-  async prepareRead(tx: postgres.TransactionSql): Promise<void> {
+  async prepareRead(tx: postgres.TransactionSql): Promise<string[]> {
     await tx`SELECT pg_advisory_xact_lock(190027, ${this.opts.dated ? 2 : 1})`;
     await checkConnection(tx, localDatabase(this.opts.databaseUrl)).catch(unavailable);
     await this.location().catch(unavailable);
-    await this.reconcile(tx).catch(unavailable);
+    const { state } = await this.reconcile(tx).catch(unavailable);
     await tx`SELECT set_config(${this.schema + '.writing'}, '', true)`;
+    return state.snapshot.pages.map(page => page.slug);
   }
   /** Disposable coordinator only. Connect without independently repairing either group. */
   static async mixedTrial(db: postgres.Sql, topicOptions: TrialOptions, datedOptions: CoreOptions) {

@@ -63,6 +63,8 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       if (!c.active && (!/^[a-f0-9]{40}$/.test(c.baseline ?? "") || !/^[a-f0-9]{40}$/.test(c.projected ?? ""))) throw unavailable();
       if (group === "topics" && c.database_identity !== fingerprint(localDatabase(config.DATABASE_URL))) throw unavailable();
       const members = await q<{ id: string; slug: string }[]>`SELECT id, slug FROM ${q.unsafe(schema + '.member')} ORDER BY slug COLLATE "C"`;
+      // Installed topic sets are never empty, even after reversal.
+      if (group === "topics" && members.length === 0) throw unavailable();
       if (members.some(m => !(group === "topics" ? validTopicSlug(m.slug) : validDatedSlug(m.slug))) ||
         new Set(members.map(m => m.slug)).size !== members.length || new Set(members.map(m => m.id)).size !== members.length) throw unavailable();
       if (c.active && !(await (group === "topics" ? topicGuardsEnabled(q) : datedGuardsEnabled(q)))) throw unavailable();
@@ -97,6 +99,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     // No open()/status(): either would reconcile independently before the mixed transaction.
     await checkConnection(tx, target);
     const writer = await PageWriter.connectForCoordinator(opts);
+    if (closed) { await writer.close(); throw unavailable(); }
     handles.set(group, { key, writer });
     return writer;
   }
@@ -122,7 +125,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         }
         for (const { group, found, writer } of selected) {
           if (!writer) continue;
-          await writer.prepareRead(tx);
+          // A pending date can become a member in this very transaction.
+          found.members = await writer.prepareRead(tx);
+          open();
           known.set(group, { signature: found.signature, members: found.members });
           if (group === "topics") { topicSlugs = found.members; topicNamespace = false; }
         }
@@ -136,6 +141,12 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   }
   const scopeFor = (slug?: string): Scope => ({ topics: slug === undefined || slug.startsWith("topics/"), dated: slug === undefined || dateNamespace(slug) });
   const owns = (slug: string) => (dateNamespace(slug) && active.get("dated")) || (slug.startsWith("topics/") && (topicNamespace || topicSlugs.includes(slug)));
+  function selectedHandle(group: Group) {
+    open();
+    const handle = handles.get(group);
+    if (!handle) throw unavailable();
+    return handle.writer;
+  }
   const writer: ClientWriter = {
     managesAllReads: true,
     notesScope: { get topicSlugs() { return topicSlugs; }, get topicNamespace() { return topicNamespace; }, read: readScoped },
@@ -151,12 +162,12 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       const group = dateNamespace(input.slug) ? "dated" : "topics";
       // Revalidate before dispatch; stale handles cannot revive reversed ownership.
       if (!await writer.select!(input.slug)) throw unavailable();
-      return handles.get(group)!.writer.update(input, operationId);
+      return selectedHandle(group).update(input, operationId);
     },
     async create(input, operationId) {
       if (!await writer.select!(input.slug)) throw unavailable();
       if (!dateNamespace(input.slug)) throw new Refused("page-exists", `that slug is taken: update ${input.slug} instead`, { existing: input.slug });
-      return handles.get("dated")!.writer.create(input, operationId);
+      return selectedHandle("dated").create(input, operationId);
     },
   };
   const detach = registerPageWriter(db, writer, owns);

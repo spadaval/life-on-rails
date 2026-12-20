@@ -348,3 +348,74 @@ it("runs ordinary readers, search, context, API and CLI with exact receipts", as
     } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
   } finally { await app.close(); await sql.end(); }
 });
+
+it.each(["day", "week"])("shows a recovered %s destination on the first read", async kind => {
+  const { weeklyReview, weekNoteSlug } = await import("../../src/server/review.js");
+  const monday = "2026-12-07";
+  const slug = kind === "day" ? "days/2026-12-05" : weekNoteSlug(monday);
+  const writer = await DatedWriter.open({ ...f.datedOptions, boundary: async point => {
+    if (point === "after-ref") throw Error("Fictional interruption");
+  } });
+  handles.push(writer);
+  const input = { ...agent, slug, title: "New journal page", body: "Journal bytes 雪\r\n" };
+  await expect(writer.create(input, "new-date")).rejects.toMatchObject({ code: "publication-pending" });
+  expect(await observer`SELECT 1 FROM public.page WHERE slug=${slug}`).toHaveLength(0);
+  await bind();
+  const destination = "Journal/" + slug + ".md";
+  if (kind === "week") {
+    const review = await weeklyReview(db, monday, new Date(monday + "T18:00:00Z"));
+    expect(review.note).toMatchObject({ slug, version: 1, body: input.body, destination });
+  } else {
+    const notes = await getNotes(db, { slug });
+    expect(notes.page).toMatchObject({ view: { body: input.body, version: 1 }, destination, fileCommand: "lor-journal review " + slug });
+  }
+  expect((await getNotes(db, { slug: "notes/control" })).page).toMatchObject({ destination: null, fileCommand: null });
+});
+
+it("refuses an empty reversed topic inventory without replacing newer SQL text", async () => {
+  await topic.reverse();
+  await pages.updatePage(db, { slug: topicSlug, base: 4, body: "Newest SQL bytes", ...agent });
+  await db`TRUNCATE lor_topic_writer.member`;
+  await bind({ LOR_TOPIC_MODE: "off" });
+  await expect(pages.readPage(db, topicSlug)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect((await pages.readPage(db, daySlug)).version).toBe(4);
+  expect((await observer`SELECT body FROM public.page WHERE slug=${topicSlug}`)[0]?.body).toBe("Newest SQL bytes");
+});
+
+it.each(["create", "update"])("refuses %s when selection finishes on a closed registration", async kind => {
+  const serving = await bind();
+  const select = serving.writer.select!;
+  serving.writer.select = async slug => {
+    const result = await select(slug);
+    expect(result).toBe(true);
+    await serving.close();
+    return result;
+  };
+  const slug = kind === "create" ? "days/2026-12-05" : topicSlug;
+  const input = { ...agent, slug, title: "A new page", body: "Fresh edit" };
+  const send = (client: typeof serving.writer) => kind === "create"
+    ? client.create!(input, "new-request")
+    : client.update({ ...input, base: 4 }, "new-request");
+  const dispatch = vi.spyOn(PageWriter.prototype, kind === "create" ? "create" : "update");
+  await expect(send(serving.writer)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect(dispatch).not.toHaveBeenCalled();
+  const result = await observer`SELECT head_version FROM public.page WHERE slug=${slug}`;
+  expect([...result]).toEqual(kind === "create" ? [] : [{ head_version: 4 }]);
+  const fresh = await bind();
+  await send(fresh.writer);
+  expect((await pages.readPage(db, slug)).body).toBe(input.body);
+});
+
+it("closes a publisher that finished connecting after the registration closed", async () => {
+  const binding = await bind();
+  const connect = PageWriter.connectForCoordinator.bind(PageWriter);
+  let cleanup;
+  vi.spyOn(PageWriter, "connectForCoordinator").mockImplementationOnce(async options => {
+    const publisher = await connect(options);
+    cleanup = vi.spyOn(publisher, "close");
+    await binding.close();
+    return publisher;
+  });
+  await expect(binding.writer.select!(topicSlug)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect(cleanup).toHaveBeenCalledOnce();
+});
