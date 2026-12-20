@@ -84,6 +84,75 @@ with no symlink alias or trailing slash. Invalid paths refuse before creating
 that vault. Provision the independent local Unix-socket PostgreSQL database
 yourself.
 
+Before creating any verification files, vault or SQL objects, `restore` reads
+the custom dump's database declaration with `pg_restore --schema-only
+--create --file=- --use-list=/dev/null`. The empty TOC selection omits schema
+objects; the database declaration is still printed. It never executes this
+SQL. It compares the dump's encoding, locale provider, `LC_COLLATE`,
+`LC_CTYPE`, provider locale and ICU rules with `pg_catalog.pg_database` for
+the connected target. This applies to both matched and original dated sets,
+without changing their manifests. A UTF8 encoding alone does not suffice:
+libc `C` and `C.UTF-8` can rebuild different page and observation search
+vectors. A refusal leaves the target untouched and the new vault absent.
+The diagnostic deliberately omits database names, paths and dump contents.
+
+Use PostgreSQL 18's tools. Both PG18's `LOCALE` shorthand and older explicit
+`LC_COLLATE`/`LC_CTYPE` declarations are accepted. An older declaration
+without `LOCALE_PROVIDER` means libc. Libc, builtin and ICU are supported,
+including distinct character-classification/collation settings and ICU rules.
+Names must match exactly; locale aliases are not assumed equivalent.
+Missing or ambiguous metadata, unknown providers/options, escaped `E'...'`
+literals and database-metadata output exceeding the 1 MiB inspection limit
+refuse. Do not bypass a refusal by editing the dump or rebuilding its inventory.
+
+### Provision a replacement database with the source locale
+
+Inspect only a trusted, verified dump, on a private terminal. The output can
+include private database names and settings; do not paste it into a report:
+
+```sh
+# Matched set; for an original dated set use "$SET/database.dump".
+pg_restore --schema-only --create --file=- --use-list=/dev/null \
+  "$SET/dated/database.dump"
+```
+
+Read its `CREATE DATABASE` options as data. Do not pipe this output to `psql`.
+Have the local database administrator provision a new, empty database owned
+by the ordinary restore role, using `TEMPLATE template0` and the same
+`ENCODING`, `LOCALE_PROVIDER` and locale options. For example, for a dump
+that declares UTF8, libc and `C.UTF-8`:
+
+```sql
+CREATE DATABASE recovery OWNER restore_owner TEMPLATE template0
+  ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'C.UTF-8';
+```
+
+Use `LC_COLLATE` and `LC_CTYPE` separately when the dump does; retain
+`BUILTIN_LOCALE`, or `ICU_LOCALE` and any `ICU_RULES`, for those providers.
+Install the required locale/provider on the replacement host first. Never
+change or clear an existing database to make it pass the restore check.
+
+Check locale versions on the source before relocation, when available,
+and on the replacement host using an ordinary connection:
+
+```sql
+SELECT pg_encoding_to_char(encoding), datlocprovider, datcollate, datctype,
+       datlocale, daticurules, datcollversion AS recorded_version,
+       pg_database_collation_actual_version(oid) AS actual_version
+FROM pg_catalog.pg_database WHERE datname = current_database();
+```
+
+`restore` refuses if the target's recorded and actual versions disagree.
+Do not refresh the recorded version just to silence that refusal. A custom
+dump does not preserve the source's libc/ICU runtime version, so this check
+cannot prove that two hosts implement an identically named locale identically.
+Keep the source version evidence and use compatible PostgreSQL, libc/ICU and
+text-search dictionaries on the replacement host. C locales can legitimately
+have null versions. Matched sets retain their original full-row hashes,
+including generated columns, and must pass restore and validation unchanged.
+Original dated sets lack that inventory; independently compare their page
+and observation search vectors and other SQL against saved source evidence.
+
 `restore` requires no existing ownership and **every user table empty**,
 including migration metadata. The check and inventory disable row-security
 filtering, so a forced policy hiding rows refuses instead of establishing
@@ -162,8 +231,14 @@ homes and reset only those checked databases. The restore fixture preserves
 the target migration journal and sequence, verifies unchanged public/Drizzle
 schema at cleanup, and restores the original journal whether populated or
 empty. It does not infer migration evidence from existing tables. These tests
-do not create a cluster,
-start a service, run a build or contact a network service.
+do not run a build or contact a network service. `locale.trial.ts` additionally
+creates its own disposable PG18 cluster in a fresh owner-only temporary
+directory, with Unix sockets and no TCP listener. It provisions ordinary
+owners, proves different generated search vectors in libc C and C.UTF-8,
+checks both restore formats before writes, round-trips full rows and original
+matched fingerprints, exercises builtin/ICU and split libc metadata, and
+stops and removes its cluster afterward. It never provisions or elevates a
+role on the supplied fixture cluster.
 
 The typed interfaces in `scripts/page-backup.ts` are `verifyPageBackup(source)`,
 `restorePageBackup(source, {databaseUrl, repository}, RESTORE_CONFIRMATION)`
