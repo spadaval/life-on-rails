@@ -108,3 +108,110 @@ dated file adapter. It checks both pending publication orders, isolated reads,
 lost replies, exact sparse history/receipts, both chain failures, second-repair
 rollback, lock order, competing saves, callback failure, interrupted recovery in
 a fresh process, topic reversal and preservation of a dated saved draft.
+
+## Notes during an outage
+
+The explicit coordinator advertises `notesScope` with its frozen topic slugs.
+Only this capability enables mixed Notes fallback. A standalone topic writer
+still refuses Notes, and ordinary dated serving keeps its dated-only fallback.
+A mixed refusal starts separate transactions: try verified topics with ordinary
+pages, then verified dates with ordinary pages, then ordinary pages alone.
+Only `topic-writer-unavailable` permits this degradation; other errors propagate.
+Each callback filters unavailable members from the index, selected page,
+history, diff, graph nodes/edges, connections and missing-target suggestions.
+An unavailable slug is never reported as unwritten. Full search, changes and
+context still refuse a mixed result; they do not silently return partial data.
+
+Notes shows separate topic and dated banners. A head editor already mounted
+for the same slug survives a refresh with its text and merge base. Its history,
+authorship decorations and derived connections are cleared while unavailable.
+Navigating through Graph, another slug or a numbered version discards that
+retained mount. It cannot seed a new editor from an unavailable cached head.
+Healthy scoped and ordinary pages can still save. Each editor write keeps its
+base, bytes and operation identity until acknowledged or reconciled; a retry
+can acknowledge the exact publisher receipt without another version.
+
+## Matched recovery trial
+
+Run `pnpm test:mixed-page-recovery` separately after the writer suite, with the
+same guarded environment above. It uses source and `LOR_DATED_BACKUP_URL` and
+never changes what the existing two-database commands require. Its fixture
+contains two enrolled heads and four retained versions before editing. Both
+heads and both historical bodies exceed 128 KiB. Versions start at 1 and 4,
+with historical titles, CRLF, Unicode and six fractional timestamp digits.
+Two identified saves and a later topic save produce topic versions 1,4,5,6
+and dated versions 1,4,5.
+
+The fixture drains app writers, saves an owned dated draft and session, and
+holds both publisher locks and page-table locks during capture. It combines a
+full SQL snapshot and the dated backup artifacts with a private topic bundle
+and marker. `MATCHED.json` checks all six artifacts against a separately
+retained fingerprint. The trial refuses each of seven missing pieces and an
+altered marker before restoration. It removes both source repositories, then
+restores to the third disposable database and new repositories. Full page and
+version snapshots, including microsecond provenance, must match exactly.
+Dated captured files, draft bytes and session must also match. Replaying each
+identified save returns its version-5 receipt with no extra version.
+
+After reversing topics, both old topic write handles refuse. The trial detaches
+the coordinator, registers only dates, saves an ordinary topic at version 7 and
+creates another date. The original date still refuses direct SQL and refuses
+an app overwrite of its owned draft. The dated files and session remain exact
+through topic reversal. Capture preserves both source indexes and unrelated
+writing; the topic private ref remains fixed after the ordinary SQL edit.
+
+This is a **quiescent matched synthetic trial**, not an expansion of the
+production dated backup. The normal dated capture has no topic bundle or
+matched manifest. Independently captured SQL, a missing private ref/marker,
+receipts or draft metadata do not meet this recovery contract. Live membership,
+configuration, assistant authority and backup adoption remain separate work.
+
+## Repeat the UI exercise
+
+Use an isolated browser profile only. Do not run a build in the serving checkout.
+The lead coordinates the production build separately. All fixture imports and
+configuration checks run before application settings or its default pool load.
+Use the guarded source environment above and one new explicit directory:
+
+```bash
+pnpm exec tsx tests/mixed-page-writer/browser-fixture.ts prepare /tmp/lor-mixed-ui-example
+LOR_MIXED_UI_ROOT=/tmp/lor-mixed-ui-example pnpm exec vite --config scripts/mixed-vite.config.ts
+```
+
+Preparation resets the **synthetic source** page tables and both ownership
+schemas. Do not run it beside a test suite or another fixture using that source.
+The UI binds only `127.0.0.1:3985`. Open `/notes?slug=topics%2Fairship`,
+`/notes?slug=days%2F2026-12-01`, and the ordinary `/notes?slug=notes%2Fcontrol`.
+All start with fictional mixed links. Both enrolled heads start at version 4,
+with retained versions 4 and 1. First date creation can use a new `days/` slug.
+
+For each topic and dated editor, type a unique Unicode draft and remember its
+CodeMirror instance and exact bytes. Disconnect topics, dates and then both,
+one case at a time, **after** server startup:
+
+```bash
+pnpm exec tsx tests/mixed-page-writer/browser-fixture.ts outage /tmp/lor-mixed-ui-example topic off
+pnpm exec tsx tests/mixed-page-writer/browser-fixture.ts outage /tmp/lor-mixed-ui-example journal off
+# Reconnect each with the same command ending in on.
+```
+
+Import `/tests/mixed-page-writer/browser-checks.mjs` in that fixture's browser.
+After typing, call `rememberEditor(expected)`. Then await
+`focusAndCheck(expected, { topics: true, dated: false })`, with the actual
+outage combination. It waits for **both** `getNotesFn` and `pageHeadFn`
+responses and rendering before checking the same CodeMirror instance, exact
+bytes, distinct banners and cleared stale history. An early assertion after
+only the head response is insufficient. After autosave refuses, call
+`checkRefusedDraft(expected)`. Restore the repository, retry saving and verify
+exactly one new history entry and one copy of the draft through the real API.
+Repeat for both editors with each repository independently and both together.
+Also save a healthy scoped editor and the ordinary control during outages.
+
+For a separate clean mount, navigate into Graph and back, to another slug, to
+version 1, and freshly to the unavailable slug. `checkNoRemount()` must pass;
+the unavailable selection must not be called missing. Inspect the ordinary
+control's connections and Graph for absent offline members. Test a completed
+save whose response is deliberately dropped, retry with Try saving again,
+and compare request bodies: base, body and operation identity must match.
+History must gain only the one acknowledged edit. The fixture can be stopped
+with Ctrl-C; reconnect its repositories before removing only its named root.

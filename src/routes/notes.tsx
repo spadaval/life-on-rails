@@ -37,6 +37,7 @@ export const Route = createFileRoute("/notes")({
 type Data = Awaited<ReturnType<typeof getNotesFn>>;
 type Page = Data["pages"][number];
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
+const unavailablePage = (data: Data, slug: string) => data.unavailableGroups.topics.includes(slug) || (data.unavailableGroups.dated && /^(days|weeks)\//.test(slug));
 
 /** Folders whose pages are dated: newest first, and folded away unless open. */
 const DATED = new Set(["days", "weeks", "briefs"]);
@@ -84,6 +85,7 @@ function Notes() {
 
   // Following a link to a page nobody has written yet starts it.
   const follow = async (slug: string, label: string | null) => {
+    if (unavailablePage(data, slug)) { void navigate({ search: { slug } }); return; }
     if (!data.pages.some((p) => p.slug === slug)) {
       const title = label ?? titleFromSlug(slug);
       if (!(await act(() => createPageFn({ data: { slug, title, body: `# ${title}\n\n` } }), `Started “${title}”.`))) return;
@@ -93,7 +95,8 @@ function Notes() {
 
   return (
     <div className="space-y-5 pb-4">
-      {data.unavailable ? <p role="status">Dated pages unavailable. Keep any open draft here until the journal reconnects. Other pages are still available.</p> : null}
+      {data.unavailableGroups.dated ? <p role="status">Dated pages unavailable. Keep any open draft here until the journal reconnects. Other available pages can still be edited.</p> : null}
+      {data.unavailableGroups.topics.length ? <p role="status">Topic pages unavailable. Keep any open draft here until the topic repository reconnects. Other available pages can still be edited.</p> : null}
       <PageHead title="Notebook" sub={`${data.pages.length} ${data.unavailable ? "available " : ""}pages in LoR`}>
         <GlobalActions />
       </PageHead>
@@ -197,12 +200,12 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
   // Keep only this mounted editor alive during an outage. Graph and history
   // navigation must never reopen an unavailable head from a previous view.
   const editor = useRef<Data["page"]>(null);
-  if (version !== undefined || !/^(days|weeks)\//.test(slug ?? "")) editor.current = null;
-  else if (!loaded.unavailable) editor.current = loaded.page;
+  if (version !== undefined) editor.current = null;
+  else if (!slug || !unavailablePage(loaded, slug)) editor.current = loaded.page;
   else if (editor.current?.view.slug !== slug) editor.current = null;
   const prior = editor.current;
-  const data = loaded.unavailable && prior
-    ? { ...loaded, page: { ...prior, history: [], backlinks: [], missing: [], diff: null } }
+  const data = slug && unavailablePage(loaded, slug) && prior
+    ? { ...loaded, page: { ...prior, history: [], backlinks: [], missing: [], authors: [], diff: null } }
     : loaded;
   const current = data.page?.view.slug ?? null;
   const [filter, setFilter] = useState("");
@@ -221,7 +224,8 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
     }, 200);
     return () => { current = false; window.clearTimeout(id); };
   }, [f, data.pages]);
-  const hits = result?.query === f ? result.hits : undefined;
+  const returnedHits = result?.query === f ? result.hits : undefined;
+  const hits = returnedHits === null ? null : returnedHits?.filter(hit => data.pages.some(p => p.slug === hit.slug));
   const titles = new Map(data.pages.map((p) => [p.slug, p.title]));
   const snippets = new Map(hits?.map((hit) => [hit.slug, wikiExcerpt(hit.snippet, titles)]));
   const match = (p: Page) => !f || p.title.toLowerCase().includes(f) || p.slug.includes(f);
@@ -289,13 +293,14 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
           key={`${data.page.view.slug}@${data.page.view.version === data.page.view.head_version ? "head" : data.page.view.version}`}
           page={data.page}
           pages={data.pages}
+          unavailable={(slug) => unavailablePage(data, slug)}
           history={!!history}
           act={act}
           onFollow={onFollow}
         />
       ) : (
         <div className={`min-w-0 space-y-4 ${f ? "hidden lg:block" : ""}`}>
-          {slug && !(data.unavailable && /^(days|weeks)\//.test(slug)) ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
+          {slug && !unavailablePage(data, slug) ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
           <Panel title="Recently changed" aside={
             <label className="flex cursor-pointer items-center gap-2 py-1">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Started by me
@@ -379,7 +384,7 @@ function NewPage({ pages, initialBody, onCreate, onCancel }: {
   );
 }
 
-function PageView({ page, pages, history: historyLinked, act, onFollow }: { page: NonNullable<Data["page"]>; pages: Page[]; history: boolean; act: Act; onFollow: (slug: string, label: string | null) => void }) {
+function PageView({ page, pages, unavailable, history: historyLinked, act, onFollow }: { page: NonNullable<Data["page"]>; pages: Page[]; unavailable: (slug: string) => boolean; history: boolean; act: Act; onFollow: (slug: string, label: string | null) => void }) {
   const { view, history, diff, backlinks, missing } = page;
   const navigate = useNavigate({ from: "/notes" });
   const [showHistory, setShowHistory] = useState(historyLinked || view.version !== view.head_version);
@@ -433,7 +438,7 @@ function PageView({ page, pages, history: historyLinked, act, onFollow }: { page
           ) : null}
 
           {isHead ? (
-            <LiveBody key={view.slug} view={view} authors={page.authors} pages={pages} onFollow={onFollow} />
+            <LiveBody key={view.slug} view={view} authors={page.authors} pages={pages} unavailable={unavailable} onFollow={onFollow} />
           ) : (
             <Markdown source={view.body} />
           )}
@@ -548,7 +553,7 @@ type Pick = "mine" | "theirs" | "both";
  * version). When someone else wrote meanwhile, their edit and yours are merged line by
  * line; only the passages you both changed are put to you.
  */
-function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: number[]; pages: Page[]; onFollow: (slug: string, label: string | null) => void }) {
+function LiveBody({ view, authors, pages, unavailable, onFollow }: { view: View; authors: number[]; pages: Page[]; unavailable: (slug: string) => boolean; onFollow: (slug: string, label: string | null) => void }) {
   const router = useRouter();
   const base = useRef(view.head_version);
   /** The text of the base version: what both your typing and any other edit started from. */
@@ -557,6 +562,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
   const marks = useRef(authors);
   const timer = useRef<number | undefined>(undefined);
   const inflight = useRef<Promise<void> | null>(null);
+  const attempt = useRef<{ slug: string; base: number; body: string; operationId: string } | null>(null);
   // A read can only change the editor until a newer read, write or head wins.
   const readGeneration = useRef(0);
   const [state, setState] = useState<SaveState>("saved");
@@ -581,6 +587,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
   /** Bring a newer version in under what is typed here. */
   const mergeWith = (head: Head) => {
     if (head.version <= base.current) return;
+    attempt.current = null;
     readGeneration.current++;
     const m = merge3(saved.current, current.current, head.body);
     const who = head.via === "agent" ? "the agent's" : "another";
@@ -624,12 +631,14 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
 
   const write = async (body: string) => {
     setState("saving");
+    const input = attempt.current ??= { slug: view.slug, base: base.current, body, operationId: crypto.randomUUID() };
     try {
-      const r = await savePageFn({ data: { slug: view.slug, base: base.current, body } });
+      const r = await savePageFn({ data: input });
       base.current = r.version;
-      saved.current = body;
+      saved.current = input.body;
+      attempt.current = null;
       setProblem(null);
-      if (current.current === body) {
+      if (current.current === input.body) {
         setState("saved");
         void router.invalidate();
       } else {
@@ -656,7 +665,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
     if (clashOpen.current) return;
     // Even an undo back to the saved bytes settles a pending change.
     readGeneration.current++;
-    if (current.current === saved.current) {
+    if (!attempt.current && current.current === saved.current) {
       setState("saved");
       return;
     }
@@ -666,7 +675,7 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
 
   // Keep the editor and its merge base mounted through navigation. A failed
   // save, a conflict or typing during the write must stay here for resolution.
-  const pending = () => !!inflight.current || clashOpen.current || current.current !== saved.current;
+  const pending = () => !!inflight.current || attempt.current !== null || clashOpen.current || current.current !== saved.current;
   useBlocker({
     enableBeforeUnload: pending,
     shouldBlockFn: async () => {
@@ -738,6 +747,8 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
         external={external}
         readOnly={clash !== null}
         pages={targets}
+        unavailable={unavailable}
+        hideAuthors={unavailable(view.slug)}
         onChange={(text) => {
           current.current = text;
           // Acknowledging this write schedules any newer text. A lost reply

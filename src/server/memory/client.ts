@@ -6,12 +6,21 @@ import { env } from "../env.js";
 import type { CreatePageInput, PageView, UpdatePageInput, UpdateResult } from "./pages.js";
 
 export interface PageWriter {
+  /** Only the explicit mixed coordinator can safely exclude frozen topic membership. */
+  notesScope?: {
+    topicSlugs: readonly string[];
+    read<T>(reader: (tx: Tx) => Promise<T>, scope: { topics: boolean; dated: boolean }): Promise<T>;
+  };
   read<T>(reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T>;
   create?(input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }>;
   update(input: UpdatePageInput, operationId?: string): Promise<UpdateResult>;
 }
 interface Registration { writer: PageWriter; owns: (slug: string) => boolean }
 const clients = new WeakMap<Tx, Registration>();
+
+export function notesReadScope(db: Tx): PageWriter["notesScope"] {
+  return clients.get(db)?.writer.notesScope;
+}
 
 /** Bootstrap preflight before opening or reconciling another publisher. */
 export function requirePageWriterUnselected(db: Sql): void {
