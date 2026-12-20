@@ -178,8 +178,9 @@ commands are `mark`, `inspect`, `activate`, `status`, `reconcile`, `update`,
 `edit`, `release`, `review-file`, `import-reviewed`, `files-status`,
 `resolve-files`, `reverse`, `rebuild`, `restore-guards`, and `remove-guards`.
 The CLI reports missing arguments. Inventory, update request and reviewed import
-are JSON files, not shell-escaped private text. Low-level commands intentionally
-leave author-oriented `lor-topic` UX to the file-command item.
+are JSON files, not shell-escaped private text. The separate
+[lor-topic helper](lor-topic.md) provides author review, exact acknowledgements,
+claims and clean session release without activating ownership.
 
 `pnpm test:installed-topic-writer` uses the reusable fixture in
 `tests/installed-topic-writer/fixture.ts`. Its reset function accepts only checked
