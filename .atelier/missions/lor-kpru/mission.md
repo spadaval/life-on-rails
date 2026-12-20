@@ -71,3 +71,7 @@ expanding membership and changing assistant authority are separate decisions.
 - 1-du5q.2: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
 - 1-du5q.3: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
 - 1-du5q.4: fixed in 4b3e1136aff0ad69dbec97c4e26980e791af38f0
+
+## Authorization
+
+- Go-ahead from human for the plan at 2def803b1bef255a466b6cdf68d982973f727965, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-20T02:48:44.347Z: just implement the thing.
