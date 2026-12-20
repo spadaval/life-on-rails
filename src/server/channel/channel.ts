@@ -4,6 +4,7 @@
 // In-app inbox (`device = 'app'`) is the default; WhatsApp (`device = 'whatsapp'`)
 // is preserved as an explicit fallback, phone-down emergency, and inbound bridge.
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Sql, Tx } from "../../db/client.js";
@@ -17,6 +18,7 @@ import { type ChannelPort, type InboundMessage, type Outbound, whatsappChannel }
 import { clockNow } from "../clock.js";
 import { assistantDirectory, assistantEnvironment, assistantRole } from "../../../runner/launch.mjs";
 import { localMcp, type LocalMcp, type McpBinding, type QueueCall } from "./t3-mcp.js";
+import { localNative, nativeCommand, sameNativeBinding, type LocalNative, type NativeBinding } from "./t3-native.js";
 
 const OFFSET = "channel_offset";
 const RECIPIENT = "channel_recipient";
@@ -81,6 +83,15 @@ async function cursor(db: Tx, name: string): Promise<string | null> {
   return rows[0]?.token ?? null;
 }
 
+/** Empty/corrupt recovery rows are evidence of an attempt, not permission to
+ * create another command. Keep this check shared by all three transports. */
+async function attemptCursor(db: Tx, name: string): Promise<string | null> {
+  const rows = await db<{ token: string | null }[]>`SELECT token FROM sync_cursor WHERE name = ${name}`;
+  if (!rows.length) return null;
+  if (!rows[0]?.token) throw new Refused("channel-recovery", "WhatsApp's saved attempt has no recovery payload; reconcile it before retrying or switching transports.");
+  return rows[0].token;
+}
+
 async function setCursor(db: Tx, name: string, token: string): Promise<void> {
   await db`INSERT INTO sync_cursor (name, token, updated_at) VALUES (${name}, ${token}, now())
     ON CONFLICT (name) DO UPDATE SET token = EXCLUDED.token, updated_at = now()`;
@@ -126,11 +137,10 @@ function bodyOf(m: InboundMessage): string {
 
 /**
  * Default CLI delivery remains at least once across the acceptance/record gap.
- * Opt-in authenticated MCP persists an exact queue call before sending. Replays
- * use the same OAuth identity and key to recover T3's acceptance, then atomically
- * record the observation and clear the attempt. Changed identity/destination or
- * disabling MCP holds the attempt, never falls back to the CLI. App replies do
- * not use this path. Completed legacy observations keep their existing IDs.
+ * Opt-in MCP or native delivery persists the exact queue command before sending.
+ * Native receipts survive short-lived session rotation within the bound store;
+ * MCP retries require the original OAuth session. Changed bindings or disabling
+ * either transport hold pending attempts. Completed observations keep their IDs.
  */
 export async function receive(db: Sql, port: ChannelPort, handoff: Handoff, m: InboundMessage): Promise<boolean> {
   const id = stableId("channel", m.id);
@@ -140,13 +150,19 @@ export async function receive(db: Sql, port: ChannelPort, handoff: Handoff, m: I
   const attemptName = `channel_t3_attempt:${id}`;
   const mcpUrl = env.LOR_CHANNEL_T3_MCP_URL || "";
   const mcpFile = env.LOR_CHANNEL_T3_MCP_TOKEN_FILE || "";
+  const nativeBase = env.LOR_CHANNEL_T3_NATIVE_BASE_DIR || "";
+  const nativeUrl = env.LOR_CHANNEL_T3_NATIVE_URL || "";
+  if (nativeBase || nativeUrl) {
+    if (mcpUrl || mcpFile) throw new Refused("channel-recovery", "WhatsApp native and MCP settings conflict. Preserve held attempts and configure only their original transport.");
+    return receiveNative(db, port, m, id, attemptName, localNative(nativeBase, nativeUrl, env.LOR_CHANNEL_THREAD, env.LOR_T3_BIN));
+  }
   if (mcpUrl || mcpFile) return receiveMcp(db, port, m, id, attemptName, localMcp(mcpUrl, mcpFile, env.LOR_CHANNEL_THREAD));
   return db.begin(async tx => {
     // Share the MCP receiver's lock so a concurrent process cannot slip a CLI
     // downgrade between its saved-attempt check and another receiver's commit.
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
     if ((await tx`SELECT 1 FROM observation WHERE id = ${id}`).length) return false;
-    if (await cursor(tx, attemptName)) throw new Refused("channel-recovery", "WhatsApp has a saved MCP attempt; restore its endpoint, credential and thread before retrying. Do not fall back to the CLI.");
+    if (await attemptCursor(tx, attemptName)) throw new Refused("channel-recovery", "WhatsApp has a saved T3 attempt; restore its original transport and binding before retrying. Do not fall back to the CLI.");
     const text = bodyOf(m);
     // A removed reaction says nothing.
     if (!text && m.type === "reaction") return false;
@@ -174,6 +190,67 @@ interface InboundAttempt {
   observation: { at: string; text: string; wamid: string; type: string; file: string | null };
 }
 
+interface NativeAttempt {
+  version: 2;
+  transport: "native";
+  binding: NativeBinding;
+  command: string;
+  digest: string;
+  observation: InboundAttempt["observation"];
+}
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+function checkNativeAttempt(raw: string, native: LocalNative, id: string): NativeAttempt {
+  try {
+    const a = JSON.parse(raw) as NativeAttempt;
+    const o = a.observation;
+    const c = JSON.parse(a.command);
+    if (a.version === 2 && a.transport === "native" && sameNativeBinding(a.binding, native.binding) &&
+        a.digest === digest(a.command) && c.threadId === native.binding.thread &&
+        c.commandId === `lor-whatsapp:${id}` && c.messageId === stableId("channel-t3-native-message", o.wamid) &&
+        typeof c.text === "string" && c.text.length > 0 &&
+        JSON.stringify(c) === JSON.stringify(nativeCommand(c.commandId, c.messageId, c.threadId, c.text)) &&
+        typeof o.at === "string" && Number.isFinite(Date.parse(o.at)) && typeof o.text === "string" &&
+        typeof o.type === "string" && typeof o.wamid === "string" && stableId("channel", o.wamid) === id &&
+        (o.file === null || typeof o.file === "string")) return a;
+  } catch { /* Never echo corrupt state or migrate a held MCP record. */ }
+  throw new Refused("channel-recovery", "WhatsApp's saved attempt differs from the native installation, receipt store, command or thread. Restore its original binding and reconcile uncertain acceptance; never replace its key.");
+}
+
+async function receiveNative(db: Sql, port: ChannelPort, m: InboundMessage, id: string, name: string, native: LocalNative): Promise<boolean> {
+  // Commit the exact wire command before the first privileged CLI invocation.
+  const prepared = await db.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    if ((await tx`SELECT 1 FROM observation WHERE id = ${id}`).length) return false;
+    const saved = await attemptCursor(tx, name);
+    if (saved) { checkNativeAttempt(saved, native, id); return true; }
+    const text = bodyOf(m);
+    if (!text && m.type === "reaction") return false;
+    await port.markRead(m.id).catch((err: unknown) => log("warn", "channel: mark read failed", { err: errorMessage(err) }));
+    const file = await saveMedia(port, m);
+    const at = new Date(Number(m.timestamp) * 1000);
+    const command = JSON.stringify(nativeCommand(`lor-whatsapp:${id}`, stableId("channel-t3-native-message", m.id), native.binding.thread,
+      wrapInbound({ at: stamp(at), via: "WhatsApp", text, file, sent: await sentSinceHisLast(tx) })));
+    const attempt: NativeAttempt = { version: 2, transport: "native", binding: native.binding, command, digest: digest(command),
+      observation: { at: at.toISOString(), text, wamid: m.id, type: m.type, file: file?.path ?? null } };
+    await setCursor(tx, name, JSON.stringify(attempt));
+    return true;
+  });
+  if (!prepared) return false;
+  return db.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    if ((await tx`SELECT 1 FROM observation WHERE id = ${id}`).length) return false;
+    const raw = await attemptCursor(tx, name);
+    if (!raw) throw new Refused("channel-recovery", "WhatsApp's prepared native attempt is missing; reconcile before retrying");
+    const a = checkNativeAttempt(raw, native, id);
+    const receipt = await native.queue(a.command);
+    const o = a.observation;
+    await recordObservation(tx, { id, tStart: new Date(o.at), tEnd: new Date(o.at), device: "whatsapp", source: "channel", title: "Message from Sumeet",
+      payload: { kind: "channel", direction: "in", text: o.text, wamid: o.wamid, type: o.type, file: o.file, t3: receipt } });
+    await tx`DELETE FROM sync_cursor WHERE name = ${name}`;
+    return true;
+  });
+}
+
 function checkAttempt(raw: string, mcp: LocalMcp, id: string): InboundAttempt {
   let attempt: InboundAttempt | undefined;
   try { attempt = JSON.parse(raw) as InboundAttempt; } catch { /* Hold corrupt state without logging its payload. */ }
@@ -196,7 +273,7 @@ async function receiveMcp(db: Sql, port: ChannelPort, m: InboundMessage, id: str
   const prepared = await db.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
     if ((await tx`SELECT 1 FROM observation WHERE id = ${id}`).length) return false;
-    const saved = await cursor(tx, name);
+    const saved = await attemptCursor(tx, name);
     if (saved) { checkAttempt(saved, mcp, id); return true; }
     const text = bodyOf(m);
     if (!text && m.type === "reaction") return false;
@@ -216,7 +293,7 @@ async function receiveMcp(db: Sql, port: ChannelPort, m: InboundMessage, id: str
     // Serializes independent receivers, not just promises in one Node process.
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
     if ((await tx`SELECT 1 FROM observation WHERE id = ${id}`).length) return false;
-    const raw = await cursor(tx, name);
+    const raw = await attemptCursor(tx, name);
     if (!raw) throw new Refused("channel-recovery", "WhatsApp's prepared MCP attempt is missing; inspect recovery state before retrying");
     const attempt = checkAttempt(raw, mcp, id);
     const receipt = await mcp.queue(attempt.call);
