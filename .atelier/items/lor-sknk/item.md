@@ -157,3 +157,7 @@ Independent round-two review and the coordinator's production verification
 remain before adoption. The prior hardware power-cut, network-filesystem and
 unsaved external-buffer limits are unchanged. No preserved originals were
 cleaned up.
+
+### Responses
+
+- 1-fkxc.1: fixed in 108c5058554af6ab2373d995a48be6544a1176fb
