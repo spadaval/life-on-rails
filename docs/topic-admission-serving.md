@@ -39,10 +39,27 @@ and replaced by `installPageServing`; jobs-off and direct handlers use that
 same discovery path. The inbox receipt transaction continues using its supplied
 probe connection and does not acquire a second pool connection.
 
+Notes selects once per save, then the publisher rechecks ownership under its
+mutation lock. A selected read calls `prepareRead` once for each selected
+publisher. SQL sibling, partial Notes and inactive paths keep their separate
+history verification because they do not prepare that publisher. The old
+three-selection Notes path repeated disk and projection checks six times
+before the mutation; it now has one preparation and one locked mutation check.
+
 Selection is rechecked before dispatch. A retained handle cannot restore
 reversed ownership. SQL guards remain the reservation barrier if a normal SQL
 selection races with admission. An operation ID is passed only to an actual
-publisher; ordinary SQL operations retain their existing contract.
+publisher; ordinary SQL operations retain their existing contract. Notes can
+carry a request identity on an SQL save without inventing a receipt.
+
+The first admission adds `admission_digest` to the SQL control. Shared control
+readers project `to_jsonb(control_row)` so PostgreSQL retains one result type
+when a prepared pool crosses format 2 to 3. They keep the same singleton,
+identity, constraint and evidence checks, including existing `FOR UPDATE` locks.
+No query retry or global prepare setting is needed. The two-pool regression
+warms a format 2 publisher, pauses an SQL save after selection, reserves the
+page from the other pool, verifies the refusal and an available sibling, then
+resumes admission and reads/saves the healthy member on the original pool.
 
 ## Notes during an outage
 
@@ -87,7 +104,12 @@ LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all
 
 The browser runner resets only the assigned source fixtures. It uses Vite with
 `.env` loading disabled, strict loopback port 3985, a fresh home/profile and
-requests restricted to that origin. A busy port is a failure. It moves only the
+requests restricted to that origin. A busy port is a failure. The runner asserts that the first unavailable save
+leaves SQL and Git unchanged with zero receipts, and that retry adds exactly
+one version and receipt. On failure it reports SQL/Git versions, marker heads
+and private-state revision/pending status without page bodies. Set
+`LOR_ADMISSION_TRACE=1` to log the existing publisher/file boundary timestamps
+through a fixture-only Vite transform; no publisher source is changed. It moves only the
 synthetic topic marker, exercises real storage refusal and recovery, then stops
 its own server and deletes its temporary fixture. It does not build or deploy.
 

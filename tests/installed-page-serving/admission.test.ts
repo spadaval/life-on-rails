@@ -1,12 +1,13 @@
 // Expanded application serving, independent of the publisher/backup/helper suites.
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
-import { appendFile, rename } from "node:fs/promises";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { appendFile, rename, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { checkedDatabase, clean, fixture, agent, topicSlug, daySlug } from "../installed-topic-writer/fixture.js";
+import { PageWriter } from "../../scripts/page-writer-core.js";
 import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION, ADMISSION_CONFIRMATION } from "../../scripts/installed-topic-writer.js";
 import { installPageServing, type ServingSettings } from "../../src/server/memory/pageServing.js";
 import { pageWriter, selectedPageWriter } from "../../src/server/memory/client.js";
@@ -46,6 +47,7 @@ beforeEach(async () => {
     LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" };
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await serving?.close(); serving = undefined; await topic?.close(); await f?.close(); await clean(db);
   await db`DELETE FROM entity WHERE id IN ('00000000-0000-4000-8000-000000008888','00000000-0000-4000-8000-000000008889')`;
 });
@@ -209,4 +211,62 @@ it("distinguishes structural guard damage from unavailable expanded storage", as
   expect(await pages.readPage(db,bound)).toEqual(before);
   expect(await pages.pageHistory(db,bound)).toEqual(history);
   expect((await getNotes(db,{slug:bound})).page?.view.slug).toBe(bound);
+});
+
+it("selects once per Notes save and keeps one verification in each selected transaction", async () => {
+  await expand(); const app=await bind();
+  const select=vi.spyOn(app.writer,"select"), prepare=vi.spyOn(PageWriter.prototype,"prepareRead"), inspect=vi.spyOn(PageWriter.prototype,"inspectForCapture");
+  expect(await saveNote(db,{slug:member,base:1,body:"Single selected UI save",operationId:"single-selection"})).toMatchObject({status:"saved",version:2});
+  expect(select).toHaveBeenCalledTimes(1);expect(prepare).toHaveBeenCalledTimes(1);expect(inspect).not.toHaveBeenCalled();
+  select.mockClear();prepare.mockClear();inspect.mockClear();
+  expect(await saveNote(db,{slug:neighbor,base:2,body:"Ordinary SQL save",operationId:"ordinary-not-receipted"})).toMatchObject({status:"saved",version:3});
+  expect(select).toHaveBeenCalledTimes(1);expect(prepare).not.toHaveBeenCalled();expect(inspect).toHaveBeenCalledTimes(1);
+});
+
+it("supports a cold direct coordinator update and refuses unselected or closed direct calls", async () => {
+  await expand(); const app=await bind();
+  expect((await app.writer.update({slug:member,base:1,body:"Direct coordinator save",...agent},"direct-coordinator")).page.version).toBe(2);
+  const before=await pages.readPage(db,neighbor);
+  await expect(app.writer.update({slug:neighbor,base:2,body:"Never an enrolled write",...agent},"not-selected")).rejects.toMatchObject({code:"topic-writer-unavailable"});
+  expect(await pages.readPage(db,neighbor)).toEqual(before);
+  await app.close();
+  await expect(app.writer.update({slug:member,base:2,body:"Closed direct call",...agent},"closed")).rejects.toMatchObject({code:"topic-writer-unavailable"});
+});
+
+it("withholds an inactive group on conflicting disk evidence without replaying SQL", async () => {
+  await expand(); const current=await Topic.open(f.options);
+  try {await current.reverse();} finally {await current.close();}
+  await bind({LOR_TOPIC_MODE:"off"});
+  await pages.updatePage(db,{slug:member,base:1,body:"Newest SQL after reversal",...agent});
+  const marker=path.join(f.options.repository,".git/lor-topic-writer.json");
+  const disk=JSON.parse(await readFile(marker,"utf8"));disk.id="00000000-0000-4000-8000-000000007777";
+  await writeFile(marker,JSON.stringify(disk));
+  await expect(pages.readPage(db,member)).rejects.toMatchObject({code:"topic-writer-unavailable"});
+  const notes=await getNotes(db,{slug:member,graph:true});
+  expect(notes.page).toBeNull();expect(notes.unavailableGroups.topicCandidates).toBe(true);
+  expect(notes.pages.map(p=>p.slug)).not.toContain(member);
+  expect((await db`SELECT body FROM page WHERE slug=${member}`)[0]?.body).toBe("Newest SQL after reversal");
+  expect((await pages.readPage(db,daySlug)).slug).toBe(daySlug);
+});
+
+it("protects an SQL Notes save whose selection finishes before another pool reserves it", async () => {
+  const app=await bind({},peer), select=app.writer.select!.bind(app.writer);
+  expect((await pages.readPage(peer,topicSlug)).version).toBe(4);
+  let classified!:()=>void, release!:()=>void;
+  const ready=new Promise<void>(resolve=>classified=resolve), held=new Promise<void>(resolve=>release=resolve);
+  vi.spyOn(app.writer,"select").mockImplementationOnce(async(slug,operation)=>{
+    const chosen=await select(slug,operation);expect(chosen).toBe(false);classified();await held;return chosen;
+  });
+  const saving=saveNote(peer,{slug:member,base:1,body:"Racing pre-reservation SQL draft",operationId:"classified-before-reservation"});
+  await ready;
+  try {await expand(true);} finally {release();}
+  expect(await saving).toMatchObject({status:"refused",code:"topic-writer-unavailable"});
+  expect((await db`SELECT head_version,body FROM page WHERE slug=${member}`)[0]).toMatchObject({head_version:1,body:`Fictional ${member} 雪\r\n`});
+  expect((await db`SELECT count(*)::int AS n FROM page_version WHERE page_id=${approval.additions[0]!.id}`)[0]?.n).toBe(1);
+  const sibling=await saveNote(peer,{slug:neighbor,base:2,body:"Unselected sibling remains available",operationId:"sql-sibling"});
+  expect(sibling,JSON.stringify(sibling)).toMatchObject({status:"saved",version:3});
+  await Topic.resumeAdmission(f.options,approval);
+  expect((await pages.readPage(peer,member)).version).toBe(1);
+  expect((await getNotes(peer,{slug:member})).page).toMatchObject({destination:"Wiki/authored/projects/observatory.md"});
+  expect(await saveNote(peer,{slug:member,base:1,body:"Healthy member after format crossing",operationId:"after-format-crossing"})).toMatchObject({status:"saved",version:2});
 });

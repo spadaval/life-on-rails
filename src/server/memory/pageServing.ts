@@ -9,7 +9,7 @@ import { registerPageWriter, requirePageWriterUnselected, withEditingDestination
 import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } from "../../../scripts/page-writer-core.js";
 import { createDatedFiles } from "../../../scripts/dated-files.js";
 import { validDatedSlug, fingerprint } from "../../../scripts/dated-contract.js";
-import { discoverTopicEvidence, validateTopicEvidence, possibleTopicMember, validAdditionSlug, topicPath, type TopicMember } from "../../../scripts/topic-admission.js";
+import { discoverTopicEvidence, readWriterControls, validateTopicEvidence, possibleTopicMember, validAdditionSlug, topicPath, type TopicMember } from "../../../scripts/topic-admission.js";
 import { checkConnection, localDatabase } from "../../../scripts/page-archive.js";
 
 type Group = "topics" | "dated";
@@ -77,7 +77,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           found.members.push(...claims.filter(m => typeof m?.id === "string" && typeof m?.slug === "string").map(({id,slug}) => ({id,slug})));
         }
       }).catch(() => {});
-      const controls = await q`SELECT * FROM ${q.unsafe(schema + '.control')}`;
+      const controls = await readWriterControls(q, schema);
       const c = controls[0] as Control | undefined;
       if (controls.length !== 1 || !c || typeof c.active !== "boolean" ||
         !c.marker || !c.repository?.startsWith('/') || !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(c.prefix)) throw unavailable();
@@ -97,24 +97,6 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       const invalid = c.active ? mode !== "git" || !matching : configured && (mode !== "off" || !matching);
       found = { active: c.active, control: c, members, signature: JSON.stringify([c, members]), invalid,
         legacy: group !== "topics" || proof.format === 2, pending: !!proof.pending, inventory: true };
-      // SQL evidence survives a lone marker/settings outage. If the selected
-      // disk is present, independently cross-check history instead of treating
-      // coherent but conflicting SQL as permission to expose a sibling.
-      if (group === "topics" && !found.legacy && !invalid && !found.pending) {
-        const present = await lstat(path.join(c.repository, ".git/lor-topic-writer.json")).then(() => true, error => {
-          if (["ENOENT", "ENOTDIR"].includes(error.code)) return false;
-          throw error;
-        });
-        if (present) {
-          // Inactive ownership must be verified without replaying its SQL view.
-          const publisher = c.active ? await handle(q, group, found) : await PageWriter.connectForCoordinator({
-            databaseUrl: config.DATABASE_URL, repository: c.repository,
-            topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: true }) },
-          });
-          try { await publisher!.inspectForCapture(q); }
-          finally { if (!c.active) await publisher!.close(); }
-        }
-      }
       return found;
     }).catch(() => ({ ...found, invalid: true, inventory: false }));
     active.set(group, result.active && !result.invalid);
@@ -123,6 +105,27 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       topicNamespace = !result.inventory;
     }
     return result;
+  }
+  async function checkDiskInventory(tx: import("postgres").TransactionSql, found: Discovery) {
+    if (!found.inventory || found.legacy || found.invalid || found.pending || !found.control) return;
+    const c = found.control;
+    try {
+      await tx.savepoint(async probe => {
+        // Only paths which will not prepare this publisher need a separate
+        // history check. prepareRead verifies disk and SQL in its own transaction.
+        const present = await lstat(path.join(c.repository, ".git/lor-topic-writer.json")).then(() => true, error => {
+          if (["ENOENT", "ENOTDIR"].includes(error.code)) return false;
+          throw error;
+        });
+        if (!present) return;
+        const publisher = c.active ? await handle(probe, "topics", found) : await PageWriter.connectForCoordinator({
+          databaseUrl: config.DATABASE_URL, repository: c.repository,
+          topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: true }) },
+        });
+        try { await publisher!.inspectForCapture(probe); }
+        finally { if (!c.active) await publisher!.close(); }
+      });
+    } catch { found.invalid = true; found.inventory = false; topicNamespace = true; active.set("topics", false); }
   }
   async function handle(tx: import("postgres").TransactionSql, group: Group, found: Discovery) {
     if (found.invalid || found.pending) throw unavailable();
@@ -167,6 +170,8 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
           if (!selected) {
             omittedGroups[group] = found.active || found.invalid;
             if (group === "topics") {
+              await checkDiskInventory(tx, found);
+              omittedGroups.topics = found.active || found.invalid;
               omittedGroups.topicCandidates = omittedGroups.topics && !found.legacy;
               const rows = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page FOR SHARE`;
               const bySlug = new Map(rows.map(p => [p.slug, p]));
@@ -179,9 +184,11 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
             }
             continue;
           }
+          if (group === "topics" && exact === undefined && !found.active) await checkDiskInventory(tx, found);
           if (group === "topics" && exact !== undefined) {
             const [row] = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page WHERE slug=${exact} FOR SHARE`;
             const member = claims(found, exact, row);
+            if (!member || !found.active) await checkDiskInventory(tx, found);
             if (!member && found.inventory && (!found.active || !found.legacy || !exact.startsWith("topics/") || known.get(group) === found.signature)) {
               // A provable SQL sibling needs no disk handle or serving settings.
               continue;
@@ -230,7 +237,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     },
     async update(input, operationId) {
       const group = dateNamespace(input.slug) ? "dated" : "topics";
-      if (!await writer.select!(input.slug, "update")) throw unavailable();
+      // Selection routes the public request. The publisher then rechecks
+      // current ownership, guards and evidence under its mutation lock.
+      if (!handles.has(group) && !await writer.select!(input.slug, "update")) throw unavailable();
       return selectedHandle(group).update(input, operationId);
     },
     async create(input, operationId) {

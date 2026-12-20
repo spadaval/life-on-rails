@@ -119,9 +119,17 @@ export function validateTopicEvidence(input: TopicEvidenceInput): TopicEvidence 
   need(recoveryFormat === undefined || !e.pending, "pending admission cannot be backed up");
   return { format: 3 as const, settled, pending: e.pending, evidence: e };
 }
+/** Admission adds a control column. Keep the prepared result type stable on
+ * pools which already served format 2; retain the caller's row-lock choice. */
+export async function readWriterControls(tx: postgres.TransactionSql, schema: string, forUpdate = false) {
+  const rows = forUpdate
+    ? await tx<{ control: postgres.Row }[]>`SELECT to_jsonb(c) AS control FROM ${tx.unsafe(schema + ".control")} c FOR UPDATE`
+    : await tx<{ control: postgres.Row }[]>`SELECT to_jsonb(c) AS control FROM ${tx.unsafe(schema + ".control")} c`;
+  return rows.map(row => row.control);
+}
 /** Caller holds topic lock before any page access. A missing evidence table is damage. */
 export async function discoverTopicEvidence(tx: postgres.TransactionSql) {
-  const controls = await tx`SELECT * FROM lor_topic_writer.control`;
+  const controls = await readWriterControls(tx, "lor_topic_writer");
   need(controls.length === 1, "one topic control required");
   const control = controls[0]!;
   const checks = await tx`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint

@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, rename } from "node:fs/promises";
+import { mkdir, rename, readFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { checkedDatabase } from "../installed-topic-writer/fixture.js";
+import { checkedDatabase, clean } from "../installed-topic-writer/fixture.js";
 import { archiveGit } from "../../scripts/page-archive.js";
 import { admissionBrowserFixture } from "./admission-browser-fixture.js";
 const f=await admissionBrowserFixture(), origin="http://127.0.0.1:3985";
@@ -17,13 +17,28 @@ async function publicationEvidence() {
     const [row]=await db`SELECT p.head_version,c.projected FROM page p CROSS JOIN lor_topic_writer.control c WHERE p.slug='projects/observatory'`;
     const manifest=JSON.parse((await archiveGit(path.join(f.environment.LOR_TOPIC_REPOSITORY,".git"),["show","refs/lor/topic-pages:.lor/manifest.json"])).toString());
     return {sqlVersion:row!.head_version,gitVersion:manifest.pages.find((p:{slug:string})=>p.slug==='projects/observatory').head_version,
-      receipts:manifest.receipts.length,projected:row!.projected};
+      receipts:manifest.receipts.length,projected:row!.projected,
+      marker:await readFile(path.join(f.environment.LOR_TOPIC_REPOSITORY,".git/lor-topic-writer.json"),"utf8").then(text=>JSON.parse(text).heads,error=>{
+        if(error.code === "ENOENT")return null;throw error;
+      }),
+      files:await readFile(path.join(f.environment.LOR_TOPIC_REPOSITORY,".git/lor-topic-files/state.json"),"utf8").then(text=>{
+        const state=JSON.parse(text);return {revision:state.revision,pending:!!state.pending};
+      })};
   } finally {await db.end();}
 }
 const marker=path.join(f.environment.LOR_TOPIC_REPOSITORY,".git/lor-topic-writer.json");
 try {
   const home=path.join(f.root,"home"); await mkdir(home,{mode:0o700});
-  const launch=`import {createServer} from 'vite'; const server=await createServer({envDir:false,server:{host:'127.0.0.1',port:3985,strictPort:true}}); await server.listen(); server.printUrls();`;
+  const tracing=process.env.LOR_ADMISSION_TRACE === "1";
+  const launch=`import {createServer} from 'vite';
+    const trace={name:'admission-boundaries',enforce:'pre',transform(source,id){
+      if(!id.split('?')[0].endsWith('/src/server/memory/pageServing.ts'))return;
+      const log='boundary: async point => console.error(JSON.stringify({boundary:point,at:performance.now()})), ';
+      return source.replaceAll('createDatedFiles({','createDatedFiles({'+log).replace('const opts: CoreOptions = {','const opts: CoreOptions = {'+log);
+    }};
+    const server=await createServer({envDir:false,plugins:${tracing ? "[trace]" : "[]"},server:{host:'127.0.0.1',port:3985,strictPort:true}});
+    await server.listen(); server.printUrls();`;
+
   server=spawn(process.execPath,["--input-type=module","--eval",launch],{env:{PATH:process.env.PATH,HOME:home,PGHOST:process.env.PGHOST,
     ...f.environment,LOR_VITE_CACHE_DIR:path.join(f.root,"vite-cache")},stdio:["ignore","pipe","pipe"]});
   await new Promise<void>((resolve,reject)=>{
@@ -64,13 +79,16 @@ try {
   await page.getByText("Topic pages unavailable.",{exact:false}).waitFor();
   assert.equal(await page.locator(".cm-content").count(),0,"fresh hidden history must not mount");
   await page.goto(origin+"/notes?slug="+encodeURIComponent(f.day));await page.locator(".cm-content").waitFor();
+  if(tracing)console.log(output.split("\n").filter(line=>line.startsWith('{"boundary"')).join("\n"));
   console.log(JSON.stringify({...result,healthySibling:true,healthyJournal:true,noStaleLink:true,noHiddenHistory:true}));
 } catch(error) {
   console.error(JSON.stringify(await publicationEvidence()));
-  console.error(output.split("\n").slice(-30).join("\n")); throw error;
+  console.error(output.split("\n").filter(line=>line.startsWith('{"boundary"')||line.startsWith("Error:")).join("\n")); throw error;
 } finally {
   await browser?.close();
   if(server&&server.exitCode===null){server.kill("SIGTERM");await once(server,"exit");}
   if(offline)await rename(marker+".offline",marker);
   await f.close();
+  const db=await checkedDatabase(f.environment.DATABASE_URL);
+  try {await clean(db);} finally {await db.end();}
 }

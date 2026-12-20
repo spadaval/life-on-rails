@@ -14,7 +14,7 @@ import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, checkCo
   readSnapshot, validateSnapshot, type Snapshot } from "./page-archive.js";
 
 import { TOPIC_CONFIRMATION, validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
-import { admissionDigest, TopicAdmission, validateTopicTransition, discoverTopicEvidence, topicPath, validInstalledTopicSlug, validateSelection, makeAdmission, ADMISSION_CONFIRMATION, sortTopicMembers, type AdmissionSelection, type TopicAdmissionEvidence } from "./topic-admission.js";
+import { admissionDigest, TopicAdmission, validateTopicTransition, discoverTopicEvidence, readWriterControls, topicPath, validInstalledTopicSlug, validateSelection, makeAdmission, ADMISSION_CONFIRMATION, sortTopicMembers, type AdmissionSelection, type TopicAdmissionEvidence } from "./topic-admission.js";
 import { WriterGit } from "./writer-git.js";
 import { DATED_REF, DATED_CONFIRMATION, validDatedSlug, fingerprint, type DatedMode, type FileSession, type FileContext } from "./dated-contract.js";
 
@@ -365,7 +365,7 @@ export class PageWriter {
       requireThat(!trial?.present, "trial control cannot coexist with installed ownership");
     }
     if (this.mode) {
-      const rows = await tx`SELECT * FROM ${tx.unsafe(this.schema + ".control")}`;
+      const rows = await readWriterControls(tx, this.schema);
       const c = rows[0];
       requireThat(rows.length === 1 && c && (this.opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === this.markerId && c.prefix === this.mode.prefix &&
         (!this.opts.topic || c.database_identity === this.databaseIdentity), "guard format or installation differs");
@@ -575,7 +575,7 @@ export class PageWriter {
         }
         const plan = await writer.admissionPlan(tx,approval.additions,approval.operationId);
         requireThat(isDeepStrictEqual(plan,approval), "admission review changed; inspect again");
-        const [c] = await tx`SELECT * FROM lor_topic_writer.control`;
+        const [c] = await readWriterControls(tx, "lor_topic_writer");
         const evidence: TopicAdmissionEvidence = proof.evidence ?? {format:1,installation:writer.markerId!,baseline:c!.baseline,
           enrollmentPin:c!.enrollment_pin,initial:proof.settled,settled:proof.settled,records:[],pending:null};
         evidence.pending = approval;
@@ -874,7 +874,7 @@ export class PageWriter {
     requireThat(!trace?.trial, "trial schema cannot be an installation");
     try { await lstat(`${this.repo}/lor-topic-rehearsal`); requireThat(false, "trial repository cannot be an installation"); }
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-    const rows = await tx`SELECT * FROM lor_dated_writer.control`;
+    const rows = await readWriterControls(tx, "lor_dated_writer");
     const c = rows[0], prefix = this.opts.topic.prefix;
     requireThat(rows.length === 1 && c?.active && c.repository === this.opts.repository && c.prefix !== prefix &&
       !c.prefix.startsWith(prefix + "/") && !prefix.startsWith(c.prefix + "/"), "active same-checkout journal and disjoint prefixes required");
@@ -1067,7 +1067,7 @@ export class PageWriter {
     try {
       await writer.lock(async tx => {
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
-        const [c] = await tx`SELECT * FROM ${tx.unsafe(writer.schema + ".control")} FOR UPDATE`;
+        const [c] = await readWriterControls(tx, writer.schema, true);
         requireThat(c && (opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === writer.markerId && c.repository === opts.repository && c.prefix === writer.mode!.prefix && (!opts.topic || c.database_identity === writer.databaseIdentity),
           "restored control does not identify this installation");
         requireThat((await writer.marker()).baseline === c.baseline && c.baseline, "restore needs the matching pinned Git baseline");
@@ -1108,7 +1108,7 @@ export class PageWriter {
     await checkConnection(tx, localDatabase(this.opts.databaseUrl)).catch(unavailable);
     await this.location().catch(unavailable);
     await this.guards(tx, true).catch(unavailable);
-    const [c] = await tx`SELECT * FROM lor_topic_writer.control FOR UPDATE`;
+    const [c] = await readWriterControls(tx, "lor_topic_writer", true);
     requireThat(c?.repository === this.opts.repository, "matching installation required");
     requireThat((c.baseline === null) === (c.projected === null), "partial SQL installation pointers refused");
     const proof = await this.topicEvidence(tx);
@@ -1323,7 +1323,7 @@ export class PageWriter {
   /** Only after reverse; removes this rehearsal's triggers/control without touching pages or Git. */
   async teardown(): Promise<void> {
     await this.lock(async (tx) => {
-      const [c] = await tx`SELECT * FROM ${tx.unsafe(this.schema + ".control")} FOR UPDATE`;
+      const [c] = await readWriterControls(tx, this.schema, true);
       if (this.mode) requireThat(c && (this.opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === this.markerId && c.prefix === this.mode.prefix && (!this.opts.topic || c.database_identity === this.databaseIdentity), "dated installation differs");
       requireThat(c && !c.active && c.repository === this.opts.repository, "reverse before removing trial guards");
       if (this.opts.topic) {

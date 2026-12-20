@@ -13,14 +13,14 @@ export async function admissionDraftTrial() {
   const status=()=>document.querySelector('[aria-live="polite"]')?.textContent??'';
   assert(document.body.innerText.includes('Wiki/authored/projects/observatory.md'),'first healthy destination');
   assert(document.body.innerText.includes('lor-topic review projects/observatory'),'first healthy edit command');
-  const realFetch=window.fetch.bind(window), writes=[];
+  const realFetch=window.fetch.bind(window), writes=[], writeMilliseconds=[];
   window.fetch=async(input,init)=>{
     const request=new Request(input instanceof Request?input:new URL(input,location.href),init);
     assert(new URL(request.url).origin===location.origin,'external request refused');
     const encoded=new URL(request.url).pathname.split('/_serverFn/')[1];
     const save=encoded&&JSON.parse(atob(encoded)).export.startsWith('savePageFn_');
-    const response=await realFetch(input,init);
-    if(save)writes.push(await response.clone().text());
+    const started=performance.now(), response=await realFetch(input,init);
+    if(save){writes.push(await response.clone().text());writeMilliseconds.push(Math.round(performance.now()-started));}
     return response;
   };
   await window.setTopicOutage(true);
@@ -42,5 +42,5 @@ export async function admissionDraftTrial() {
   await window.verifyPublication(3,1);
   assert(writes.length===2,'one refused save and one completed retry, without a duplicate submission');
   window.fetch=realFetch;
-  return {writes:writes.length,publishedVersions:1,receipts:1,retainedDraft:true,sameEditor:true,refusedSave:true,clearedDestination:true,clearedHistory:true,recoveredSave:true};
+  return {writeMilliseconds,writes:writes.length,publishedVersions:1,receipts:1,retainedDraft:true,sameEditor:true,refusedSave:true,clearedDestination:true,clearedHistory:true,recoveredSave:true};
 }

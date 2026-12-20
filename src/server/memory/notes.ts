@@ -3,16 +3,15 @@ import { diffLines, renderDiff } from "../../shared/diff.js";
 import { folderOf, wikiLayout, wikiLinks } from "../../shared/wiki.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { notebookFilesEnabled } from "../notebookFiles.js";
-import { listOrdinaryPages, listPages, pageAuthors, pageHistory, readPage, updatePage } from "./pages.js";
-import { pageDestination, pageOmitted, pageOmissionGroups, notesReadScope, pageWriter, selectedPageWriter, withPageRead } from "./client.js";
+import { listOrdinaryPages, listPages, pageAuthors, pageHistory, readPage, updateNotePage } from "./pages.js";
+import { pageDestination, pageOmitted, pageOmissionGroups, notesReadScope, pageWriter, withPageRead } from "./client.js";
 
 /** Only an uncertain publication needs the original request on retry. */
 export async function saveNote(db: Sql, data: { slug: string; base: number; body: string; operationId?: string }) {
   const { operationId, ...input } = data;
-  let identified: string | undefined;
+  const identified = operationId || undefined;
   try {
-    identified = operationId && await selectedPageWriter(db, input.slug) ? operationId : undefined;
-    const r = await updatePage(db, { ...input, via: "ui" }, identified);
+    const r = await updateNotePage(db, { ...input, via: "ui" }, identified);
     return { status: "saved" as const, version: r.page.version, changed: r.changed, warnings: r.warnings };
   } catch (err) {
     // Only the publisher's exact request receipt can acknowledge a lost reply.

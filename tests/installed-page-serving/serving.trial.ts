@@ -416,16 +416,16 @@ it.each(["create", "update"])("refuses %s when selection finishes on a closed re
   };
   const slug = kind === "create" ? "days/2026-12-05" : topicSlug;
   const input = { ...agent, slug, title: "A new page", body: "Fresh edit" };
-  const send = (client: typeof serving.writer) => kind === "create"
-    ? client.create!(input, "new-request")
-    : client.update({ ...input, base: 4 }, "new-request");
+  const send = () => kind === "create"
+    ? pages.createPage(db, input, "new-request")
+    : pages.updatePage(db, { ...input, base: 4 }, "new-request");
   const dispatch = vi.spyOn(PageWriter.prototype, kind === "create" ? "create" : "update");
-  await expect(send(serving.writer)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  await expect(send()).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   expect(dispatch).not.toHaveBeenCalled();
   const result = await observer`SELECT head_version FROM public.page WHERE slug=${slug}`;
   expect([...result]).toEqual(kind === "create" ? [] : [{ head_version: 4 }]);
-  const fresh = await bind();
-  await send(fresh.writer);
+  await bind();
+  await send();
   expect((await pages.readPage(db, slug)).body).toBe(input.body);
 });
 

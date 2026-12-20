@@ -263,9 +263,18 @@ function appendTo(head: string, fragment: string): string {
 }
 
 export async function updatePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
+  return dispatchUpdate(db, input, operationId, false);
+}
+
+/** Notes identifies every attempt; ordinary SQL still has no operation receipts. */
+export function updateNotePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
+  return dispatchUpdate(db, input, operationId, true);
+}
+
+async function dispatchUpdate(db: Sql, input: UpdatePageInput, operationId: string | undefined, ordinaryNote: boolean): Promise<UpdateResult> {
   const writer = await selectedPageWriter(db, input.slug, db, "update");
   if (writer) return writer.update(input, operationId).catch(throwPageWriteError);
-  requireOperationWriter(operationId);
+  if (!ordinaryNote) requireOperationWriter(operationId);
   return db.begin((tx) => updatePageInTransaction(tx, input)).catch((err: unknown) => {
     throwPageWriteError(err);
   });
