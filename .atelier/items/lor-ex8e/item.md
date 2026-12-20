@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ex8e
 title: Keep one queued inbound turn across short-lived T3 sessions
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
