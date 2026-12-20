@@ -11,6 +11,7 @@ import { captureDatedVault, createDatedFiles, type VaultOptions } from "./dated-
 import { archiveGit as git, checkConnection, localDatabase, readSnapshot } from "./page-archive.js";
 import { fingerprint } from "./dated-contract.js";
 import { Refused } from "../src/server/errors.js";
+import { verifyHistory, verifySqlGroup, type GroupControl } from "./page-backup-history.js";
 import { datedGuardsEnabled } from "./page-writer-core.js";
 const exec = promisify(execFile);
 export interface BackupOptions extends VaultOptions { databaseUrl: string }
@@ -31,11 +32,11 @@ export async function withBackupLock<T>(databaseUrl: string, capture: (tx: postg
 }
 /** Match the socket, role and database of the transaction owning the snapshot.
  * Do not let ambient libpq settings select a different cluster or alter the dump. */
-export async function dumpSnapshot(tx: postgres.TransactionSql, databaseUrl: string, file: string) {
+export async function dumpSnapshot(tx: postgres.TransactionSql, databaseUrl: string, file: string, snapshotId?: string) {
   const { host, port, database } = localDatabase(databaseUrl);
-  const [snapshot] = await tx`SELECT pg_export_snapshot() AS id`;
+  const id = snapshotId ?? (await tx`SELECT pg_export_snapshot() AS id`)[0]!.id;
   await exec("pg_dump", ["--host", host, "--port", String(port), "--username", userInfo().username, "--no-password",
-    "--dbname", database, "--snapshot", snapshot!.id, "--format=custom", "--no-owner", "--no-acl", "--file", file],
+    "--dbname", database, "--snapshot", id, "--format=custom", "--no-owner", "--no-acl", "--file", file],
   { env: { PATH: process.env.PATH, LANG: "C.UTF-8" } });
   const dump = await open(file, "r+");
   try { await dump.chmod(0o600); await dump.sync(); } finally { await dump.close(); }
@@ -55,7 +56,7 @@ export async function backupDatedVault(options: BackupOptions, destination: stri
   return withBackupLock(options.databaseUrl, tx => captureDatedBackup(tx, options, destination, boundary));
 }
 /** Caller holds withBackupLock, including while choosing SQL-only versus dated protection. */
-export async function captureDatedBackup(db: postgres.TransactionSql, options: BackupOptions, destination: string, boundary?: () => Promise<void>) {
+export async function captureDatedBackup(db: postgres.TransactionSql, options: BackupOptions, destination: string, boundary?: () => Promise<void>, snapshotId?: string) {
   check(path.isAbsolute(destination) && path.normalize(destination) === destination &&
     !destination.startsWith(options.repository + "/") && destination !== options.repository, "new absolute backup outside vault required");
   await mkdir(destination, { mode: 0o700 });
@@ -76,16 +77,17 @@ export async function captureDatedBackup(db: postgres.TransactionSql, options: B
       beforeSql.control[0]?.repository === options.repository && beforeSql.control[0]?.prefix === options.prefix &&
       beforeSql.control[0]?.baseline && beforeSql.control[0]?.projected, "backup installation differs");
     check(!beforeSql.control[0]?.active || await datedGuardsEnabled(db), "active backup guards differ");
+    // A published topic ref is ownership evidence; never emit an incomplete dated-only set.
+    const [ownership] = await db`SELECT to_regnamespace('lor_topic_writer') AS topic`;
+    if (!ownership?.topic) {
+      const refs = await git(path.join(options.repository, ".git"), ["for-each-ref", "--format=%(refname)", "refs/lor/topic-pages"]);
+      check(!refs.toString().trim(), "published topic ref has no ownership");
+    }
+    const history = await verifyHistory(options.repository, options.prefix, before, beforeSql.control[0] as GroupControl, false);
+    await verifySqlGroup(db, beforeSql.control[0] as GroupControl, history, false);
     // SQL first. pg_dump is internally consistent; the before/after checks reject a moving capture.
-    await dumpSnapshot(db, options.databaseUrl, `${base}/database.dump`);
-    const marker = JSON.parse(before.files.get(".git/lor-dated-writer.json")!.toString("utf8"));
-    check(marker.format === 1 && marker.id === beforeSql.control[0]?.marker && marker.prefix === options.prefix && marker.baseline === beforeSql.control[0]?.baseline,
-      "backup marker differs from SQL installation");
-    check(Array.isArray(marker.heads) && marker.heads.length >= 1 && marker.heads.length <= 2 && marker.heads.includes(before.revision), "backup ref differs from publication journal");
-    check(Array.isArray(marker.heads) && marker.heads.every((head: unknown) => typeof head === "string" && /^[a-f0-9]{40}$/.test(head)), "invalid publication journal");
-    check(/^[a-f0-9]{40}$/.test(beforeSql.control[0]!.projected), "invalid projected revision");
-    await git(path.join(options.repository, ".git"), ["merge-base", "--is-ancestor", marker.baseline, beforeSql.control[0]!.projected]);
-    await git(path.join(options.repository, ".git"), ["merge-base", "--is-ancestor", beforeSql.control[0]!.projected, before.revision]);
+    await dumpSnapshot(db, options.databaseUrl, `${base}/database.dump`, snapshotId);
+    const { marker } = history;
     // A prepared candidate can precede the ref CAS. Bundle it too, without making another ref.
     await git(path.join(options.repository, ".git"), ["bundle", "create", `${base}/dated.bundle`, "refs/lor/dated-pages", ...marker.heads]);
     const bundle = await open(`${base}/dated.bundle`, "r+");

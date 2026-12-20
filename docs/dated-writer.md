@@ -381,6 +381,10 @@ edit `state.json` or delete a recovery file to force progress.
 
 ### Private backup and isolated restore
 
+For an installed topic group beside this journal, use the matched scheduled
+capture and repeatable offline commands in [page recovery](page-backup.md).
+Those commands also verify and restore the older dated-only sets below.
+
 The existing nightly command remains `scripts/backup-postgres.sh` from the
 selected release. It resolves its loader relative to that script, so it also
 runs from outside the checkout with Node 22 and `/usr/bin:/bin` on PATH.

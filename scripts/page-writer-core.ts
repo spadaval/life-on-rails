@@ -30,7 +30,7 @@ const CreateRequest = z.object({ kind: z.literal("create"), slug: z.string(), ti
 const FileRequest = Request.extend({ via: z.literal("file") });
 const Session = z.object({ id: WriterOperation, slug: z.string(), version: z.number().int().positive(), base: oid }).strict();
 const Receipt = z.object({ id: WriterOperation, request: z.union([Request, CreateRequest, FileRequest]), page_id: ArchivePage.shape.id, version: ArchivePage.shape.head_version }).strict();
-const Manifest = z.object({
+export const Manifest = z.object({
   format: z.enum(["lor-topic-writer-1", "lor-dated-writer-1", "lor-installed-topic-writer-1"]), parent: oid.nullable(),
   installation: z.string().uuid().optional(), database: z.string().optional(),
   prefix: z.string().optional(), sessions: z.array(Session).optional(),
@@ -79,7 +79,7 @@ function validateGroup(snapshot: Snapshot): Snapshot {
 }
 /** An editor can fold its latest burst of typing into the next head. No
  * other publication may erase or rewrite a retained version. */
-function verifyTopicHistory(before: Snapshot, after: Snapshot) {
+export function verifyTopicHistory(before: Snapshot, after: Snapshot) {
   const versions = new Map(after.versions.map(v => [v.page_id + "/" + v.version, v]));
   const previousHeads = new Map(before.pages.map(p => [p.id, p.head_version]));
   const heads = new Map(after.pages.map(p => [p.id, p.head_version]));
@@ -157,7 +157,7 @@ CREATE TRIGGER ${trigger}_truncate BEFORE TRUNCATE ON public.page_version
   FOR EACH STATEMENT EXECUTE FUNCTION ${schema}.guard();`;
 }
 const GUARDS = guardDDL(false), DATED_GUARDS = guardDDL(true), TOPIC_GUARDS = guardDDL(false, true);
-const Marker = z.object({ format: z.union([z.literal(1), z.literal(2)]),
+export const Marker = z.object({ format: z.union([z.literal(1), z.literal(2)]),
   database: z.string().regex(/^[a-f0-9]{64}$/).optional(), originDatabase: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   repository: z.string().optional(), gitIdentity: z.string().regex(/^[0-9]+:[0-9]+$/).optional(),
   id: z.string().uuid(), prefix: z.string(), baseline: oid.nullable(), heads: z.array(oid).max(2),
