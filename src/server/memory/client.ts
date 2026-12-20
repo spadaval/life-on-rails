@@ -68,7 +68,7 @@ export async function initializePageWriter(db: Tx, slug?: string): Promise<void>
       const [trace] = await db`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL AS installed,
         to_regnamespace('lor_topic_trial') IS NOT NULL AS trial`;
       if (trace?.installed || trace?.trial && !existing.trial) {
-        throw new Refused("topic-writer-unavailable", "drain the old page registration and reopen the installed serving coordinator");
+        throw new Refused("installed-topic-serving-unavailable", "drain the old page registration and reopen the installed serving coordinator");
       }
     }
     return;

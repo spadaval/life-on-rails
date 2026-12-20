@@ -400,12 +400,12 @@ it("refuses scheduled production and trial topics before creating or rotating ba
   await refused();
 });
 
-it("refuses stale mixed, topic and Notes reads in fresh normal processes even with a dated writer registered", async () => {
+it("refuses stale mixed and topic reads while Notes scopes its fresh-process outage", async () => {
   await activate();
   for (const dated of [false, true]) {
     const result = await exec(process.execPath, ["--import", import.meta.resolve("tsx"), "tests/installed-topic-writer/read-worker.ts"], {
       env: { ...process.env, LOR_DATED_MODE: dated ? "git" : "", LOR_DATED_REPOSITORY: dated ? options().repository : "", LOR_DATED_PREFIX: dated ? "Journal" : "" }, maxBuffer: 1024 * 1024 });
-    expect(JSON.parse(result.stdout.trim())).toEqual({ topic: "installed-topic-serving-unavailable", mixed: "installed-topic-serving-unavailable", notes: "installed-topic-serving-unavailable", ordinary: "readable", journal: dated ? "readable" : "topic-writer-unavailable" });
+    expect(JSON.parse(result.stdout.trim())).toEqual({ topic: "topic-writer-unavailable", mixed: "topic-writer-unavailable", notes: "readable", ordinary: "readable", journal: dated ? "readable" : "topic-writer-unavailable" });
   }
 });
 

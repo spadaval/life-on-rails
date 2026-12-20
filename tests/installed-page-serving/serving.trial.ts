@@ -12,7 +12,7 @@ import { DatedWriter } from "../../scripts/dated-writer.js";
 import { installPageServing, type ServingSettings } from "../../src/server/memory/pageServing.js";
 import * as pages from "../../src/server/memory/pages.js";
 import { getNotes, saveNote } from "../../src/server/memory/notes.js";
-import { withPageRead } from "../../src/server/memory/client.js";
+import { registerPageWriter, withPageRead } from "../../src/server/memory/client.js";
 const url = process.env.LOR_TOPIC_SOURCE_URL!;
 let db: Awaited<ReturnType<typeof checkedDatabase>>, observer: typeof db;
 let f: Awaited<ReturnType<typeof fixture>>, topic: Awaited<ReturnType<typeof Topic.open>>;
@@ -86,6 +86,8 @@ it.each(["topic", "dated", "both"])("keeps exact healthy reads and writes during
         await pages.updatePage(db, { slug, base: 4, body: "Healthy exact save", ...agent }, slug === "notes/control" ? undefined : "healthy-save");
       }
     }
+    expect((await pages.createPage(db, { slug: "topics/later-sql", title: "Later SQL", body: "Unenrolled and editable during outage", ...agent })).version).toBe(1);
+    expect((await pages.readPage(db, "topics/later-sql")).body).toBe("Unenrolled and editable during outage");
     await expect(pages.searchPages(db, "Fictional")).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   } finally { for (const marker of markers) await rename(marker + ".offline", marker); }
   expect((await getNotes(db, { slug: topicSlug })).unavailable).toBeNull();
@@ -217,6 +219,16 @@ it.each(["boot", "direct"])("discovers independent groups after restart through 
       expect(r.slugs).not.toContain(bad); expect(r.traces).toEqual({ topics: true, dated: true });
     }
   }
+  for (const lost of [["topic"], ["dated"], ["topic", "dated"]]) {
+    const markers = lost.map(g => path.join(f.options.repository, `.git/lor-${g}-writer.json`));
+    for (const marker of markers) await rename(marker, marker + ".offline");
+    try {
+      const cold = await worker({});
+      expect(cold.results[topicSlug]).toMatchObject(lost.includes("topic") ? { code: "topic-writer-unavailable" } : { version: 4 });
+      expect(cold.results[daySlug]).toMatchObject(lost.includes("dated") ? { code: "topic-writer-unavailable" } : { version: 4 });
+      expect(cold.results["notes/control"]).toMatchObject({ version: 4 });
+    } finally { for (const marker of markers) await rename(marker + ".offline", marker); }
+  }
   const r = await worker({ LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "", LOR_DATED_MODE: "", LOR_DATED_REPOSITORY: "", LOR_DATED_PREFIX: "" });
   expect(r.slugs).toEqual(["agent", "inbox", "me", "messaging-rules", "notes/control"].filter(s => r.slugs.includes(s)));
   expect(r.results[topicSlug].code).toBe("topic-writer-unavailable"); expect(r.results[daySlug].code).toBe("topic-writer-unavailable");
@@ -243,6 +255,16 @@ it("serializes a concurrent exact save with the first mixed read", async () => {
   expect([4, 5]).toContain(notes.page?.view.head_version);
   expect((await pages.readPage(db, topicSlug)).body).toBe("Concurrent published topic");
   expect((await pages.pageHistory(db, topicSlug)).map(p => p.version)).toEqual([5, 4, 1]);
+});
+
+it("prevents an old dated registration from bypassing installed topic discovery", async () => {
+  const { sql } = await import("../../src/db/client.js");
+  const detach = registerPageWriter(sql, { read: reader => reader(sql), update: async () => { throw Error("unused"); } }, slug => slug.startsWith("days/"));
+  try {
+    await expect(pages.readPage(sql, topicSlug)).rejects.toMatchObject({ code: "installed-topic-serving-unavailable" });
+    await expect(getNotes(sql, {})).rejects.toMatchObject({ code: "installed-topic-serving-unavailable" });
+    expect((await pages.readPage(sql, "notes/control")).version).toBe(4);
+  } finally { detach(); }
 });
 
 it("runs ordinary readers, search, context, API and CLI with exact receipts", async () => {

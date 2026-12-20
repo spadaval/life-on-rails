@@ -42,15 +42,25 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       const [trace] = await q`SELECT to_regnamespace(${schema}) IS NOT NULL OR
         EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=${schema}) OR
         EXISTS (SELECT 1 FROM pg_trigger WHERE tgname LIKE ${group === "topics" ? 'lor_topic_%' : 'lor_dated_%'}) AS present,
-        to_regnamespace('lor_topic_trial') IS NOT NULL AS trial`;
+        to_regnamespace('lor_topic_trial') IS NOT NULL AS trial,
+        to_regnamespace(${schema}) IS NOT NULL AS installation`;
       if (!trace?.present && !(group === "topics" && trace?.trial)) {
         return { ...empty(), invalid: !!(mode || repository || prefix) };
       }
-      if (group === "topics" && trace?.trial) throw unavailable();
+      if (group === "topics" && trace?.trial) {
+        // Preserve the old disposable reversal route without treating a trial
+        // as an installation or opening its publisher during normal serving.
+        if (!trace.installation && !mode && !repository && !prefix) {
+          const old = await q`SELECT active FROM lor_topic_trial.control`;
+          if (old.length === 1 && old[0]?.active === false) return empty();
+        }
+        throw unavailable();
+      }
       const controls = await q`SELECT * FROM ${q.unsafe(schema + '.control')}`;
       const c = controls[0] as Control | undefined;
       if (controls.length !== 1 || !c || typeof c.active !== "boolean" || c.format !== (group === "topics" ? 2 : 1) ||
         !c.marker || !c.repository?.startsWith('/') || !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(c.prefix)) throw unavailable();
+      if (!c.active && (!/^[a-f0-9]{40}$/.test(c.baseline ?? "") || !/^[a-f0-9]{40}$/.test(c.projected ?? ""))) throw unavailable();
       if (group === "topics" && c.database_identity !== fingerprint(localDatabase(config.DATABASE_URL))) throw unavailable();
       const members = await q<{ id: string; slug: string }[]>`SELECT id, slug FROM ${q.unsafe(schema + '.member')} ORDER BY slug COLLATE "C"`;
       if (members.some(m => !(group === "topics" ? validTopicSlug(m.slug) : validDatedSlug(m.slug))) ||
@@ -63,11 +73,11 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       return { active: c.active, control: c, members: members.map(m => m.slug),
         signature: JSON.stringify([c.marker, c.repository, c.prefix, members]), invalid };
     }).catch(() => ({ ...empty(), active: true, invalid: true }));
-    active.set(group, result.active || result.invalid);
+    active.set(group, result.active && !result.invalid);
     if (group === "topics") {
       const prior = known.get(group);
       topicSlugs = result.active ? prior?.signature === result.signature ? prior.members : [] : [];
-      topicNamespace = result.invalid || result.active && prior?.signature !== result.signature;
+      topicNamespace = result.invalid && !result.active || (result.active || result.invalid) && prior?.signature !== result.signature;
     }
     return result;
   }
@@ -90,7 +100,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     handles.set(group, { key, writer });
     return writer;
   }
-  async function readScoped<T>(reader: (tx: Tx, verified: Map<Group, Discovery>) => Promise<T>, scope: Scope): Promise<T> {
+  async function readScoped<T>(reader: (tx: Tx, verified: Map<Group, Discovery>) => Promise<T>, scope: Scope, exact?: string): Promise<T> {
     open();
     return await db.begin(async tx => {
       const groups: Group[] = [...(scope.topics ? ["topics" as const] : []), ...(scope.dated ? ["dated" as const] : [])];
@@ -103,7 +113,12 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         for (const group of groups) {
           const found = await discover(tx, group);
           verified.set(group, found);
-          selected.push({ group, found, writer: await handle(tx, group, found) });
+          // A verified unchanged inventory proves a later topic is SQL-owned,
+          // even while that installation's marker or settings are unavailable.
+          const membership = known.get(group);
+          const ordinaryTopic = group === "topics" && exact !== undefined && found.active &&
+            membership?.signature === found.signature && !membership.members.includes(exact);
+          selected.push({ group, found, writer: ordinaryTopic ? undefined : await handle(tx, group, found) });
         }
         for (const { group, found, writer } of selected) {
           if (!writer) continue;
@@ -124,13 +139,13 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   const writer: ClientWriter = {
     managesAllReads: true,
     notesScope: { get topicSlugs() { return topicSlugs; }, get topicNamespace() { return topicNamespace; }, read: readScoped },
-    read: (reader, slug) => readScoped(reader, scopeFor(slug)),
+    read: (reader, slug) => readScoped(reader, scopeFor(slug), slug),
     async select(slug) {
       if (!slug.startsWith("topics/") && !dateNamespace(slug)) return false;
       return readScoped(async (_tx, verified) => {
         const found = verified.get(dateNamespace(slug) ? "dated" : "topics");
         return !!found?.active && (dateNamespace(slug) ? validDatedSlug(slug) : found.members.includes(slug));
-      }, scopeFor(slug));
+      }, scopeFor(slug), slug);
     },
     async update(input, operationId) {
       const group = dateNamespace(input.slug) ? "dated" : "topics";

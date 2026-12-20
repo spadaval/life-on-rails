@@ -9,7 +9,12 @@ const { getNotes } = await import("../../src/server/memory/notes.js");
 const result: Record<string, string> = {};
 try {
   if (process.env.LOR_DATED_MODE === "git") await initializeDatedServing();
-  for (const [key, read] of Object.entries({ topic: () => readPage(sql, "topics/airship"), mixed: () => listPages(sql), notes: () => getNotes(sql, { slug: "topics/airship", graph: true }),
+  for (const [key, read] of Object.entries({ topic: () => readPage(sql, "topics/airship"), mixed: () => listPages(sql), notes: async () => {
+      const notes = await getNotes(sql, { slug: "topics/airship", graph: true });
+      if (notes.page || notes.pages.some(p => p.slug.startsWith("topics/")) || !notes.unavailableGroups.topicNamespace)
+        throw Object.assign(Error("stale topic projection leaked"), { code: "stale-topic-leak" });
+      return notes;
+    },
     ordinary: () => readPage(sql, "notes/control"), journal: () => readPage(sql, "days/2026-12-01") })) {
     try { await read(); result[key] = "readable"; } catch (e) { result[key] = (e as { code: string }).code; }
   }
