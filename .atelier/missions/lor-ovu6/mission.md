@@ -92,3 +92,7 @@ direction, spending, credential access or possible data loss.
 - 1-qy27.4: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
 - 1-qy27.5: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c
 - 2-vliz.10: fixed in 1f45ecea0cff1a609009cf42a35a53dea684bc57
+
+## Authorization
+
+- Go-ahead from human for the plan at 1337bb6b2eadf956a646494a1aff2f5766a20a92, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-20T08:55:02.139Z: just implement the thing.
