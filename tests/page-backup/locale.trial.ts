@@ -6,7 +6,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { beforeAll, afterAll, it, expect } from "vitest";
+import { beforeAll, afterAll, it, expect, vi } from "vitest";
 import { parseDumpLocale, checkRestoreLocale, PageBackupLocaleError } from "../../scripts/page-backup-locale.js";
 import { restorePageBackup, verifyPageBackup, validatePageBackup, RESTORE_CONFIRMATION } from "../../scripts/page-backup.js";
 import { backupPostgres } from "../../scripts/backup-postgres.js";
@@ -14,7 +14,37 @@ import { fingerprint } from "../../scripts/dated-contract.js";
 import { checkedDatabase, fixture, clean } from "../installed-topic-writer/fixture.js";
 import { InstalledTopicWriter, TOPIC_CONFIRMATION } from "../../scripts/installed-topic-writer.js";
 
+// Only substitute the read-only metadata output, after the real local tool runs.
+// This exercises fail-closed parsing through restore with otherwise intact sets.
+const declarationOverride = vi.hoisted(() => ({ sql: undefined as string | undefined }));
+vi.mock("node:child_process", async original => {
+  const actual = await original<typeof import("node:child_process")>();
+  const { promisify } = await import("node:util"), run = promisify(actual.execFile);
+  const execFile = actual.execFile.bind(null);
+  Object.defineProperty(execFile, promisify.custom, { value: async (...args: Parameters<typeof run>) => {
+    const result = await run(...args);
+    if (declarationOverride.sql !== undefined && args[0] === "pg_restore" && args[1]?.includes("--use-list=/dev/null"))
+      return { ...result, stdout: declarationOverride.sql };
+    return result;
+  } });
+  return { ...actual, execFile };
+});
+
 const exec = promisify(execFile), owner = userInfo().username;
+const tablespaces = ["fictional_storage", "Fictional storage", 'Fictional "storage"'];
+const identifier = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+const declaration = "CREATE DATABASE fiction WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_PROVIDER = libc LOCALE = 'C.UTF-8'";
+const refusedDeclarations = [
+  `${declaration} TABLESPACE = 'fictional_storage';`,
+  `${declaration} TABLESPACE = "unfinished;`,
+  `${declaration} TABLESPACE = "";`,
+  `${declaration} TABLESPACE = 123;`,
+  `${declaration} TABLESPACE = fictional_storage TABLESPACE = "other";`,
+  `${declaration} LOCALE = 'C.UTF-8' TABLESPACE = fictional_storage;`,
+  `${declaration} FUTURE_OPTION = 'unknown' TABLESPACE = fictional_storage;`,
+  declaration.replace("'C.UTF-8'", '"C.UTF-8"') + " TABLESPACE = fictional_storage;",
+  `${declaration} TABLESPACE = fictional_storage;\n${declaration};`,
+];
 const previousHost = process.env.PGHOST, previousHome = process.env.HOME;
 let root: string, socket: string, started = false, source: postgres.Sql, matching: postgres.Sql, differing: postgres.Sql;
 const url = (name: string) => `postgres:///${name}?host=${socket}`;
@@ -76,6 +106,11 @@ it("reads PG18 LOCALE, older split libc syntax and quoted literals without execu
     "CREATE DATABASE fiction WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE = 'C' ICU_LOCALE = 'und';",
     "CREATE DATABASE fiction WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE = E'C';"])
     expect(() => parseDumpLocale(sql)).toThrow(PageBackupLocaleError);
+  for (const name of [...tablespaces, "fictional$storage"]) {
+    const raw = /^[a-z_][a-z0-9_$]*$/.test(name) ? name : identifier(name);
+    expect(parseDumpLocale(`${declaration} TABLESPACE = ${raw};`)).toEqual({ ...expected, collate: "C.UTF-8", ctype: "C.UTF-8" });
+  }
+  for (const sql of refusedDeclarations) expect(() => parseDumpLocale(sql)).toThrow(PageBackupLocaleError);
 });
 
 async function dump(name: string) {
@@ -83,6 +118,27 @@ async function dump(name: string) {
   await exec("pg_dump", ["--host", socket, "--username", owner, "--no-password", "--dbname", name, "--format=custom", "--no-owner", "--no-acl", "--file", file]);
   return file;
 }
+async function sourceStorage(name?: string) {
+  await source.end();
+  await admin(["-c", `ALTER DATABASE wiki_catalog_source_test SET TABLESPACE ${identifier(name ?? "pg_default")}`]);
+  source = await checkedDatabase(url("wiki_catalog_source_test"));
+}
+it.each(tablespaces)("reads the actual PG18 database default TABLESPACE %s as storage metadata", async name => {
+  const storage = await mkdtemp(path.join(root, "storage-"));
+  await admin(["-c", `CREATE TABLESPACE ${identifier(name)} LOCATION '${storage.replaceAll("'", "''")}'`]);
+  try {
+    await sourceStorage(name);
+    const file = await dump("wiki_catalog_source_test");
+    const printed = await exec("pg_restore", ["--schema-only", "--create", "--file=-", "--use-list=/dev/null", file]);
+    expect(printed.stdout).toContain(`TABLESPACE = ${name === tablespaces[0] ? name : identifier(name)};`);
+    expect(parseDumpLocale(printed.stdout)).toEqual({ encoding: "UTF8", provider: "libc", collate: "C.UTF-8", ctype: "C.UTF-8", locale: null, rules: null });
+    await expect(checkRestoreLocale(file, matching)).resolves.toBeUndefined();
+  } finally {
+    await sourceStorage();
+    await admin(["-c", `DROP TABLESPACE ${identifier(name)}`]);
+    await rm(storage, { recursive: true });
+  }
+});
 it("checks actual PG18 libc, builtin, ICU/rules and encoding metadata, and refuses stale target versions", async () => {
   for (const name of ["locale_split_test", "locale_builtin_test", "locale_icu_test", "locale_ascii_test"]) {
     const db = postgres({ host: socket, database: name, username: owner, max: 1, onnotice: () => {} });
@@ -90,7 +146,16 @@ it("checks actual PG18 libc, builtin, ICU/rules and encoding metadata, and refus
       const file = await dump(name);
       await expect(checkRestoreLocale(file, db)).resolves.toBeUndefined();
       await expect(checkRestoreLocale(file, matching)).rejects.toThrow(PageBackupLocaleError);
-    } finally { await db.end(); }
+      if (name === "locale_icu_test") {
+        const printed = await exec("pg_restore", ["--schema-only", "--create", "--file=-", "--use-list=/dev/null", file]);
+        for (const sql of [printed.stdout.replace("ICU_LOCALE = 'und'", "ICU_LOCALE = 'en'"),
+          printed.stdout.replace("ICU_RULES = '&a < b'", "ICU_RULES = '&a < c'")]) {
+          expect(sql).not.toBe(printed.stdout);
+          declarationOverride.sql = sql;
+          await expect(checkRestoreLocale(file, db)).rejects.toThrow(PageBackupLocaleError);
+        }
+      }
+    } finally { declarationOverride.sql = undefined; await db.end(); }
   }
   // Only our disposable cluster's admin can synthesize stale catalog metadata.
   const file = await dump("locale_icu_test");
@@ -111,11 +176,22 @@ async function empty(db: postgres.Sql) {
   const tables = await db`SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`;
   for (const t of tables) await db`TRUNCATE ${db(t.schemaname + "." + t.tablename)} CASCADE`;
 }
-it.each([false, true])("refuses a real C/UTF-8 search mismatch before writes and round-trips matching full rows, matched=%s", async matched => {
+async function targetState(db: postgres.Sql) {
+  const tables = await db`SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY schemaname, tablename`;
+  const data = [];
+  for (const t of tables) data.push([...await db`SELECT to_jsonb(r)::text AS row FROM ${db(t.schemaname + "." + t.tablename)} r ORDER BY to_jsonb(r)::text COLLATE "C"`]);
+  return { tables: [...tables], data, schemas: [...await db`SELECT nspname FROM pg_namespace ORDER BY nspname`] };
+}
+it.each([false, true].flatMap(matched => tablespaces.map(tablespace => ({ matched, tablespace }))))(
+  "refuses incompatible metadata before writes and restores ordinary storage, matched=$matched tablespace=$tablespace", async ({ matched, tablespace }) => {
   await empty(source); await empty(matching); await empty(differing);
-  const f = await fixture(source, url("wiki_catalog_source_test"));
+  const storage = await mkdtemp(path.join(root, "storage-")), recovery = await mkdtemp(path.join(root, "recovery-"));
+  await admin(["-c", `CREATE TABLESPACE ${identifier(tablespace)} LOCATION '${storage.replaceAll("'", "''")}'`]);
+  let f: Awaited<ReturnType<typeof fixture>> | undefined, storageDropped = false;
   let topic: InstalledTopicWriter | undefined;
   try {
+    await sourceStorage(tablespace);
+    f = await fixture(source, url("wiki_catalog_source_test"));
     // Both generated expressions depend on the database's character classification.
     const title = "Fictional Élodie", body = "Fictional café 雪";
     await source`INSERT INTO public.page (id, slug, title, body, head_version) VALUES ('00000000-0000-4000-8000-000000000088', 'notes/locale', ${title}, ${body}, 1)`;
@@ -142,14 +218,55 @@ it.each([false, true])("refuses a real C/UTF-8 search mismatch before writes and
       const plan = await InstalledTopicWriter.inspect(f.options);
       topic = await InstalledTopicWriter.activate(f.options, plan.members, plan.pin, TOPIC_CONFIRMATION);
     }
+    const out = path.join(process.env.HOME!, ".local/share/life-on-rails/backup"), previousSets = await readdir(out).catch(() => [] as string[]);
     const result = await backupPostgres({ ...config, ...(matched ? { LOR_TOPIC_MODE: "git", LOR_TOPIC_REPOSITORY: f.options.repository, LOR_TOPIC_PREFIX: "Wiki" } : {}) });
     expect(result).toBe(matched ? "matched set" : "dated set");
-    const out = path.join(process.env.HOME!, ".local/share/life-on-rails/backup");
-    const names = await readdir(out), set = path.join(out, names.find(n => n.endsWith(matched ? ".pages" : ".dated"))!);
+    const names = (await readdir(out)).filter(n => !previousSets.includes(n));
+    expect(names).toHaveLength(1);
+    const set = path.join(out, names[0]!);
     await verifyPageBackup(set);
-    const repository = path.join(f.root, "refused-vault"), before = await rows(differing, "page");
+    const expected = { page: await rows(source, "page"), observation: await rows(source, "observation") };
+    // Remove the original vault and storage before recovery. No source tablespace
+    // or location remains available, even on this disposable cluster.
+    await topic?.close(); topic = undefined;
+    await f.close(); f = undefined;
+    await sourceStorage();
+    await admin(["-c", `DROP TABLESPACE ${identifier(tablespace)}`]);
+    storageDropped = true;
+    await rm(storage, { recursive: true });
+    expect(await matching`SELECT spcname FROM pg_tablespace WHERE spcname = ${tablespace}`).toEqual([]);
+    expect(await matching`SELECT t.spcname FROM pg_database d JOIN pg_tablespace t ON t.oid = d.dattablespace WHERE d.datname = current_database()`).toEqual([{ spcname: "pg_default" }]);
+    const repository = path.join(recovery, "refused-vault"), before = await rows(differing, "page");
+    const beforeMatching = await targetState(matching), beforeDiffering = await targetState(differing);
+    try {
+      for (const sql of refusedDeclarations) {
+        declarationOverride.sql = sql;
+        for (const name of ["wiki_catalog_recovery_test", "wiki_catalog_backup_test"])
+          await expect(restorePageBackup(set, { databaseUrl: url(name), repository }, RESTORE_CONFIRMATION)).rejects.toThrow(PageBackupLocaleError);
+      }
+      for (const sql of [
+        declaration.replace("'UTF8'", "'SQL_ASCII'") + ";",
+        declaration.replace("LOCALE_PROVIDER = libc", "LOCALE_PROVIDER = builtin") + " BUILTIN_LOCALE = 'C.UTF-8';",
+        declaration.replace("'C.UTF-8'", "'C'") + ";",
+        declaration.replace("LOCALE = 'C.UTF-8'", "LC_COLLATE = 'C' LC_CTYPE = 'C.UTF-8'") + ";",
+        declaration.replace("LOCALE = 'C.UTF-8'", "LC_COLLATE = 'C.UTF-8' LC_CTYPE = 'C'") + ";",
+        declaration.replace("LOCALE_PROVIDER = libc", "LOCALE_PROVIDER = icu") + " ICU_LOCALE = 'und' ICU_RULES = '&a < c';",
+      ]) {
+        declarationOverride.sql = sql;
+        await expect(restorePageBackup(set, { databaseUrl: url("wiki_catalog_recovery_test"), repository }, RESTORE_CONFIRMATION)).rejects.toThrow(PageBackupLocaleError);
+      }
+    } finally { declarationOverride.sql = undefined; }
+    const [version] = await matching`SELECT datcollversion FROM pg_database WHERE datname = current_database()`;
+    try {
+      await admin(["-c", "UPDATE pg_database SET datcollversion = 'fictional-stale-version' WHERE datname = 'wiki_catalog_recovery_test'"]);
+      await expect(restorePageBackup(set, { databaseUrl: url("wiki_catalog_recovery_test"), repository }, RESTORE_CONFIRMATION)).rejects.toThrow(PageBackupLocaleError);
+    } finally {
+      const literal = version!.datcollversion === null ? "NULL" : "'" + version!.datcollversion.replaceAll("'", "''") + "'";
+      await admin(["-c", `UPDATE pg_database SET datcollversion = ${literal} WHERE datname = 'wiki_catalog_recovery_test'`]);
+    }
     await expect(restorePageBackup(set, { databaseUrl: url("wiki_catalog_backup_test"), repository }, RESTORE_CONFIRMATION)).rejects.toThrow(PageBackupLocaleError);
     await expect(stat(repository)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await targetState(matching)).toEqual(beforeMatching); expect(await targetState(differing)).toEqual(beforeDiffering);
     expect(await rows(differing, "page")).toEqual(before); expect(await rows(differing, "observation")).toEqual([]);
     expect(await differing`SELECT nspname FROM pg_namespace WHERE nspname LIKE 'lor_%'`).toEqual([]);
     // The operator emits only a fixed, useful diagnostic; never paths, SQL or text.
@@ -157,8 +274,7 @@ it.each([false, true])("refuses a real C/UTF-8 search mismatch before writes and
       "--database-url", url("wiki_catalog_backup_test"), "--repository", repository, "--confirmation", RESTORE_CONFIRMATION]).catch(e => e);
     expect(failure.code).toBe(1); expect(failure.stdout).toBe("");
     expect(failure.stderr).toBe("page backup refused: dump encoding or locale is unsupported or differs from the target; inspect the trusted dump and provision a compatible empty database; see docs/page-backup.md\n");
-    const expected = { page: await rows(source, "page"), observation: await rows(source, "observation") };
-    const options = { databaseUrl: url("wiki_catalog_recovery_test"), repository: path.join(f.root, "recovered-vault") };
+    const options = { databaseUrl: url("wiki_catalog_recovery_test"), repository: path.join(recovery, "recovered-vault") };
     await restorePageBackup(set, options, RESTORE_CONFIRMATION);
     expect(await validatePageBackup(set, options)).toMatchObject({ valid: true });
     expect(await rows(matching, "page")).toEqual(expected.page); expect(await rows(matching, "observation")).toEqual(expected.observation);
@@ -167,5 +283,13 @@ it.each([false, true])("refuses a real C/UTF-8 search mismatch before writes and
       expect(metadata.inventory["public.page"]).toBe(fingerprint(expected.page));
       expect(metadata.inventory["public.observation"]).toBe(fingerprint(expected.observation));
     }
-  } finally { await topic?.close(); await f.close(); }
+  } finally {
+    await topic?.close(); await f?.close();
+    if (!storageDropped) {
+      await sourceStorage();
+      await admin(["-c", `DROP TABLESPACE ${identifier(tablespace)}`]);
+      await rm(storage, { recursive: true });
+    }
+    await rm(recovery, { recursive: true, force: true });
+  }
 });
