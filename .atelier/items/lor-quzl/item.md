@@ -24,6 +24,9 @@ through a publisher outage.
 
 ## Ready for review
 
+- [ ] Use `validateTopicEvidence` in discovery, including cold selection
+  with SQL format 3 and disk format 2. Check the
+  [accepted formats](../../missions/lor-ovu6/decisions.md#accepted-storage-formats).
 - [ ] Replace the interim serving refusal using the shared dispatch
   contract. Exercise scopeFor, select, owns, update, create and digest
   dispatch for reviewed, reserved, unselected and uncertain non-topic

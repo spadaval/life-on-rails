@@ -310,6 +310,31 @@ operation or on invalid evidence. Require an inactive verified control
 to remove guards. Exercise removal after reversal and check newer SQL.
 Keep earlier installation and trial behavior.
 
+### Accepted storage formats
+
+`lor-prmg` supplies one `validateTopicEvidence` contract for SQL
+discovery and offline verification. Include explicit checks for these
+combinations. Never equate the SQL version with the disk version.
+
+| Installation | SQL control | Marker and file state | Recovery set |
+| --- | --- | --- | --- |
+| Journal | 1 | 1 | Dated alone or the dated part of either matched set |
+| Original topics | 2 without admission data | 2 | `lor-page-backup-1` |
+| Expanded or first addition cancelled | 3 with valid admission row and digest | 2 with both protected subtrees | `lor-page-backup-2` |
+| Addition reserved | 3 with matching pending evidence | 2 with both protected subtrees | Refuse until resumed or safely cancelled |
+
+In the first reservation transaction replace the original SQL
+`CHECK (format = 2)` with a strict format 3 constraint. Preserve the
+working guard functions and triggers. New initial installations still
+start at 2. Use the shared contract for control checks, rebuild and
+guard management. A validated format 3 SQL inventory can identify
+unselected siblings under the single-fault assumptions above. When
+disk is available verify its independent format, UUID, prefix, ref,
+history and file state as well. Refuse every other version pair, missing
+or altered admission evidence and unexpected membership. Require this
+contract in serving discovery, scheduled backup, `verifyHistory`,
+offline validation and restore, including inactive ownership.
+
 ### Rollout between items
 
 Before the three dependents land, add temporary gates in

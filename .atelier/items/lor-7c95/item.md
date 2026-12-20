@@ -24,6 +24,9 @@ or mix the last Git projection with later SQL after reversal.
 
 ## Ready for review
 
+- [ ] Use `validateTopicEvidence` in scheduled capture, `verifyHistory`
+  and restore. Verify SQL 3 and disk 2 in the new matched format. Test the
+  [accepted formats](../../missions/lor-ovu6/decisions.md#accepted-storage-formats).
 - [ ] Use the same transition validator and path function as the publisher.
   Verify settled admission history and membership evidence on capture,
   offline read and restore. Require both anchored exclusions before

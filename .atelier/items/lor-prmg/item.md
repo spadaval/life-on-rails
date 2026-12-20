@@ -25,6 +25,9 @@ a file.
 
 ## Ready for review
 
+- [ ] Supply `validateTopicEvidence` and replace the SQL constraint on the
+  first reservation. Test all supported versions and invalid pairs in the
+  [accepted formats](../../missions/lor-ovu6/decisions.md#accepted-storage-formats).
 - [ ] Show read-only inspection, explicit approval, status and resumption
   in a synthetic installation. Include two additions on separate runs, a
   nested draft, an unbound project and a similar unselected page. Reject
