@@ -34,7 +34,7 @@ export function checkBackupPath(name: string, prefix: string, topic: boolean) {
     "unsafe captured path");
 }
 
-export async function verifyHistory(repository: string, prefix: string, capture: GroupCapture, control: GroupControl, topic: boolean, admission?: unknown) {
+export async function verifyHistory(repository: string, prefix: string, capture: GroupCapture, control: GroupControl, topic: boolean, admission?: unknown, recoveryFormat?: string | number) {
   for (const name of capture.files.keys()) checkBackupPath(name, prefix, topic);
   const repo = repository + "/.git", store = new WriterGit(repo);
   const marker = Marker.parse(JSON.parse(capture.files.get(`.git/lor-${topic ? "topic" : "dated"}-writer.json`)!.toString()));
@@ -95,10 +95,10 @@ export async function verifyHistory(repository: string, prefix: string, capture:
   if (marker.heads.length === 2) requireBackup(states.get(marker.heads[1]!)?.manifest.parent === marker.heads[0], "publication candidates are not ordered neighbors");
   if (topic) requireBackup(fingerprint(states.get(control.baseline)!.snapshot) === control.enrollment_pin, "topic enrollment pin differs");
   const prior = states.get(control.projected)!;
-  if (!topic) validateTopicEvidence({group:"dated",control,members:members(prior.snapshot),marker,
+  if (!topic) validateTopicEvidence({group:"dated",control,recoveryFormat,members:members(prior.snapshot),marker,
     fileState:parseDatedFileState(capture.files.get(".git/lor-dated-files/state.json")!,prefix,false)});
   if (topic) {
-    const proof = validateTopicEvidence({control,members:members(prior.snapshot),admission,marker,
+    const proof = validateTopicEvidence({control,members:members(prior.snapshot),admission,marker,recoveryFormat,
       fileState:parseDatedFileState(capture.files.get(".git/lor-topic-files/state.json")!,prefix,true)});
     requireBackup(!proof.pending,"pending admission cannot be captured");
     requireBackup(!proof.evidence || isDeepStrictEqual(proof.evidence.initial,members(states.get(control.baseline)!.snapshot)),"initial evidence differs from baseline");

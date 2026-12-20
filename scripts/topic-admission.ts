@@ -141,6 +141,17 @@ export async function discoverTopicEvidence(tx: postgres.TransactionSql) {
   if (trace?.present) {
     const records = await tx`SELECT * FROM lor_topic_writer.admission`;
     need(records.length === 1 && records[0]!.singleton === true && records[0]!.format === 1, "missing admission singleton");
+    // Publishing the next approval uses ON CONFLICT (singleton). A row
+    // can still look intact after its required key has disappeared.
+    const [key] = await tx`SELECT EXISTS (
+      SELECT 1 FROM pg_constraint c
+      JOIN pg_index i ON i.indexrelid = c.conindid
+      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attname = 'singleton'
+      WHERE c.conrelid = 'lor_topic_writer.admission'::regclass
+        AND c.contype = 'p' AND c.conkey = ARRAY[a.attnum] AND NOT c.condeferrable
+        AND c.convalidated AND i.indisvalid AND i.indisready AND i.indimmediate
+    ) AS present`;
+    need(key?.present, "admission singleton key missing or altered");
     admission = records[0]!.evidence;
   }
   return { control, ...validateTopicEvidence({ control: control as unknown as TopicEvidenceControl, members: rows.map(({id,slug}) => ({id,slug})), admission }) };
