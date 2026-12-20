@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-y3j5
 title: Review and import a selected note without enrolling its neighbors
-status: in_review
+status: approved
 mission: lor-ovu6
 labels: []
 priority: medium
