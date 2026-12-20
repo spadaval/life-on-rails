@@ -76,6 +76,7 @@ Reproduced against `dated_source_test`: after leaving a pending SQL projection (
 ## Finding 4: Useful: `preflight` and `rebuild` do not check for an existing control schema before file callbacks
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Already fixed in 610c833c. Both preflight and rebuild check for existing ownership before file access. Review 2-0tbk verified it.
 
 In `scripts/page-writer-core.ts`:
 - `preflight` (lines 465–478) does not check `SELECT to_regnamespace(${this.schema}) AS schema`, so `DatedWriter.inspect` succeeds when pointing a freshly marked vault at a database that already has an active or reversed `lor_dated_writer` schema, and `activate` later fails with a raw PostgreSQL `42P06` error instead of `Refused("topic-writer-unavailable", ...)`.

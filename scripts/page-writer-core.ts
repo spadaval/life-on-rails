@@ -153,6 +153,14 @@ export async function markDatedRepository(repository: string, prefix: string, co
   } finally { await directory.close(); }
 }
 
+/** The writer and the read-only journal command require the same four live triggers. */
+export async function datedGuardsEnabled(tx: postgres.TransactionSql) {
+  const [triggers] = await tx`SELECT count(*)::int AS n FROM pg_trigger
+    WHERE tgrelid IN ('public.page'::regclass, 'public.page_version'::regclass)
+      AND tgname IN ('lor_dated_guard', 'lor_dated_truncate') AND tgenabled = 'O'`;
+  return triggers?.n === 4;
+}
+
 export class PageWriter {
   private constructor(private db: postgres.Sql, private opts: CoreOptions, private directory: FileHandle, private identity: { dev: bigint; ino: bigint }) {}
   private get schema() { return this.opts.dated ? "lor_dated_writer" : "lor_topic_trial"; }
@@ -272,10 +280,7 @@ export class PageWriter {
     if (!this.opts.dated) return;
     const [c] = await tx`SELECT format, marker, prefix FROM lor_dated_writer.control`;
     requireThat(c?.format === 1 && c.marker === this.markerId && c.prefix === this.opts.dated.prefix, "dated guard format or installation differs");
-    const [triggers] = await tx`SELECT count(*)::int AS n FROM pg_trigger
-      WHERE tgrelid IN ('public.page'::regclass, 'public.page_version'::regclass)
-        AND tgname IN ('lor_dated_guard', 'lor_dated_truncate') AND tgenabled = 'O'`;
-    requireThat(triggers?.n === 4, "dated guards are missing or disabled");
+    requireThat(await datedGuardsEnabled(tx), "dated guards are missing or disabled");
   }
   private static async connect(opts: CoreOptions): Promise<PageWriter> {
     if (!opts.dated || opts.dated.files?.kind === "disposable") requireThat(process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1", "the trial requires LOR_ENV_FILE=/dev/null and LOR_NO_JOBS=1");
