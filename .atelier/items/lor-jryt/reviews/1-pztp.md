@@ -57,5 +57,6 @@ Check selected `guards(tx)` (via `.catch(unavailable)`) before querying `topic.g
 ## Finding 2: Useful: `writer.update` and `writer.create` do not guard against a closed coordinator handle
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Closed trial handles now refuse both update and create in f6992148. Review 2-57j5 confirmed the fix.
 
 In `scripts/mixed-page-trial.ts:26-35`, `readScoped` enforces `requireThat(!closed, "mixed trial is closed")`, but `update` and `create` delegate directly to `core.topic`/`core.dated` (or return `page-exists` for `topics.has(input.slug)`) without checking `closed`. Reproduced on `wiki_coord_source_test`: after `await trial.close()`, `trial.writer.update(...)` throws a raw `CONNECTION_ENDED` error containing the local socket path, and `trial.writer.create({ slug: topicSlug, ... })` returns `Refused("page-exists")` instead of `Refused("topic-writer-unavailable", "mixed trial is closed")`. Because `trial.close()` detaches from `db`, pool-routed callers are unaffected, so this only affects retained `trial.writer` references; gating `update`/`create` on the same `closed` check makes the handle contract uniform.

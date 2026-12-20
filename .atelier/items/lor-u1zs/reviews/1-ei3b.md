@@ -43,6 +43,7 @@ Value justifies the change; ready to approve.
 ## Finding 1: Useful: `pageHeadFn` failure after a `stale-base` refusal latches the refused request into `attempt.current`
 
 Recommendation: defer
+Taken: lor-rrlc by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 
 In `src/routes/notes.tsx:640-676`, `LiveBody.write` awaits `pageHeadFn` inside the same `try` block as `savePageFn`:
 

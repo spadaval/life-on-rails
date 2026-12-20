@@ -3,9 +3,9 @@ schema: atelier.mission
 schema_version: 3
 id: lor-kpru
 title: Rehearse editing an existing topic beside a live Git journal
-status: open
+status: done
 labels: []
-lead: null
+lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
 - mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready: null
@@ -60,6 +60,39 @@ guidance, capture or briefs, or publication of private examples. Deployment,
 expanding membership and changing assistant authority are separate decisions.
 
 ## Result
+
+An operator can now
+[rehearse two Git histories](../../../docs/mixed-page-writer.md) and return
+only topics to SQL. The new coordinator runs only on disposable data. It
+leaves the dated installation, ordinary assistant role, capture, briefs and
+regular backup scope unchanged.
+
+[The coordinator](../../items/lor-jryt/item.md#report) takes both locks
+before reading pages. [The client trial](../../items/lor-u1zs/item.md#report)
+stopped both saves before projection. With SQL still at version 4 for each
+page, the first Notes read returned both version 5 heads in either
+publication order. A failed combined repair did not leak a partial result.
+During an outage Notes showed only verified groups and ordinary pages. Dirty
+editors retained their bytes through refusal and focus. The browser trial
+passed 31 checks, including a replacement after refusal and an undo after
+losing a reply. [A later comparison failure](../../items/lor-rrlc/item.md)
+can pause autosave until an explicit retry.
+
+The 37 mixed checks and separate recovery test included sparse versions and
+current and historical bodies above 128 KiB. Restoring the matched set
+without its sources preserved both receipts, provenance and the journal
+draft. Topic reversal kept the latest edit. Old handles refused, then a fresh
+ordinary topic save and a dated save worked. The separate production build
+exercised dated serving only. Its scheduled command restored 34 tables and 14
+file or control entries in isolation.
+
+[The remaining wiki trial](../../../docs/remaining-wiki-recovery.md)
+recovered 14 fictional pages and 28 retained versions. A wrong-kind subject
+restored, altered imported guidance reached both context readers and retrying
+a phone Note appended twice. Keep guidance pinned independently. Validate
+subject kinds and give phone appends durable identities before moving those
+groups. The next useful step is an explicit installation for existing unbound
+topics with working files, safe startup and a matched scheduled backup.
 
 ## Plan responses
 

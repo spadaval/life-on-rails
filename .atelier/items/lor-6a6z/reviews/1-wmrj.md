@@ -43,5 +43,6 @@ Isolate the 3-DB remaining-wiki tests from the 2-DB `vitest.page-archive.config.
 ## Finding 3: Useful: Server handoff test checks stripped env vars without seeding `LOR_AGENT_TOKEN` into `process.env`
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: The launcher regression now supplies both sentinel secrets before checking their absence. Fixed in cf0cae15 and confirmed by 2-stmk.
 
 In `tests/page-archive/launch-contract.test.ts:90-112`, lines 108-111 assert that `call.options.env` does not contain `DATABASE_URL` or `LOR_AGENT_TOKEN`, but the test does not stub `LOR_AGENT_TOKEN` (or `DATABASE_URL` when run standalone) into `process.env`. Test 2 (`launch-contract.test.ts:86-87`) already verifies `assistantEnvironment` strips both keys directly, so this is not merge-blocking, but stubbing synthetic `DATABASE_URL` and `LOR_AGENT_TOKEN` in Test 3 would make the `t3StartThread`/`t3Handoff` assertions non-vacuous.
