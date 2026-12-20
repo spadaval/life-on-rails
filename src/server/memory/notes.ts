@@ -45,7 +45,7 @@ export async function getNotes(db: Tx, data: Selection) {
       for (const scope of [{ topics: true, dated: false }, { topics: false, dated: true }, { topics: false, dated: false }]) {
         try {
           return await scoped.read(tx => notesView(tx, data, err.message,
-            { topics: scope.topics ? [] : scoped.topicSlugs, topicNamespace: !scope.topics && scoped.topicNamespace, dated: !scope.dated }), scope);
+            { topics: scope.topics ? [] : scoped.topicSlugs, ...(!scope.topics && scoped.topicNamespace ? { topicNamespace: true } : {}), dated: !scope.dated }), scope);
         } catch (failure) {
           if (!(failure instanceof Refused) || failure.code !== "topic-writer-unavailable") throw failure;
         }

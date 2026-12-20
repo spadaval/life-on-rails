@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { env } from "../../src/server/env.js";
 import { handleApi } from "../../src/server/api/v1.js";
+import { closePageServing } from "../../src/server/memory/pageServing.js";
 import { pageWriter, registerPageWriter } from "../../src/server/memory/client.js";
 import { getChanges } from "../../src/server/memory/changes.js";
 import { getContext } from "../../src/server/memory/context.js";
@@ -55,6 +56,7 @@ beforeEach(async () => {
   await createTrialRepository(repository); env.LOR_AGENT_TOKEN = "fictional-client-token";
 });
 afterEach(async () => {
+  await closePageServing();
   for (const stop of detach) stop(); detach = [];
   for (const writer of handles) await writer.close(); handles = [];
   await clean(sql); await clean(target); await target.end(); await rm(root, { recursive: true, force: true });

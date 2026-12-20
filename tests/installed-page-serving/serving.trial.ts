@@ -30,6 +30,9 @@ beforeEach(async () => {
   await clean(db); f = await fixture(db, url); topicFault = dateFault = "";
   const options = { ...f.options, boundary: async (p: string) => { if (p === topicFault) throw Error("fictional interruption"); } };
   const plan = await Topic.inspect(options); topic = await Topic.activate(options, plan.members, plan.pin, TOPIC_CONFIRMATION);
+  const controlBody = `Fictional control [[${topicSlug}]] [[${daySlug}]] [[notes/not-written]]`;
+  await db`UPDATE public.page SET body=${controlBody} WHERE slug='notes/control'`;
+  await db`UPDATE public.page_version SET body=${controlBody} WHERE page_id=(SELECT id FROM public.page WHERE slug='notes/control') AND version=4`;
   settings = { DATABASE_URL: url, LOR_TOPIC_MODE: "git", LOR_TOPIC_REPOSITORY: f.options.repository, LOR_TOPIC_PREFIX: "Wiki",
     LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal" };
 });
@@ -47,8 +50,11 @@ it.each([["topics", "dated"], ["dated", "topics"]] as const)("repairs both ref m
   expect(await observer`SELECT slug, head_version FROM page ORDER BY slug`).toEqual(prior);
   await bind();
   const notes = await getNotes(db, { slug: topicSlug, graph: true });
+  expect(notes.page?.backlinks.map(p => p.slug)).toContain("notes/control");
+  expect(notes.pages.find(p => p.slug === topicSlug)?.links).toContain("notes/control");
   expect(notes.unavailable).toBeNull(); expect(notes.page?.view.body).toContain("Published topics 雪\r\n");
   expect(notes.pages.filter(p => [topicSlug, daySlug].includes(p.slug)).map(p => p.head_version)).toEqual([5, 5]);
+  expect(await withPageRead(db, async tx => (await tx`SELECT current_setting('lor_topic_writer.writing', true) AS topics, current_setting('lor_dated_writer.writing', true) AS dated`)[0])).toMatchObject({ topics: "", dated: "" });
   expect(notes.page).toMatchObject({ destination: "Wiki/topics/airship.md", fileCommand: "lor-topic review topics/airship" });
 });
 
@@ -248,9 +254,11 @@ it("does not install a group from settings in ordinary SQL and preserves digest 
 
 it("serializes a concurrent exact save with the first mixed read", async () => {
   await bind();
+  const other = await checkedDatabase(url), binding = installPageServing(other, settings);
+  handles.push({ async close() { await binding.close(); await other.end(); } });
   const [notes] = await Promise.all([
     getNotes(db, { slug: topicSlug }),
-    pages.updatePage(db, { slug: topicSlug, base: 4, body: "Concurrent published topic", ...agent }, "concurrent-save"),
+    pages.updatePage(other, { slug: topicSlug, base: 4, body: "Concurrent published topic", ...agent }, "concurrent-save"),
   ]);
   expect([4, 5]).toContain(notes.page?.view.head_version);
   expect((await pages.readPage(db, topicSlug)).body).toBe("Concurrent published topic");
@@ -284,6 +292,8 @@ it("runs ordinary readers, search, context, API and CLI with exact receipts", as
     for (const slug of [topicSlug, daySlug]) {
       expect(await request("GET", "/pages/" + slug)).toMatchObject({ status: 200, body: { version: 4 } });
       expect(await pages.pageHistory(db, slug)).toMatchObject([{ version: 4 }, { version: 1 }]);
+      const authors = await pages.pageAuthors(db, slug);
+      expect(authors.length).toBeGreaterThan(0); expect(authors.every(a => a.via === "agent" && a.version === 4)).toBe(true);
       expect(await pages.readPage(db, slug, 1)).toMatchObject({ title: "Old fictional title", body: "Historical fictional body\r\n" });
       expect((await pages.searchPages(db, "Fictional")).map(p => p.slug)).toContain(slug);
       expect(await request("PUT", "/pages/" + slug, { base: 4, append: "API append 雪\r\n", operation_id: "api-" + slug.replace("/", "-") })).toMatchObject({ status: 200 });
