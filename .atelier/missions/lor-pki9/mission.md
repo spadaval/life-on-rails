@@ -84,3 +84,7 @@ recovery route working until the replacement is proven.
 - 1-rl6l.1: fixed in 86a38108c17217c977ee29bdfd3f82b11b5721d7
 - 1-rl6l.2: fixed in 86a38108c17217c977ee29bdfd3f82b11b5721d7
 - 1-rl6l.3: fixed in 86a38108c17217c977ee29bdfd3f82b11b5721d7
+
+## Authorization
+
+- Go-ahead from human for the plan at aba1b10e17de6fdf6ac289ae1213f9e81ebb1909, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-20T04:53:41.819Z: just implement the thing.
