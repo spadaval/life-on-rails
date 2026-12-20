@@ -103,8 +103,10 @@ The trusted coordinator hooks are `topicCoreOptions(options)`,
 Connect does not reconcile. A serving coordinator must acquire **all** selected
 locks in topic/date order before calling either handle's `prepareRead` in its
 single caller-owned transaction. That method checks the connection and complete
-installation, reconciles and clears its writing override. Run the reader in that
-same transaction. Acquire neither group's lock after reading a page table.
+installation, reconciles and clears its writing override. It returns the
+verified member slugs, including any dates created by that repair. Use those
+slugs to show editing paths on the first read. Run the reader in the same
+transaction. Acquire neither group's lock after reading a page table.
 `createTopicFiles` and `captureTopicVault` expose the shared file adapter/capture;
 capture alone does not verify SQL ownership or constitute a complete backup.
 `writer.inspectForCapture(tx)` verifies pending topic history in an already locked
