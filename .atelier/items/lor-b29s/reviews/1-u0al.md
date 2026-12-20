@@ -45,5 +45,6 @@ Code inspection of `src/routes/notes.tsx:207-209,394,508-522` and `src/server/me
 ## Finding 2: Useful: Unreproducible dated-only regression claim in the report
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: The corrected report at 0e6198fe cites the reproducible restoreBefore evidence and leaves out the separate local trial.
 
 `.atelier/items/lor-b29s/item.md:125-126` states: "An additional dated-only production regression restored 34 tables, two drafts and an existing receipt." Unlike the `trial.sh` pre-adoption dated restore (34 tables, 10 pages, 16 versions, run before any drafts or receipts exist) and the 10 named Vitest suites, no command, script, or artifact is recorded for this extra check, so a reader cannot reproduce it from `docs/installed-page-release.md` or the report. Either cite the exact command/test or drop the unreferenced sentence.
