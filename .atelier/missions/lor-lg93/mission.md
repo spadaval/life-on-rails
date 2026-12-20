@@ -81,3 +81,7 @@ history. Keep operational records in PostgreSQL. Stop for a decision on
 a product change, spending, credential access or possible data loss.
 
 ## Result
+
+## Plan responses
+
+- 1-e3pl.1: fixed in 0b40c0655e3b4931deb799040825b2debf1c0933
