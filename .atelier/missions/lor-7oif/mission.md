@@ -89,3 +89,7 @@ risking data loss.
 - 1-fr87.1: fixed in c22e34af35c14ddc69e441d39cf97677a5c037be
 - 1-fr87.2: fixed in c22e34af35c14ddc69e441d39cf97677a5c037be
 - 1-fr87.3: fixed in c22e34af35c14ddc69e441d39cf97677a5c037be
+
+## Authorization
+
+- Go-ahead from human for the plan at 09d0980ca3c44929a4dd0a254e4551a24563bc79, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-20T09:40:33.817Z: just implement the thing.
