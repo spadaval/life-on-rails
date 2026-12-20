@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { archiveGit as git, localDatabase } from "./page-archive.js";
+import { topicPath, validInstalledTopicSlug } from "./topic-admission.js";
 import { Refused } from "../src/server/errors.js";
 
 export const TOPIC_CONFIRMATION = "enroll all inspected topics beside this journal";
@@ -13,7 +14,7 @@ function check(ok: unknown, message: string): asserts ok { if (!ok) throw new Re
 export const topicExclusion = (prefix: string) => `/${prefix}/topics/`;
 
 /** Verify the real local exclude, actual index and effective ignores with ambient overrides disabled. */
-export async function verifyTopicProtection(repository: string, prefix: string, slugs: string[] = []) {
+export async function verifyTopicProtection(repository: string, prefix: string, slugs: string[] = [], expanded = slugs.some(s => !validTopicSlug(s))) {
   check(path.isAbsolute(repository) && await realpath(repository) === repository &&
     /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix), "canonical checkout and clean topic prefix required");
   const root = await open(path.join(repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -26,14 +27,15 @@ export async function verifyTopicProtection(repository: string, prefix: string, 
     try {
       const exclude = await open(`/proc/${process.pid}/fd/${info.fd}/exclude`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try { const stat = await exclude.stat(); check(stat.isFile() && stat.nlink === 1, "ordinary local exclude required");
-        check((await exclude.readFile("utf8")).split(/\r?\n/).includes(topicExclusion(prefix)), "literal anchored topic exclusion required in .git/info/exclude");
+        const lines = (await exclude.readFile("utf8")).split(/\r?\n/);
+        check(lines.includes(topicExclusion(prefix)) && (!expanded || lines.includes(`/${prefix}/authored/`)), "literal anchored topic exclusions required in .git/info/exclude");
       } finally { await exclude.close(); }
     } finally { await info.close(); }
-    const subtree = `${prefix}/topics`;
+    for (const subtree of [`${prefix}/topics`, ...(expanded ? [`${prefix}/authored`] : [])]) {
     const args = ["--work-tree=" + repository, "-c", "core.excludesFile=/dev/null", "-c", "core.ignoreCase=false"];
     check((await git(repo, [...args, "ls-files", "-z", "--", subtree])).length === 0, "topic subtree contains tracked or staged files");
     for (const relative of [subtree + "/", ...slugs.map(s => {
-      check(validTopicSlug(s), "unsupported topic path"); return `${prefix}/${s}.md`;
+      check(validInstalledTopicSlug(s), "unsupported topic path"); return topicPath(prefix, s);
     })]) {
       let current = repository;
       const pieces = relative.replace(/\/$/, "").split("/");
@@ -49,6 +51,7 @@ export async function verifyTopicProtection(repository: string, prefix: string, 
         }
       }
       await git(repo, [...args, "check-ignore", "-q", "--", relative]);
+    }
     }
   } finally { await root.close(); }
 }
