@@ -352,31 +352,39 @@ export class PageWriter {
     catch (err) { await topic.close(); throw err; }
     let closed = false;
     const close = async () => { if (closed) return; closed = true; await topic.close(); await dated.close(); };
-    const readScoped = async <T>(reader: (tx: postgres.TransactionSql) => Promise<T>, groups: { topics: boolean; dated: boolean }): Promise<T> => {
-      requireThat(!closed, "mixed trial is closed");
+    const requireOpen = () => requireThat(!closed, "mixed trial is closed");
+    type Groups = { topics: boolean; dated: boolean };
+    const prepareRead = async (tx: postgres.TransactionSql, groups: Groups) => {
+      // A backup can hold the dated lock while it waits for a page table lock.
+      // Acquire ALL selected locks before touching control, membership or pages.
+      if (groups.topics) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
+      if (groups.dated) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
+      await checkConnection(tx, target);
+      const writers = [...(groups.topics ? [topic] : []), ...(groups.dated ? [dated] : [])];
+      for (const writer of writers) await writer.location();
+      if (groups.topics && groups.dated) {
+        // A stopped trial may have lost its whole schema. Check both sets of
+        // guards before querying either membership or repairing either group.
+        for (const writer of writers) await writer.guards(tx);
+        const topics = await topic.group(tx), dates = await dated.group(tx);
+        requireThat(!topics.some(p => dates.some(q => p.id === q.id || p.slug === q.slug)), "publisher membership overlaps");
+      }
+      for (const writer of writers) {
+        await writer.reconcile(tx);
+        await tx`SELECT set_config(${writer.schema + '.writing'}, '', true)`;
+      }
+    };
+    const readScoped = async <T>(reader: (tx: postgres.TransactionSql) => Promise<T>, groups: Groups): Promise<T> => {
+      requireOpen();
       return await db.begin(async tx => {
-        // Acquire ALL selected locks before control/member/page reads or row locks.
-        // A backup can hold the dated lock while it waits for a page table lock.
-        if (groups.topics) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
-        if (groups.dated) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
-        await checkConnection(tx, target);
-        if (groups.topics) await topic.location().catch(unavailable);
-        if (groups.dated) await dated.location().catch(unavailable);
-        if (groups.topics && groups.dated) {
-          const topics = await topic.group(tx), dates = await dated.group(tx);
-          requireThat(!topics.some(p => dates.some(q => p.id === q.id || p.slug === q.slug)), "publisher membership overlaps");
-        }
-        for (const writer of [groups.topics ? topic : null, groups.dated ? dated : null]) {
-          if (!writer) continue;
-          await writer.reconcile(tx);
-          await tx`SELECT set_config(${writer.schema + '.writing'}, '', true)`;
-        }
+        await prepareRead(tx, groups).catch(unavailable);
+        // The caller's own exceptions, including SQL errors, keep their contract.
         return reader(tx);
       }) as T;
     };
     try {
-      const topicSlugs = Object.freeze(await readScoped(async tx => (await topic.group(tx)).map(p => p.slug), { topics: true, dated: true }));
-      return { topic, dated, topicSlugs, readScoped, close };
+      const topicSlugs = Object.freeze(await readScoped(async tx => (await topic.group(tx).catch(unavailable)).map(p => p.slug), { topics: true, dated: true }));
+      return { topic, dated, topicSlugs, readScoped, requireOpen, close };
     } catch (err) { await close(); throw err; }
   }
   private async authorize(tx: postgres.TransactionSql) {

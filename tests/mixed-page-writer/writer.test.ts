@@ -235,6 +235,39 @@ it.each(["page:guard", "page:truncate", "page_version:guard", "page_version:trun
   expect(callback).not.toHaveBeenCalled();
 });
 
+it("maps missing topic schema to storage refusal for mixed reads and new trials, keeping dated reads usable", async () => {
+  const { getNotes } = await import("../../src/server/memory/notes.js");
+  const { writer } = await bind();
+  await f.topic.reverse();
+  await f.topic.teardown();
+  const refused = { code: "topic-writer-unavailable" };
+  const reader = vi.fn();
+  await expect(writer.read(reader)).rejects.toMatchObject(refused);
+  expect(reader).not.toHaveBeenCalled();
+  await expect(listPages(db)).rejects.toMatchObject(refused);
+  await expect(getNotes(db, { slug: topicSlug })).rejects.toMatchObject(refused);
+  await expect(installMixedPageTrial(observer, f.options)).rejects.toMatchObject(refused);
+  expect((await readPage(db, daySlug)).version).toBe(4);
+});
+
+it("refuses held read and write handles once closed without masking reader errors", async () => {
+  const installed = await bind();
+  const { writer } = installed;
+  const failure = Object.assign(new Error("fictional reader error"), { code: "42P01" });
+  await expect(writer.read(async () => { throw failure; })).rejects.toBe(failure);
+  const before = await snapshot();
+  await installed.close();
+  const refused = { code: "topic-writer-unavailable" };
+  await expect(writer.read(vi.fn())).rejects.toMatchObject(refused);
+  for (const slug of [topicSlug, daySlug]) {
+    await expect(writer.update(update(slug), "closed-trial")).rejects.toMatchObject(refused);
+  }
+  for (const slug of [topicSlug, "days/2026-12-04"]) {
+    await expect(writer.create({ slug, title: "Unused", body: "Unused", ...agent }, "closed-create")).rejects.toMatchObject(refused);
+  }
+  expect(await snapshot()).toEqual(before);
+});
+
 it("refuses a missing topic trigger before returning a mixed read", async () => {
   await bind(); await observer`DROP TRIGGER lor_topic_guard ON public.page_version`;
   const callback = vi.fn();

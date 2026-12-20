@@ -70,9 +70,15 @@ Trusted slug selection preserves ordinary new topics and delegates first
 date creates. Topic guards now verify all four triggers and their function.
 Ordinary boot and standalone writer signatures remain unchanged.
 
-Serial checks: 25 mixed tests, 27 topic/client tests, 103 dated/serving tests,
-34 archive tests and 21 unchanged memory tests; typecheck, diff whitespace
-and Atelier validation pass. Tests cover exact retained history, receipts,
+After review, mixed reads check both sets of guards before the first
+membership query. A removed schema now returns a storage refusal on
+installation, list and Notes reads. Exact journal reads still work. Closing
+the trial also invalidates held write handles. A callback's own SQL error
+still reaches its caller unchanged.
+
+Serial runs passed 27 mixed tests, 27 topic and client tests, 103 dated
+and serving tests, 34 archive tests, 21 memory tests and 439 pure tests.
+Type checking, diff whitespace and Atelier validation passed. Tests cover exact retained history, receipts,
 physical update counts, callback failure, competing saves, both publication
 orders, process death between repairs, fresh-process recovery and topic-only
 reversal with a saved dated draft. The vault suite needed its separate

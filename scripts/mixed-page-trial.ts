@@ -23,12 +23,14 @@ export async function installMixedPageTrial(db: Sql, options: MixedPageTrialOpti
     },
     /** Trusted callers must exclude every unselected group from ALL returned/derived data. */
     readScoped: core.readScoped,
-    update(input, operationId?: string) {
+    async update(input, operationId?: string) {
+      core.requireOpen();
       if (topics.has(input.slug)) return core.topic.update(input, operationId);
       if (validDatedSlug(input.slug)) return core.dated.update(input, operationId);
       throw new Refused("topic-writer-unavailable", "page is not owned by this trial");
     },
     async create(input, operationId?: string) {
+      core.requireOpen();
       if (validDatedSlug(input.slug)) return core.dated.create(input, operationId);
       if (topics.has(input.slug)) throw new Refused("page-exists", `that slug is taken: update ${input.slug} instead`, { existing: input.slug });
       throw new Refused("topic-writer-unavailable", "new topics use the ordinary SQL writer");
