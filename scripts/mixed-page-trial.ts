@@ -45,7 +45,7 @@ export async function installMixedPageTrial(db: Sql, options: MixedPageTrialOpti
     },
   } satisfies ClientWriter & { readScoped: typeof core.readScoped };
   try {
-    const detach = registerPageWriter(db, writer, owns);
+    const detach = registerPageWriter(db, writer, owns, { trial: true });
     return { writer, topicSlugs: core.topicSlugs, detach, async close() { detach(); await core.close(); } };
   } catch (err) { await core.close(); throw err; }
 }

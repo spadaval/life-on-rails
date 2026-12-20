@@ -27,6 +27,8 @@ export interface DatedFiles {
   install(context: FileContext): Promise<void>;
   verify(context: FileContext): Promise<void>;
   writable(context: FileContext, slug: string): Promise<void>;
+  /** Explicit fresh-copy rebuild only; updates directory identities without changing any bodies. */
+  rebind?(context: FileContext): Promise<void>;
   importDraft?(context: FileContext, slug: string, digest: string): Promise<string>;
 }
 export interface DatedMode {

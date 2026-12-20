@@ -20,6 +20,7 @@
     "google:auth": "tsx scripts/google-auth.ts",
     "db:seed": "tsx scripts/seed-graph.ts",
     "demo:test": "node .claude/skills/verify-lor/verify.mjs demo",
+    "test:installed-topic-writer": "vitest run --config vitest.installed-topic-writer.config.ts",
     "test:dated-writer": "vitest run --config vitest.dated-writer.config.ts",
     "test:topic-writer": "vitest run --config vitest.topic-writer.config.ts",
     "test:topic-memory": "vitest run --config vitest.topic-memory.config.ts",

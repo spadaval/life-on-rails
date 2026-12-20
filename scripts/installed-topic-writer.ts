@@ -1,0 +1,45 @@
+// Explicit installed operator API. Never reads the application env or registers a serving writer.
+import { PageWriter, markDatedRepository, type CoreOptions, type Member } from "./page-writer-core.js";
+import { createDatedFiles, datedFileStatus, captureDatedVault, type VaultOptions } from "./dated-files.js";
+import { TOPIC_CONFIRMATION } from "./topic-contract.js";
+import { Refused } from "../src/server/errors.js";
+export { TOPIC_CONFIRMATION, topicDatabase, topicExclusion, verifyTopicProtection } from "./topic-contract.js";
+export { FILE_RESOLUTION } from "./dated-files.js";
+export type { Member } from "./page-writer-core.js";
+export interface TopicOptions { databaseUrl: string; repository: string; prefix: string; boundary?: CoreOptions["boundary"]; fileBoundary?: (point: string) => Promise<void> }
+export interface TopicReview { installation: string; slug: string; base: number; digest: string; body: string }
+export const createTopicFiles = (options: VaultOptions, boundary?: (point: string) => Promise<void>) => createDatedFiles({ ...options, group: "topic" }, boundary);
+export const captureTopicVault = (options: VaultOptions) => captureDatedVault({ ...options, group: "topic" });
+export const topicCoreOptions = (options: TopicOptions): CoreOptions => ({ databaseUrl: options.databaseUrl, repository: options.repository,
+  boundary: options.boundary, topic: { prefix: options.prefix, files: createTopicFiles(options, options.fileBoundary) } });
+export const InstalledTopicWriter = {
+  prepare: (options: TopicOptions, confirmation: string) => markDatedRepository(options.repository, options.prefix, confirmation, options.databaseUrl),
+  inspect: (options: TopicOptions) => PageWriter.inspect(topicCoreOptions(options)),
+  activate: (options: TopicOptions, members: Member[], pin: string, confirmation: string) => {
+    const core = topicCoreOptions(options); core.topic = { ...core.topic!, enrollmentPin: pin, confirmation }; return PageWriter.enroll(core, members);
+  },
+  open: (options: TopicOptions) => PageWriter.open(topicCoreOptions(options)),
+  rebuild: (options: TopicOptions, baseline: string, confirmation: string, restore?: { databaseUrl: string; repository: string }) => {
+    const core = topicCoreOptions(options); core.topic = { ...core.topic!, confirmation, restore }; return PageWriter.rebuild(core, baseline);
+  },
+  restoreGuards: (options: TopicOptions, confirmation: string) => PageWriter.restoreGuards(topicCoreOptions(options), confirmation),
+  removeGuards: (options: TopicOptions, confirmation: string) => PageWriter.removeGuards(topicCoreOptions(options), confirmation),
+  filesStatus: (options: TopicOptions) => PageWriter.observe(topicCoreOptions(options), async verified => ({ ...await datedFileStatus({ ...options, group: "topic" }), installation: verified.installation, active: verified.active, enrolling: verified.enrolling })),
+  resolveFiles: (options: TopicOptions, installation: string, observed: string, confirmation: string) => PageWriter.observe(topicCoreOptions(options), async verified => {
+    if (!verified.active || verified.installation !== installation) throw new Refused("file-unverified", "active reviewed installation required");
+    await createTopicFiles(options).resolve(observed, confirmation);
+  }),
+  reviewFile: (options: TopicOptions, slug: string): Promise<TopicReview> => PageWriter.observe(topicCoreOptions(options), async verified => {
+    if (!verified.active) throw new Refused("file-unverified", "active installation required");
+    const status = await datedFileStatus({ ...options, group: "topic" });
+    const note = status.notes.find(n => n.slug === slug);
+    if (!note || note.draft === null || note.digest === null || status.state?.pending) throw new Refused("file-unverified", "resolve pending files before reviewing an enrolled draft");
+    return { installation: verified.installation, slug, base: note.version, digest: note.digest, body: note.draft };
+  }),
+  async importReviewed(options: TopicOptions, review: TopicReview, operationId: string) {
+    // Recheck the installed identity on the opened handle, then mutate under the same writer lock.
+    const writer = await PageWriter.open(topicCoreOptions(options));
+    try { return await writer.importReviewed(review, operationId); } finally { await writer.close(); }
+  },
+};
+export type InstalledTopicWriter = PageWriter;

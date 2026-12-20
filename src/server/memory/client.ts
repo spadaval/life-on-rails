@@ -15,7 +15,7 @@ export interface PageWriter {
   create?(input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }>;
   update(input: UpdatePageInput, operationId?: string): Promise<UpdateResult>;
 }
-interface Registration { writer: PageWriter; owns: (slug: string) => boolean }
+interface Registration { writer: PageWriter; owns: (slug: string) => boolean; trial: boolean }
 const clients = new WeakMap<Tx, Registration>();
 
 export function notesReadScope(db: Tx): PageWriter["notesScope"] {
@@ -28,12 +28,12 @@ export function requirePageWriterUnselected(db: Sql): void {
 }
 
 /** Trusted bootstrap only. The caller verifies the database and selected group. */
-export function registerPageWriter(db: Sql, writer: PageWriter, slugs: readonly string[] | ((slug: string) => boolean)): () => void {
+export function registerPageWriter(db: Sql, writer: PageWriter, slugs: readonly string[] | ((slug: string) => boolean), options?: { trial: true }): () => void {
   // Each writer reconciles in its own transaction. A query on a second
   // connection cannot see the first writer's still-uncommitted changes.
   requirePageWriterUnselected(db);
   const selected = typeof slugs === "function" ? slugs : new Set(slugs);
-  const entry = { writer, owns: typeof selected === "function" ? selected : (slug: string) => selected.has(slug) };
+  const entry = { writer, trial: options?.trial === true, owns: typeof selected === "function" ? selected : (slug: string) => selected.has(slug) };
   clients.set(db, entry);
   return () => { if (clients.get(db) === entry) clients.delete(db); };
 }
@@ -56,8 +56,31 @@ export function requireOperationWriter(operationId: string | undefined): void {
   if (operationId !== undefined) throw new Refused("operation-id-unsupported", "this page has no writer supporting operation IDs");
 }
 
+/** Temporary installation safeguard. Installed serving replaces this refusal in lor-jly1.
+ * Check before a dated registration can short-circuit discovery. Never return topic SQL text. */
+async function refuseUnservedTopics(db: Tx, slug?: string): Promise<void> {
+  if (db !== sql || (slug !== undefined && !slug.startsWith("topics/"))) return;
+  const [trace] = await db`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL AS installed,
+    to_regnamespace('lor_topic_trial') IS NOT NULL AS trial`;
+  if (!trace?.installed && (!trace?.trial || clients.get(db)?.trial)) return;
+  if (trace.trial && !trace.installed) {
+    try {
+      const rows = await db`SELECT active FROM lor_topic_trial.control`;
+      if (rows.length === 1 && rows[0]?.active === false) return;
+    } catch { /* A damaged trial cannot grant SQL ownership. */ }
+  }
+  if (trace.installed && !trace.trial) {
+    try {
+      const rows = await db`SELECT format, active FROM lor_topic_writer.control`;
+      if (rows.length === 1 && rows[0]?.format === 2 && rows[0]?.active === false) return;
+    } catch { /* A partial restore cannot grant SQL ownership. */ }
+  }
+  throw new Refused("installed-topic-serving-unavailable", "topic pages are unavailable; keep your draft and ask the operator to complete setup");
+}
+
 /** Direct handlers and dev/jobs-off processes must use the same boundary as serving boot. */
 export async function initializePageWriter(db: Tx, slug?: string): Promise<void> {
+  await refuseUnservedTopics(db, slug);
   if (clients.has(db) || !("begin" in db)) return;
   if (slug !== undefined && !/^(days|weeks)\//.test(slug)) return;
   if (db === sql && (env.LOR_DATED_MODE || env.LOR_DATED_REPOSITORY || env.LOR_DATED_PREFIX)) {

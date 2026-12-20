@@ -12,6 +12,7 @@ import type { CreatePageInput, PageView, UpdatePageInput, UpdateResult } from ".
 import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, checkConnection, localDatabase,
   readSnapshot, validateSnapshot, type Snapshot } from "./page-archive.js";
 
+import { TOPIC_CONFIRMATION, validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
 import { WriterGit } from "./writer-git.js";
 import { DATED_REF, DATED_CONFIRMATION, validDatedSlug, fingerprint, type DatedMode, type FileSession, type FileContext } from "./dated-contract.js";
 
@@ -29,7 +30,8 @@ const FileRequest = Request.extend({ via: z.literal("file") });
 const Session = z.object({ id: WriterOperation, slug: z.string(), version: z.number().int().positive(), base: oid }).strict();
 const Receipt = z.object({ id: WriterOperation, request: z.union([Request, CreateRequest, FileRequest]), page_id: ArchivePage.shape.id, version: ArchivePage.shape.head_version }).strict();
 const Manifest = z.object({
-  format: z.enum(["lor-topic-writer-1", "lor-dated-writer-1"]), parent: oid.nullable(),
+  format: z.enum(["lor-topic-writer-1", "lor-dated-writer-1", "lor-installed-topic-writer-1"]), parent: oid.nullable(),
+  installation: z.string().uuid().optional(), database: z.string().optional(),
   prefix: z.string().optional(), sessions: z.array(Session).optional(),
   pages: z.array(ArchivePage.omit({ body: true })), versions: z.array(ArchiveVersion.omit({ body: true })),
   receipts: z.array(Receipt),
@@ -46,7 +48,8 @@ export interface TrialOptions {
 }
 export type CoreOptions = Omit<TrialOptions, "boundary"> & {
   dated?: DatedMode;
-  boundary?: (point: "before-ref" | "after-ref" | "after-projection" | "after-commit" | "after-files" | "after-journal", tx?: postgres.TransactionSql) => Promise<void>;
+  topic?: DatedMode & { restore?: { databaseUrl: string; repository: string } };
+  boundary?: (point: "before-ref" | "after-ref" | "after-projection" | "after-commit" | "after-files" | "after-journal" | "after-control" | "before-control-commit", tx?: postgres.TransactionSql) => Promise<void>;
 };
 function requireThat(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Refused("topic-writer-unavailable", message);
@@ -93,13 +96,14 @@ export async function createTrialRepository(repository: string): Promise<void> {
 
 // Installed only on explicit enrollment, never on open/startup. These coordinate older app
 // processes, not a database owner who can deliberately drop triggers or spoof the writer GUC.
-function guardDDL(dated: boolean) {
-  const schema = dated ? "lor_dated_writer" : "lor_topic_trial", trigger = dated ? "lor_dated" : "lor_topic";
+function guardDDL(dated: boolean, topic = false) {
+  const schema = dated ? "lor_dated_writer" : topic ? "lor_topic_writer" : "lor_topic_trial", trigger = dated ? "lor_dated" : "lor_topic";
   return `
 CREATE SCHEMA ${schema};
 CREATE TABLE ${schema}.control (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton), repository text NOT NULL,
-  ${dated ? "prefix text NOT NULL, marker text NOT NULL, format integer NOT NULL DEFAULT 1 CHECK (format = 1)," : ""}
+  ${dated || topic ? `prefix text NOT NULL, marker text NOT NULL, format integer NOT NULL DEFAULT ${topic ? 2 : 1} CHECK (format = ${topic ? 2 : 1}),` : ""}
+  ${topic ? "database_identity text NOT NULL, enrollment_pin text NOT NULL," : ""}
   baseline text, projected text, active boolean NOT NULL DEFAULT true
 );
 CREATE TABLE ${schema}.member (id uuid PRIMARY KEY, slug text UNIQUE NOT NULL);
@@ -131,35 +135,45 @@ CREATE TRIGGER ${trigger}_truncate BEFORE TRUNCATE ON public.page
 CREATE TRIGGER ${trigger}_truncate BEFORE TRUNCATE ON public.page_version
   FOR EACH STATEMENT EXECUTE FUNCTION ${schema}.guard();`;
 }
-const GUARDS = guardDDL(false), DATED_GUARDS = guardDDL(true);
-const Marker = z.object({ format: z.literal(1), id: z.string().uuid(), prefix: z.string(), baseline: oid.nullable(),
-  heads: z.array(oid).max(2) }).strict();
+const GUARDS = guardDDL(false), DATED_GUARDS = guardDDL(true), TOPIC_GUARDS = guardDDL(false, true);
+const Marker = z.object({ format: z.union([z.literal(1), z.literal(2)]),
+  database: z.string().regex(/^[a-f0-9]{64}$/).optional(), originDatabase: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  repository: z.string().optional(), gitIdentity: z.string().regex(/^[0-9]+:[0-9]+$/).optional(),
+  id: z.string().uuid(), prefix: z.string(), baseline: oid.nullable(), heads: z.array(oid).max(2),
+}).strict().superRefine((marker, context) => {
+  const fields = [marker.database, marker.originDatabase, marker.repository, marker.gitIdentity];
+  if (marker.format === 1 ? fields.some(v => v !== undefined) : fields.some(v => v === undefined))
+    context.addIssue({ code: "custom", message: "marker fields differ from their persisted format" });
+});
 type Marker = z.infer<typeof Marker>;
 
 /** Explicit marker installation for an existing ordinary vault. Never initializes Git. */
-export async function markDatedRepository(repository: string, prefix: string, confirmation: string) {
-  requireThat(confirmation === DATED_CONFIRMATION, "explicit enrollment confirmation is required");
+export async function markDatedRepository(repository: string, prefix: string, confirmation: string, topicDatabaseUrl?: string) {
+  requireThat(confirmation === (topicDatabaseUrl ? TOPIC_CONFIRMATION : DATED_CONFIRMATION), "explicit enrollment confirmation is required");
+  const databaseIdentity = topicDatabaseUrl ? fingerprint(localDatabase(topicDatabaseUrl)) : undefined;
   requireThat(path.isAbsolute(repository) && path.normalize(repository) === repository && await realpath(repository) === repository,
     "a canonical existing vault is required");
   requireThat(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix), "a clean relative prefix is required");
+  if (topicDatabaseUrl) await verifyTopicProtection(repository, prefix);
   const directory = await open(path.join(repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
     const repo = `/proc/${process.pid}/fd/${directory.fd}`;
     requireThat((await git(repo, ["rev-parse", "--is-bare-repository"])).toString().trim() === "false", "an ordinary vault checkout is required");
-    const file = await open(`${repo}/lor-dated-writer.json`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    try { await file.writeFile(JSON.stringify({ format: 1, id: randomUUID(), prefix, baseline: null, heads: [] })); await file.sync(); }
+    const file = await open(`${repo}/${topicDatabaseUrl ? "lor-topic-writer.json" : "lor-dated-writer.json"}`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    try { await file.writeFile(JSON.stringify({ format: topicDatabaseUrl ? 2 : 1, ...(topicDatabaseUrl ? { database: databaseIdentity, originDatabase: databaseIdentity, repository, gitIdentity: `${(await directory.stat({ bigint: true })).dev}:${(await directory.stat({ bigint: true })).ino}` } : {}), id: randomUUID(), prefix, baseline: null, heads: [] })); await file.sync(); }
     finally { await file.close(); }
     await directory.sync();
   } finally { await directory.close(); }
 }
 
 /** The writer and the read-only journal command require the same four live triggers. */
+export async function topicGuardsEnabled(tx: postgres.TransactionSql) { return guardsEnabled(tx, false, true); }
 export async function datedGuardsEnabled(tx: postgres.TransactionSql) {
   return guardsEnabled(tx, true);
 }
-async function guardsEnabled(tx: postgres.TransactionSql, dated: boolean) {
-  const schema = dated ? "lor_dated_writer" : "lor_topic_trial", prefix = dated ? "lor_dated" : "lor_topic";
-  const body = guardDDL(dated).split("AS $$")[1]!.split("$$;")[0]!;
+async function guardsEnabled(tx: postgres.TransactionSql, dated: boolean, topic = false) {
+  const schema = dated ? "lor_dated_writer" : topic ? "lor_topic_writer" : "lor_topic_trial", prefix = dated ? "lor_dated" : "lor_topic";
+  const body = guardDDL(dated, topic).split("AS $$")[1]!.split("$$;")[0]!;
   const rows = await tx`SELECT c.relname, t.tgname, t.tgtype, t.tgenabled,
     n.nspname, p.proname, p.prosrc, p.prosecdef, p.pronargs, p.prorettype = 'trigger'::regtype AS returns_trigger,
     l.lanname, t.tgnargs, t.tgqual IS NULL AS unconditional
@@ -177,14 +191,23 @@ async function guardsEnabled(tx: postgres.TransactionSql, dated: boolean) {
 
 export class PageWriter {
   private constructor(private db: postgres.Sql, private opts: CoreOptions, private directory: FileHandle, private identity: { dev: bigint; ino: bigint }) {}
-  private get schema() { return this.opts.dated ? "lor_dated_writer" : "lor_topic_trial"; }
+  private get schema() { return this.opts.dated ? "lor_dated_writer" : this.opts.topic ? "lor_topic_writer" : "lor_topic_trial"; }
+  private get mode() { return this.opts.dated ?? this.opts.topic; }
+  private get confirmation() { return this.opts.topic ? TOPIC_CONFIRMATION : DATED_CONFIRMATION; }
+  private get databaseIdentity() { return fingerprint(localDatabase(this.opts.databaseUrl)); }
+  private get markerName() { return this.opts.topic ? "lor-topic-writer.json" : "lor-dated-writer.json"; }
   private get privateRef() { return this.opts.dated ? DATED_REF : TOPIC_REF; }
   private objects?: WriterGit;
   private states = new Map<string, State>();
   private markerId?: string;
+  private historyDatabase?: string;
   private get store() { return this.objects ??= new WriterGit(this.repo); }
   private validate(snapshot: Snapshot) {
-    if (!this.opts.dated) return validateGroup(snapshot);
+    if (!this.opts.dated) {
+      const parsed = validateGroup(snapshot);
+      if (this.opts.topic) requireThat(parsed.pages.every(p => validTopicSlug(p.slug)), "unsupported topic path");
+      return parsed;
+    }
     const parsed = validateSnapshot(snapshot);
     requireThat(parsed.pages.every(p => validDatedSlug(p.slug) && !p.entity_id && !p.intent_id && !p.in_digest), "only valid unbound non-digest days and ISO weeks can enroll");
     return parsed;
@@ -192,8 +215,13 @@ export class PageWriter {
   private get repo() { return `/proc/${process.pid}/fd/${this.directory.fd}`; }
   private async location() {
     const now = await lstat(path.join(this.opts.repository, ".git"), { bigint: true });
-    requireThat(now.dev === this.identity.dev && now.ino === this.identity.ino, "trial repository moved");
-    if (!this.opts.dated) {
+    requireThat(now.dev === this.identity.dev && now.ino === this.identity.ino, "publisher repository moved");
+    if (this.opts.topic) {
+      await verifyTopicProtection(this.opts.repository, this.opts.topic.prefix);
+      try { await lstat(`${this.repo}/lor-topic-rehearsal`); requireThat(false, "trial repository cannot be an installation"); }
+      catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+    }
+    if (!this.mode) {
       const marker = await open(`${this.repo}/lor-topic-rehearsal`, constants.O_RDONLY | constants.O_NOFOLLOW);
       try { requireThat((await marker.stat()).isFile() && await marker.readFile("utf8") === MARKER, "foreign trial repository"); }
       finally { await marker.close(); }
@@ -203,7 +231,7 @@ export class PageWriter {
     await this.location().catch(unavailable);
     const value = await this.verifyRef().catch(unavailable);
     requireThat(value, "private ref is missing");
-    if (this.opts.dated) requireThat((await this.marker().catch(unavailable)).heads.at(-1) === value, "private ref changed outside the publisher");
+    if (this.mode) requireThat((await this.marker().catch(unavailable)).heads.at(-1) === value, "private ref changed outside the publisher");
     return value;
   }
   private async verifyRef(expected?: string | null): Promise<string | null> {
@@ -233,11 +261,14 @@ export class PageWriter {
     return value;
   }
   private async marker(): Promise<Marker> {
-    const handle = await open(`${this.repo}/lor-dated-writer.json`, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const handle = await open(`${this.repo}/${this.markerName}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
-      requireThat((await handle.stat()).isFile(), "invalid dated marker");
+      const stat = await handle.stat();
+      requireThat(stat.isFile() && stat.nlink === 1, "invalid publisher marker");
       const marker = Marker.parse(JSON.parse(await handle.readFile("utf8")));
-      requireThat(marker.prefix === this.opts.dated?.prefix && (!this.markerId || marker.id === this.markerId), "dated marker changed");
+      requireThat(marker.prefix === this.mode?.prefix && marker.format === (this.opts.topic ? 2 : 1) && marker.database === (this.opts.topic ? fingerprint(localDatabase(this.opts.topic.restore?.databaseUrl ?? this.opts.databaseUrl)) : undefined) &&
+        (!this.opts.topic || marker.repository === (this.opts.topic.restore?.repository ?? this.opts.repository) &&
+          (this.opts.topic.restore || marker.gitIdentity === `${this.identity.dev}:${this.identity.ino}`) && marker.originDatabase) && (!this.markerId || marker.id === this.markerId), "dated marker changed");
       return marker;
     } finally { await handle.close(); }
   }
@@ -253,16 +284,16 @@ export class PageWriter {
     const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try { await file.writeFile(JSON.stringify(marker)); await file.sync(); } finally { await file.close(); }
     await this.location();
-    await rename(temporary, `${this.repo}/lor-dated-writer.json`); await this.directory.sync();
+    await rename(temporary, `${this.repo}/${this.markerName}`); await this.directory.sync();
   }
   private async settlePublication(revision: string) {
-    if (!this.opts.dated) return;
+    if (!this.mode) return;
     const marker = await this.marker().catch(unavailable);
     requireThat(marker.heads.at(-1) === revision, "publication journal differs");
     await this.writeMarker({ ...marker, heads: [revision] });
   }
   private async resumePublication(baseline: string | null, projected: string | null) {
-    if (!this.opts.dated) return;
+    if (!this.mode) return;
     const marker = await this.marker().catch(unavailable), current = await this.verifyRef();
     const candidate = marker.heads.at(-1);
     if (baseline === null && current === null && candidate) {
@@ -282,50 +313,57 @@ export class PageWriter {
     }
   }
   private context(state: State, revision: string, previous: Snapshot | null): FileContext {
-    return { repository: this.opts.repository, prefix: this.opts.dated!.prefix, revision, previous: previous ? structuredClone(previous) : null,
+    return { repository: this.opts.repository, prefix: this.mode!.prefix, revision, previous: previous ? structuredClone(previous) : null,
       snapshot: structuredClone(state.snapshot), sessions: structuredClone(state.sessions ?? []),
       changed: state.snapshot.pages.filter(p => !previous?.pages.some(q => q.slug === p.slug && q.body === p.body)).map(p => p.slug) };
   }
   private async files(state: State, revision: string, previous: Snapshot | null, install = true) {
-    if (!this.opts.dated) return;
+    if (!this.mode) return;
     const context = this.context(state, revision, previous);
     if (install) {
-      await this.opts.dated.files.install(context);
+      await this.mode!.files.install(context);
       await this.opts.boundary?.("after-files");
     }
-    await this.opts.dated.files.verify(this.context(state, revision, previous));
+    await this.mode!.files.verify(this.context(state, revision, previous));
   }
   private async guards(tx: postgres.TransactionSql) {
-    if (!this.opts.dated) {
-      requireThat(await guardsEnabled(tx, false), "topic guards are missing or altered");
-      return;
+    if (this.opts.topic) {
+      const [trial] = await tx`SELECT to_regnamespace('lor_topic_trial') AS present`;
+      requireThat(!trial?.present, "trial control cannot coexist with installed ownership");
     }
-    const [c] = await tx`SELECT format, marker, prefix FROM lor_dated_writer.control`;
-    requireThat(c?.format === 1 && c.marker === this.markerId && c.prefix === this.opts.dated.prefix, "dated guard format or installation differs");
-    requireThat(await datedGuardsEnabled(tx), "dated guards are missing or disabled");
+    if (this.mode) {
+      const rows = await tx`SELECT * FROM ${tx.unsafe(this.schema + ".control")}`;
+      const c = rows[0];
+      requireThat(rows.length === 1 && c?.format === (this.opts.topic ? 2 : 1) && c.marker === this.markerId && c.prefix === this.mode.prefix &&
+        (!this.opts.topic || c.database_identity === this.databaseIdentity), "guard format or installation differs");
+    }
+    requireThat(await guardsEnabled(tx, !!this.opts.dated, !!this.opts.topic), "publisher guards are missing or altered");
   }
   private static async connect(opts: CoreOptions): Promise<PageWriter> {
-    if (!opts.dated || opts.dated.files?.kind === "disposable") requireThat(process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1", "the trial requires LOR_ENV_FILE=/dev/null and LOR_NO_JOBS=1");
+    if (!(opts.dated || opts.topic) || (opts.dated ?? opts.topic)?.files?.kind === "disposable") requireThat(process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1", "the trial requires LOR_ENV_FILE=/dev/null and LOR_NO_JOBS=1");
     const target = localDatabase(opts.databaseUrl);
-    requireThat(opts.dated || target.database.endsWith("_test"), "a dedicated local *_test database is required");
+    requireThat(opts.dated || opts.topic || target.database.endsWith("_test"), "a dedicated local *_test database is required");
     requireThat(process.platform === "linux", "the rehearsal requires Linux directory anchoring");
     requireThat(path.isAbsolute(opts.repository) && path.normalize(opts.repository) === opts.repository &&
       await realpath(opts.repository) === opts.repository, "an explicit canonical trial repository is required");
     const directory = await open(path.join(opts.repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
     let db: postgres.Sql | undefined;
     try {
-      if (!opts.dated) requireThat(await readFile(path.join(opts.repository, ".git/lor-topic-rehearsal"), "utf8") === MARKER, "foreign trial repository");
+      const mode = opts.dated ?? opts.topic;
+      requireThat(!(opts.dated && opts.topic), "select one publisher group");
+      if (!mode) requireThat(await readFile(path.join(opts.repository, ".git/lor-topic-rehearsal"), "utf8") === MARKER, "foreign trial repository");
       else {
-        requireThat(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(opts.dated.prefix), "an explicit clean relative prefix is required");
-        requireThat(opts.dated.files && ["vault", "disposable"].includes(opts.dated.files.kind), "a file adapter is required");
-        requireThat(opts.dated.files.kind !== "disposable" || target.database.endsWith("_test"), "disposable adapters require a test database");
+        requireThat(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(mode.prefix), "an explicit clean relative prefix is required");
+        requireThat(mode!.files && ["vault", "disposable"].includes(mode!.files.kind), "a file adapter is required");
+        requireThat(!opts.topic || mode!.files.kind === "vault", "installed topics require the vault adapter");
+        requireThat(mode!.files.kind !== "disposable" || target.database.endsWith("_test"), "disposable adapters require a test database");
       }
       db = postgres({ ...target, username: userInfo().username, password: () => "", ssl: false, max: 1,
         prepare: false, fetch_types: false, connect_timeout: 5, onnotice: () => {},
         connection: { application_name: "lor-topic-trial", search_path: "public", timezone: "UTC" } });
       await db.begin((tx) => checkConnection(tx, target));
       const writer = new PageWriter(db, opts, directory, await directory.stat({ bigint: true }));
-      if (opts.dated) writer.markerId = (await writer.marker()).id;
+      if (mode) { const marker = await writer.marker(); writer.markerId = marker.id; writer.historyDatabase = marker.originDatabase; }
       return writer;
     } catch (err) { await db?.end(); await directory.close(); throw err; }
   }
@@ -336,6 +374,18 @@ export class PageWriter {
       return fn(tx);
     }) as T;
   }
+  /** Connect without repair so a serving/backup coordinator can acquire both locks first. */
+  static async connectForCoordinator(opts: CoreOptions): Promise<PageWriter> {
+    requireThat(opts.dated || opts.topic, "installed publisher required");
+    return this.connect(opts).catch(unavailable);
+  }
+  /** Trusted coordinator hook; caller acquires ALL selected locks before calling either group. */
+  async prepareRead(tx: postgres.TransactionSql): Promise<void> {
+    await tx`SELECT pg_advisory_xact_lock(190027, ${this.opts.dated ? 2 : 1})`;
+    await checkConnection(tx, localDatabase(this.opts.databaseUrl));
+    await this.location(); await this.reconcile(tx);
+    await tx`SELECT set_config(${this.schema + '.writing'}, '', true)`;
+  }
   /** Disposable coordinator only. Connect without independently repairing either group. */
   static async mixedTrial(db: postgres.Sql, topicOptions: TrialOptions, datedOptions: CoreOptions) {
     const target = localDatabase(topicOptions.databaseUrl), datedTarget = localDatabase(datedOptions.databaseUrl);
@@ -345,7 +395,7 @@ export class PageWriter {
       await realpath(datedTarget.host) === await realpath(target.host), "mixed trial requires the same explicit local test database and server");
     requireThat(topicOptions.repository !== datedOptions.repository, "mixed trial requires distinct publishers");
     const topic = await this.connect({ ...topicOptions, boundary: async (point, tx) => {
-      if (point !== "after-files" && point !== "after-journal") await topicOptions.boundary?.(point, tx);
+      if (point !== "after-files" && point !== "after-journal" && point !== "after-control" && point !== "before-control-commit") await topicOptions.boundary?.(point, tx);
     } }).catch(unavailable);
     let dated: PageWriter;
     try { dated = await this.connect(datedOptions).catch(unavailable); }
@@ -395,7 +445,7 @@ export class PageWriter {
     const [c] = await tx<{ repository: string; baseline: string | null; projected: string | null; active: boolean }[]>`
       SELECT repository, baseline, projected, active FROM ${tx.unsafe(this.schema + ".control")} FOR UPDATE`;
     requireThat(c && c.active && c.repository === this.opts.repository, "trial ownership is inactive or belongs to another repository");
-    if (this.opts.dated && c.baseline) requireThat((await this.marker().catch(unavailable)).baseline === c.baseline, "pinned enrollment differs");
+    if (this.mode && c.baseline) requireThat((await this.marker().catch(unavailable)).baseline === c.baseline, "pinned enrollment differs");
     return c;
   }
   private async group(tx: postgres.TransactionSql): Promise<Member[]> {
@@ -418,13 +468,13 @@ export class PageWriter {
   private async publish(state: State, previous: string | null, published?: (revision: string) => void): Promise<string> {
     const files = new Map<string, string>();
     const snapshot = this.validate(state.snapshot);
-    for (const p of snapshot.pages) files.set(`${this.opts.dated ? this.opts.dated.prefix + "/" : ""}${p.slug}.md`, p.body);
+    for (const p of snapshot.pages) files.set(`${this.mode ? this.mode.prefix + "/" : ""}${p.slug}.md`, p.body);
     for (const v of snapshot.versions) {
       const head = snapshot.pages.find((p) => p.id === v.page_id)!.head_version;
       if (head !== v.version) files.set(`.lor/history/${v.page_id}/${v.version}.md`, v.body);
     }
-    const manifest = Manifest.parse({ format: this.opts.dated ? "lor-dated-writer-1" : "lor-topic-writer-1", parent: previous,
-      ...(this.opts.dated ? { prefix: this.opts.dated.prefix, sessions: structuredClone(state.sessions ?? []) } : {}),
+    const manifest = Manifest.parse({ format: this.opts.dated ? "lor-dated-writer-1" : this.opts.topic ? "lor-installed-topic-writer-1" : "lor-topic-writer-1", parent: previous,
+      ...(this.mode ? { prefix: this.mode.prefix, ...(this.opts.topic ? { installation: this.markerId, database: this.historyDatabase } : {}), sessions: structuredClone(state.sessions ?? []) } : {}),
       pages: snapshot.pages.map(({ body, ...p }) => p), versions: snapshot.versions.map(({ body, ...v }) => v), receipts: state.receipts });
     files.set(".lor/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
     const tree = await this.store.tree(files);
@@ -432,7 +482,7 @@ export class PageWriter {
     await this.opts.boundary?.("before-ref");
     await this.location().catch(unavailable);
     await this.verifyRef(previous);
-    if (this.opts.dated) {
+    if (this.mode) {
       await this.allowPublication(previous, revision);
       published?.(revision);
       try { await this.opts.boundary?.("after-journal"); }
@@ -450,15 +500,16 @@ export class PageWriter {
     const files = await this.store.files(revision), metadata = files.get(".lor/manifest.json");
     requireThat(metadata, "topic metadata is missing");
     const manifest = Manifest.parse(JSON.parse(metadata));
-    requireThat(manifest.format === (this.opts.dated ? "lor-dated-writer-1" : "lor-topic-writer-1") &&
-      manifest.prefix === this.opts.dated?.prefix && (this.opts.dated || !manifest.sessions), "writer format or prefix differs");
+    requireThat(manifest.format === (this.opts.dated ? "lor-dated-writer-1" : this.opts.topic ? "lor-installed-topic-writer-1" : "lor-topic-writer-1") &&
+      manifest.prefix === this.mode?.prefix && (this.mode || !manifest.sessions) &&
+      manifest.installation === (this.opts.topic ? this.markerId : undefined) && manifest.database === (this.opts.topic ? this.historyDatabase : undefined), "writer format or prefix differs");
     const expected = new Set([".lor/manifest.json"]);
     const pages: Snapshot["pages"] = [];
     for (const p of manifest.pages) {
       // Validate the path before asking Git for a blob. Never read working files.
       this.validate({ pages: [{ ...p, body: "" }], versions: [{ page_id: p.id, version: p.head_version,
         title: p.title, body: "", via: "seed", source_ref: null, note: null, created_at: p.updated_at }] });
-      const name = `${this.opts.dated ? this.opts.dated.prefix + "/" : ""}${p.slug}.md`, file = files.get(name);
+      const name = `${this.mode ? this.mode.prefix + "/" : ""}${p.slug}.md`, file = files.get(name);
       requireThat(file !== undefined, "topic body is missing"); expected.add(name);
       pages.push({ ...p, body: file });
     }
@@ -477,7 +528,7 @@ export class PageWriter {
     const snapshot = this.validate({ pages, versions });
     const ids = new Set<string>();
     for (const receipt of manifest.receipts) {
-      if (!this.opts.dated) Request.parse(receipt.request);
+      if (!this.mode) Request.parse(receipt.request);
       const p = pages.find((p) => p.id === receipt.page_id);
       requireThat(!ids.has(receipt.id) && p && receipt.request.slug === p.slug && receipt.version <= p.head_version, "invalid topic receipt");
       ids.add(receipt.id);
@@ -487,7 +538,7 @@ export class PageWriter {
     const sessions = manifest.sessions ?? [];
     requireThat(new Set(sessions.map(s => s.slug)).size === sessions.length && new Set(sessions.map(s => s.id)).size === sessions.length &&
       sessions.every(s => pages.some(p => p.slug === s.slug && p.head_version === s.version)), "invalid file sessions");
-    const state = { snapshot, receipts: manifest.receipts, parent: manifest.parent, ...(this.opts.dated ? { sessions } : {}) };
+    const state = { snapshot, receipts: manifest.receipts, parent: manifest.parent, ...(this.mode ? { sessions } : {}) };
     this.states.set(revision, state); return state;
   }
   private async chain(head: string, baseline: string): Promise<Map<string, State>> {
@@ -553,28 +604,49 @@ export class PageWriter {
     for (const p of group) await tx`INSERT INTO ${tx.unsafe(this.schema + ".member")} (id, slug)
       VALUES (${p.id}, ${p.slug}) ON CONFLICT (id) DO NOTHING`;
   }
+  private async adoptionJournal(tx: postgres.TransactionSql) {
+    if (!this.opts.topic) return;
+    const [trace] = await tx`SELECT to_regnamespace('lor_topic_trial') AS trial`;
+    requireThat(!trace?.trial, "trial schema cannot be an installation");
+    try { await lstat(`${this.repo}/lor-topic-rehearsal`); requireThat(false, "trial repository cannot be an installation"); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+    const rows = await tx`SELECT * FROM lor_dated_writer.control`;
+    const c = rows[0], prefix = this.opts.topic.prefix;
+    requireThat(rows.length === 1 && c?.active && c.repository === this.opts.repository && c.prefix !== prefix &&
+      !c.prefix.startsWith(prefix + "/") && !prefix.startsWith(c.prefix + "/"), "active same-checkout journal and disjoint prefixes required");
+    const { createDatedFiles } = await import("./dated-files.js");
+    const journal = await PageWriter.connect({ databaseUrl: this.opts.databaseUrl, repository: c.repository,
+      dated: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix }) } });
+    try {
+      requireThat(journal.identity.dev === this.identity.dev && journal.identity.ino === this.identity.ino, "journal Git identity differs");
+      await journal.reconcile(tx);
+      await tx`SELECT set_config('lor_dated_writer.writing', '', true)`;
+    } finally { await journal.close(); }
+  }
   private async preflight(tx: postgres.TransactionSql) {
     await this.requireNoOwner(tx);
+    await this.adoptionJournal(tx);
     const candidates = this.opts.dated
       ? await tx<Member[]>`SELECT id, slug FROM public.page WHERE slug LIKE 'days/%' OR slug LIKE 'weeks/%'`
       : await tx<Member[]>`SELECT id, slug FROM public.page WHERE slug LIKE 'topics/%' AND NOT in_digest AND entity_id IS NULL AND intent_id IS NULL`;
     const snapshot = this.validate(await readGroup(tx, candidates)), group = members(snapshot);
-    if (this.opts.dated) {
+    if (this.mode) {
       const marker = await this.marker().catch(unavailable);
       requireThat(marker.baseline === null && marker.heads.length === 0 && await this.verifyRef() === null, "dated vault already enrolled");
       await this.cleanDestinations(snapshot);
     } else requireThat((await git(this.repo, ["for-each-ref", "--format=%(refname)", "refs/lor/"])).length === 0, "trial already has a private ref");
     const pin = fingerprint({ database: localDatabase(this.opts.databaseUrl), repository: this.opts.repository,
-      prefix: this.opts.dated?.prefix, marker: this.markerId, snapshot });
+      prefix: this.mode?.prefix, marker: this.markerId, snapshot });
     return { snapshot, group, pin };
   }
   /** Read-only preflight. Call again immediately before activation; activation rechecks the pin. */
   static async inspect(opts: CoreOptions) {
     const writer = await this.connect(opts).catch(unavailable);
     try {
-      return await writer.db.begin("isolation level repeatable read read only", async tx => {
+      return await writer.db.begin(async tx => {
+        if (opts.topic) { await tx`SELECT pg_advisory_xact_lock(190027, 1)`; await tx`SELECT pg_advisory_xact_lock(190027, 2)`; }
         const result = await writer.preflight(tx);
-        if (opts.dated) await opts.dated.files.preflight(writer.context({ snapshot: result.snapshot, parent: null, receipts: [], sessions: [] }, "", null));
+        if (writer.mode) await writer.mode.files.preflight(writer.context({ snapshot: result.snapshot, parent: null, receipts: [], sessions: [] }, "", null));
         return { members: result.group, pin: result.pin, snapshot: result.snapshot };
       });
     } catch (err) { unavailable(err); } finally { await writer.close(); }
@@ -583,7 +655,7 @@ export class PageWriter {
     // Initial adoption accepts absent destinations or exact ordinary files. Other vault files,
     // index entries and refs are irrelevant. Refuse symlinks at every existing component.
     for (const p of snapshot.pages) {
-      const pieces = `${this.opts.dated!.prefix}/${p.slug}.md`.split("/");
+      const pieces = `${this.mode!.prefix}/${p.slug}.md`.split("/");
       let name = this.opts.repository;
       for (let i = 0; i < pieces.length; i++) {
         name = path.join(name, pieces[i]!);
@@ -591,7 +663,8 @@ export class PageWriter {
         try { stat = await lstat(name); } catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") break; throw err; }
         const last = i === pieces.length - 1;
         requireThat(last ? stat.isFile() : stat.isDirectory(), "selected destination is not an ordinary file or directory");
-        if (last) requireThat(await readFile(name, "utf8") === p.body, "selected destination contains a draft");
+        if (last) { requireThat(stat.nlink === 1, "ordinary single-link destination required");
+          requireThat(await readFile(name, "utf8") === p.body, "selected destination contains a draft"); }
       }
     }
   }
@@ -599,18 +672,23 @@ export class PageWriter {
     const writer = await this.connect(opts).catch(unavailable);
     try {
       await writer.lock(async (tx) => {
+        if (opts.topic) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
         const { snapshot, group, pin } = await writer.preflight(tx);
         requireThat(isDeepStrictEqual(group, expected), "eligible pages differ from explicit enrollment");
-        if (opts.dated) {
-          requireThat(opts.dated.confirmation === DATED_CONFIRMATION && opts.dated.enrollmentPin === pin, "explicit confirmation and unchanged preflight pin are required");
-          await opts.dated.files.preflight(writer.context({ snapshot, receipts: [], parent: null, sessions: [] }, "", null));
+        if (writer.mode) {
+          requireThat(writer.mode.confirmation === writer.confirmation && writer.mode.enrollmentPin === pin, "explicit confirmation and unchanged preflight pin are required");
+          await writer.mode!.files.preflight(writer.context({ snapshot, receipts: [], parent: null, sessions: [] }, "", null));
         }
-        await tx.unsafe(opts.dated ? DATED_GUARDS : GUARDS);
+        await tx.unsafe(opts.dated ? DATED_GUARDS : opts.topic ? TOPIC_GUARDS : GUARDS);
         if (opts.dated) await tx`INSERT INTO lor_dated_writer.control (repository, prefix, marker) VALUES (${opts.repository}, ${opts.dated.prefix}, ${writer.markerId!})`;
+        else if (opts.topic) await tx`INSERT INTO lor_topic_writer.control (repository, prefix, marker, database_identity, enrollment_pin)
+          VALUES (${opts.repository}, ${opts.topic.prefix}, ${writer.markerId!}, ${writer.databaseIdentity}, ${fingerprint(snapshot)})`;
         else await tx`INSERT INTO lor_topic_trial.control (repository) VALUES (${opts.repository})`;
         await writer.register(tx, group);
+        if (opts.topic) await opts.boundary?.("before-control-commit", tx);
       });
+      await opts.boundary?.("after-control");
       await writer.finishEnrollment();
       return writer;
     } catch (err) { await writer.close(); throw err; }
@@ -620,9 +698,13 @@ export class PageWriter {
       const c = await this.control(tx);
       if (c.baseline) { await this.reconcile(tx); return; }
       const snapshot = await readGroup(tx, await this.group(tx));
+      if (this.opts.topic) {
+        const [p] = await tx`SELECT enrollment_pin FROM lor_topic_writer.control`;
+        requireThat(p?.enrollment_pin === fingerprint(snapshot), "unfinished adoption differs from inspected snapshot");
+      }
       await this.resumePublication(null, null).catch(unavailable);
       const existing = await this.verifyRef();
-      if (existing && this.opts.dated) requireThat((await this.marker().catch(unavailable)).heads.includes(existing), "unexpected enrollment head");
+      if (existing && this.mode) requireThat((await this.marker().catch(unavailable)).heads.includes(existing), "unexpected enrollment head");
       const revision = existing || await this.publish({ snapshot, receipts: [], parent: null, sessions: [] }, null).catch(unavailable);
       const state = await this.load(revision).catch(unavailable);
       requireThat(state.parent === null && state.receipts.length === 0 && !(state.sessions?.length) && isDeepStrictEqual(state.snapshot, snapshot), "unfinished enrollment differs from snapshot");
@@ -642,21 +724,37 @@ export class PageWriter {
     const writer = await this.connect(opts).catch(unavailable);
     try {
       await writer.lock(async (tx) => {
+        if (opts.topic) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
         await writer.requireNoOwner(tx);
+        await writer.adoptionJournal(tx);
         const head = await writer.ref(), chain = await writer.chain(head, baseline), state = chain.get(head)!;
         const [collision] = await tx`SELECT 1 FROM public.page
           WHERE ${state.snapshot.pages.length ? tx`id IN ${tx(state.snapshot.pages.map(p => p.id))}
              OR slug IN ${tx(state.snapshot.pages.map(p => p.slug))}` : tx`false`}
              OR (${!!opts.dated} AND (slug LIKE 'days/%' OR slug LIKE 'weeks/%')) LIMIT 1`;
         requireThat(!collision, "rebuild collides with an existing page ID or slug");
-        if (opts.dated) {
-          requireThat(opts.dated.confirmation === DATED_CONFIRMATION && (await writer.marker()).baseline === baseline, "rebuild needs confirmation and pinned baseline");
-          await writer.files(state, head, null);
+        if (writer.mode) {
+          requireThat(writer.mode.confirmation === writer.confirmation && (await writer.marker()).baseline === baseline, "rebuild needs confirmation and pinned baseline");
+          if (opts.topic) {
+            if (opts.topic.restore) {
+              requireThat(opts.topic.restore.repository !== opts.repository && writer.mode.files.rebind, "rebuild relocation requires a distinct fresh checkout");
+              await writer.mode.files.rebind(writer.context(state, head, state.snapshot));
+            }
+            await writer.files(state, head, state.snapshot, false);
+          }
+          else await writer.files(state, head, null);
         }
-        await tx.unsafe(opts.dated ? DATED_GUARDS : GUARDS);
+        if (opts.topic?.restore) {
+          const marker = await writer.marker();
+          await writer.writeMarker({ ...marker, database: writer.databaseIdentity, repository: opts.repository, gitIdentity: `${writer.identity.dev}:${writer.identity.ino}` });
+          delete opts.topic.restore;
+        }
+        await tx.unsafe(opts.dated ? DATED_GUARDS : opts.topic ? TOPIC_GUARDS : GUARDS);
         if (opts.dated) await tx`INSERT INTO lor_dated_writer.control (repository, prefix, marker, baseline, projected)
           VALUES (${opts.repository}, ${opts.dated.prefix}, ${writer.markerId!}, ${baseline}, ${head})`;
+        else if (opts.topic) await tx`INSERT INTO lor_topic_writer.control (repository, prefix, marker, database_identity, enrollment_pin, baseline, projected)
+          VALUES (${opts.repository}, ${opts.topic.prefix}, ${writer.markerId!}, ${writer.databaseIdentity}, ${fingerprint(chain.get(baseline)!.snapshot)}, ${baseline}, ${head})`;
         else await tx`INSERT INTO lor_topic_trial.control (repository, baseline, projected) VALUES (${opts.repository}, ${baseline}, ${head})`;
         for (const p of state.snapshot.pages) await tx`INSERT INTO ${tx.unsafe(writer.schema + ".member")} (id, slug) VALUES (${p.id}, ${p.slug})`;
         await writer.project(tx, state.snapshot);
@@ -668,33 +766,66 @@ export class PageWriter {
   }
   /** Operator repair after restoring the versioned control schema. Never runs on open/startup. */
   static async restoreGuards(opts: CoreOptions, confirmation: string): Promise<void> {
-    requireThat(opts.dated && confirmation === DATED_CONFIRMATION, "explicit guard restore confirmation is required");
+    requireThat((opts.dated || opts.topic) && confirmation === (opts.topic ? TOPIC_CONFIRMATION : DATED_CONFIRMATION), "explicit guard restore confirmation is required");
     const writer = await this.connect(opts).catch(unavailable);
     try {
       await writer.lock(async tx => {
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
-        const [c] = await tx`SELECT * FROM lor_dated_writer.control FOR UPDATE`;
-        requireThat(c?.format === 1 && c.marker === writer.markerId && c.repository === opts.repository && c.prefix === opts.dated!.prefix,
+        const [c] = await tx`SELECT * FROM ${tx.unsafe(writer.schema + ".control")} FOR UPDATE`;
+        requireThat(c?.format === (opts.topic ? 2 : 1) && c.marker === writer.markerId && c.repository === opts.repository && c.prefix === writer.mode!.prefix && (!opts.topic || c.database_identity === writer.databaseIdentity),
           "restored control does not identify this installation");
         requireThat((await writer.marker()).baseline === c.baseline && c.baseline, "restore needs the matching pinned Git baseline");
         const head = await writer.ref(), chain = await writer.chain(head, c.baseline), prior = chain.get(c.projected);
         const group = await writer.group(tx);
         requireThat(prior && isDeepStrictEqual(members(prior.snapshot), group), "restored membership differs from the published projection");
-        requireThat(isDeepStrictEqual(await readGroup(tx, group), prior.snapshot), "restored SQL differs from its recorded Git projection");
-        await tx`DROP TRIGGER IF EXISTS lor_dated_guard ON public.page`;
-        await tx`DROP TRIGGER IF EXISTS lor_dated_guard ON public.page_version`;
-        await tx`DROP TRIGGER IF EXISTS lor_dated_truncate ON public.page`;
-        await tx`DROP TRIGGER IF EXISTS lor_dated_truncate ON public.page_version`;
-        await tx.unsafe(DATED_GUARDS.slice(DATED_GUARDS.indexOf("CREATE TRIGGER")));
+        requireThat(!c.active || isDeepStrictEqual(await readGroup(tx, group), prior.snapshot), "restored SQL differs from its recorded Git projection");
+        const trigger = opts.topic ? "lor_topic" : "lor_dated";
+        for (const table of ["page", "page_version"]) for (const kind of ["guard", "truncate"])
+          await tx.unsafe(`DROP TRIGGER IF EXISTS ${trigger}_${kind} ON public.${table}`);
+        const ddl = opts.topic ? TOPIC_GUARDS : DATED_GUARDS;
+        // Repair the function body as well as trigger wiring after validating the saved projection.
+        await tx.unsafe(ddl.slice(ddl.indexOf("CREATE FUNCTION")).replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"));
         await writer.guards(tx);
         requireThat(await writer.ref() === head, "ref raced guard restore");
       });
     } finally { await writer.close(); }
   }
   static async removeGuards(opts: CoreOptions, confirmation: string): Promise<void> {
-    requireThat(opts.dated && confirmation === DATED_CONFIRMATION, "explicit guard removal confirmation is required");
+    requireThat((opts.dated || opts.topic) && confirmation === (opts.topic ? TOPIC_CONFIRMATION : DATED_CONFIRMATION), "explicit guard removal confirmation is required");
     const writer = await this.connect(opts).catch(unavailable);
     try { await writer.teardown(); } finally { await writer.close(); }
+  }
+  /** Operator hook which verifies identity/history/projection but does not complete pending files.
+   * Caller runs under the topic advisory lock; callbacks are trusted code, never vault data. */
+  static async observe<T>(opts: CoreOptions, fn: (verified: { installation: string; baseline: string; revision: string; snapshot: Snapshot; active: boolean; enrolling: boolean }, tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
+    requireThat(opts.topic, "installed topic observation required");
+    const writer = await this.connect(opts).catch(unavailable);
+    try { return await writer.lock(async tx => fn(await writer.inspectForCapture(tx), tx)); }
+    finally { await writer.close(); }
+  }
+  /** Trusted matched-capture hook. Caller holds both advisory locks before any page access.
+   * Verifies active or inactive ownership without completing pending file installation. */
+  async inspectForCapture(tx: postgres.TransactionSql) {
+    requireThat(this.opts.topic, "installed topic capture required");
+    await checkConnection(tx, localDatabase(this.opts.databaseUrl));
+    await this.location(); await this.guards(tx);
+    const [c] = await tx`SELECT * FROM lor_topic_writer.control FOR UPDATE`;
+    requireThat(c?.repository === this.opts.repository, "matching installation required");
+    requireThat((c.baseline === null) === (c.projected === null), "partial SQL installation pointers refused");
+    await this.resumePublication(c.baseline, c.projected);
+    if (c.baseline === null) {
+      requireThat(c.active, "unfinished inactive enrollment refused");
+      const revision = await this.ref(), state = await this.load(revision), group = await this.group(tx);
+      requireThat(state.parent === null && !state.receipts.length && !state.sessions?.length &&
+        (await this.marker()).baseline === revision && fingerprint(state.snapshot) === c.enrollment_pin &&
+        isDeepStrictEqual(members(state.snapshot), group) && isDeepStrictEqual(await readGroup(tx, group), state.snapshot),
+        "unfinished enrollment differs from its pinned publication");
+      return { installation: this.markerId!, baseline: revision, revision, snapshot: structuredClone(state.snapshot), active: true, enrolling: true };
+    }
+    const revision = await this.ref(), chain = await this.chain(revision, c.baseline), prior = chain.get(c.projected), state = chain.get(revision)!;
+    requireThat(prior && isDeepStrictEqual(members(prior.snapshot), await this.group(tx)), "ownership differs from history");
+    requireThat(!c.active || isDeepStrictEqual(await readGroup(tx, members(prior.snapshot)), prior.snapshot), "projection differs from history");
+    return { installation: this.markerId!, baseline: c.baseline as string, revision, snapshot: structuredClone(state.snapshot), active: c.active as boolean, enrolling: false };
   }
   /** Holds ownership while the caller reads; use this for every trial read, including direct handlers. */
   async read<T>(read: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
@@ -708,7 +839,7 @@ export class PageWriter {
   async status() {
     return this.lock(async tx => {
       const { state } = await this.reconcile(tx);
-      return { ...await this.control(tx), members: await this.group(tx), ...(this.opts.dated ? { sessions: structuredClone(state.sessions ?? []) } : {}) };
+      return { ...await this.control(tx), members: await this.group(tx), ...(this.mode ? { sessions: structuredClone(state.sessions ?? []) } : {}) };
     });
   }
   async update(input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
@@ -731,18 +862,18 @@ export class PageWriter {
           throw new Refused("already-published", "this edit was published; reread the page", { page_id: prior.page_id, version: prior.version });
         }
         if (input.append !== undefined && operationId === undefined) throw new Refused("operation-id-required", "an enrolled append needs a stable operation ID");
-        if (this.opts.dated) {
+        if (this.mode) {
           if (draftDigest !== undefined) {
-            requireThat(operationId && input.via === "file" && this.opts.dated.files.importDraft, "file imports need an ID and draft verifier");
+            requireThat(operationId && input.via === "file" && this.mode.files.importDraft, "file imports need an ID and draft verifier");
             if (input.base !== page.head_version) throw new Refused("stale-base",
               `page ${page.slug} is at version ${page.head_version}, not ${input.base}: reread before importing`,
               { head_version: page.head_version, head_body: page.body });
-            const body = await this.opts.dated.files.importDraft(this.context(state, head, state.snapshot), input.slug, draftDigest);
+            const body = await this.mode!.files.importDraft(this.context(state, head, state.snapshot), input.slug, draftDigest);
             requireThat(body === input.body, "file draft changed during import");
           } else {
             if (state.sessions?.some(s => s.slug === input.slug)) throw new Refused("file-session",
               "this page has an active file session. Keep the draft until the session closes.");
-            await this.opts.dated.files.writable(this.context(state, head, state.snapshot), input.slug);
+            await this.mode!.files.writable(this.context(state, head, state.snapshot), input.slug);
           }
         }
         await this.authorize(tx);
@@ -750,8 +881,9 @@ export class PageWriter {
         const { updatePageInTransaction } = await import("../src/server/memory/pages.js");
         const result = await updatePageInTransaction(tx, input);
         if (!result.changed || result.dry_run) {
-          if (draftDigest !== undefined && !result.dry_run && state.sessions?.some(s => s.slug === input.slug)) {
-            const next = { ...state, sessions: state.sessions.filter(s => s.slug !== input.slug) };
+          if (draftDigest !== undefined && !result.dry_run && (state.sessions?.some(s => s.slug === input.slug) || this.opts.topic && operationId)) {
+            const next = { ...state, sessions: (state.sessions ?? []).filter(s => s.slug !== input.slug), receipts: [...state.receipts,
+              ...(this.opts.topic && operationId ? [{ id: operationId, request, page_id: page.id, version: page.head_version }] : [])] };
             const revision = await this.publish(next, head, revision => { publication = { page_id: page.id, version: page.head_version, revision }; }).catch(unavailable);
             await this.files(next, revision, state.snapshot);
             await tx`UPDATE ${tx.unsafe(this.schema + ".control")} SET projected = ${revision}`;
@@ -835,7 +967,7 @@ export class PageWriter {
       requireThat(p && p.head_version === version, "file session requires the current published version");
       const prior = state.sessions?.find(s => s.slug === slug || s.id === id);
       if (prior) { requireThat(prior.id === id && prior.slug === slug && prior.version === version, "file session already owned"); return false; }
-      await this.opts.dated!.files.writable(this.context(state, head, state.snapshot), slug);
+      await this.mode!.files.writable(this.context(state, head, state.snapshot), slug);
       state.sessions = [...state.sessions ?? [], { id, slug, version, base: head }]; return true;
     });
   }
@@ -844,12 +976,12 @@ export class PageWriter {
     await this.sessionChange(slug, async (state, head) => {
       requireThat(state.sessions?.some(s => s.slug === slug && s.id === id), "unknown file session");
       const unclaimed = { ...state, sessions: (state.sessions ?? []).filter(s => s.slug !== slug) };
-      await this.opts.dated!.files.writable(this.context(unclaimed, head, state.snapshot), slug);
+      await this.mode!.files.writable(this.context(unclaimed, head, state.snapshot), slug);
       state.sessions = unclaimed.sessions; return true;
     });
   }
   private async sessionChange(slug: string, change: (state: State, head: string) => Promise<boolean>) {
-    requireThat(this.opts.dated && validDatedSlug(slug), "file sessions require an enrolled date");
+    requireThat(this.mode && (this.opts.dated ? validDatedSlug(slug) : validTopicSlug(slug)), "file sessions require an enrolled date");
     let published: string | undefined;
     try {
       await this.lock(async tx => {
@@ -863,8 +995,12 @@ export class PageWriter {
       });
     } catch (err) { if (published) throw new Refused("publication-pending", "file session published; reconcile before editing", { revision: published }); throw err; }
   }
+  async importReviewed(review: { installation: string; slug: string; base: number; body: string; digest: string }, operationId: string) {
+    requireThat(this.opts.topic && review.installation === this.markerId, "review belongs to another installation");
+    return this.importFile(review.slug, review.base, review.body, review.digest, operationId);
+  }
   async importFile(slug: string, base: number, body: string, observedDigest: string, operationId: string) {
-    requireThat(this.opts.dated && /^[a-f0-9]{64}$/.test(observedDigest), "file import needs an observed digest");
+    requireThat(this.mode && /^[a-f0-9]{64}$/.test(observedDigest), "file import needs an observed digest");
     return this.mutate({ slug, base, body, via: "file", sourceRef: operationId, note: "file-edit" }, operationId, observedDigest);
   }
   /** Reconcile later edits and atomically hand those exact rows back to the original writer. */
@@ -872,7 +1008,7 @@ export class PageWriter {
     await this.lock(async (tx) => {
       const { state } = await this.reconcile(tx);
       requireThat(!state.sessions?.length, "close or preserve file sessions before reversal");
-      if (this.opts.dated) for (const p of state.snapshot.pages) await this.opts.dated.files.writable(this.context(state, await this.ref(), state.snapshot), p.slug);
+      if (this.mode) for (const p of state.snapshot.pages) await this.mode!.files.writable(this.context(state, await this.ref(), state.snapshot), p.slug);
       await tx`UPDATE ${tx.unsafe(this.schema + ".control")} SET active = false`;
     });
   }
@@ -880,14 +1016,18 @@ export class PageWriter {
   async teardown(): Promise<void> {
     await this.lock(async (tx) => {
       const [c] = await tx`SELECT * FROM ${tx.unsafe(this.schema + ".control")} FOR UPDATE`;
-      if (this.opts.dated) requireThat(c?.format === 1 && c.marker === this.markerId && c.prefix === this.opts.dated.prefix, "dated installation differs");
+      if (this.mode) requireThat(c?.format === (this.opts.topic ? 2 : 1) && c.marker === this.markerId && c.prefix === this.mode.prefix && (!this.opts.topic || c.database_identity === this.databaseIdentity), "dated installation differs");
       requireThat(c && !c.active && c.repository === this.opts.repository, "reverse before removing trial guards");
+      if (this.opts.topic) {
+        requireThat(c.baseline && (await this.marker()).baseline === c.baseline, "inactive pinned installation differs");
+        const chain = await this.chain(await this.ref(), c.baseline), prior = chain.get(c.projected);
+        requireThat(prior && isDeepStrictEqual(members(prior.snapshot), await this.group(tx)), "inactive membership differs from history");
+      }
       await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
-      if (this.opts.dated) {
-        await tx`DROP TRIGGER IF EXISTS lor_dated_guard ON public.page`;
-        await tx`DROP TRIGGER IF EXISTS lor_dated_guard ON public.page_version`;
-        await tx`DROP TRIGGER IF EXISTS lor_dated_truncate ON public.page`;
-        await tx`DROP TRIGGER IF EXISTS lor_dated_truncate ON public.page_version`;
+      if (this.mode) {
+        const trigger = this.opts.topic ? "lor_topic" : "lor_dated";
+        for (const table of ["page", "page_version"]) for (const kind of ["guard", "truncate"])
+          await tx.unsafe(`DROP TRIGGER IF EXISTS ${trigger}_${kind} ON public.${table}`);
         // Keep the versioned inactive marker so stale processes cannot reactivate ownership.
         return;
       }
