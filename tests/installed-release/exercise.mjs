@@ -49,11 +49,12 @@ async function guard() {
     FROM pg_roles WHERE rolname = current_user`;
   assert.equal(self.ordinary, true);
 }
+const controlBody = 'See [[topics/airship]] and [[days/2026-12-01]] and [[notes/unwritten]].';
 async function seed() {
   // Include sparse versions, a second-level topic, an unrelated brief and a non-empty index.
   const entries = [topic, nested, day, week, 'notes/control', 'briefs/2026-12-01'];
-  const bodies = ['A fictional flight\r\n[[notes/control]]', 'Harbor ☁\r\n'.repeat(14000),
-    'December log. [[notes/control]]', 'Earlier week', 'See [[topics/airship]] and [[days/2026-12-01]].', 'Fictional forecast'];
+  const bodies = ['A fictional flight\r\n[[notes/control]] and [[notes/unwritten]]', 'Harbor ☁\r\n'.repeat(14000),
+    'December log. [[notes/control]] and [[notes/unwritten]]', 'Earlier week', controlBody, 'Fictional forecast'];
   await db.begin(async tx => {
     for (const [i, slug] of entries.entries()) {
       const id = randomUUID(), body = bodies[i];
@@ -330,7 +331,7 @@ async function optionalPort() {
   });
   try {
     await serving('busy-secondary', { LOR_OWNER_LOGIN: 'synthetic', LOR_TRMNL_BIND: '127.0.0.1', LOR_TRMNL_PORT: '3988' },
-      async () => assert.equal((await read('notes/control')).body, 'See [[topics/airship]] and [[days/2026-12-01]].'));
+      async () => assert.equal((await read('notes/control')).body, controlBody));
     const log = await readFile(at('evidence/busy-secondary.log'), 'utf8');
     for (const name of ['owner', 'trmnl']) assert(log.includes(name + ' listener not started'));
     assert(!log.includes('listening (owner only)') && !log.includes('listening (trmnl)'));

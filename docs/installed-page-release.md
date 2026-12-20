@@ -52,8 +52,12 @@ application routes and server functions.
    the Notes route and the editor's head read after focus. Check the
    same CodeMirror view, the draft text, the missing destinations, the
    scoped graph and the healthy edits. Confirm a refused save blocks
-   navigation and can be retried after recovery. Restart with each
-   group of settings missing and with both missing.
+   navigation and can be retried after recovery. The Connections panel
+   starts with links in both directions and one unwritten target. Check
+   that all three lists clear for a disconnected editor and return on
+   recovery. On the SQL page, keep the genuinely unwritten target and
+   show only the healthy links. Repeat after starting with settings
+   missing for either or both groups.
 3. Drop twelve browser responses after the actual save. For each writer,
    try an explicit retry and a focus refresh with unchanged text, undo
    and newer typing. A retry sends the identical request. Later typing

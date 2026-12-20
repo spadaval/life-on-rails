@@ -110,6 +110,25 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       assert.equal(text.includes(prefix + '/' + slug + '.md'), enabled, 'verified destination for ' + slug);
       assert.equal(text.includes(command + ' review ' + slug), enabled, 'local file command for ' + slug);
     };
+    // The fixture has a reciprocal link between each publisher and the ordinary page.
+    // An unavailable page must disappear from both directions and from missing targets.
+    const connections = async (page, slugs, missing = []) => {
+      const panel = page.locator('section.panel').filter({ has: page.getByText('Connections', { exact: true }) });
+      await panel.waitFor({ state: 'attached' });
+      for (const name of ['Links here', 'Links to']) {
+        const section = panel.locator('section').filter({ has: page.locator('h4').filter({ hasText: name }) });
+        assert.equal(await section.count(), 1);
+        const actual = await section.locator('a').evaluateAll(links =>
+          links.map(link => new URL(link.href).searchParams.get('slug')).sort());
+        assert.deepEqual(actual, [...slugs].sort(), name);
+        assert.equal(await section.locator('h4 span').textContent(), String(slugs.length));
+      }
+      const unwritten = panel.locator('section').filter({ has: page.getByText('Not written yet', { exact: true }) });
+      assert.equal(await unwritten.count(), Number(missing.length > 0));
+      assert.deepEqual(await unwritten.locator('li').allTextContents(), missing);
+    };
+    const controlLinks = ' [[topics/airship]] and [[days/2026-12-01]] and [[notes/unwritten]]';
+    const publishedLinks = ' [[notes/control]] and [[notes/unwritten]]';
     if (mode === 'cold') {
       for (const [group, slug] of cases) {
         const page = await create();
@@ -128,7 +147,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
         } else {
           await mounted(page, slug);
           await destination(page, slug, true);
-          const body = 'Cold restart edits ' + group + ' ☁';
+          const body = 'Cold restart edits ' + group + ' ☁' + publishedLinks;
           await edit(page, body);
           await saved(page);
           assert.equal((await read(slug)).body, body);
@@ -138,14 +157,16 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       }
       const page = await create(390);
       await mounted(page, ordinary);
-      const body = 'Ordinary cold SQL edit ' + missing.join(' ');
+      const connected = cases.filter(([name]) => !missing.includes(name)).map(([, slug]) => slug);
+      await connections(page, connected, ['notes/unwritten']);
+      const body = 'Ordinary cold SQL edit ' + missing.join(' ') + controlLinks;
       await edit(page, body);
       await saved(page);
       assert.equal((await read(ordinary)).body, body);
       await settle(page);
       await page.close();
       assert.deepEqual(failures, []);
-      return { missing, ordinaryEditable: true };
+      return { missing, ordinaryEditable: true, connected };
     }
     if (mode === 'conflict') {
       const page = await create();
@@ -177,18 +198,21 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       const page = await create();
       await mounted(page, slug);
       await destination(page, slug, true);
+      await connections(page, [ordinary], ['notes/unwritten']);
       const before = await history(slug);
-      const body = 'Keep both lines for ' + group + ' ☁\n\nEven when offline  café e\u0301!';
+      const body = 'Keep both lines for ' + group + ' ☁\n\nEven when offline  café e\u0301!' + publishedLinks;
       await outage(group, true);
       await edit(page, body);
       await refused(page);
       await focus(page, body, [group]);
+      await connections(page, []);
       assert(!(await page.locator('a[href*="version="]').count()));
       assert(!(await page.locator('body').innerText()).includes('Could not find '));
       await destination(page, slug, false);
       await saveShot(page, group + '-retained');
       await outage(other, true);
       await focus(page, body, ['topic', 'journal']);
+      await connections(page, []);
       await saveShot(page, group + '-double');
       const saving = page.waitForResponse(r => handler(r.url()) === 'savePageFn');
       await nav(page, 'Graph');
@@ -199,8 +223,10 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       await unchanged(page, body);
       await outage(other, false);
       await focus(page, body, [group]);
+      await connections(page, []);
       await outage(group, false);
       await focus(page, body, []);
+      await connections(page, [ordinary], ['notes/unwritten']);
       await destination(page, slug, true);
       assert.deepEqual(await history(slug), before);
       await retry(page);
@@ -208,7 +234,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       assert.equal((await read(slug)).body, body);
       const after = await history(slug);
       assert.equal(after[0], before[0] + 1);
-      checks.push({ group, retained: true, doubleOutage: true, blockedNav: true, before, after });
+      checks.push({ group, retained: true, connectionsRestored: true, doubleOutage: true, blockedNav: true, before, after });
       await settle(page);
       await page.close();
     }
@@ -216,7 +242,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
       await outage(group, true);
       const page = await create(390);
       await mounted(page, healthy);
-      const body = 'A working page beside an outage, ' + group + ' ☁';
+      const body = 'A working page beside an outage, ' + group + ' ☁' + publishedLinks;
       await edit(page, body);
       await saved(page);
       assert.equal((await read(healthy)).body, body);
@@ -252,10 +278,13 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
     {
       const page = await create(390);
       await mounted(page, ordinary);
-      const body = 'Ordinary SQL note with both repositories disconnected ☁';
+      await connections(page, [], ['notes/unwritten']);
+      const body = 'Ordinary SQL note with both repositories disconnected ☁' + controlLinks;
       await edit(page, body);
       await saved(page);
       assert.equal((await read(ordinary)).body, body);
+      await settle(page);
+      await connections(page, [], ['notes/unwritten']);
       await saveShot(page, 'ordinary-double');
       await nav(page, 'Graph');
       await page.waitForURL(u => u.searchParams.get('view') === 'graph');
@@ -293,7 +322,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
           } catch (error) { accepted.reject(error); }
           return route.abort('failed');
         });
-        const body = 'Accepted first, no reply for ' + group + ' ' + scenario + ' ☁';
+        const body = 'Accepted first, no reply for ' + group + ' ' + scenario + ' ☁' + publishedLinks;
         const finalBody = scenario === 'unchanged' ? body : scenario === 'undo' ? original : 'Newer typing ' + body;
         try {
           await edit(page, body);
