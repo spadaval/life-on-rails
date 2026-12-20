@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-fwlo
 title: Verify the journal socket as an ordinary database owner
-status: building
+status: in_review
 mission: lor-wogz
 labels: []
 priority: medium
