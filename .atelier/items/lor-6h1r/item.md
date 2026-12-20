@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-6h1r
 title: Review and import one saved topic from a directory outside the application
-status: in_review
+status: changes_requested
 mission: lor-pki9
 labels: []
 priority: medium
