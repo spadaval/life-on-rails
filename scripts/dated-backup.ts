@@ -31,11 +31,11 @@ export async function withBackupLock<T>(databaseUrl: string, capture: (tx: postg
 }
 /** Match the socket, role and database of the transaction owning the snapshot.
  * Do not let ambient libpq settings select a different cluster or alter the dump. */
-export async function dumpSnapshot(tx: postgres.TransactionSql, databaseUrl: string, file: string) {
+export async function dumpSnapshot(tx: postgres.TransactionSql, databaseUrl: string, file: string, snapshotId?: string) {
   const { host, port, database } = localDatabase(databaseUrl);
-  const [snapshot] = await tx`SELECT pg_export_snapshot() AS id`;
+  const id = snapshotId ?? (await tx`SELECT pg_export_snapshot() AS id`)[0]!.id;
   await exec("pg_dump", ["--host", host, "--port", String(port), "--username", userInfo().username, "--no-password",
-    "--dbname", database, "--snapshot", snapshot!.id, "--format=custom", "--no-owner", "--no-acl", "--file", file],
+    "--dbname", database, "--snapshot", id, "--format=custom", "--no-owner", "--no-acl", "--file", file],
   { env: { PATH: process.env.PATH, LANG: "C.UTF-8" } });
   const dump = await open(file, "r+");
   try { await dump.chmod(0o600); await dump.sync(); } finally { await dump.close(); }
@@ -55,7 +55,7 @@ export async function backupDatedVault(options: BackupOptions, destination: stri
   return withBackupLock(options.databaseUrl, tx => captureDatedBackup(tx, options, destination, boundary));
 }
 /** Caller holds withBackupLock, including while choosing SQL-only versus dated protection. */
-export async function captureDatedBackup(db: postgres.TransactionSql, options: BackupOptions, destination: string, boundary?: () => Promise<void>) {
+export async function captureDatedBackup(db: postgres.TransactionSql, options: BackupOptions, destination: string, boundary?: () => Promise<void>, snapshotId?: string) {
   check(path.isAbsolute(destination) && path.normalize(destination) === destination &&
     !destination.startsWith(options.repository + "/") && destination !== options.repository, "new absolute backup outside vault required");
   await mkdir(destination, { mode: 0o700 });
@@ -77,7 +77,7 @@ export async function captureDatedBackup(db: postgres.TransactionSql, options: B
       beforeSql.control[0]?.baseline && beforeSql.control[0]?.projected, "backup installation differs");
     check(!beforeSql.control[0]?.active || await datedGuardsEnabled(db), "active backup guards differ");
     // SQL first. pg_dump is internally consistent; the before/after checks reject a moving capture.
-    await dumpSnapshot(db, options.databaseUrl, `${base}/database.dump`);
+    await dumpSnapshot(db, options.databaseUrl, `${base}/database.dump`, snapshotId);
     const marker = JSON.parse(before.files.get(".git/lor-dated-writer.json")!.toString("utf8"));
     check(marker.format === 1 && marker.id === beforeSql.control[0]?.marker && marker.prefix === options.prefix && marker.baseline === beforeSql.control[0]?.baseline,
       "backup marker differs from SQL installation");

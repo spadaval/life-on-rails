@@ -3,9 +3,11 @@ import { chmod, mkdir, open, readdir, rename, stat, unlink } from "node:fs/promi
 import { homedir } from "node:os";
 import path from "node:path";
 import { captureDatedBackup, dumpSnapshot, withBackupLock } from "./dated-backup.js";
+import { capturePageBackup } from "./page-backup.js";
 
-type Config = { DATABASE_URL?: string; LOR_DATED_MODE?: string; LOR_DATED_REPOSITORY?: string; LOR_DATED_PREFIX?: string };
-const need = (ok: unknown) => { if (!ok) throw new Error("backup installation settings differ"); };
+type Config = { DATABASE_URL?: string; LOR_DATED_MODE?: string; LOR_DATED_REPOSITORY?: string; LOR_DATED_PREFIX?: string;
+  LOR_TOPIC_MODE?: string; LOR_TOPIC_REPOSITORY?: string; LOR_TOPIC_PREFIX?: string };
+function need(ok: unknown): asserts ok { if (!ok) throw new Error("backup installation settings differ"); }
 async function syncDirectory(directory: string) {
   const dir = await open(directory, "r");
   try { await dir.sync(); } finally { await dir.close(); }
@@ -14,14 +16,31 @@ async function syncDirectory(directory: string) {
 export async function backupPostgres(config: Config) {
   const databaseUrl = config.DATABASE_URL ?? "postgres:///life_on_rails?host=/var/run/postgresql";
   return withBackupLock(databaseUrl, async tx => {
-    const [topics] = await tx`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL OR to_regnamespace('lor_topic_trial') IS NOT NULL AS present`;
-    if (topics?.present) throw new Error("topic ownership requires matched backup support; no backup or rotation performed");
+    const [topics] = await tx`SELECT to_regnamespace('lor_topic_writer') AS installed, to_regnamespace('lor_topic_trial') AS trial`;
+    need(!topics?.trial);
     // Inspect SQL ownership first. Missing or disabled settings never hide an installation.
     const [schema] = await tx`SELECT to_regnamespace('lor_dated_writer') AS installed`;
     const mode = config.LOR_DATED_MODE || "off";
     need(mode === "git" || mode === "off");
     const out = path.join(homedir(), ".local/share/life-on-rails/backup");
     const name = `lor-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${randomUUID()}`;
+    if (topics?.installed) {
+      const controls = await tx`SELECT * FROM lor_topic_writer.control`, c = controls[0];
+      const dates = schema?.installed ? await tx`SELECT * FROM lor_dated_writer.control` : [];
+      const d = dates[0];
+      need(controls.length === 1 && c?.format === 2 && dates.length === 1 && d?.format === 1 &&
+        config.DATABASE_URL && config.LOR_TOPIC_MODE === (c.active ? "git" : "off") &&
+        config.LOR_TOPIC_REPOSITORY === c.repository && config.LOR_TOPIC_PREFIX === c.prefix &&
+        config.LOR_DATED_REPOSITORY === d.repository && config.LOR_DATED_PREFIX === d.prefix &&
+        mode === (d.active ? "git" : "off") && d.repository === c.repository);
+      await mkdir(out, { recursive: true, mode: 0o700 }); await chmod(out, 0o700);
+      await capturePageBackup(tx, { databaseUrl, repository: d.repository, prefix: d.prefix },
+        { databaseUrl, repository: c.repository, prefix: c.prefix }, path.join(out, name + ".pages"));
+      await syncDirectory(out);
+      return "matched set";
+    }
+    need(!config.LOR_TOPIC_MODE || config.LOR_TOPIC_MODE === "off");
+    need(!config.LOR_TOPIC_REPOSITORY && !config.LOR_TOPIC_PREFIX);
     if (schema?.installed) {
       const controls = await tx`SELECT * FROM lor_dated_writer.control`;
       const c = controls[0];
