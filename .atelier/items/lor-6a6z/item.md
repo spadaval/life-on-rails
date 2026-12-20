@@ -120,3 +120,4 @@ receipts require separate product work, not a retry in this exercise.
 ### Responses
 
 - 1-wmrj.1: fixed in cf0cae15ae7d21f4d2fd1fbb81e37b2f0bdc0875
+- 1-wmrj.2: fixed in cf0cae15ae7d21f4d2fd1fbb81e37b2f0bdc0875
