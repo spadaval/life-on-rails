@@ -25,24 +25,24 @@ through a publisher outage.
 
 ## Ready for review
 
-- [ ] Use `validateTopicEvidence` in discovery, including cold selection
+- [x] Use `validateTopicEvidence` in discovery, including cold selection
   with SQL format 3 and disk format 2. Check the
   [accepted formats](../../missions/lor-ovu6/decisions.md#accepted-storage-formats).
-- [ ] Replace the interim serving refusal using the shared dispatch
+- [x] Replace the interim serving refusal using the shared dispatch
   contract. Exercise scopeFor, select, owns, update, create and digest
   dispatch for reviewed, reserved, unselected and uncertain non-topic
   slugs. Use locked ID and slug evidence on the first read and in Notes
   fallback. Test confirmed digest and bound rows under membership damage.
   Never expose a stale link or offer to recreate a hidden page.
-- [ ] Use the verified inventory for cold and warm starts, exact operations
+- [x] Use the verified inventory for cold and warm starts, exact operations
   and mixed reads. Exercise active, pending and reversed ownership, stale
   handles, lost settings, missing markers and damaged membership. Test
   client races in separate pools.
-- [ ] Verify Notes, API, CLI, history, search, graph, context, links and
+- [x] Verify Notes, API, CLI, history, search, graph, context, links and
   digest checks. Keep the mounted draft through focus and a refused save,
   with no stale destination, missing-link recreation or authority change.
   Show the correct edit command on the first healthy read.
-- [ ] Retain the frozen installation and dated-only behavior. Test an
+- [x] Retain the frozen installation and dated-only behavior. Test an
   ordinary SQL edit and journal save during a note outage. Keep structural
   guard damage distinguishable. Run focused and regression tests and
   typecheck.
@@ -53,3 +53,69 @@ Own application serving, the destination and Notes refusal paths. Use
 the publisher's verified evidence. Keep installations, automatic jobs,
 operational owners, assistant role selection and file admission out of
 serving.
+
+## Report
+
+An admitted or reserved note no longer hides an unselected SQL sibling during a
+publisher outage. Discovery uses the shared evidence contract under the topic
+lock, checks current IDs and slugs, and keeps the journal independent. Notes
+omits unavailable rows, links, history, destinations and recreation offers without
+listing hidden inventory names. Its mounted editor retains the exact draft.
+[The serving contract](../../../docs/topic-admission-serving.md) records the
+scope, recovery behavior and reproducible commands.
+
+A two-pool race exposed PostgreSQL `0A000`: adding the format 3 control column
+changed a cached `SELECT *` result type. The lead authorized the narrow shared
+reader change in `topic-admission.ts` and `page-writer-core.ts`. Their JSON control
+projection keeps one result type, the same strict checks and the same row locks.
+The regression warms format 2, reserves from another pool after SQL selection,
+checks the refused write and available sibling, resumes admission, then reads and
+saves the member on the original prepared pool.
+
+Notes now selects once per save before the publisher's locked mutation check.
+Selected reads prepare each publisher once. SQL sibling, fallback and inactive
+reads retain their separate disk check. Regression assertions protect that probe
+count, direct coordinator calls, stale ownership and closed registrations. The
+root inbox still uses its supplied transaction probe. Mixed and topic trial
+regressions also caught an over-broad legacy registration refusal; the final
+condition preserves caller-owned disposable pools and still drains stale
+installed registrations.
+
+Validation uses only the assigned disposable PG18 databases, private test homes,
+an empty env file and disabled jobs. All commands run from the repository root,
+using the prescribed Node/PostgreSQL PATH and expanded source/target URLs.
+
+- `node node_modules/vitest/vitest.mjs run --config vitest.installed-page-serving.config.ts`: 57 passed.
+- `node node_modules/vitest/vitest.mjs run --config vitest.installed-topic-writer.config.ts`: 140 passed.
+- `node node_modules/vitest/vitest.mjs run --config vitest.mixed-page-writer.config.ts`: 37 passed.
+- `node node_modules/vitest/vitest.mjs run --config vitest.topic-writer.config.ts`: 27 passed.
+- `node node_modules/vitest/vitest.mjs run --config vitest.dated-writer.config.ts`: 110 passed.
+- `node node_modules/vitest/vitest.mjs run --config vitest.topic-memory.config.ts`: 21 passed.
+- `node node_modules/vitest/vitest.mjs run --maxWorkers=1 --no-file-parallelism`: 474 passed.
+- `LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all`: passed its
+  typecheck and all four suites, with 47, 11, 3 and 49 passing checks. Its own
+  disposable fixture proves the receipt transaction and legacy capture paths.
+- `node --import tsx tests/installed-page-serving/admission.playwright.ts`: passed
+  with the original 20-second bound. The real refusal and retry submitted twice,
+  added one version and one receipt, and passed the draft, focus, destination,
+  history, sibling, journal and hidden-link checks. The untraced retry took
+  11,140 ms. Its first refused submission left SQL/Git unchanged with no receipt.
+  The final code also passed with `LOR_ADMISSION_TRACE=1`, at 13,586 ms for retry,
+  confirming the existing publication boundaries without a second publication.
+- `node node_modules/typescript/bin/tsc --noEmit` and `git diff --check`: passed.
+
+The 57 serving and 140 installed checks ran at `e3528150`. The later mixed,
+topic, dated, memory, pure and capture runs checked the final client-only trial
+compatibility adjustment at `fef91576`.
+
+The initial Vite timeout was a publication already recorded in Git while SQL
+projection had not completed. Repeated serving selection and disk preparation
+multiplied the existing per-note protection work. The duplicate probes are removed;
+the lead owns the remaining protection cost separately. The production build and
+assembled release exercise belong to the lead. No deployment, merge or push was
+performed. The author helper, scheduled command, installation policy, Android,
+the owner’s Markdown files and private configuration were not changed. Shared
+control-reader edits are limited to the prepared-result-shape cause described above.
+
+Implementation commits: `1959b7a3`, `e3528150`, and `fef91576`. The last is the
+final application input; the following record commit only completes this report.
