@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-6a6z
 title: Prove which remaining wiki and role records can be restored without changing authority
-status: open
+status: building
 mission: lor-kpru
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3A3bc6df58-65ef-4c44-b47f-57f3b616abc9
 ready: null
 trivial: null
 caused_by: null
