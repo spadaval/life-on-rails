@@ -35,5 +35,6 @@ Verified in `android/app/src/main/java/com/spadaval/lor/quicksend/NoteProtocol.k
 
 ## Finding 2: Useful: boat-build.sh cleans merged_manifests instead of intermediates at the output destination
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in 3527cac6. Both builds now export to merged_manifests and the checker reads only there. A stale nested pair alone failed, as did a current export without its release manifest.
 
 In `android/boat-build.sh`, line 49 exports merged manifests with `cp -r --parents ... intermediates/merged_manifests`, so the archive unpacks them under `$OUT/intermediates/merged_manifests`, whereas line 26 cleans `"$OUT/merged_manifests"` (matching `android/mac-build.sh`'s flat layout). On the boat VM itself line 46 does clear `intermediates/merged_manifests` before Gradle runs, and `android/NOTE_REHEARSAL.md` instructs callers to pass a fresh `$OUT` directory, so normal usage is unaffected; cleaning `"$OUT/intermediates"` (or `"$OUT/intermediates/merged_manifests"`) in line 26 would also prevent stale manifests if an output directory is ever reused with the fallback script.

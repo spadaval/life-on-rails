@@ -235,7 +235,8 @@ it.each(["pending","settled","cancelled"])("refuses app, old registration, Notes
   const unregister=registerPageWriter(db,{read:reader=>db.begin(reader) as never,update:async()=>{throw Error("old bypass");}},[project]);
   try { await expect(readPage(db,project)).rejects.toMatchObject({code:"installed-topic-admission-unavailable"}); }
   finally {unregister();}
-  await expect(author()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("file or writer check refused")});
+  if(state==="pending") await expect(author()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("admission is pending")});
+  else expect((await author()).stdout).toContain(topicSlug+"\tbase=");
   if(state==="pending") {
     await expect(capture()).rejects.toMatchObject({code:1,stderr:expect.stringContaining("backup refused")});
     expect((await readdir(out)).sort()).toEqual(entries);
