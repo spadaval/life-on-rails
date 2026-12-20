@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: lor-pr45
-title: Prove Notes refused every retry before leaving a draft behind
+title: Check the latest draft reaches both Notes retries when a page guard is damaged
 status: open
 mission: null
 labels: []
@@ -17,15 +17,19 @@ created_at: 2026-12-20T08:18:27.288Z
 
 ## Goal
 
-Taken from deferred finding lor-vvtl/1-c2gp.1, in .atelier/items/lor-vvtl/reviews/1-c2gp.md:
-
-> Finding 1: Useful: Playwright retry assertions match `"Not saved yet"` and do not verify retry payloads
-> Recommendation: defer
->
-> In `tests/page-guard/notes.browser.mjs` (lines 28–34 and 53–57), after the `focus` reread sets the status banner back to `"Not saved yet"`, the manual-retry and blocked-navigation checks wait only on `writes === 2 && status().includes("Not saved")` and `writes === 3 && status().includes("Not saved")`, and the `window.fetch` wrapper only reads the response for `writes === 1`. Because `"Not saved yet"` already contains `"Not saved"`, a fast localhost round-trip could satisfy the `until` predicate before React renders the new `"Not saved. ... missing installation metadata ..."` error state, and the script does not directly assert that writes 2 and 3 submitted the newer `draft` text (rather than `"Earlier attempted draft\n"`) and received `{ status: "refused", code: "page-guard-damaged" }`.
->
-> In practice, the end-of-run `status` string, blocked navigation, and unchanged DB snapshot already prove all three writes refused without mutating storage, so this does not block merging. Tightening those two waits to require `"missing installation metadata"` (and asserting the intercepted request body / refused response status for all three writes) would make the browser harness stricter.
+A pending draft can say “Not saved yet” before a refusal arrives.
+The [first review](../lor-vvtl/reviews/1-c2gp.md) showed how that text
+could satisfy the retry check. Verify what the editor actually sends and
+what the server returns on a manual retry and on navigation.
 
 ## Ready for review
 
+- [ ] All four missing-table cases show the earlier draft on the first request and the latest draft on both later requests. Each save returns the specific damaged-guard refusal without private SQL details.
+- [ ] The test waits for each new response and the actionable error. A pending status or an earlier refusal cannot satisfy either retry. The same editor stays on the page and the original SQL snapshot stays intact.
+- [ ] Run the four isolated browser cases and typecheck. Show that an old body or different reply on a retry makes the check fail.
+
 ## Scope
+
+Keep this in the page-guard browser exercise and its test support. Use the
+existing fictional data and loopback server. Keep the product, guards,
+jobs and writer semantics unchanged.
