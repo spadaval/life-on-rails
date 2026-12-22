@@ -81,7 +81,8 @@ export class SubmissionComposer {
     const result = parseSubmissionResult(raw, submission.id);
     if (result?.outcome === "accepted") {
       this.update({ ...this.state, phase: "accepted",
-        ...(this.clearOnAccepted ? { text: "", replyTo: null } : {}),
+        // Only a fixed Search query needs an explicit action to repeat it.
+        ...(this.clearOnAccepted ? { text: "", replyTo: null, submission: null } : {}),
         notice: "Sent to Assistant. Check your inbox for a reply." });
       return true;
     }

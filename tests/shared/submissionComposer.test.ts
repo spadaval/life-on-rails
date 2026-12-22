@@ -35,7 +35,7 @@ describe("the web submission lifecycle", () => {
     const check = vi.fn(async (_request: SubmissionRequest) => result("accepted"));
     expect(await composer.attempt(tomorrow, check, true, () => nextId)).toBe(true);
     expect(check.mock.calls[0]).toEqual([{ ...send.mock.calls[0]![0], action: "submission-check" }]);
-    expect(composer.getSnapshot().text).toBe("");
+    expect(composer.getSnapshot()).toMatchObject({ phase: "accepted", text: "", submission: null });
     composer.edit("Fictional question.");
     const next = vi.fn(async (_request: SubmissionRequest) => result("accepted", nextId));
     await composer.attempt(tomorrow, next, true, () => nextId);
@@ -147,10 +147,17 @@ describe("the web submission lifecycle", () => {
     expect(newSend.mock.calls[0]![0]).toMatchObject({ action: "submission-submit", submission: { id: nextId, text: "Same Search words" } });
   });
 
+  it("releases the quoted submission when the inbox clears on acceptance", async () => {
+    const composer = new SubmissionComposer("First reply", id);
+    await composer.attempt(app, async () => result("accepted", nextId), true, () => nextId);
+    expect(composer.getSnapshot()).toMatchObject({ phase: "accepted", submission: null, replyTo: null, text: "" });
+  });
+
   it("requires a separate new-send click for an intentional identical Search repeat", async () => {
     const composer = new SubmissionComposer("Same Search words", null, false);
     const send = vi.fn(async (request: SubmissionRequest) => result("accepted", request.submission.id));
     await composer.attempt(app, send, true, () => id);
+    expect(composer.getSnapshot()).toMatchObject({ phase: "accepted", submission: { id } });
     await composer.attempt(app, send, true, () => nextId);
     expect(send).toHaveBeenCalledTimes(1);
     expect(composer.getSnapshot().text).toBe("Same Search words");

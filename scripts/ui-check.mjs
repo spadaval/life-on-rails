@@ -201,6 +201,7 @@ const flows = {
       "a refused send keeps the text and reply target");
     await page.getByRole("button", {name:"Send reply"}).click();
     await page.getByText(/^Sent to Assistant\. Check your inbox/).waitFor();
+    expect(await page.getByRole("button", {name:"Start a new submission"}).count() === 0, "a cleared reply needs no start-over action");
     expect(sends.slice(0, 2).every(send => send.submission.reply_to === message.id && send.submission.text === "Can I walk there in time?"), "reply retains its target");
     await page.setViewportSize({width:1500,height:950});
     await composer.fill("First message");
@@ -1014,6 +1015,7 @@ const flows = {
     await askSend.click();
     await sent.waitFor();
     await settle();
+    expect(await page.getByRole("button", {name:"Start a new submission"}).count() === 0, "a cleared question needs no start-over action");
     expect(await sent.isVisible() && !await ask.inputValue(), "Sent stays after refresh and the submitted text clears");
     await shot("today-ask-sent");
     await ask.press("F");
