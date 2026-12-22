@@ -1,6 +1,7 @@
 // Web client for `/device/assistant` (lor-112k): types, fetch wrappers, contract state rules,
 // and a lightweight client hook that keeps the navigation badge, Today and Assistant in sync.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { parseSubmissionResult, type SubmissionRequest } from "../shared/assistantSubmission.js";
 
 export const ASSISTANT_ENDPOINT = "/device/assistant";
 export const ASSISTANT_CHANGED = "lor:assistant-changed";
@@ -304,6 +305,22 @@ export async function postAssistant(payload: AssistantAction, fetchImpl: typeof 
   const raw = (await res.json().catch(() => ({ ok: true }))) as { ok?: boolean; error?: { message?: string } };
   if (raw && raw.ok === false && raw.error?.message) throw new Error(raw.error.message);
   return { ok: true };
+}
+
+/** Submission results have their own strict contract; generic success is not acceptance. */
+export async function postAssistantSubmission(payload: SubmissionRequest, fetchImpl: typeof fetch = fetch): Promise<unknown> {
+  const res = await fetchImpl(ASSISTANT_ENDPOINT, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text();
+  const result = parseSubmissionResult(JSON.parse(text), payload.submission.id);
+  // V1 replies are flat and contain only fixed terms, UUIDs and the version.
+  // Each colon belongs to one field. Reject repeats that JSON.parse collapsed.
+  if (!result || text.split(":").length - 1 !== Object.keys(result).length) return null;
+  const status = result.outcome === "accepted" ? 200 : result.outcome === "uncertain" ? 202 : 409;
+  return res.status === status ? result : null;
 }
 
 export function announceAssistantChanged(): void {

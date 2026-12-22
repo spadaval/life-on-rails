@@ -1,14 +1,15 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, Outlet, createRootRoute, HeadContent, Scripts, retainSearchParams, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, createRootRouteWithContext, HeadContent, Scripts, retainSearchParams, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { FixedClockProvider, useNow } from "../components/clock.js";
 import { Key, QuickAddDialog, openQuickAdd } from "../components/QuickAdd.js";
 import { TimerControl, TimerProvider } from "../components/TimerControl.js";
 import { partitionWork, useAssistantData } from "../components/assistantClient.js";
 import { healthLine } from "../shared/phoneSilence.js";
 import { getShellFn } from "../server/functions/shell.js";
+import type { RouteReads } from "../shared/routeReads.js";
 import appCss from "../styles.css?url";
 
-export const Route = createRootRoute({
+export const Route = createRootRouteWithContext<{ reads: RouteReads }>()({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -30,7 +31,7 @@ export const Route = createRootRoute({
     ...(Number.isFinite(Number(search.scroll)) && search.scroll !== "" && search.scroll !== undefined ? { scroll: Number(search.scroll) } : {}),
   }),
   search: { middlewares: [retainSearchParams(["at", "data"])] },
-  loader: () => getShellFn(),
+  loader: ({ context }) => context.reads.load("shell", "shell", () => getShellFn()),
   component: RootComponent,
   notFoundComponent: () => <p className="p-6 text-mute">Nothing here.</p>,
 });
@@ -53,6 +54,9 @@ const SECONDARY = [
 
 function RootComponent() {
   const shell = Route.useLoaderData();
+  const { reads } = Route.useRouteContext();
+  reads.seed("shell", "shell", shell);
+  const router = useRouter();
   const { add, scroll } = Route.useSearch();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const assistant = useAssistantData({ pollMs: 60_000, silent: true });
@@ -116,6 +120,7 @@ function RootComponent() {
         </aside>
 
         <main className="min-w-0 px-4 pb-10 md:px-[30px]">
+          {shell.readError ? <p role="alert">Service unavailable. Showing the last available data. Your open draft stays in this tab. <button className="btn btn-secondary" onClick={() => void router.invalidate()}>Retry reads</button></p> : null}
           <TimerProvider running={shell.running}><Outlet /></TimerProvider>
         </main>
         <QuickAddDialog linked={add} />

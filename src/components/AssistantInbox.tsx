@@ -6,9 +6,13 @@ import {
   type AssistantMessage,
   formatMessageTime,
   latestUnreadMessageId,
+  announceAssistantChanged,
+  postAssistantSubmission,
   threadHref,
 } from "./assistantClient.js";
 import { Empty, Panel } from "./ui.js";
+import { SubmissionFeedback, submissionButtonLabel, useSubmissionComposer } from "./SubmissionControls.js";
+import { canSubmitDraft, submissionNeedsCheck, submissionBusy } from "../shared/submissionComposer.js";
 
 export interface AssistantInboxProps {
   messages: readonly AssistantMessage[];
@@ -17,7 +21,7 @@ export interface AssistantInboxProps {
   viewed: boolean;
   initialReplyTo?: string | null;
   timezone?: string;
-  onSend: (text: string, replyTo?: string) => Promise<boolean>;
+  onAccepted: () => void;
   onMarkRead: (latestId: string) => Promise<void>;
 }
 
@@ -28,12 +32,12 @@ export function AssistantInbox({
   viewed,
   initialReplyTo = null,
   timezone,
-  onSend,
+  onAccepted,
   onMarkRead,
 }: AssistantInboxProps) {
   const now = useNow(60_000);
-  const [text, setText] = useState("");
-  const [replyToId, setReplyToId] = useState<string | null>(initialReplyTo);
+  const { composer, state } = useSubmissionComposer("", initialReplyTo);
+  const { text, replyTo: replyToId } = state;
   const [visible, setVisible] = useState(
     () => typeof document === "undefined" || document.visibilityState === "visible",
   );
@@ -45,8 +49,8 @@ export function AssistantInbox({
   const newestId = messages.at(-1)?.id;
 
   useEffect(() => {
-    if (initialReplyTo) setReplyToId(initialReplyTo);
-  }, [initialReplyTo]);
+    if (initialReplyTo) composer.edit(composer.getSnapshot().text, initialReplyTo);
+  }, [initialReplyTo, composer]);
 
   useEffect(() => {
     const onVis = () => setVisible(document.visibilityState === "visible");
@@ -87,14 +91,12 @@ export function AssistantInbox({
   );
 
   const missingReply = !!replyToId && !replyTarget;
+  const context = { origin: "app" as const };
   const submit = async () => {
-    const trimmed = text.trim();
-    if (!trimmed || busy || missingReply) return;
-    const ok = await onSend(trimmed, replyTarget?.id);
-    if (ok) {
-      // A handoff can take long enough to start writing the next reply.
-      setText((current) => current === text ? "" : current);
-      setReplyToId((current) => current === replyToId ? null : current);
+    if (busy) return;
+    if (await composer.attempt(context, postAssistantSubmission, !missingReply)) {
+      announceAssistantChanged();
+      onAccepted();
     }
   };
 
@@ -171,7 +173,7 @@ export function AssistantInbox({
                       type="button"
                       className="btn btn-quiet ml-auto min-h-11"
                       onClick={() => {
-                        setReplyToId(m.id);
+                        composer.edit(composer.getSnapshot().text, m.id);
                         inputRef.current?.focus();
                       }}
                     >
@@ -208,14 +210,14 @@ export function AssistantInbox({
                 {replyTarget.text}
               </span>
             ) : (
-              <span role="alert">That message is no longer in the inbox. Cancel the reply to start a new message.</span>
+              <span role="status">That message is no longer in the inbox. {submissionNeedsCheck(state) || submissionBusy(state) ? "The original submission keeps its quote. Check its acceptance without sending again." : "Remove the quote or choose a visible message before sending."}</span>
             )}
             <button
               type="button"
               className="btn btn-quiet min-h-11 shrink-0"
-              onClick={() => setReplyToId(null)}
+              onClick={() => composer.edit(text, null)}
             >
-              Cancel
+              Remove quote
             </button>
           </div>
         ) : null}
@@ -230,7 +232,7 @@ export function AssistantInbox({
           }
           aria-label="Message the assistant"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => composer.edit(e.target.value)}
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
               e.preventDefault();
@@ -245,11 +247,12 @@ export function AssistantInbox({
           <button
             type="submit"
             className="btn btn-primary min-h-11"
-            disabled={busy || missingReply || !text.trim()}
+            disabled={busy || !canSubmitDraft(state, context, !missingReply)}
           >
-            {replyToId ? "Send reply" : "Send"}
+            {submissionButtonLabel(state, replyToId ? "Send reply" : "Send")}
           </button>
         </div>
+        <SubmissionFeedback composer={composer} state={state} />
       </form>
     </Panel>
   );

@@ -11,7 +11,8 @@ of the requested work.
 Today calls `submitAskAgentFn({data: request})` in `src/server/functions/today.ts`.
 Search and Assistant use `POST /device/assistant` with JSON under the existing
 owner/device access gate. The shared operation is `submitAssistant` in
-`src/server/channel/submission.ts`. No client UI switches to it in this item.
+`src/server/channel/submission.ts`. The three production web composers use
+this contract. Legacy endpoints remain available for earlier clients.
 
 ```json
 {
@@ -130,6 +131,28 @@ These cases include astral characters to distinguish UTF-16 units from code
 points. Kotlin tests can read it relative to the Android project root
 or add `android/fixtures` to test resources. The web suite reads the same file
 in `tests/shared/assistantSubmission.test.ts`, with additional UTF-16 bounds.
+
+The web lifecycle tests in `tests/shared/submissionComposer.test.ts` cover
+late replies, edits and same-text retyping, frozen dates and quotes, strict
+confirmation, preflight authority and explicit identical sends. Route reads
+retain one successful snapshot per route in a router instance; failed
+revalidation keeps the mounted composer and labels the displayed data stale.
+`tests/shared/routeReads.test.ts` checks that retention and recovery, including
+separate keys for manual day navigation and Search queries. These pure tests
+do not replace a compiled browser trial with an actual interrupted service.
+
+After an unclear send, the button becomes **Check submission**. Dismissing a
+notice or using an unrelated page action does not change that operation.
+**Start a new submission** preserves the words, warns of possible duplication
+when the earlier result is unclear, and sends nothing. Editing the words,
+choosing another quote or clicking **Remove quote** while Send or Check is
+pending or unresolved also starts a new draft and warns about duplicates.
+You must click Send again. In Search, choose **Start a new submission**
+to repeat an accepted message with the same query. A fresh reply needs a
+visible quote.
+You can still check the original submission after its quote leaves the inbox.
+The midnight refresh keeps the original submission date. Navigating to a
+different day opens a fresh composer.
 
 `tests/db/assistantSubmission.test.ts` exercises actual SQL holds, races on
 separate pools, payload conflicts, quote loss, changed settings, malformed and

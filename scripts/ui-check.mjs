@@ -176,11 +176,12 @@ const flows = {
     let hold;
     const request = new Promise(resolve => { hold = resolve; });
     await page.route("**/device/assistant", route => {
-      if (route.request().method() === "POST" && route.request().postDataJSON().action === "send") {
-        sends.push(route.request().postDataJSON());
-        if (sends.length === 1) return route.fulfill({json:{ok:false,error:{message:"Assistant is offline."}}});
+      if (route.request().method() === "POST" && route.request().postDataJSON().action === "submission-submit") {
+        const payload = route.request().postDataJSON();
+        sends.push(payload);
+        if (sends.length === 1) return route.fulfill({status:409,json:{version:1,submission_id:payload.submission.id,outcome:"refused",phase:"preflight",code:"assistant-unavailable"}});
         if (sends.length === 3) return hold(route);
-        return route.fulfill({json:{ok:true}});
+        return route.fulfill({json:{version:1,submission_id:payload.submission.id,outcome:"accepted",observation_id:message.id}});
       }
       return route.continue();
     });
@@ -189,24 +190,33 @@ const flows = {
     await composer.fill("Can I walk there in time?");
     await shot("assistant-reply-phone");
     await page.getByRole("button", {name:"Send reply"}).click();
-    await page.getByText("Assistant is offline.", {exact:true}).waitFor();
-    expect((await page.getByText(/Assistant is offline/).count()) === 1, "one notice for the refused send");
+    await page.getByText(/^Not sent\. Assistant is unavailable/).waitFor();
+    expect((await page.getByText(/^Not sent\. Assistant is unavailable/).count()) === 1, "one notice for the refused send");
+    const dismiss = page.locator("[data-inbox-composer]").getByRole("button", {name:"dismiss"});
+    expect(await dismiss.evaluate(button => button.type) === "button", "dismissing feedback is never a form submission");
+    await dismiss.evaluate(button => button.click());
+    await settle();
+    expect(sends.length === 1, "dismissing a refusal does not retry Send");
     expect(await composer.inputValue() === "Can I walk there in time?" && await page.locator("[data-reply-context]").isVisible(),
       "a refused send keeps the text and reply target");
     await page.getByRole("button", {name:"Send reply"}).click();
-    await page.getByText("Reply sent.", {exact:true}).waitFor();
-    expect(sends.slice(0, 2).every(send => send.reply_to === message.id && send.text === "Can I walk there in time?"), "reply retains its target");
+    await page.getByText(/^Sent to Assistant\. Check your inbox/).waitFor();
+    expect(await page.getByRole("button", {name:"Start a new submission"}).count() === 0, "a cleared reply needs no start-over action");
+    expect(sends.slice(0, 2).every(send => send.submission.reply_to === message.id && send.submission.text === "Can I walk there in time?"), "reply retains its target");
     await page.setViewportSize({width:1500,height:950});
     await composer.fill("First message");
     await composer.press("Control+Enter");
     const held = await request;
-    expect(!sends[2].reply_to, "the next message starts outside the previous reply");
+    expect(sends[2].submission.reply_to === null, "the next message starts outside the previous reply");
     await page.getByRole("button", {name:"Reply", exact:true}).last().click();
     await composer.fill("Next draft");
-    await held.fulfill({json:{ok:true}});
-    await page.getByText("Message sent.", {exact:true}).first().waitFor();
+    const arrived = page.waitForResponse(response => response.request() === held.request());
+    await held.fulfill({json:{version:1,submission_id:sends[2].submission.id,outcome:"accepted",observation_id:message.id}});
+    await arrived;
+    await settle();
     expect(await composer.inputValue() === "Next draft", "send preserves the next draft");
     expect(await page.locator("[data-reply-context]").isVisible(), "send preserves the new reply target");
+    expect(await page.getByText(/^Sent to Assistant\. Check your inbox/).count() === 0, "a late acceptance does not confirm the new draft");
   },
 
   // The test server's fixed clock (src/server/clock.ts): Today drawn at 09:00 by link stays at
@@ -991,23 +1001,28 @@ const flows = {
       const request = route.request();
       if (request.method() !== "POST") return route.continue();
       if (!request.postData()?.includes("ferry")) return route.abort();
+      // Start serializes server-function inputs with Seroval. This dashboard
+      // request has only one UUID (its submission ID); avoid depending on that envelope.
+      const submissionId = request.postData().match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)?.[0];
+      expect(submissionId && request.postData().includes("submission-submit"), "Today uses the versioned submission boundary");
       asks++;
       return asks === 2
-        ? route.fulfill({ json: { error: "Fictional inbox unavailable", context: {} } })
-        : route.fulfill({ json: { result: { ok: true }, context: {} } });
+        ? route.fulfill({ json: { result: { version: 1, submission_id: submissionId, outcome: "refused", phase: "preflight", code: "assistant-unavailable" }, context: {} } })
+        : route.fulfill({ json: { result: { version: 1, submission_id: submissionId, outcome: "accepted", observation_id: "10000000-0000-8000-8000-000000000003" }, context: {} } });
     };
     await page.route("**/*", inbox);
     await ask.fill("When is the ferry?");
     await askSend.click();
     await sent.waitFor();
     await settle();
+    expect(await page.getByRole("button", {name:"Start a new submission"}).count() === 0, "a cleared question needs no start-over action");
     expect(await sent.isVisible() && !await ask.inputValue(), "Sent stays after refresh and the submitted text clears");
     await shot("today-ask-sent");
     await ask.press("F");
     await sent.waitFor({ state: "detached" });
     await ask.fill("Which ferry?");
     await askSend.click();
-    await notice.getByText("Fictional inbox unavailable").waitFor();
+    await notice.getByText(/^Not sent\. Assistant is unavailable/).waitFor();
     await settle();
     expect(await ask.inputValue() === "Which ferry?", "a refused question stays editable");
     await askSend.click();
