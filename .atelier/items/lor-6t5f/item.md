@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-6t5f
 title: Verify a subject and protect its note before publishing the first editable file
-status: in_review
+status: approved
 mission: lor-lg93
 labels: []
 priority: medium
