@@ -168,3 +168,7 @@ web run recorded two failed reads on Assistant, three on Search and three
 on Today. All five web cases passed, including both client and server
 version orders. This follow-up changed no app, APK or installed-release
 inputs.
+
+### Responses
+
+- 1-x8n2.1: fixed in 1241d52c95992c871dc59427ac4cd0a5ee7df3d3
