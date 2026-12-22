@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ZodError } from "zod";
 import type { Sql, Tx } from "../db/client.js";
-import { selectedPageWriter } from "./memory/client.js";
-import { updatePageInTransaction } from "./memory/pages.js";
+import { appendInbox } from "./memory/pages.js";
 import { throwPageWriteError } from "./memory/pageWriteError.js";
 import { Refused } from "./errors.js";
 import { NoteRequest, NoteRefusal, noteDigest, noteError, noteJson, type NoteReceipt } from "./noteProtocol.js";
@@ -39,11 +38,10 @@ export async function captureNote(db: Sql, body: unknown) {
       return { protocol: 1 as const, receipt: prior };
     }
     if (d.instance_id !== instanceId) throw new NoteRefusal("instance-changed");
-    if (await selectedPageWriter(db, "inbox", tx)) throw new NoteRefusal("writer-unavailable");
     const [page] = await tx<{ id: string }[]>`SELECT id FROM page WHERE slug = 'inbox' FOR UPDATE`;
     if (page?.id !== d.inbox_id) throw new NoteRefusal("inbox-changed");
     // The receipt has its own identity. Do not pass it to the selected-writer operation API.
-    const result = await updatePageInTransaction(tx, { slug: "inbox", append: d.text, via: "ui", sourceRef: d.device });
+    const result = await appendInbox(db, tx, d.text, d.device);
     const [row] = await tx<ReceiptRow[]>`INSERT INTO note_receipt
       (operation_id, inbox_id, request_digest, accepted_version)
       VALUES (${d.operation_id}, ${d.inbox_id}, ${digest}, ${result.page.head_version})

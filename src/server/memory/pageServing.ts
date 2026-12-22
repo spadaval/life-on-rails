@@ -1,5 +1,5 @@
 // Resume installed ownership only. Operators alone create controls, guards or membership.
-import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
+import { refuseSubjectInstallation, otherTopicClaims, extraClaims } from "../../../scripts/subject-boundary.js";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import type { Sql, Tx } from "../../db/client.js";
@@ -7,7 +7,7 @@ import { sql } from "../../db/client.js";
 import { env } from "../env.js";
 import { Refused } from "../errors.js";
 import { claimRepository, registerSubjectLocation } from "./subjectControl.js";
-import { registerPageWriter, requirePageWriterUnselected, withEditingDestinations, withPageOmissions, type PageWriter as ClientWriter } from "./client.js";
+import { pageUnavailable as unavailable, registerPageWriter, requirePageWriterUnselected, withEditingDestinations, withPageOmissions, type PageWriter as ClientWriter } from "./client.js";
 import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } from "../../../scripts/page-writer-core.js";
 import { createDatedFiles } from "../../../scripts/dated-files.js";
 import { validDatedSlug, fingerprint } from "../../../scripts/dated-contract.js";
@@ -18,10 +18,9 @@ type Group = "topics" | "dated";
 type Scope = { topics: boolean; dated: boolean };
 export type ServingSettings = Pick<typeof env, "DATABASE_URL" | "LOR_TOPIC_MODE" | "LOR_TOPIC_REPOSITORY" | "LOR_TOPIC_PREFIX" | "LOR_DATED_MODE" | "LOR_DATED_REPOSITORY" | "LOR_DATED_PREFIX">;
 type Control = { repository: string; prefix: string; marker: string; format: number; active: boolean; baseline: string; projected: string; database_identity?: string };
-type Discovery = { active: boolean; control?: Control; members: TopicMember[]; signature: string; invalid: boolean; legacy: boolean; pending: boolean; pendingStart?: number; inventory: boolean };
+type Discovery = { active: boolean; control?: Control; members: TopicMember[]; signature: string; invalid: boolean; legacy: boolean; textOnly?: boolean; conflicting?: boolean; pending: boolean; pendingStart?: number; inventory: boolean };
 type Identity = TopicMember & { entity_id: string | null; intent_id: string | null; in_digest: boolean };
 const dateNamespace = (slug: string) => /^(days|weeks)\//.test(slug);
-const unavailable = () => new Refused("topic-writer-unavailable", "page storage or settings are unavailable; keep your draft and ask the operator to check this group");
 const empty = (): Discovery => ({ active: false, members: [], signature: "", invalid: false, legacy: true, pending: false, inventory: true });
 
 /** Public server bootstrap for a caller-owned pool. Does not repair until the selected read. */
@@ -102,7 +101,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         const rows = await q<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page
           WHERE id IN ${q(members.map(m => m.id))} OR slug IN ${q(members.map(m => m.slug))} FOR SHARE`;
         if (rows.length !== members.length || members.some(m => !rows.some(p => p.id === m.id && p.slug === m.slug)) ||
-          c.active && rows.some(p => p.entity_id || p.intent_id || p.in_digest)) throw unavailable();
+          c.active && rows.some(p => p.in_digest || proof.format !== 4 && (p.entity_id || p.intent_id))) throw unavailable();
       }
       if (c.active && !(await (group === "topics" ? topicGuardsEnabled(q) : datedGuardsEnabled(q)))) throw unavailable();
       const configured = !!(mode || repository || prefix), matching = repository === c.repository && prefix === c.prefix;
@@ -111,6 +110,17 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         legacy: group !== "topics" || proof.format === 2, pending: !!proof.pending, pendingStart: proof.settled.length, inventory: true };
       return found;
     }).catch(() => ({ ...found, invalid: true, inventory: false }));
+    if (group === "topics") {
+      const checked = result.control ? new Set([result.control.repository]) : new Set<string>();
+      const shared = await otherTopicClaims(tx, config, checked);
+      if (extraClaims(shared, result.members)) {
+        result.members.push(...shared);
+        result.conflicting = true;
+        result.invalid = true;
+        result.inventory = false;
+        result.legacy = false;
+      }
+    }
     active.set(group, result.active && !result.invalid);
     if (group === "topics") rememberTopics(result);
     return result;
@@ -122,8 +132,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     if (tip) found.members = [...found.members, ...tip.members];
     return false;
   }
-  // Prove just the original scope, even when a missing guard table or row
-  // prevents ordinary verification. The topic group itself stays withheld.
+  // A damaged inventory is never publication authority. A matching,
+  // constrained older control and its Git chain can still exclude linked
+  // SQL rows. Format 2 can additionally exclude all nested notes.
   async function originalScope(tx: import("postgres").TransactionSql, found: Discovery) {
     const [mode, configuredRepository, configuredPrefix] = values("topics");
     const repository = found.control?.repository ?? configuredRepository, prefix = found.control?.prefix ?? configuredPrefix;
@@ -140,23 +151,27 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         topic: { prefix, files: createDatedFiles({ repository, prefix, group: "topic" }) },
       });
       try {
-        const { marker, members, pin, revisions, original } = await publisher.topicHistoryScope(q);
+        const { marker, members, pin, revisions, original, textOnly } = await publisher.topicHistoryScope(q);
         const surviving = found.members;
         // One surviving claim is enough to prevent a stale SQL binding or
         // digest flag from making the same page look ineligible for Git.
         found.members = [...surviving, ...members];
         if (mode !== "git" || configuredRepository !== repository || configuredPrefix !== prefix ||
-            !original || !trace || trace.expanded || !(trace.control || trace.member)) return false;
+            !textOnly || !trace || !(trace.control || trace.member)) return false;
+        await refuseSubjectInstallation(q);
         if (!trace.control) {
+          if (!original || trace.expanded) return false;
           return surviving.length === members.length &&
             members.every(p => surviving.some(r => r.id === p.id && r.slug === p.slug)) && await topicGuardsEnabled(q);
         }
         const controls = await readWriterControls(q, "lor_topic_writer"), c = controls[0];
         const checks = await q`SELECT 1 FROM pg_constraint WHERE conrelid='lor_topic_writer.control'::regclass
-          AND contype='c' AND convalidated AND pg_get_constraintdef(oid)='CHECK ((format = 2))'`;
-        return controls.length === 1 && checks.length === 1 && c?.format === 2 && c.active === true &&
-          c.marker === marker.id && c.baseline === marker.baseline && c.prefix === prefix && c.repository === repository &&
-          c.database_identity === marker.database && c.enrollment_pin === pin && revisions.has(c.projected);
+          AND contype='c' AND convalidated AND pg_get_constraintdef(oid)=${trace.expanded ? "CHECK ((format = 3))" : "CHECK ((format = 2))"}`;
+        if (controls.length !== 1 || checks.length !== 1 || c?.active !== true ||
+          c.marker !== marker.id || c.baseline !== marker.baseline || c.prefix !== prefix || c.repository !== repository ||
+          c.database_identity !== marker.database || c.enrollment_pin !== pin || !revisions.has(c.projected)) return false;
+        found.textOnly = trace.expanded && c.format === 3 && marker.heads[0] === c.projected;
+        return original && !trace.expanded && c.format === 2;
       } finally { await publisher.close(); }
     }).catch(() => retainClaims(found, repository));
   }
@@ -169,6 +184,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         if (repository && repository !== config.LOR_TOPIC_REPOSITORY) await retainClaims(found, repository);
       }
       found.legacy = await originalScope(tx, found);
+      if (found.conflicting) found.legacy = found.textOnly = false;
       rememberTopics(found);
       return;
     }
@@ -203,7 +219,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         const coordinator = c.active && !found.invalid && !found.pending;
         const publisher = coordinator ? await handle(probe, "topics", found, retire) : await PageWriter.connectForCoordinator({
           databaseUrl: config.DATABASE_URL, repository: c.repository,
-          topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: c.format === 3 }) },
+          topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: c.format >= 3 }) },
         });
         try {
           if (found.pending) await publisher!.checkPendingForServing(probe);
@@ -231,7 +247,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     const target = localDatabase(config.DATABASE_URL);
     if (!config.DATABASE_URL || (db === sql && process.env.DATABASE_URL !== config.DATABASE_URL)) throw unavailable();
     const opts: CoreOptions = { databaseUrl: config.DATABASE_URL, repository: c.repository,
-      ...(group === "topics" ? { topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: c.format === 3 }) } }
+      ...(group === "topics" ? { topic: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix, group: "topic", expanded: c.format >= 3 }) } }
         : { dated: { prefix: c.prefix, files: createDatedFiles({ repository: c.repository, prefix: c.prefix }) } }) };
     await checkConnection(tx, target);
     const writer = await PageWriter.connectForCoordinator(opts);
@@ -258,11 +274,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     // the slug change. The remaining private ref can only veto a claimed
     // ID. Missing storage cannot make an unrelated root unavailable.
     const repositories = new Set<string>();
-    if (config.LOR_TOPIC_REPOSITORY) repositories.add(config.LOR_TOPIC_REPOSITORY);
-    if (trace.installed) {
-      const location = await claimRepository(db, probe);
-      if (location) repositories.add(location);
-    }
+    const location = trace.installed && await claimRepository(db, probe);
+    if (location) repositories.add(location);
+    if ((await otherTopicClaims(probe, config, repositories)).some(p => p.id === trace.id)) throw unavailable();
     for (const repository of repositories) {
       const tip = await PageWriter.topicRefClaims(repository).catch(() => null);
       if (tip?.members.some(p => p.id === trace.id)) throw unavailable();
@@ -282,14 +296,13 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       retiring.add(done);
     }
     const transaction = db.begin(async tx => {
-      await refuseSubjectInstallation(tx);
       if (!scope.topics && exact !== undefined) await checkExcludedId(tx, exact);
       // Partial Notes reads also hold both locks before discovery and all rows.
       if (scope.topics || exact === undefined) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
       if (scope.dated || exact === undefined) await tx`SELECT pg_advisory_xact_lock(190027, 2)`;
       const verified = new Map<Group, Discovery>();
       let omit = (_slug: string) => false;
-      const omittedGroups = { topics: false, topicCandidates: false, dated: false };
+      const omittedGroups = { topics: false, topicCandidates: false, dated: false, uncertainSubjects: false, exact };
       try {
         for (const group of ["topics", "dated"] as const) {
           const selected = scope[group];
@@ -304,9 +317,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
               omittedGroups.topicCandidates = omittedGroups.topics && !found.legacy;
               const rows = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page FOR SHARE`;
               const bySlug = new Map(rows.map(p => [p.slug, p]));
-              // SQL 4 is still refused at the outer boundary in this release.
+              omittedGroups.uncertainSubjects = !found.inventory && !found.legacy && !found.textOnly;
               const excluded = topicOmissions(found.members, found.inventory ? "complete" :
-                found.legacy ? "original-only" : "unbound-possible");
+                found.legacy ? "original-only" : found.textOnly ? "unbound-possible" : "subject-possible");
               const priorOmit = omit;
               omit = slug => priorOmit(slug) || (found.active || found.invalid) && (excluded(slug, bySlug.get(slug)) ||
                 found.legacy && known.get(group) !== found.signature && slug.startsWith("topics/"));
@@ -326,7 +339,8 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
               continue;
             }
             if (!member && !found.inventory && !(found.legacy ? exact.startsWith("topics/") : possibleTopicMember(exact)) ) continue;
-            if (!member && !found.inventory && validAdditionSlug(exact) && row && (row.entity_id || row.intent_id || row.in_digest) &&
+            if (!member && !found.inventory && validAdditionSlug(exact) && row &&
+              (row.in_digest || found.textOnly && (row.entity_id || row.intent_id)) &&
               (operation === "read" || operation === "update")) continue;
           }
           const publisher = await handle(tx, group, found, retire);
@@ -364,18 +378,20 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     managesAllReads: true,
     notesScope: { get topicSlugs() { return topicSlugs; }, get topicNamespace() { return topicNamespace; }, verifiedOmissions: true, read: readScoped },
     read: (reader, slug) => readScoped(reader, scopeFor(slug), slug),
-    async select(slug, operation = "read", probe = db) {
+    async select(slug, operation = "read", probe = db, ordinary) {
       open();
-      if (!possibleTopicMember(slug) && !dateNamespace(slug)) {
-        await refuseSubjectInstallation(probe);
+      if (!ordinary && !possibleTopicMember(slug) && !dateNamespace(slug)) {
         await checkExcludedId(probe, slug);
         return false;
       }
       return readScoped(async (tx, verified) => {
         const found = verified.get(dateNamespace(slug) ? "dated" : "topics");
-        if (!found?.active) return false;
-        const [row] = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page WHERE slug=${slug} FOR SHARE`;
-        return dateNamespace(slug) ? validDatedSlug(slug) : claims(found, slug, row);
+        if (found?.active) {
+          const [row] = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page WHERE slug=${slug} FOR SHARE`;
+          if (dateNamespace(slug) ? validDatedSlug(slug) : claims(found, slug, row)) return true;
+        }
+        await ordinary?.(tx);
+        return false;
       }, scopeFor(slug), slug, operation);
     },
     async update(input, operationId) {
@@ -408,7 +424,6 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
 }
 let current: ReturnType<typeof installPageServing> | undefined;
 export async function initializePageServing(probe: Tx = sql) {
-  await refuseSubjectInstallation(probe);
   if (current) return current.writer;
   const configured = env.LOR_TOPIC_MODE || env.LOR_TOPIC_REPOSITORY || env.LOR_TOPIC_PREFIX ||
     env.LOR_DATED_MODE || env.LOR_DATED_REPOSITORY || env.LOR_DATED_PREFIX;

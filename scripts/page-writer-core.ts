@@ -13,7 +13,6 @@ import type { CreatePageInput, PageView, UpdatePageInput, UpdateResult } from ".
 import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, checkConnection, localDatabase,
   readSnapshot, validateSnapshot, type Snapshot } from "./page-archive.js";
 
-import { refuseSubjectInstallation } from "./subject-boundary.js";
 import { TOPIC_CONFIRMATION, validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
 import {
   admissionDigest, admissionText, TopicAdmission, SubjectAdmission, PublisherAdmission, validateTopicTransition,
@@ -23,6 +22,7 @@ import {
   type AdmissionSelection, type SubjectSelection, type AdmissionEvidence,
 } from "./topic-admission.js";
 import { checkReviewedSubjects } from "./subject-links.js";
+import { readPublishedPages } from "./subject-boundary.js";
 import { WriterGit } from "./writer-git.js";
 import { DATED_REF, DATED_CONFIRMATION, validDatedSlug, fingerprint, type DatedMode, type FileSession, type FileContext } from "./dated-contract.js";
 
@@ -296,11 +296,16 @@ export class PageWriter {
   /** Read only the IDs and slugs that can veto a conflicting SQL row.
    * A prepared admission lives in the marker before its ref is advanced.
    * Neither source can grant ownership or authorize a recovery here. */
-  static async topicRefClaims(repository: string) {
+  static async topicRefClaims(repository: string, journal?: { marker: string; prefix: string; baseline: string }) {
     requireThat(path.isAbsolute(repository) && await realpath(repository) === repository, "canonical vault required");
     const dir = await open(path.join(repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
     try {
       const repo = `/proc/${process.pid}/fd/${dir.fd}`;
+      if (journal) {
+        const marker = await PageWriter.readMarkerFile(repo, "lor-dated-writer.json");
+        requireThat(marker.format === 1 && marker.id === journal.marker && marker.prefix === journal.prefix &&
+          marker.baseline === journal.baseline, "journal location differs from its marker");
+      }
       const read = async (revision: string) => {
         const manifest = Manifest.parse(JSON.parse((await git(repo, ["cat-file", "blob", revision + ":.lor/manifest.json"])).toString("utf8")));
         requireThat(manifest.format === "lor-installed-topic-writer-1", "unexpected topic ref");
@@ -509,6 +514,7 @@ export class PageWriter {
     const initial = chain.get(marker.baseline)!.snapshot;
     requireThat(initial.pages.every(p => validTopicSlug(p.slug)), "expected original topics");
     return { marker, members: members(latest.snapshot), pin: fingerprint(initial), revisions: new Set(chain.keys()),
+      textOnly: marker.heads.length === 1 && [...chain.values()].every(state => state.admission?.kind !== "lor-subject-admission-1"),
       original: marker.heads.length === 1 && [...chain.values()].every(state => !state.admission) };
   }
   /** Trusted coordinator hook; caller acquires ALL selected locks before calling either group. */
@@ -576,7 +582,7 @@ export class PageWriter {
   }
   private async topicEvidence(tx: postgres.TransactionSql) {
     const proof = await discoverTopicEvidence(tx);
-    if (proof.format === 4) requireThat(this.opts.topic?.testSubjects && proof.control.origin_database === this.historyDatabase,
+    if (proof.format === 4) requireThat(proof.control.origin_database === this.historyDatabase,
       "subject history requires the matching publisher");
     requireThat(proof.control.marker === this.markerId && proof.control.repository === this.opts.repository &&
       proof.control.prefix === this.mode!.prefix && proof.control.database_identity === this.databaseIdentity, "topic evidence identifies another installation");
@@ -724,6 +730,8 @@ export class PageWriter {
     return { revision: candidate, published: ref === candidate };
   }
   static async admissionFiles<T>(opts: CoreOptions, approval: PublisherAdmission, fn: () => Promise<T>): Promise<T> {
+    requireThat(approval.kind !== "lor-subject-admission-1" || opts.topic?.testSubjects,
+      "subject admission requires the isolated operator");
     const writer = await this.connect(opts).catch(unavailable);
     try { return await writer.lock(async tx => {
       await writer.guards(tx);
@@ -736,6 +744,8 @@ export class PageWriter {
     }); } finally { await writer.close(); }
   }
   static async cancelAdmission(opts: CoreOptions, approval: PublisherAdmission) {
+    requireThat(approval.kind !== "lor-subject-admission-1" || opts.topic?.testSubjects,
+      "subject admission requires the isolated operator");
     const writer = await this.connect(opts).catch(unavailable);
     try { await writer.lock(async tx => {
       await writer.guards(tx);
@@ -754,6 +764,8 @@ export class PageWriter {
     }); } finally { await writer.close(); }
   }
   static async resumeAdmission(opts: CoreOptions, approval: PublisherAdmission) {
+    requireThat(approval.kind !== "lor-subject-admission-1" || opts.topic?.testSubjects,
+      "subject admission requires the isolated operator");
     const writer = await this.connect(opts).catch(unavailable);
     try {
       const result = await writer.lock(async tx => {
@@ -1273,9 +1285,9 @@ export class PageWriter {
   /** Holds ownership while the caller reads; use this for every trial read, including direct handlers. */
   async read<T>(read: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
     return this.lock(async (tx) => {
-      await this.reconcile(tx);
+      const { state } = await this.reconcile(tx);
       await tx`SELECT set_config(${this.schema + '.writing'}, '', true)`;
-      return read(tx);
+      return readPublishedPages(tx, state.snapshot.pages, read);
     });
   }
   async ensureFresh(): Promise<void> { await this.read(async () => {}); }
@@ -1296,10 +1308,8 @@ export class PageWriter {
     let committed = false;
     try {
       const result = await this.lock(async (tx) => {
-        // A warmed coordinator may be retiring this handle during discovery.
-        // Check on the writer's own transaction before any recovery or receipt.
-        // Borrowing the reader pool here can block behind that same discovery.
-        if (!this.opts.topic?.testSubjects) await refuseSubjectInstallation(tx);
+        // Reconcile rechecks installation, subject links and the complete
+        // history under this handle's lock, including across a format change.
         const { state, head } = await this.reconcile(tx);
         const page = state.snapshot.pages.find((p) => p.slug === input.slug);
         requireThat(page, "page is not enrolled; use the ordinary writer");

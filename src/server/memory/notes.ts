@@ -3,8 +3,8 @@ import { diffLines, renderDiff } from "../../shared/diff.js";
 import { folderOf, wikiLayout, wikiLinks } from "../../shared/wiki.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
 import { notebookFilesEnabled } from "../notebookFiles.js";
-import { listOrdinaryPages, listPages, pageAuthors, pageHistory, readPage, updateNotePage } from "./pages.js";
-import { pageDestination, pageOmitted, pageOmissionGroups, notesReadScope, pageWriter, withPageRead } from "./client.js";
+import { listOrdinaryPages, listVisiblePages, listPages, pageAuthors, pageHistory, readPage, updateNotePage } from "./pages.js";
+import { pageDestination, pageOmitted, pageOmissionGroups, notesReadScope, pageWriter, withPageRead, withSqlRead } from "./client.js";
 
 /** Only an uncertain publication needs the original request on retry. */
 export async function saveNote(db: Sql, data: { slug: string; base: number; body: string; operationId?: string }) {
@@ -47,8 +47,9 @@ export async function getNotes(db: Tx, data: Selection) {
       if (err.code !== "topic-writer-unavailable") throw err;
       for (const scope of [{ topics: true, dated: false }, { topics: false, dated: true }, { topics: false, dated: false }]) {
         try {
-          return await scoped.read(tx => notesView(tx, data, err.message,
-            { topics: scope.topics ? [] : scoped.topicSlugs, ...(!scope.topics && scoped.topicNamespace ? { topicNamespace: true } : {}), dated: !scope.dated }, false, scoped.verifiedOmissions), scope);
+          const view = (tx: Tx) => notesView(tx, data, err.message,
+            { topics: scope.topics ? [] : scoped.topicSlugs, ...(!scope.topics && scoped.topicNamespace ? { topicNamespace: true } : {}), dated: !scope.dated }, false, scoped.verifiedOmissions);
+          return await scoped.read(scoped.verifiedOmissions ? view : tx => withSqlRead(tx, view), scope);
         } catch (failure) {
           if (!(failure instanceof Refused) || failure.code !== "topic-writer-unavailable") throw failure;
         }
@@ -61,7 +62,7 @@ export async function getNotes(db: Tx, data: Selection) {
 
 async function notesView(sql: Tx, data: Selection, unavailable: string | null, unavailableGroups: UnavailableGroups, legacy = false, verifiedOmissions = false) {
   const excluded = (slug: string) => verifiedOmissions ? pageOmitted(sql, slug) : (unavailableGroups.topicNamespace && slug.startsWith("topics/")) || unavailableGroups.topics.includes(slug) || (unavailableGroups.dated && dated(slug));
-  const [allPages, allBodies] = await Promise.all([legacy ? listOrdinaryPages(sql) : listPages(sql), sql<{ slug: string; body: string; entity_id: string | null; created_via: string }[]>`
+  const [allPages, allBodies] = await Promise.all([legacy ? listOrdinaryPages(sql) : verifiedOmissions ? listVisiblePages(sql) : listPages(sql), sql<{ slug: string; body: string; entity_id: string | null; created_via: string }[]>`
     SELECT p.slug, p.body, p.entity_id,
       (SELECT via FROM page_version WHERE page_id = p.id ORDER BY version LIMIT 1) AS created_via
     FROM page p`]);

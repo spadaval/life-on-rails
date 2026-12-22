@@ -1,8 +1,9 @@
 // The wiki. One page per subject, plain markdown. Every write stores the whole
 // body as a new version; links and citations are text in the body that the
 // server does not parse. The UI and the agent both write through here.
-import { refuseSubjectInstallation, requireTextMutation } from "../../../scripts/subject-boundary.js";
+import { requireOrdinaryPages, requireTextMutation } from "../../../scripts/subject-boundary.js";
 import type { Sql, Tx } from "../../db/client.js";
+import type { Ymd } from "../../shared/localTime.js";
 import { BRIEF_LEAD_MAX, briefSentence } from "../../components/format.js";
 import { diffLines, renderDiff } from "../../shared/diff.js";
 import { type Author, blame, takeBack } from "../../shared/merge.js";
@@ -11,7 +12,7 @@ import { BadInput, NotFound, Refused } from "../errors.js";
 import { canAmendPage } from "./pageAmendment.js";
 import { throwPageWriteError } from "./pageWriteError.js";
 import { clockNow } from "../clock.js";
-import { pageWriter, selectedPageWriter, requireOperationWriter, withPageRead } from "./client.js";
+import { pageUnavailable, pageOmitted, pageOmissionGroups, pageDestination, withPageWrite, pageWriter, selectedPageWriter, requireOperationWriter, withPageRead } from "./client.js";
 import { datedCandidate, validDatedSlug } from "../../../scripts/dated-contract.js";
 
 const SLUG = /^[a-z0-9][a-z0-9/-]*$/;
@@ -136,24 +137,19 @@ export interface CreatePageInput extends WriteMeta {
 
 export async function createPage(db: Sql, input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }> {
   validateDatedSlug(input.slug);
-  const writer = await selectedPageWriter(db, input.slug, db, "create");
-  if (writer?.create) return writer.create(input, operationId).catch(throwPageWriteError);
-  requireOperationWriter(operationId);
-  const page = await createPageRow(db, input);
-  return { ...page, warnings: footnoteWarnings(page.body) };
-}
-
-async function createPageRow(db: Sql, input: CreatePageInput): Promise<PageView> {
-  validateCreateInput(input);
-  return db
-    .begin(async (tx) => createPageInTransaction(tx, input))
-    .catch((err: unknown) => {
-      // Two creates racing past the check: the unique index decides.
-      if ((err as { code?: string }).code === "23505") {
-        throw new Refused("page-exists", `a page for that slug or subject was just created: search, then update it`);
-      }
-      throwPageWriteError(err);
-    }) as Promise<PageView>;
+  return withPageWrite(db, input.slug, "create", async tx => {
+    requireOperationWriter(operationId);
+    validateCreateInput(input);
+    const page = await createInTx(tx, input);
+    return { ...page, warnings: footnoteWarnings(page.body) };
+  }, writer => writer.create!(input, operationId), !!(input.entityId || input.intentId)).catch((err: unknown) => {
+    // The index can still decide a race with another SQL caller. Never
+    // disclose an unverified target from a database error.
+    if ((err as { code?: string }).code === "23505") {
+      throw new Refused("page-exists", "A page for that slug or subject was just created. Search, then update it.");
+    }
+    throwPageWriteError(err);
+  });
 }
 
 function validateDatedSlug(slug: string): void {
@@ -174,7 +170,7 @@ function validateCreateInput(input: CreatePageInput): void {
 
 /** Same validation and mutation inside a Git publisher's transaction. */
 export async function createPageInTransaction(tx: Tx, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
-  await refuseSubjectInstallation(tx);
+  await requireTextMutation(tx, validDatedSlug(input.slug), input.entityId || input.intentId ? undefined : input.slug);
   validateCreateInput(input);
   const page = await createInTx(tx, input);
   return { ...page, warnings: footnoteWarnings(page.body) };
@@ -189,12 +185,18 @@ async function createInTx(tx: Tx, input: CreatePageInput): Promise<PageView> {
       WHERE slug = ${input.slug}
          OR (${input.entityId ?? null}::uuid IS NOT NULL AND entity_id = ${input.entityId ?? null})
          OR (${input.intentId ?? null}::uuid IS NOT NULL AND intent_id = ${input.intentId ?? null})
-      LIMIT 1`;
+      ORDER BY slug COLLATE "C" FOR SHARE`;
+    // Even a reserved new slug can collide with an unavailable subject.
+    // Inspect every matching row before giving the caller an update target.
+    if (taken.some(p => pageOmitted(tx, p.slug)) || taken.length > 1) {
+      throw pageUnavailable();
+    }
     if (taken[0]) {
       const reason =
         taken[0].why === "slug" ? "that slug is taken" : `that ${taken[0].why} already has a page`;
       throw new Refused("page-exists", `${reason}: update ${taken[0].slug} instead`, { existing: taken[0].slug });
     }
+    if (pageDestination(tx, input.slug)) throw pageUnavailable();
     const id = uuidv7();
     const at = clockNow();
     await tx`INSERT INTO page (id, slug, title, entity_id, intent_id, head_version, body, created_at, updated_at)
@@ -274,17 +276,26 @@ export function updateNotePage(db: Sql, input: UpdatePageInput, operationId?: st
 }
 
 async function dispatchUpdate(db: Sql, input: UpdatePageInput, operationId: string | undefined, ordinaryNote: boolean): Promise<UpdateResult> {
-  const writer = await selectedPageWriter(db, input.slug, db, "update");
-  if (writer) return writer.update(input, operationId).catch(throwPageWriteError);
-  if (!ordinaryNote) requireOperationWriter(operationId);
-  return db.begin((tx) => updatePageInTransaction(tx, input)).catch((err: unknown) => {
-    throwPageWriteError(err);
-  });
+  return withPageWrite(db, input.slug, "update", tx => {
+    if (!ordinaryNote) requireOperationWriter(operationId);
+    return updateInTx(tx, input);
+  }, writer => writer.update(input, operationId)).catch(throwPageWriteError);
 }
 
 /** The trial writer owns the transaction so Git can publish before the SQL view commits. */
 export async function updatePageInTransaction(tx: Tx, input: UpdatePageInput): Promise<UpdateResult> {
-  await requireTextMutation(tx);
+  await requireTextMutation(tx, validDatedSlug(input.slug), input.slug);
+  return updateInTx(tx, input);
+}
+
+/** The phone's receipt, inbox lock and append share one connection. Never
+ * borrow a publisher connection or dispatch an arbitrary slug on this path. */
+export async function appendInbox(db: Sql, tx: Tx, text: string, device: string) {
+  if (await selectedPageWriter(db, "inbox", tx)) throw new Refused("topic-writer-unavailable", "inbox unavailable");
+  return updateInTx(tx, { slug: "inbox", append: text, via: "ui", sourceRef: device });
+}
+
+async function updateInTx(tx: Tx, input: UpdatePageInput): Promise<UpdateResult> {
   const modes = [input.body !== undefined, input.find !== undefined, input.append !== undefined].filter(Boolean).length;
   if (modes > 1) throw new BadInput("give one of: a whole body, --find/--replace, or --append");
   if (modes === 0 && input.title === undefined) throw new BadInput("nothing to change");
@@ -388,11 +399,31 @@ export async function revertPage(db: Sql, slug: string, toVersion: number, meta:
 }
 
 export async function setInDigest(db: Tx, slug: string, value: boolean): Promise<void> {
-  await refuseSubjectInstallation(db);
-  const selected = "begin" in db ? await selectedPageWriter(db as Sql, slug, db, "digest") : pageWriter(db, slug);
-  if (selected) throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
+  const enrolled = (): never => {
+    throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
+  };
+  if ("begin" in db) return withPageWrite(db, slug, "digest", tx => changeDigest(tx, slug, value), enrolled);
+  await requireOrdinaryPages(db, slug);
+  if (pageWriter(db, slug)) enrolled();
+  return changeDigest(db, slug, value);
+}
+
+async function changeDigest(db: Tx, slug: string, value: boolean) {
   const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`.catch(throwPageWriteError);
   if (rows.length === 0) throw new NotFound(`no page with slug ${slug}`);
+}
+
+/** Today, the phone and the wall share the same exact read. A generated
+ * brief stays in SQL. A displaced publisher ID cannot supply its text. */
+export async function briefBody(db: Tx, date: Ymd): Promise<string | null> {
+  const slug = `briefs/${date}`;
+  try {
+    return await withPageRead(db, async tx =>
+      (await tx<{ body: string }[]>`SELECT body FROM page WHERE slug = ${slug}`)[0]?.body ?? null, slug);
+  } catch (err) {
+    if (err instanceof Refused && err.code === "topic-writer-unavailable") return null;
+    throw err;
+  }
 }
 
 export interface PageListItem {
@@ -409,9 +440,17 @@ export async function listPages(db: Tx, prefix = ""): Promise<PageListItem[]> {
   return withPageRead(db, (tx) => listPagesRows(tx, prefix));
 }
 
+/** Partial Notes alone can enumerate the rows allowed by the current
+ * omission predicate. A nested general search or digest still refuses. */
+export async function listVisiblePages(db: Tx): Promise<PageListItem[]> {
+  const scope = pageOmissionGroups(db);
+  if (!scope || scope.exact !== undefined) throw new Refused("topic-writer-unavailable", "page inventory unavailable");
+  return (await listPagesRows(db, "")).filter(p => !pageOmitted(db, p.slug));
+}
+
 /** An outage view may expose only ordinary rows, never the stale dated projection. */
 export async function listOrdinaryPages(db: Tx): Promise<PageListItem[]> {
-  await refuseSubjectInstallation(db);
+  await requireOrdinaryPages(db);
   return listPagesRows(db, "", true);
 }
 

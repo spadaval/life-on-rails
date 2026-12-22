@@ -18,7 +18,7 @@ export const topicCoreOptions = (options: TopicOptions): CoreOptions => ({ datab
 // Git and the working files can both be ahead of SQL after an interrupted save.
 // Observe all three under the publisher lock before an author can use a base.
 const filesStatus = (options: TopicOptions) => PageWriter.observe(topicCoreOptions(options), async verified => {
-  const status = await datedFileStatus({ ...options, group: "topic", expanded: verified.format === 3 });
+  const status = await datedFileStatus({ ...options, group: "topic", expanded: verified.format >= 3 });
   const { state } = status;
   const settled = verified.active && !verified.enrolling && verified.projected === verified.revision &&
     status.revision === verified.revision && state?.revision === verified.revision && !state.pending &&
@@ -48,7 +48,7 @@ export const InstalledTopicWriter = {
   filesStatus,
   resolveFiles: (options: TopicOptions, installation: string, observed: string, confirmation: string) => PageWriter.observe(topicCoreOptions(options), async verified => {
     if (!verified.active || verified.installation !== installation) throw new Refused("file-unverified", "active reviewed installation required");
-    await createTopicFiles({...options,expanded:verified.format === 3}).resolve(observed, confirmation);
+    await createTopicFiles({...options,expanded:verified.format >= 3}).resolve(observed, confirmation);
   }),
   reviewFile: async (options: TopicOptions, slug: string): Promise<TopicReview> => {
     const status = await filesStatus(options);

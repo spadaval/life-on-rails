@@ -68,8 +68,11 @@ it("publishes the exact linked review and no live binding, preserving the journa
   expect(history.head.snapshot.versions).toHaveLength(10);
   expect((await git(f.options.repository + "/.git", ["rev-parse", first.revision + "^"])).toString().trim()).toBe(approval.parent);
   expect(await readFile(file(slugs.project), "utf8")).toBe("Second");
-  await expect(f.legacy.ensureFresh()).rejects.toThrow();
-  await expect(Topic.filesStatus(f.options)).rejects.toThrow();
+  await f.legacy.ensureFresh();
+  const filesAfter = await Topic.filesStatus(f.options);
+  expect(filesAfter).toMatchObject({ settled: true, revision: first.revision });
+  expect(filesAfter.notes.find(n => n.slug === slugs.project)).toMatchObject({ published: "Second" });
+  expect(await record()).toEqual(prior);
   await db`UPDATE entity SET name = 'Renamed' WHERE id = ${ids.person}`;
   expect(await approve(approval)).toEqual(first);
   expect(await PageWriter.resumeAdmission(f.core, approval)).toEqual(first);
@@ -304,7 +307,7 @@ it("serializes with a competing transaction and refuses its stale subject review
 const settings = () => subjectSettings(f);
 const unsupported = { code: "installed-topic-serving-unavailable" };
 
-it("refuses ordinary, partial, helper and operational access before a stale binding or editor can escape", async () => {
+it("supports a warmed reader and author after enrollment, while older callers and unreleased commands still refuse", async () => {
   const config = settings();
   const warm = installPageServing(db, config);
   const slug = slugs.person;
@@ -314,27 +317,33 @@ it("refuses ordinary, partial, helper and operational access before a stale bind
     expect((await readPage(db, slug)).entity_id).toBe(ids.person);
     const before = await record();
     await approve(await f.inspectSubjects());
-    await expect(warm.writer.read(async () => null, slug)).rejects.toMatchObject(unsupported);
     for (const target of [topicSlug, daySlug]) {
-      await expect(warm.writer.update({ slug: target, base: 4, body: "Old handle", ...agent }, "old-handle"))
-        .rejects.toMatchObject(unsupported);
+      const old = before.pages.find(p => p.slug === target)!;
+      expect((await warm.writer.update({ slug: target, base: old.head_version, body: old.body, ...agent },
+        "old-handle-" + target.split("/")[0])).changed).toBe(false);
     }
-    await expect(getNotes(db, { slug })).rejects.toMatchObject(unsupported);
-    await expect(readPage(db, slug)).rejects.toMatchObject(unsupported);
+    expect(await getNotes(db, { slug })).toMatchObject({ page: { view: { slug, entity_id: ids.person } } });
+    expect((await readPage(db, slug)).entity_id).toBe(ids.person);
     await expect(getNotes(peer, { slug })).rejects.toMatchObject(unsupported);
     await expect(readPage(peer, "inbox")).rejects.toMatchObject(unsupported);
     const change = { slug, body: "stale", base: 1, ...agent };
     const outside = { slug: "generated/duplicate", title: "New", body: "", entityId: ids.person, ...agent };
+    expect((await listPeople(db)).people.find(p => p.id === ids.person)?.page).toBe(slug);
+    expect(await getProjectCards(db, { nodes: [], links: [] })).toEqual({});
+    expect((await getIntentDetail(db, ids.project)).page).toBe(slugs.project);
+    await expect(taskContextMarkdown(db, ids.project)).rejects.toThrow("not a task");
+    expect((await showEntity(db, ids.person)).page).toBe(slug);
+    await expect(createPage(db, outside)).rejects.toMatchObject({ code: "page-exists", detail: { existing: slug } });
+    await expect(updatePage(db, change)).rejects.toMatchObject({ code: "stale-base" });
+    await expect(setInDigest(db, slug, true)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    expect((await pageHistory(db, slug)).map(v => v.version)).toEqual([4, 1]);
     for (const request of [
-      () => listPeople(db), () => getProjectCards(db, { nodes: [], links: [] }),
-      () => getIntentDetail(db, ids.project), () => taskContextMarkdown(db, ids.project),
-      () => showEntity(db, ids.person),
-      () => createPage(db, outside), () => db.begin(tx => createPageInTransaction(tx, outside)),
-      () => updatePage(db, change), () => setInDigest(db, slug, true), () => pageHistory(db, slug),
+      () => db.begin(tx => createPageInTransaction(tx, outside)),
+      () => db.begin(tx => updatePageInTransaction(tx, change)),
+      () => db.begin(tx => showEntity(tx, ids.person)), () => listOrdinaryPages(db),
       () => reserveWork(db), () => beginWork(db, {}), () => backupPostgres(config),
-      () => db.begin(tx => updatePageInTransaction(tx, change)), () => listOrdinaryPages(db),
     ]) await expect(request()).rejects.toMatchObject(unsupported);
-    await expect(topic(["status"], config, ["lor-topic"], true)).rejects.toThrow();
+    expect(await topic(["status"], config, ["lor-topic"], true)).toContain(slug + "\tbase=4");
     expect(await record()).toEqual(before);
     expect((await status()).format).toBe(4);
   } finally { await warm.close(); }

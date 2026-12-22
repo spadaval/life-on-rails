@@ -2,7 +2,7 @@
 // Identifiers (an email address, a domain) are how a sender or attendee is
 // recognised as an entity.
 import { changeSubjectLink, lockSubjectPages, type SubjectPage, type SubjectVisibility } from "./subjectControl.js";
-import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
+import { pageOmitted, withSubjectRead } from "./client.js";
 import type { Sql, Tx } from "../../db/client.js";
 import { uuidv7 } from "../../shared/ids.js";
 import { normalizePhone } from "../../shared/phone.js";
@@ -133,8 +133,7 @@ export async function groupsOf(tx: Tx, entityId: string): Promise<EntityView["gr
 }
 
 export async function viewOf(tx: Tx, e: EntityRow): Promise<EntityView> {
-  await refuseSubjectInstallation(tx);
-  return formatEntity(tx, e, () => true);
+  return withSubjectRead(tx, q => formatEntity(q, e, p => !pageOmitted(q, p.slug)));
 }
 
 // A formatter may already hold an entity lock. It consumes the outer
@@ -254,9 +253,11 @@ export async function findEntity(db: Tx, key: string): Promise<EntityRow | null>
 }
 
 export async function showEntity(db: Tx, key: string): Promise<EntityView> {
-  const row = await findEntity(db, key);
-  if (!row) throw new NotFound(`no entity matches ${JSON.stringify(key)}`);
-  return viewOf(db, row);
+  return withSubjectRead(db, async tx => {
+    const row = await findEntity(tx, key);
+    if (!row) throw new NotFound(`no entity matches ${JSON.stringify(key)}`);
+    return formatEntity(tx, row, p => !pageOmitted(tx, p.slug));
+  });
 }
 
 /** Id and name of every entity, for pickers. */
