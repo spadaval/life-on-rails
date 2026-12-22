@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-08go
 title: Repeat a lost reply after restart and restore on the installed release
-status: building
+status: in_review
 mission: lor-6dc7
 labels: []
 priority: medium
