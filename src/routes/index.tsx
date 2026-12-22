@@ -19,6 +19,10 @@ import {
 } from "../server/functions/today.js";
 import { GlobalActions } from "./__root.js";
 
+function blockId(value: string | undefined) {
+  return value && !/^\d{2}:\d{2}$/.test(value) ? value : undefined;
+}
+
 export const Route = createFileRoute("/")({
   // `block=` selects a block by link: its id, or a local time like 14:30 that it covers. An id with no `date` opens
   // the block's own day, so a link to a reconstructed session from any day lands on it. `brief=1` opens the brief.
@@ -28,7 +32,7 @@ export const Route = createFileRoute("/")({
       .parse(search),
   loaderDeps: ({ search }) => ({
     date: search.date, obs: search.obs, at: search.at, data: search.data,
-    block: search.date || !search.block || /^\d{2}:\d{2}$/.test(search.block) ? undefined : search.block,
+    block: search.date ? undefined : blockId(search.block),
   }),
   loader: async ({ context, deps: { at, data, ...deps } }) => {
     const result = await context.reads.load("today", JSON.stringify([deps.date, deps.obs, deps.block, at, data]), () => getTodayFn({ data: deps }));
@@ -68,7 +72,7 @@ function Today() {
   // on it after the block itself goes (not counted, deleted) and the next load cannot find it.
   const navigate = Route.useNavigate();
   useEffect(() => {
-    if (search.block && !search.date && !/^\d{2}:\d{2}$/.test(search.block) && !t.is_today) {
+    if (blockId(search.block) && !search.date && !t.is_today) {
       void navigate({ search: (s) => ({ ...s, date: t.date }), replace: true });
     }
   }, [search.block, search.date, t.date, t.is_today, navigate]);
@@ -315,9 +319,9 @@ function Today() {
 
       {data.record && t.date <= data.yesterday ? <DayRecord record={data.record} timezone={t.timezone} highlight={search.obs} /> : null}
 
-      {/* Explicit day navigation starts over; midnight does not change this key. */}
+      {/* Adding a block's own date to its URL after midnight keeps the same editor. */}
       <AskAgent
-        key={search.date ?? search.obs ?? "today"}
+        key={blockId(search.block) ?? search.date ?? search.obs ?? "today"}
         about={`Today, ${t.date}`}
         busy={busy}
         refresh={() => void router.invalidate()}

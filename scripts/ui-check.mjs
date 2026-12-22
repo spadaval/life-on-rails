@@ -192,6 +192,11 @@ const flows = {
     await page.getByRole("button", {name:"Send reply"}).click();
     await page.getByText(/^Not sent\. Assistant is unavailable/).waitFor();
     expect((await page.getByText(/^Not sent\. Assistant is unavailable/).count()) === 1, "one notice for the refused send");
+    const dismiss = page.locator("[data-inbox-composer]").getByRole("button", {name:"dismiss"});
+    expect(await dismiss.evaluate(button => button.type) === "button", "dismissing feedback is never a form submission");
+    await dismiss.evaluate(button => button.click());
+    await settle();
+    expect(sends.length === 1, "dismissing a refusal does not retry Send");
     expect(await composer.inputValue() === "Can I walk there in time?" && await page.locator("[data-reply-context]").isVisible(),
       "a refused send keeps the text and reply target");
     await page.getByRole("button", {name:"Send reply"}).click();

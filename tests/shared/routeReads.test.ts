@@ -32,6 +32,19 @@ describe("route refreshes during a service outage", () => {
     await expect(reads.load("search", "other query", async () => { throw new Error("offline"); })).rejects.toThrow("offline");
   });
 
+  it.each(["today", "search"])("protects a mounted %s result even after another key loaded", async slot => {
+    const reads = new RouteReads();
+    const a = { value: "open editor", readError: false };
+    reads.seed(slot, "a", a);
+    await reads.load(slot, "b", async () => ({ value: "second editor" }));
+    // A cached view can be shown while its own refresh is pending.
+    reads.seed(slot, "a", a);
+    const offline = async () => { throw new Error("offline"); };
+    expect(await reads.load(slot, "a", offline)).toEqual({ ...a, readError: true });
+    expect(await reads.load(slot, "b", offline)).toEqual({ value: "second editor", readError: true });
+    await expect(reads.load(slot, "c", offline)).rejects.toThrow("offline");
+  });
+
   it("isolates retained data between router instances", async () => {
     const first = new RouteReads();
     first.seed("shell", "shell", { value: 1, readError: false });

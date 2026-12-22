@@ -192,11 +192,16 @@ function MakeNew({ found, busy, act }: { found: Found; busy: boolean; act: (fn: 
 }
 
 function SearchSubmission({ text, busy }: { text: string; busy: boolean }) {
+  const router = useRouter();
   const { composer, state } = useSubmissionComposer(text, null, false);
   const context = { origin: "app" as const };
   const send = async () => {
     if (busy) return;
-    if (await composer.attempt(context, postAssistantSubmission)) announceAssistantChanged();
+    if (await composer.attempt(context, postAssistantSubmission)) {
+      announceAssistantChanged();
+      // The new inbox observation may itself match this search.
+      void router.invalidate();
+    }
   };
   return (
     <div className="ml-auto space-y-2" data-search-composer>

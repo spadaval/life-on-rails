@@ -59,11 +59,11 @@ export function Notice({ text, onClose, action }: {
       <span>{text}</span>
       <span className="flex items-center gap-2">
         {action ? (
-          <button className="btn btn-secondary btn-sm" disabled={action.disabled} onClick={action.onClick}>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={action.disabled} onClick={action.onClick}>
             {action.label}
           </button>
         ) : null}
-        <button className="btn btn-quiet btn-sm" onClick={onClose}>
+        <button type="button" className="btn btn-quiet btn-sm" onClick={onClose}>
           dismiss
         </button>
       </span>
