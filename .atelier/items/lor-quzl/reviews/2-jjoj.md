@@ -62,6 +62,7 @@ Verified in `src/server/memory/pageServing.ts` (`rememberTopics`/`owns`) and `te
 
 ## Finding 3: Useful: Disk inventory cross-check during a settings outage can settle a prepared ordinary publication
 Recommendation: defer
+Taken: lor-luwt by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 
 In `src/server/memory/pageServing.ts`, `checkDiskInventory()` verifies a present marker during a settings outage (`c.active && found.invalid`) by opening a temporary `PageWriter.connectForCoordinator` and calling `inspectForCapture(probe)`. Inside `scripts/page-writer-core.ts`, `inspectForCapture()` calls `resumePublication()` whenever `c.active` is true.
 

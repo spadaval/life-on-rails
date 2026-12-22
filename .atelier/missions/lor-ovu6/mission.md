@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-ovu6
 title: Give selected existing notes editable Markdown and preserve their older versions
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
@@ -79,6 +79,29 @@ digest and capture owners. Stop for a decision on a change in product
 direction, spending, credential access or possible data loss.
 
 ## Result
+
+An author can add selected existing notes to an installed topic history
+without moving a neighboring SQL note. The [operator](../../../docs/topic-admission.md)
+checks the exact prior membership, purpose, identity and retained history
+before reserving a page. [Notes and the file helper](../../../docs/lor-topic.md)
+share one publication and let an author repeat a reviewed import after a
+lost reply. [Serving](../../items/lor-quzl/item.md#report) withholds disputed
+copies and keeps the draft available during a conflict.
+
+All 25 phases of the [compiled rehearsal](../../items/lor-ylym/item.md#report)
+passed again in [independent review](../../items/lor-ylym/reviews/1-pisc.md).
+With both sources unavailable, the active restore matched 38 tables, 16
+pages and 49 versions. A second addition on the relocated copy, reversal
+and later SQL and journal edits left 51 versions on the next restore.
+The [recovery contract](../../../docs/topic-admission-backup.md) covers
+the earlier formats and the new one. An operator must still drain clients
+and keep compatible binaries after the first reservation.
+
+This result covers fictional data and the compiled application. It does
+not claim a live rollout. Bound notes, digest pages, capture, generated
+pages and assistant authority keep their existing writers. The
+[remaining read-side effect](../../items/lor-luwt/item.md) can settle a
+verified ordinary publication during a settings outage.
 
 ## Plan responses
 

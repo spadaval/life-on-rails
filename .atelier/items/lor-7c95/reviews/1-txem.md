@@ -91,6 +91,7 @@ check):
 ## Finding 1: Useful: `restorePageBackup` path-length preflight omits `topicDirectories`
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Implemented in 5ac4eb5a. Restore checks topicDirectories along with both file lists against the destination path limit before creating anything.
 
 In `scripts/page-backup.ts`, `restorePageBackup` checks
 `Buffer.byteLength(path.join(options.repository, name)) < 4096` for
@@ -107,6 +108,7 @@ the destination length preflight would close that edge case cleanly.
 ## Finding 2: Useful: `readSet` decodes `topic-files.json` twice and `control` skips a `SHARE` lock on `lor_topic_writer.admission`
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Implemented in 5ac4eb5a. readSet decodes the topic file list once and control locks the format 3 admission table in SHARE mode.
 
 In `scripts/page-backup.ts`:
 1. `readSet` decodes `topic-files.json` inside the `if (matched)` validation
@@ -125,6 +127,7 @@ In `scripts/page-backup.ts`:
 ## Finding 3: Useful: Document the lowercase ASCII directory-name constraint for format-3 backups
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Documented in 5ac4eb5a. The topic admission backup guide names the lowercase directory rule and gives rejected characters.
 
 In `scripts/page-backup.ts`, `verifyDirectoryInventory` validates every
 captured directory under `<prefix>/topics` and `<prefix>/authored` against the
