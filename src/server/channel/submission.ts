@@ -38,7 +38,9 @@ function localT3(): Dispatch | null {
   const { LOR_CHANNEL_T3_NATIVE_BASE_DIR: base, LOR_CHANNEL_T3_NATIVE_URL: url, LOR_CHANNEL_THREAD: thread, LOR_T3_BIN: bin } = env;
   if (!base || !url || !thread) return null;
   try {
-    return localNative(base, url, thread, bin).queue;
+    localNative(base, url, thread, bin);
+    // A retry goes to the thread it was first sent to, even if another one is configured now.
+    return async (command) => localNative(base, url, (JSON.parse(command) as { threadId: string }).threadId, bin).queue(command);
   } catch (err) {
     log("warn", "assistant: T3 is unavailable", { err: errorMessage(err) });
     return null;

@@ -118,7 +118,7 @@ dbDescribe("a message to the assistant", () => {
     expect(JSON.stringify([lines.mock.calls, errors.mock.calls])).not.toContain(r.submission.text);
   });
 
-  it("goes through the real T3 connection, and a dropped socket is safe to retry over HTTP", async () => {
+  it("goes through the real T3 connection, and a dropped socket is safe to retry over HTTP after the thread setting changed", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "lor-assistant-send-"));
     const fixture = await nativeFixture(dir);
     try {
@@ -132,9 +132,11 @@ dbDescribe("a message to the assistant", () => {
       const lost = await post();
       expect([lost.status, await lost.json()]).toEqual([202, { version: 1, submission_id: r.submission.id, outcome: "uncertain" }]);
       fixture.state.drop = false;
+      env.LOR_CHANNEL_THREAD = "fictional-other-thread";
       const again = await post();
       expect([again.status, (await again.json()).outcome]).toEqual([200, "accepted"]);
       expect(fixture.state.calls).toHaveLength(2);
+      expect(fixture.state.calls[1]).toEqual(fixture.state.calls[0]);
       expect(fixture.state.accepted).toBe(1);
       expect(await messages()).toHaveLength(1);
     } finally {
