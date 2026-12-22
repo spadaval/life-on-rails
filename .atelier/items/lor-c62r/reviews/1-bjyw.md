@@ -46,17 +46,20 @@ The value outweighs the complexity and risk; no smaller change achieves the requ
 ## Finding 1: Useful: Start-over confirmation buttons sit in a non-wrapping Row
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in cbb05c80. Both Start over choices wrap on narrow screens.
 
 In [AssistantView.kt](../../../../android/homecore/src/commonMain/kotlin/com/spadaval/lor/lor/AssistantView.kt#L648-L651), `"Start over, keep words"` and `"Keep checking"` are placed inside a plain `Row`. On narrow phones with enlarged accessibility font scales, the second pill can be squeezed or clipped, whereas `QueuePane` and `WorkCard` in the same file use `FlowRow` for side-by-side action pills.
 
 ## Finding 2: Useful: Overview still says no client UI switches to version 1
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: The web client change in 0ecc3449 removed the obsolete sentence. The combined overview now names both clients.
 
 Line 14 of [assistant-submissions.md](../../../../docs/assistant-submissions.md#L11-L14) still states `"No client UI switches to it in this item."`, which now conflicts with the `## Android inbox` section added later in the same document. Updating that line when `lor-181w` or `lor-08go` touches the doc will keep the overview accurate for the next reader.
 
 ## Finding 3: Useful: Raw endpoint validation errors on a fresh send fall through as offline
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in cbb05c80. An invalid address before the first send now gives the same setup guidance as the network client.
 
 In [LorApp.kt](../../../../android/app/src/main/java/com/spadaval/lor/LorApp.kt#L77), `deviceEndpoint` calls `prefs.serverSettings.deviceUrl("/device/assistant").toExternalForm()` directly without wrapping `IllegalArgumentException` in `LorFailure(ServiceState.Unconfigured, ...)`. If `existing == null` in [AssistantWrites.kt](../../../../android/app/src/main/java/com/spadaval/lor/lor/AssistantWrites.kt#L141-L143), `LorClient.describe(e)` maps a raw `IllegalArgumentException` to `"LoR didn't answer..."` instead of the address problem. `SettingsScreen` validates settings before saving so this is not hit in normal use, and no request is sent.

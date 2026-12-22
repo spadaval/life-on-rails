@@ -38,5 +38,6 @@ Independently reviewed round 2 of `lor-c62r` at `400784630e5bba310a71346773167dd
 ## Finding 1: Useful: Combined protocol overview still names only web composers after merging with main
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in 0e97df17. The protocol overview and product specification both include Android.
 
 When `lor-c62r` merges cleanly with `main` (`0ecc3449`), lines 14–15 of [assistant-submissions.md](../../../../docs/assistant-submissions.md#L11-L15) read `"The three production web composers use this contract. Legacy endpoints remain available for earlier clients."` (and line 75 still says `"Kotlin must apply the same strict rules."`; [v2-product-engineering-spec.md](../../../../docs/v2-product-engineering-spec.md#L518) on `main` also lists only `"Today, Search and the web Assistant inbox"`). Because `## Android inbox` sits later in the same document and the old `"No client UI switches to it"` contradiction is gone, this does not block merging `lor-c62r`; updating the overview sentence and product spec to include the Android Assistant inbox can be folded into [lor-08go](../../lor-08go/item.md) or a small follow-up doc edit.
