@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-3k3v
 title: Make two submissions of one question reach the assistant only once
-status: building
+status: in_review
 mission: lor-6dc7
 labels: []
 priority: medium
