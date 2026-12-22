@@ -76,11 +76,10 @@ class AssistantWrites(
     }
 
     private fun newDraft() {
-        // Editing or changing a quote can leave an uncertain attempt just like Start over.
-        val leavesCheck = pending != null && (checkingSubmission || AssistantUi.SEND_KEY !in busy)
+        // A send already in flight can still arrive after an edit, just like an uncertain one.
         revision++
+        sendNotice = if (pending != null || sendNotice == NEW_MESSAGE) NEW_MESSAGE else null
         pending = null
-        sendNotice = if (leavesCheck || sendNotice == NEW_MESSAGE) NEW_MESSAGE else null
         failures = failures - AssistantUi.SEND_KEY
     }
 

@@ -223,12 +223,14 @@ class AssistantSubmissionsTest {
                 f.writes.selectReplyTo(otherQuote)
                 if (edit == "quote") f.writes.selectReplyTo(quote)
             }
+            val warning = f.writes.ui().sendNotice
+            assertTrue(warning.orEmpty().contains("duplicate"))
             gate.complete(Unit)
             runCurrent()
             assertEquals(late, "Paper moon", f.writes.draft)
             assertEquals(if (edit == "new quote") otherQuote else quote, f.writes.replyToId)
             assertNull(f.writes.ui().submissionId)
-            assertNull(f.writes.ui().sendNotice)
+            assertEquals(warning, f.writes.ui().sendNotice)
             f.respond = { SubmissionResult.Accepted(it.submission.id, observation) }
             f.writes.sendMessage()
             runCurrent()
