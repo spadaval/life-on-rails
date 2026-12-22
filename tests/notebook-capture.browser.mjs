@@ -78,17 +78,15 @@ if (process.argv.includes("--serve")) {
     });
   };
   const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const pageErrors = [], assetErrors = [];
   t.after(async () => {
+    await writeFile(path.join(out, "browser-errors.json"), JSON.stringify({ pageErrors, assetErrors }));
     if (page && !page.isClosed()) {
       await page.screenshot({ path: path.join(out, "last-screen.png"), fullPage: true }).catch(() => {});
       await writeFile(path.join(out, "last-screen.txt"), await page.locator("body").innerText().catch(() => "closed"));
     }
     await browser.close(); await stop(); await writeFile(path.join(out, "fixture.log"), logs); if (!process.env.LOR_NOTEBOOK_TEST_KEEP) await rm(fixture, { recursive: true, force: true }); });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const pageErrors = [], assetErrors = [];
-  t.after(async () => {
-    await writeFile(path.join(out, "browser-errors.json"), JSON.stringify({ pageErrors, assetErrors }));
-  });
   context.on("weberror", (e) => pageErrors.push(e.error().message));
   context.on("response", (r) => {
     const type = r.request().resourceType();
