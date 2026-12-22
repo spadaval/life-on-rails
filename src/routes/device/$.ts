@@ -1,13 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ZodError } from "zod";
 import { sql } from "../../db/client.js";
-import { decideWork, workList } from "../../server/work.js";
-import { readInbox, markInboxRead, replyInbox } from "../../server/channel/channel.js";
-import { z } from "zod";
 import { deviceCapture, deviceHabit, deviceHome, devicePeople, deviceSearch, deviceState, deviceTask, deviceTasks, deviceTimer, ingest, receiveWhatsappBackup } from "../../server/device.js";
 import { BadInput, NotFound, Refused } from "../../server/errors.js";
 import { errorMessage, log } from "../../server/log.js";
 import { handleNoteRequest } from "../../server/noteCapture.js";
+import { handleAssistantRequest } from "../../server/assistantHttp.js";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -20,29 +18,7 @@ async function handle(request: Request): Promise<Response> {
   const path = url.pathname.replace(/^\/device/, "");
   if (path === "/notes" || path.startsWith("/notes/")) return handleNoteRequest(request, sql);
   try {
-    if (path === "/assistant") {
-      if (request.method === "GET") {
-        const [work, inbox] = await Promise.all([workList(sql), readInbox(sql)]);
-        return Response.json({ work, ...inbox }, { headers: { "Cache-Control": "no-store" } });
-      }
-      if (
-        request.method !== "POST" ||
-        !request.headers.get("content-type")?.includes("application/json") ||
-        request.headers.get("sec-fetch-site") === "cross-site"
-      ) {
-        return json(403, { error: { message: "Use the LoR app to make this change." } });
-      }
-      const body = await request.json();
-      if (body?.action === "send") {
-        const d = z
-          .object({ text: z.string().trim().min(1).max(16000), reply_to: z.string().uuid().nullish() })
-          .parse(body);
-        await replyInbox(sql, d.text, d.reply_to ?? undefined);
-      } else if (body?.action === "read") {
-        await markInboxRead(sql, z.string().uuid().parse(body.id));
-      } else await decideWork(sql, body);
-      return json(200, { ok: true });
-    }
+    if (path === "/assistant") return await handleAssistantRequest(request, sql);
     if (request.method === "GET" && path === "/state") return json(200, await deviceState(loginOf(request), url.searchParams.get("device")));
     if (request.method === "GET" && path === "/home") return json(200, await deviceHome());
     if (request.method === "GET" && path === "/tasks") return json(200, await deviceTasks());

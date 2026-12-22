@@ -1,0 +1,466 @@
+{
+  "protocol": 1,
+  "valid_requests": [
+    {
+      "name": "app send",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "quoted send",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": "20000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "name": "dashboard send",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "dashboard",
+          "text": "Fictional question about the paper moon.",
+          "about": "Today, 2026-12-22"
+        }
+      }
+    },
+    {
+      "name": "check original day",
+      "request": {
+        "version": 1,
+        "action": "submission-check",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "dashboard",
+          "text": "Fictional question about the paper moon.",
+          "about": "Today, 2026-12-22"
+        }
+      }
+    },
+    {
+      "name": "check vanished quote",
+      "request": {
+        "version": 1,
+        "action": "submission-check",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": "20000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "name": "trim at boundary",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "  Fictional question. \n",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "leap day",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "dashboard",
+          "text": "Fictional question about the paper moon.",
+          "about": "Today, 2028-02-29"
+        }
+      }
+    }
+  ],
+  "invalid_requests": [
+    {
+      "name": "legacy send",
+      "request": {
+        "action": "send",
+        "text": "Fictional legacy message"
+      }
+    },
+    {
+      "name": "missing reply_to",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon."
+        }
+      }
+    },
+    {
+      "name": "unknown version",
+      "request": {
+        "version": 2,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "unexplained action",
+      "request": {
+        "version": 1,
+        "action": "retry",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "top-level text",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        },
+        "text": "unsafe ignored text"
+      }
+    },
+    {
+      "name": "dashboard context on app",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null,
+          "about": "Today, 2026-12-22"
+        }
+      }
+    },
+    {
+      "name": "invalid day",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "dashboard",
+          "text": "Fictional question about the paper moon.",
+          "about": "Today, 2026-02-29"
+        }
+      }
+    },
+    {
+      "name": "extra context",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "dashboard",
+          "text": "Fictional question about the paper moon.",
+          "about": "Today, 2026-12-22 extra"
+        }
+      }
+    },
+    {
+      "name": "date timestamp",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "dashboard",
+          "text": "Fictional question about the paper moon.",
+          "about": "Today, 2026-12-22T00:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "invalid id",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "fictional-id",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "invalid quote",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": "not-a-uuid"
+        }
+      }
+    },
+    {
+      "name": "empty text",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": " \n ",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "unknown field",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null,
+          "origin2": "app"
+        }
+      }
+    }
+  ],
+  "valid_results": [
+    {
+      "name": "accepted ",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "30000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "name": "uncertain ",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "uncertain"
+      }
+    },
+    {
+      "name": "conflict ",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "conflict"
+      }
+    },
+    {
+      "name": "refused assistant-unavailable",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "refused",
+        "phase": "preflight",
+        "code": "assistant-unavailable"
+      }
+    },
+    {
+      "name": "refused quote-missing",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "refused",
+        "phase": "preflight",
+        "code": "quote-missing"
+      }
+    }
+  ],
+  "invalid_results": [
+    {
+      "name": "legacy success",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "name": "no observation",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted"
+      }
+    },
+    {
+      "name": "invalid observation",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "bad"
+      }
+    },
+    {
+      "name": "unrelated id",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "20000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "30000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "name": "unknown version",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 2,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "30000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "name": "raw diagnostic",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "30000000-0000-4000-8000-000000000001",
+        "message": "fictional private diagnostic"
+      }
+    },
+    {
+      "name": "no phase",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "refused",
+        "code": "assistant-unavailable"
+      }
+    },
+    {
+      "name": "unknown phase",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "refused",
+        "phase": "dispatch",
+        "code": "quote-missing"
+      }
+    },
+    {
+      "name": "unknown code",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "refused",
+        "phase": "preflight",
+        "code": "server-error"
+      }
+    },
+    {
+      "name": "null",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": null
+    },
+    {
+      "name": "string",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": "accepted"
+    },
+    {
+      "name": "contradictory observation",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "uncertain",
+        "observation_id": "30000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "name": "unknown outcome",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "ok",
+        "observation_id": "30000000-0000-4000-8000-000000000001"
+      }
+    }
+  ],
+  "text_boundaries": [
+    {
+      "name": "ASCII at limit",
+      "unit": "x",
+      "repeat": 16000,
+      "suffix": "",
+      "valid": true
+    },
+    {
+      "name": "ASCII over limit",
+      "unit": "x",
+      "repeat": 16000,
+      "suffix": "x",
+      "valid": false
+    },
+    {
+      "name": "astral at limit",
+      "unit": "🌙",
+      "repeat": 8000,
+      "suffix": "",
+      "valid": true
+    },
+    {
+      "name": "astral over limit",
+      "unit": "🌙",
+      "repeat": 8000,
+      "suffix": "x",
+      "valid": false
+    }
+  ]
+}

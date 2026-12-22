@@ -42,17 +42,22 @@ export function assistantConfigured(): boolean {
 /** Passes text to a T3 thread. A busy thread gets it as its next turn. */
 export type Handoff = (text: string) => Promise<void>;
 
-export const t3Handoff: Handoff = (text) => {
-  if (!assistantConfigured()) {
+export interface AssistantDestination { thread: string; executable: string }
+
+/** Uses the destination captured before reservation, even if settings change. */
+export function handoffToAssistant(text: string, destination: AssistantDestination): Promise<void> {
+  if (!destination.thread) {
     return Promise.reject(new Refused("channel-off", "the assistant thread is not set up: LOR_CHANNEL_THREAD"));
   }
   return new Promise((resolve, reject) => {
-    const child = execFile(env.LOR_T3_BIN, ["thread", "send", env.LOR_CHANNEL_THREAD, "-"], { timeout: 60_000, env: assistantEnvironment() }, (err, _out, stderr) =>
+    const child = execFile(destination.executable, ["thread", "send", destination.thread, "-"], { timeout: 60_000, env: assistantEnvironment() }, (err, _out, stderr) =>
       err ? reject(new Error(`t3 thread send: ${stderr.trim() || err.message}`)) : resolve(),
     );
     child.stdin?.end(text);
   });
-};
+}
+
+export const t3Handoff: Handoff = text => handoffToAssistant(text, { thread: env.LOR_CHANNEL_THREAD, executable: env.LOR_T3_BIN });
 
 /** Starts a thread in the assistant project and returns its id. */
 export async function t3StartThread(title: string, prompt: string): Promise<string> {
@@ -97,12 +102,12 @@ async function setCursor(db: Tx, name: string, token: string): Promise<void> {
     ON CONFLICT (name) DO UPDATE SET token = EXCLUDED.token, updated_at = now()`;
 }
 
-function stamp(at: Date): string {
+export function stamp(at: Date): string {
   return `${localYmd(env.LOR_TZ, at)} ${localHm(env.LOR_TZ, at)}`;
 }
 
 /** What other runs sent him since he last spoke. The thread never saw these, and "yes" means nothing without them. */
-async function sentSinceHisLast(db: Tx): Promise<SentEarlier[]> {
+export async function sentSinceHisLast(db: Tx): Promise<SentEarlier[]> {
   const rows = await db<{ t_start: Date; text: string; thread: string | null; intent_id: string | null }[]>`
     SELECT t_start, coalesce(payload->>'text', '') AS text, payload->>'thread' AS thread, payload->>'intent_id' AS intent_id
     FROM observation
@@ -512,35 +517,30 @@ export async function replyInbox(
   if (handoff === t3Handoff && !assistantConfigured()) {
     throw new Refused("channel-off", "the assistant thread is not set up: LOR_CHANNEL_THREAD");
   }
-  let replyRef: ReplyRef | null = null;
-  if (replyTo) {
-    if (!UUID_RE.test(replyTo)) throw new BadInput("reply_to must be a message UUID");
-    const rows = await db<{
-      id: string;
-      t_start: Date;
-      direction: "in" | "out";
-      text: string;
-      thread: string | null;
-      intent_id: string | null;
-    }[]>`
-      SELECT id, t_start, payload->>'direction' AS direction,
-        coalesce(payload->>'text', '') AS text,
-        payload->>'thread' AS thread,
-        payload->>'intent_id' AS intent_id
-      FROM observation
-      WHERE id = ${replyTo}::uuid AND kind = 'channel'`;
-    const ref = rows[0];
-    if (!ref) throw new NotFound("referenced message not found");
-    replyRef = {
-      id: ref.id,
-      at: stamp(ref.t_start),
-      direction: ref.direction,
-      text: ref.text,
-      thread: ref.thread,
-      intentId: ref.intent_id,
-    };
-  }
+  const replyRef = replyTo ? await inboxReplyRef(db, replyTo) : null;
   return askFromDashboard(db, handoff, body, null, { via: "the app", device: "app", replyTo: replyRef });
+}
+
+/** Resolve a fresh quote through the same rules for legacy and versioned sends. */
+export async function inboxReplyRef(db: Tx, replyTo: string): Promise<ReplyRef> {
+  if (!UUID_RE.test(replyTo)) throw new BadInput("reply_to must be a message UUID");
+  const rows = await db<{
+    id: string;
+    t_start: Date;
+    direction: "in" | "out";
+    text: string;
+    thread: string | null;
+    intent_id: string | null;
+  }[]>`
+    SELECT id, t_start, payload->>'direction' AS direction,
+      coalesce(payload->>'text', '') AS text,
+      payload->>'thread' AS thread,
+      payload->>'intent_id' AS intent_id
+    FROM observation
+    WHERE id = ${replyTo}::uuid AND kind = 'channel'`;
+  const ref = rows[0];
+  if (!ref) throw new NotFound("referenced message not found");
+  return { id: ref.id, at: stamp(ref.t_start), direction: ref.direction, text: ref.text, thread: ref.thread, intentId: ref.intent_id };
 }
 
 /** Explicit WhatsApp send (fallback, phone-down emergency, WhatsApp reply). Never retried on unclear failure. */

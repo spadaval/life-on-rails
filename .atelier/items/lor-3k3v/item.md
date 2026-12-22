@@ -24,26 +24,26 @@ and prove it with a real database and a counting handoff.
 
 ## Ready for review
 
-- [ ] Implement distinct submit and check requests for dashboard
+- [x] Implement distinct submit and check requests for dashboard
   questions and app messages, including quoted replies. Older
   parsers must refuse the new shape. Preserve legacy callers, dates,
   sender, wrapping, reply references and unrelated device actions.
-- [ ] Commit a hold before the handoff. Race identical first requests
+- [x] Commit a hold before the handoff. Race identical first requests
   on separate clients and processes and a check against a blocked
   handoff. After acceptance, commit exactly one observation and a
   matching receipt together. A recheck works after configuration or
   quote visibility changes and never launches a command.
-- [ ] Cover changed payloads, origin, date context, quote, malformed
+- [x] Cover changed payloads, origin, date context, quote, malformed
   IDs and evidence, missing quotes on initial sends, unrelated IDs,
   and identical text under a fresh ID. A refusal before reservation
   creates no attempt. An unclear result, interrupted process or
   failed observation never permits another dispatch under that hold.
-- [ ] Separate client identity from the recorded destination. Bound
+- [x] Separate client identity from the recorded destination. Bound
   inputs and keep dashboard context off the app endpoint. Test
   operation-bound preflight refusals separately from uncertainty
   and conflict, including identical HTTP statuses. Return no raw
   message, CLI error or destination in reply metadata.
-- [ ] Exercise the HTTP boundary, actual SQL and independent receiver
+- [x] Exercise the HTTP boundary, actual SQL and independent receiver
   counts, including a real restart. Prove missing evidence on a
   check has no write side effect. Add reusable fixtures and document
   versioned inputs, results and recovery limits for both clients.
@@ -54,3 +54,60 @@ and prove it with a real database and a counting handoff.
 Keep the ordinary command and conversation. Add no schema, grants or
 services. No app UI, message content in the receipt, history matching
 by prose or automatic retry. Leave the old paths available.
+
+## Report
+
+An unchanged version 1 submission can now be checked without another handoff.
+The winning first request commits a hold before the ordinary CLI command.
+Acceptance commits one channel observation and its matching receipt together.
+Legacy callers keep their existing send semantics.
+
+- `src/shared/assistantSubmission.ts` exports `submissionRequestSchema`,
+  `dashboardSubmissionRequestSchema`, `appSubmissionRequestSchema`,
+  `submissionResultSchema`, `parseSubmissionResult`, `SubmissionRequest` and
+  `SubmissionResult`. Requests use `version:1`, a distinct `submission-submit`
+  or `submission-check` action, and a nested submission. Old Today and device
+  parsers refuse this shape before dispatch. Both origins reject extra fields
+  and enforce 16,000 UTF-16 units after trimming. The installed Zod version
+  counts code points for `.max`, so the new contract checks `length` explicitly.
+- Today exports `submitAskAgentFn` on its own server-function boundary. The
+  app uses the existing assistant HTTP endpoint through `handleAssistantRequest`.
+  Dashboard context cannot enter through the app endpoint. Existing send,
+  read and work actions pass their compatibility tests. The shared quote,
+  timestamp, sender and wrapping helpers preserve the ordinary conversation.
+- `submitAssistant` stores content-free versioned evidence in `sync_cursor`
+  under `assistant_submission:v1:<id>`. Its request fingerprint excludes the
+  original private destination. The destination is structurally validated and
+  captured before commit. SQL races on independent pools and HTTP processes
+  dispatch once. Check reads a repeatable-read, read-only snapshot and verifies
+  the receipt against its observation, even after settings or quote visibility
+  change. Malformed evidence, payload conflicts and held attempts cannot send.
+- Independent recording-executable counts show one call and one observation
+  for concurrent identical sends. Killing a server after its hold but before
+  launch leaves zero calls and zero observations; killing after receiver
+  acceptance leaves one call and zero observations. Restart, check and repeated
+  submit add no calls in either case. A completed receipt survives a real server
+  restart. A nonzero CLI result after recorded acceptance remains held. SQL
+  observation and receipt failures roll back both acceptance writes. Synthetic
+  loss of a real commit's acknowledgment prevents dispatch after hold commit,
+  or permits read-only confirmation after receipt commit. Fresh IDs remain
+  independent, including deliberate identical text.
+- `android/fixtures/assistant-submission-v1.json` supplies fictional request,
+  result and UTF-16 boundary vectors for web and Kotlin. The fixture is under
+  Android so its build-host sync includes it. `docs/assistant-submissions.md`
+  documents the wire contract, fixture expansion, outcomes and recovery limits;
+  the product spec links it. Missing-evidence checks leave SQL evidence unchanged.
+
+Validation: verified the supplied isolated runner's SHA-256, then ran its
+`complete` mode against the staged index using installed dependencies.
+Typecheck passed; all 122 affected database tests and all 525 pure tests passed.
+All three isolated PostgreSQL 18 databases retained exactly 22 migrations.
+`git diff --cached --check` passed. No schema or grants were added.
+
+The guarantee requires the retained original SQL evidence. A stranded hold is
+uncertain, never taken over by age. Acceptance does not prove assistant work
+completed. Legacy sends have no retry protection; losing client state or
+restoring over evidence requires manual reconciliation. Compiled web checking
+and independent review remain with the lead. Client UI, Kotlin compilation,
+emulator acceptance and the installed backup/restore trial belong to the
+following items and were not run here.
