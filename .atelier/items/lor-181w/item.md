@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-181w
 title: Check an uncertain send from Today, Search and the Assistant inbox
-status: building
+status: in_review
 mission: lor-6dc7
 labels: []
 priority: medium
