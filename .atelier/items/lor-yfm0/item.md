@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-yfm0
 title: Today's Ask box keeps its Sent notice until the next message is typed
-status: in_review
+status: approved
 mission: null
 labels:
 - dashboard
