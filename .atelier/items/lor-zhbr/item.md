@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-zhbr
 title: Show only verified note text on task, project, people and Notes screens
-status: in_review
+status: approved
 mission: lor-lg93
 labels: []
 priority: medium
