@@ -144,11 +144,14 @@ do not replace a compiled browser trial with an actual interrupted service.
 After an unclear send, the button becomes **Check submission**. Dismissing a
 notice or using an unrelated page action does not change that operation.
 **Start a new submission** preserves the words, warns of possible duplication
-when the earlier result is unclear, and sends nothing. A separate send click
-is required. Search also requires this explicit action to repeat an accepted
-message with the same query. A fresh reply still needs a visible quote;
-checking the original submission does not. Automatic midnight refresh keeps
-the original submission date; explicit day navigation opens a fresh composer.
+when the earlier result is unclear, and sends nothing. Editing the words,
+choosing a different quote or clicking **Remove quote** after an unclear
+result also starts a new draft and warns about duplicates. A separate send
+click is required. Search requires **Start a new submission** to repeat an
+accepted message with the same query. A fresh reply needs a visible quote.
+You can still check the original submission after its quote leaves the inbox.
+The midnight refresh keeps the original submission date. Navigating to a
+different day opens a fresh composer.
 
 `tests/db/assistantSubmission.test.ts` exercises actual SQL holds, races on
 separate pools, payload conflicts, quote loss, changed settings, malformed and

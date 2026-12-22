@@ -347,7 +347,7 @@ describe("AssistantInbox markup & dashboard copy", () => {
       onAccepted: () => {}, onMarkRead: async () => {},
     }));
     expect(html).toContain("no longer in the inbox");
-    expect(html).toContain("Cancel");
+    expect(html).toContain(">Remove quote</button>");
     expect(html).toContain("Send reply");
   });
 

@@ -79,6 +79,22 @@ describe("the web submission lifecycle", () => {
     expect(composer.getSnapshot()).toMatchObject({ text: "Second", phase: "uncertain", submission: { id: nextId } });
   });
 
+  it.each([null, nextId])("warns when a quote change abandons an uncertain submission (%#)", async replyTo => {
+    const composer = new SubmissionComposer("Reply", quote);
+    const send = vi.fn(async () => result("uncertain"));
+    await composer.attempt(app, send, true, () => id);
+    composer.dismissNotice();
+    composer.edit("Reply", replyTo);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(composer.getSnapshot()).toMatchObject({
+      text: "Reply", replyTo, phase: "draft", submission: null, notice: NEW_SUBMISSION_WARNING,
+    });
+    composer.edit("Reply again");
+    expect(composer.getSnapshot().notice).toBe(NEW_SUBMISSION_WARNING);
+    composer.dismissNotice();
+    expect(composer.getSnapshot().notice).toBeNull();
+  });
+
   it("checks the original quote when a submission evicts it from the inbox window", async () => {
     const composer = new SubmissionComposer("Fictional reply", quote);
     const send = vi.fn(async (_request: SubmissionRequest) => result("uncertain"));

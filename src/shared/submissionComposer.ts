@@ -14,7 +14,7 @@ export interface ComposerState {
 }
 
 export const UNCERTAIN_SUBMISSION = "Delivery is uncertain. Check the original inbox first. Sending again may duplicate this message.";
-export const NEW_SUBMISSION_WARNING = "Starting over did not cancel the earlier message. Sending again may duplicate it.";
+export const NEW_SUBMISSION_WARNING = "The earlier message may still arrive. Sending again may duplicate it.";
 export const submissionBusy = (state: ComposerState) => state.phase === "sending" || state.phase === "checking";
 export const submissionNeedsCheck = (state: ComposerState) => state.phase === "uncertain" || state.phase === "conflict";
 
@@ -50,11 +50,12 @@ export class SubmissionComposer {
   edit(text: string, replyTo = this.state.replyTo) {
     if (text === this.state.text && replyTo === this.state.replyTo) return;
     // A new object also distinguishes clear-and-retype from the old, identical prose.
-    this.update({ text, replyTo, phase: "draft", submission: null, notice: null });
+    this.startNew(text, replyTo);
   }
-  startNew() {
-    const risk = this.state.submission !== null && this.state.phase !== "refused" && this.state.phase !== "accepted";
-    this.update({ ...this.state, phase: "draft", submission: null, notice: risk ? NEW_SUBMISSION_WARNING : null });
+  startNew(text = this.state.text, replyTo = this.state.replyTo) {
+    const risk = submissionNeedsCheck(this.state) || this.state.phase === "checking" ||
+      this.state.notice === NEW_SUBMISSION_WARNING;
+    this.update({ text, replyTo, phase: "draft", submission: null, notice: risk ? NEW_SUBMISSION_WARNING : null });
   }
   dismissNotice() { this.update({ ...this.state, notice: null }); }
 

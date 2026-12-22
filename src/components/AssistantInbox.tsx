@@ -210,14 +210,14 @@ export function AssistantInbox({
                 {replyTarget.text}
               </span>
             ) : (
-              <span role="status">That message is no longer in the inbox. {submissionNeedsCheck(state) || submissionBusy(state) ? "The original submission keeps its quote. Check its acceptance without sending again." : "Cancel the reply or choose a visible message before a new Send."}</span>
+              <span role="status">That message is no longer in the inbox. {submissionNeedsCheck(state) || submissionBusy(state) ? "The original submission keeps its quote. Check its acceptance without sending again." : "Remove the quote or choose a visible message before sending."}</span>
             )}
             <button
               type="button"
               className="btn btn-quiet min-h-11 shrink-0"
               onClick={() => composer.edit(text, null)}
             >
-              Cancel
+              Remove quote
             </button>
           </div>
         ) : null}
