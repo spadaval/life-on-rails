@@ -12,8 +12,10 @@ membership evidence. Use the same release inputs for all of them.
 Discovery calls the publisher's `discoverTopicEvidence`, which uses
 `validateTopicEvidence`. Original installations use SQL format 2 and disk
 format 2. Expanded installations, including the first cancelled addition,
-use SQL format 3 and disk format 2. Journal formats remain 1. Missing or
-altered admission evidence does not downgrade an installation to format 2.
+use SQL format 3 and disk format 2. The [subject trials](subject-notes.md)
+use SQL format 4 with the same disk format. Subject admission remains
+test-only. Journal formats remain 1. Missing or altered evidence cannot
+downgrade an installation.
 
 Take the topic advisory lock before reading any possible topic member:
 every `topics/` slug and every syntactically eligible nested addition. Check
@@ -21,7 +23,23 @@ control identity, strict format constraint, canonical member rows, independent
 evidence and its digest, active guards, and current page IDs and slugs. Lock
 page identities through the read. If the configured disk marker is present,
 also verify its installation and history with the publisher. An ID or slug
-claim protects both identities; a mismatched pair refuses.
+claim protects both identities. A mismatched pair refuses.
+
+If the topic settings and control are lost or name an older checkout,
+the journal settings or matching local journal control can still locate
+the newer topic ref or a prepared marker.
+Surviving identities there can rule out an ordinary SQL read or save,
+including for a page moved under a generated slug. This lookup cannot
+select a topic publisher, move a ref or block unrelated phone captures
+on the topic lock.
+
+Call application readers on their registered pool. Nested calls can
+reuse the coordinator's verified transaction and its omissions. A
+standalone publisher's read callback can read exact slugs in its verified
+snapshot. A bare SQL transaction establishes neither scope, so page,
+person and task readers refuse it. Older registrations, ordinary
+listings and direct transaction saves also check surviving membership
+before returning a duplicate suggestion or the current body on conflict.
 
 | Evidence and operation | Result |
 | --- | --- |
@@ -29,7 +47,8 @@ claim protects both identities; a mismatched pair refuses.
 | Reserved member, or another member while admission is pending | Refuse direct reads, history and mutations; omit it from Notes. |
 | Verified unselected sibling, even during a marker or settings outage | Keep SQL reads, updates, creates and digest operations available. |
 | Unverifiable expanded inventory | Withhold possible members, including missing targets. Refuse candidate creation and digest changes. |
-| Confirmed bound or digest row during inventory damage | Keep reads and ordinary updates available only if no surviving ID or slug evidence claims it. |
+| Digest row during inventory damage | Keep reads and ordinary updates if no surviving ID or slug claims it. |
+| Bound row during inventory damage | Also require proof that the installation predates subject enrollment. A missing schema or newer Git membership cannot supply it. |
 | Root or excluded family, or healthy journal | Keep its existing owner and scope. |
 | Reversed expanded installation | Use SQL with matching `off` settings or all topic settings unset. Never replay the frozen history onto newer SQL edits. |
 
@@ -118,8 +137,10 @@ resumes admission and reads/saves the healthy member on the original pool.
 ## Notes during an outage
 
 Mixed readers, including search, context, API collections and CLI collections,
-refuse when a selected publisher cannot prove freshness. Notes alone can return
-a partial view. Each fallback transaction acquires topic then journal locks,
+refuse when a selected publisher cannot prove freshness. Notes can return
+a partial page index. [Operational screens](subject-notes.md#what-remains-available-when-a-note-is-offline)
+can omit the unavailable page while showing contact or project facts.
+Each fallback transaction acquires topic then journal locks,
 rediscovers ownership, and locks row identities before choosing exclusions.
 A prior successful read or a missing member row is never sufficient evidence.
 
@@ -162,6 +183,9 @@ node node_modules/typescript/bin/tsc --noEmit
 node --import tsx tests/installed-page-serving/admission.playwright.ts
 LOR_ADMISSION_HISTORY=1 node --import tsx tests/installed-page-serving/admission.playwright.ts
 LOR_ADMISSION_HISTORY=conflict node --import tsx tests/installed-page-serving/admission.playwright.ts
+LOR_ADMISSION_SUBJECT=1 node --import tsx tests/installed-page-serving/admission.playwright.ts
+LOR_ADMISSION_SUBJECT=1 LOR_ADMISSION_HISTORY=1 node --import tsx tests/installed-page-serving/admission.playwright.ts
+LOR_ADMISSION_SUBJECT=1 LOR_ADMISSION_HISTORY=conflict node --import tsx tests/installed-page-serving/admission.playwright.ts
 node --import tsx tests/page-guard/notes.playwright.ts
 LOR_NOTE_NODE_BIN="$node_bin" bash tests/note-capture/run.sh all
 ```
@@ -180,6 +204,12 @@ and private-state revision/pending status without page bodies. Set
 through a fixture-only Vite transform; no publisher source is changed. It moves only the
 synthetic topic marker, exercises real storage refusal and recovery, then stops
 its own server and deletes its temporary fixture. It does not build or deploy.
+
+Set `LOR_ADMISSION_SUBJECT=1` to attach the two notes to a fictional
+person and project. The test visits People, Goals and the Notes graph
+before, during and after the outage. To keep screenshots, point
+`LOR_ADMISSION_EVIDENCE` at a new directory outside the checkout for
+each run. The fixture creates it with owner-only access.
 
 For the separate release owner's production build exercise, run:
 

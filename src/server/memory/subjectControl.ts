@@ -12,10 +12,11 @@ import {
   admissionDigest, discoverTopicEvidence, saveAdmission, topicOmissions, SubjectTransition, type TopicMember,
 } from "../../../scripts/topic-admission.js";
 import { lookupSubjects, subjectLinks } from "../../../scripts/subject-links.js";
+import { otherTopicClaims, extraClaims } from "../../../scripts/subject-boundary.js";
 import { PageWriter, topicGuardsEnabled } from "../../../scripts/page-writer-core.js";
 import { Refused } from "../errors.js";
 
-type Location = Pick<typeof env, "DATABASE_URL" | "LOR_TOPIC_MODE" | "LOR_TOPIC_REPOSITORY" | "LOR_TOPIC_PREFIX">;
+type Location = Pick<typeof env, "DATABASE_URL" | "LOR_TOPIC_MODE" | "LOR_TOPIC_REPOSITORY" | "LOR_TOPIC_PREFIX" | "LOR_DATED_REPOSITORY">;
 const locations = new WeakMap<Sql, Location>();
 export function registerSubjectLocation(db: Sql, settings: Location) {
   if (db !== sql) locations.set(db, settings);
@@ -101,7 +102,7 @@ async function projectionVisible(db: Sql, tx: Transaction, proof: Inventory) {
     const repository = c.repository, prefix = c.prefix;
     await PageWriter.verifySubjectProjection(db, q, {
       databaseUrl: cfg.DATABASE_URL!, repository,
-      topic: { prefix, testSubjects: true, files: createDatedFiles({ repository, prefix, group: "topic", expanded: true }) },
+      topic: { prefix, files: createDatedFiles({ repository, prefix, group: "topic", expanded: true }) },
     });
     return true;
   }).catch(() => false);
@@ -123,22 +124,23 @@ export async function lockSubjectPages(db: Sql, tx: Transaction): Promise<Scope>
   const [trace] = await tx`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL AS installed,
     to_regclass('lor_topic_writer.control') IS NOT NULL AS control,
     to_regnamespace('lor_topic_trial') IS NOT NULL AS trial`;
-  if (!trace?.installed && !cfg?.LOR_TOPIC_REPOSITORY && !cfg?.LOR_TOPIC_PREFIX && !cfg?.LOR_TOPIC_MODE) return ordinary;
+  const locationOnDisk = trace?.control ? await tx.savepoint(q => claimRepository(db, q)).catch(() => undefined) : undefined;
+  const shared = await otherTopicClaims(tx, cfg, new Set(locationOnDisk ? [locationOnDisk] : []));
+  if (!trace?.installed && !shared.length && !cfg?.LOR_TOPIC_REPOSITORY && !cfg?.LOR_TOPIC_PREFIX && !cfg?.LOR_TOPIC_MODE) return ordinary;
   const proof = trace?.control && !trace.trial
     ? await tx.savepoint(discoverTopicEvidence).catch(() => undefined) : undefined;
   const uncertain = new Set<string>();
   const claims = proof ? [...proof.settled, ...(proof.pending?.additions ?? [])] : await survivingClaims(tx, uncertain);
-  const repositories = new Set([cfg?.LOR_TOPIC_REPOSITORY]);
-  if (trace?.control) repositories.add(await tx.savepoint(q => claimRepository(db, q)).catch(() => undefined));
-  let coherent = proof !== undefined && typeof proof.control.active === "boolean";
-  for (const path of repositories) {
-    if (!path) continue;
-    const disk = await PageWriter.topicRefClaims(path).catch(() => null);
-    if (!disk) continue;
-    if (disk.installation !== proof?.control.marker || disk.prefix !== proof?.control.prefix ||
-      disk.members.some(p => !claims.some(s => s.id === p.id && s.slug === p.slug))) coherent = false;
-    claims.push(...disk.members);
+  let coherent = proof !== undefined && typeof proof.control.active === "boolean" && !extraClaims(shared, claims);
+  if (locationOnDisk) {
+    const disk = await PageWriter.topicRefClaims(locationOnDisk).catch(() => null);
+    if (disk) {
+      if (disk.installation !== proof?.control.marker || disk.prefix !== proof?.control.prefix ||
+        extraClaims(disk.members, claims)) coherent = false;
+      claims.push(...disk.members);
+    }
   }
+  claims.push(...shared);
   if (proof && !proof.control.active && coherent) return ordinary;
   const omit = topicOmissions(claims, coherent ? "complete" : "subject-possible");
   const claimed = (p: SubjectPage) => omit(p.slug, p);

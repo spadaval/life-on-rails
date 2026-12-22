@@ -1,10 +1,10 @@
 // Read side of the world model: every intent with its committed hours this
 // week, its parents, and the flags Today and the agent care about.
-import { refuseSubjectInstallation } from "../../scripts/subject-boundary.js";
+import { pageOmitted, pageOmissionGroups, withSubjectRead } from "./memory/client.js";
 import type { Tx } from "../db/client.js";
 import { type Ymd, localDayBounds, localYmd } from "../shared/localTime.js";
 import { env } from "./env.js";
-import { NotFound } from "./errors.js";
+import { NotFound, Refused } from "./errors.js";
 import { type IntentView, type LinkView, getIntent, listIntents, listLinks, taskOutcome } from "./intents.js";
 import { descendantSet, weekHours } from "./hours.js";
 import { clockNow } from "./clock.js";
@@ -135,7 +135,10 @@ const spent = (ms: number) => {
 
 /** A card for every project in the graph, by id. */
 export async function getProjectCards(db: Tx, graph: Graph, now = clockNow()): Promise<Record<string, ProjectCard>> {
-  await refuseSubjectInstallation(db);
+  return withSubjectRead(db, tx => projectCards(tx, graph, now));
+}
+
+async function projectCards(db: Tx, graph: Graph, now: Date) {
   const projects = graph.nodes.filter((n) => n.type === "project");
   if (projects.length === 0) return {};
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
@@ -149,7 +152,7 @@ export async function getProjectCards(db: Tx, graph: Graph, now = clockNow()): P
       WHERE c.kind = 'time_spent' AND c.t_end IS NOT NULL AND c.t_end <= ${now}
       ORDER BY c.intent_id, c.t_end DESC`,
   ]);
-  const pageOf = new Map(pages.map((p) => [p.intent_id, p]));
+  const pageOf = new Map(pages.filter(p => !pageOmitted(db, p.slug)).map(p => [p.intent_id, p]));
   const doneAt = new Map(done.map((d) => [d.intent_id, d.t]));
   const timeOf = new Map(time.map((t) => [t.intent_id, t]));
 
@@ -297,7 +300,10 @@ export interface IntentDetail {
 }
 
 export async function getIntentDetail(db: Tx, id: string): Promise<IntentDetail> {
-  await refuseSubjectInstallation(db);
+  return withSubjectRead(db, tx => intentDetail(tx, id));
+}
+
+async function intentDetail(db: Tx, id: string): Promise<IntentDetail> {
   const intent = await getIntent(db, id);
   const parents = await db<{ id: string; title: string; type: string; kind: string }[]>`
     SELECT i.id, i.title, i.type, l.kind FROM intent_link l JOIN intent i ON i.id = l.to_id WHERE l.from_id = ${id}`;
@@ -309,7 +315,7 @@ export async function getIntentDetail(db: Tx, id: string): Promise<IntentDetail>
     intent,
     parents: parents.map((p) => ({ ...p })),
     children: children.map((c) => ({ ...c })),
-    page: page[0]?.slug ?? null,
+    page: page.length === 1 && !pageOmitted(db, page[0]!.slug) ? page[0]!.slug : null,
     outcome: intent.type === "task" ? await taskOutcome(db, id) : null,
   };
 }
@@ -319,13 +325,21 @@ export async function getIntentDetail(db: Tx, id: string): Promise<IntentDetail>
  * pages for the projects and people it touches. Nothing about the rest of the day.
  */
 export async function taskContextMarkdown(db: Tx, id: string): Promise<string> {
-  await refuseSubjectInstallation(db);
-  const d = await getIntentDetail(db, id);
+  return withSubjectRead(db, tx => taskContext(tx, id));
+}
+
+async function taskContext(db: Tx, id: string) {
+  const unavailable = () => new Refused("topic-writer-unavailable",
+    "Task context needs verified pages. Ask the operator to restore page storage before retrying.");
+  if (pageOmissionGroups(db)?.uncertainSubjects || pageOmitted(db, "agent")) throw unavailable();
+  const d = await intentDetail(db, id);
   if (d.intent.type !== "task") throw new NotFound(`${id} is a ${d.intent.type}, not a task`);
   const now = clockNow();
   const out: string[] = [`# Context for one task: ${localYmd(env.LOR_TZ, now)} (${env.LOR_TZ})`, ""];
   const agent = await db<{ body: string }[]>`SELECT body FROM page WHERE slug = 'agent'`;
-  if (agent[0]) out.push("## Page: agent", "", agent[0].body.trim(), "");
+  if (!agent[0]?.body.trim()) throw new Refused("topic-writer-unavailable",
+    "Task context needs the agent page. Ask the operator to restore the standing role before retrying.");
+  out.push("## Page: agent", "", agent[0].body.trim(), "");
   out.push(`## Your task: ${d.intent.title}`, "", `- id: ${d.intent.id}`, `- status: ${d.intent.status}, assigned to: ${d.intent.assignee}`);
   if (d.intent.due_at) out.push(`- due: ${d.intent.due_at}`);
   if (d.intent.waiting_on) out.push(`- waiting on: ${d.intent.waiting_on}`);
@@ -339,6 +353,7 @@ export async function taskContextMarkdown(db: Tx, id: string): Promise<string> {
     SELECT slug, title, body FROM page
     WHERE intent_id = ANY(${related}::uuid[])
        OR (${d.intent.waiting_on_entity_id}::uuid IS NOT NULL AND entity_id = ${d.intent.waiting_on_entity_id})`;
+  if (pages.some(p => pageOmitted(db, p.slug))) throw unavailable();
   for (const p of pages) out.push(`## Page: ${p.slug}`, "", p.body.trim(), "");
   return out.join("\n");
 }

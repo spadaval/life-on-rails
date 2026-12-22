@@ -1,13 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { sql } from "../../db/client.js";
-import { localYmd } from "../../shared/localTime.js";
-import { env } from "../env.js";
-import { showEntity, updateEntity } from "../memory/entities.js";
+import { personHub } from "../memory/personHub.js";
+import { updateEntity } from "../memory/entities.js";
 import { PEOPLE_FILTERS, type PeopleFilter, listPeople } from "../people.js";
 import { createPage, pageAuthors, readPage, revertPage, searchPages, setInDigest, takeBackVersion } from "../memory/pages.js";
 import { find } from "../find.js";
-import { clockNow } from "../clock.js";
 import { withPageRead } from "../memory/client.js";
 import { getNotes, saveNote } from "../memory/notes.js";
 
@@ -35,24 +33,7 @@ export const getPeopleFn = createServerFn({ method: "GET" })
 /** One person's hub: who they are, their page, when you were last in touch, what was said, and what waits on them. */
 export const getPersonFn = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
-  .handler(async ({ data }) => {
-    const entity = await showEntity(sql, data.id);
-    const page = entity.page ? await readPage(sql, entity.page) : null;
-    const waiting = await sql<{ id: string; title: string; due_at: Date | null; status: string }[]>`
-      SELECT id, title, due_at, status FROM intent
-      WHERE waiting_on_entity_id = ${data.id} AND status NOT IN ('done', 'archived')
-      ORDER BY due_at NULLS LAST, created_at`;
-    const [person] = (await listPeople(sql, { filter: "all", q: entity.name, limit: 500 })).people.filter((p) => p.id === data.id);
-    const timezone = env.LOR_TZ;
-    return {
-      entity,
-      person: person ?? null,
-      page: page ? { slug: page.slug, title: page.title, body: page.body, via: page.via, written_at: page.written_at } : null,
-      waiting: waiting.map((w) => ({ id: w.id, title: w.title, status: w.status, due: w.due_at ? localYmd(timezone, w.due_at) : null })),
-      today: localYmd(timezone, clockNow()),
-      timezone,
-    };
-  });
+  .handler(({ data }) => personHub(sql, data.id));
 
 export const savePageFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ slug: z.string(), base: z.number().int(), body: z.string(), operationId: z.string().optional() }).parse(d))

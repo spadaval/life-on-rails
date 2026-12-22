@@ -1,5 +1,4 @@
 // Author facade over the installed operator API. No app startup, activation or journal access.
-import { refuseSubjectInstallation } from "./subject-boundary.js";
 import { InstalledTopicWriter as Topic, type TopicReview } from "./installed-topic-writer.js";
 import { fileDigest, fingerprint } from "./dated-contract.js";
 import { localDatabase } from "./page-archive.js";
@@ -51,7 +50,6 @@ export async function topic(args: string[], config: Config, invocation: string[]
     const gate = postgres({...target,username:userInfo().username,password:()=>"",ssl:false,max:1,onnotice:()=>{}});
     try { await gate.begin(async tx => {
       await tx`SELECT pg_advisory_xact_lock(190027,1)`;
-      await refuseSubjectInstallation(tx);
       const proof = await discoverTopicEvidence(tx);
       need(!proof.pending, "admission is pending; preserve all drafts and use the exact operator resume or cancellation in docs/topic-admission.md");
     }); }

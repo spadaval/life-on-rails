@@ -95,8 +95,12 @@ it.each(["uninstalled", "legacy", "neither", "source", "target", "both"])(
     const sourceMember = mode === "source" || mode === "both";
     const targetMember = mode === "target" || mode === "both";
     const sourcePage = f.additions.find(p => p.slug === slugs.person)!;
-    if (mode === "uninstalled") await db`DROP SCHEMA lor_topic_writer CASCADE`;
-    else {
+    if (mode === "uninstalled") {
+      // Neither publisher is installed. A surviving journal control
+      // would still identify the topic checkout on this database.
+      await db`DROP SCHEMA lor_topic_writer CASCADE`;
+      await db`DROP SCHEMA lor_dated_writer CASCADE`;
+    } else {
       if (mode !== "legacy") await admit([
         f.additions.find(p => p.slug === slugs.project)!, ...sourceMember ? [sourcePage] : [], ...targetMember ? [second] : [],
       ]);
@@ -206,6 +210,19 @@ it.each(["missing-url", "other-db", "origin", "missing-member", "missing-approva
     expect(await intact()).toEqual(before);
     expect(await db`SELECT id FROM intent WHERE id=${ids.project}`).toHaveLength(1);
   });
+
+it("refuses to change attachments when only the journal still locates the topic history", async () => {
+  await secondContactPage(db);
+  await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  const before = await snapshot(), refs = await revisions(), people = await directory();
+  await expect(merge()).rejects.toMatchObject(unavailable);
+  await expect(deleteIntent(db, ids.project)).rejects.toMatchObject(unavailable);
+  expect(await snapshot()).toEqual(before);
+  expect(await revisions()).toEqual(refs);
+  expect(await directory()).toEqual(people);
+  expect(await observations()).toHaveLength(0);
+  expect(await db`SELECT id FROM intent WHERE id=${ids.project}`).toHaveLength(1);
+});
 
 it("merges without storage or a marker and withholds only the unavailable page in the response", async () => {
   const other = await secondContactPage(db);
@@ -462,30 +479,37 @@ it("retains the editor's claim after a merge and invalidates the previous admiss
   expect((await proof()).links.get(current.additions[0]!.id)?.current?.id).toBe(ids.org);
 });
 
-it("keeps a task, a dated page and a single-connection phone save independent of an offline SQL 3 publisher", async () => {
-  // This release still withholds application serving on SQL 4. Exercise
-  // the compatible release here and reuse the same case when readers land.
+it.each([3, 4])("keeps a task, a dated page and a single-connection phone save independent of an offline SQL %s publisher", async format => {
   await createPage(db, { slug: "inbox", body: "Inbox", title: "Inbox", ...agent });
   await db`INSERT INTO intent(id,type,title,status) VALUES (${thread},'task','Pack a lunch','active')`;
   const [row] = await db`SELECT id, slug FROM page WHERE slug = 'notes/control'`;
   const reviewed = await PageWriter.inspectAdmission(f.core,
     [{ id: row!.id, slug: row!.slug, purpose: "authored-note" }], "ordinary");
   await PageWriter.approveAdmission(f.core, reviewed, ADMISSION_CONFIRMATION);
+  if (format === 4) await admit();
   server = installPageServing(db, settings());
   const marker = f.options.repository + "/.git/lor-topic-writer.json";
   await rename(marker, marker + ".unavailable");
   try {
     await expect(readPage(db, "notes/control")).rejects.toMatchObject(unavailable);
-    expect((await merge()).entity.page).toBe(slugs.person);
+    expect((await merge()).entity.page).toBe(format === 4 ? null : slugs.person);
     expect((await getIntent(db, thread)).title).toBe("Pack a lunch");
     expect((await readPage(db, daySlug)).slug).toBe(daySlug);
     const check = await captureNote(db, { protocol: 1, action: "check", operation_id: thread });
     if (!("inbox_id" in check)) throw Error("no inbox");
     const request = { protocol: 1, action: "save", inbox_id: check.inbox_id, instance_id: check.instance_id,
       operation_id: thread, device: "fixture", text: "Captured during an outage" };
-    const first = await captureNote(db, request);
-    expect(first.receipt?.accepted_version).toBe(2);
-    expect(await captureNote(db, request)).toEqual(first);
+    // A topic operation can own the advisory lock throughout capture. Use
+    // the app pool's only slot, with a bound on accidental lock acquisition.
+    await db`SET lock_timeout = '2s'`;
+    try {
+      await peer.begin(async tx => {
+        await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
+        const first = await captureNote(db, request);
+        expect(first.receipt?.accepted_version).toBe(2);
+        expect(await captureNote(db, request)).toEqual(first);
+      });
+    } finally { await db`RESET lock_timeout`; }
     expect((await readPage(db, "inbox")).body.match(/Captured during an outage/g)).toHaveLength(1);
   } finally {
     await db`DELETE FROM note_receipt WHERE operation_id = ${thread}`;
