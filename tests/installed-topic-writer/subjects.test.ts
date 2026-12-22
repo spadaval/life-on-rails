@@ -28,7 +28,7 @@ import { verifyHistory, verifySqlGroup, type GroupControl } from "../../scripts/
 import {
   ADMISSION_CONFIRMATION, SUBJECT_CONFIRMATION, discoverTopicEvidence, saveAdmission, topicPath, type SubjectAdmission,
 } from "../../scripts/topic-admission.js";
-import { agent, clean, checkedDatabase, topicSlug } from "./fixture.js";
+import { agent, clean, checkedDatabase, daySlug, topicSlug } from "./fixture.js";
 import { subjectFixture, subjectIds as ids, subjectSlugs as slugs } from "./subject-fixture.js";
 
 const source = process.env.LOR_TOPIC_SOURCE_URL!;
@@ -316,10 +316,15 @@ it("refuses ordinary, partial, helper and operational access before a stale bind
   const slug = slugs.person;
   try {
     expect((await readPage(db, topicSlug)).slug).toBe(topicSlug);
+    expect((await readPage(db, daySlug)).slug).toBe(daySlug);
     expect((await readPage(db, slug)).entity_id).toBe(ids.person);
     const before = await record();
     await approve(await f.inspectSubjects());
     await expect(warm.writer.read(async () => null, slug)).rejects.toMatchObject(unsupported);
+    for (const target of [topicSlug, daySlug]) {
+      await expect(warm.writer.update({ slug: target, base: 4, body: "Old handle", ...agent }, "old-handle"))
+        .rejects.toMatchObject(unsupported);
+    }
     await expect(getNotes(db, { slug })).rejects.toMatchObject(unsupported);
     await expect(readPage(db, slug)).rejects.toMatchObject(unsupported);
     await expect(getNotes(peer, { slug })).rejects.toMatchObject(unsupported);

@@ -395,7 +395,6 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       }, scopeFor(slug), slug, operation);
     },
     async update(input, operationId) {
-      await refuseSubjectInstallation(db);
       const group = dateNamespace(input.slug) ? "dated" : "topics";
       // Selection routes the public request. The publisher then rechecks
       // current ownership, guards and evidence under its mutation lock.

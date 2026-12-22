@@ -13,6 +13,7 @@ import type { CreatePageInput, PageView, UpdatePageInput, UpdateResult } from ".
 import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, checkConnection, localDatabase,
   readSnapshot, validateSnapshot, type Snapshot } from "./page-archive.js";
 
+import { refuseSubjectInstallation } from "./subject-boundary.js";
 import { TOPIC_CONFIRMATION, validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
 import {
   admissionDigest, admissionText, TopicAdmission, SubjectAdmission, PublisherAdmission, validateTopicTransition,
@@ -1285,6 +1286,10 @@ export class PageWriter {
     let committed = false;
     try {
       const result = await this.lock(async (tx) => {
+        // A warmed coordinator may be retiring this handle during discovery.
+        // Check on the writer's own transaction before any recovery or receipt.
+        // Borrowing the reader pool here can block behind that same discovery.
+        if (!this.opts.topic?.testSubjects) await refuseSubjectInstallation(tx);
         const { state, head } = await this.reconcile(tx);
         const page = state.snapshot.pages.find((p) => p.slug === input.slug);
         requireThat(page, "page is not enrolled; use the ordinary writer");
