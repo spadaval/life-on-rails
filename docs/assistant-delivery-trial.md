@@ -71,8 +71,9 @@ bash tests/assistant-delivery/apk.sh previous b6d759c61d9276ee4718acdf1f31cff68c
 ```
 
 `prepare` exports the public Android sources, overlays the test activity
-in that copy and checks the list of files to transfer. `build` does the
-same and calls the [Android build helper](../android/boat-build.sh).
+in that copy and checks the list of files to transfer. It sorts paths by
+byte so the checksums agree across locales. `build` does the same and
+calls the [Android build helper](../android/boat-build.sh).
 Compare the exported `inputs.sha256` to the prepared manifest. The
 [manifest check](../tests/assistant-delivery/check-apk.py) verifies both
 the rehearsal and release manifests. Use the printed rehearsal APK only.

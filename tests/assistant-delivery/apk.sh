@@ -17,6 +17,8 @@ echo "$revision in $dir"
 git archive "$revision" -- android tests/note-capture/digest-vectors.json | tar xf - -C "$src"
 (
   cd "$src"
+  # The build host and the reviewer must hash paths in the same byte order.
+  export LC_ALL=C
   [[ -z $(find . -type l -print -quit) && ! -e android/local.properties ]]
   find . -type f -print0 | sort -z | xargs -0 sha256sum >../original.sha256
   variant=android/app/src/noteRehearsal

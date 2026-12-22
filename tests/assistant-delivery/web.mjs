@@ -109,7 +109,9 @@ async function open(view, phrase, width = 1280, quoted = false, override) {
   const page = await browser.newPage({ viewport: { width, height: 830 }, serviceWorkers: "block" });
   page.setDefaultTimeout(12000);
   const broken = [];
-  page.on("requestfailed", (r) => broken.push(r.method()));
+  page.on("requestfailed", (r) => {
+    if (r.method() === "GET" && new URL(r.url()).origin === site) broken.push(new URL(r.url()).pathname);
+  });
   page.on("pageerror", (e) => faults.push(e.message.slice(0, 120)));
   await page.route("**/*", (route) => {
     const r = route.request();
@@ -190,11 +192,19 @@ async function recoverTab(view, width, reply = null) {
     },
   );
   await pending();
+  const failedBeforeRefresh = broken.length;
   if (view === "search") await button(page, "Search").click();
   await page.clock.fastForward(61000);
   if (view === "today") await button(page, "Retry day").waitFor();
   if (view === "search") await button(page, "Retry search").waitFor();
   await page.waitForLoadState("networkidle");
+  if (view === "assistant") {
+    await page.getByRole("alert").filter({ hasText: "Showing the last available messages and work." }).waitFor();
+  }
+  const offlineReads = broken.slice(failedBeforeRefresh);
+  if (view === "assistant") {
+    assert(offlineReads.includes("/device/assistant"), "Assistant must try to refresh the inbox while offline");
+  }
   await pending();
   await shot(page, view + "-interrupted");
   await start("2026-12-19T00:01");
@@ -243,7 +253,7 @@ async function recoverTab(view, width, reply = null) {
       recovered: true,
       missingQuote: !!reply,
       checkCalls: 0,
-      readsWhileDown: broken.filter((m) => m === "GET").length,
+      readsWhileDown: offlineReads.length,
       deliberateSends: 2,
     }),
   );
