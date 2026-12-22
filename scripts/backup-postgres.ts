@@ -1,4 +1,3 @@
-import { refuseSubjectInstallation } from "./subject-boundary.js";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, open, readdir, rename, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,7 +19,6 @@ export async function backupPostgres(config: Config) {
   return withBackupLock(databaseUrl, async tx => {
     const [topics] = await tx`SELECT to_regnamespace('lor_topic_writer') AS installed, to_regnamespace('lor_topic_trial') AS trial`;
     need(!topics?.trial);
-    await refuseSubjectInstallation(tx);
     // Inspect SQL ownership first. Missing or disabled settings never hide an installation.
     const [schema] = await tx`SELECT to_regnamespace('lor_dated_writer') AS installed`;
     const mode = config.LOR_DATED_MODE || "off";

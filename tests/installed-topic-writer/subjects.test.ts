@@ -1,6 +1,5 @@
 import { topic } from "../../scripts/lor-topic.js";
 import { backupDatedVault } from "../../scripts/dated-backup.js";
-import { backupPostgres } from "../../scripts/backup-postgres.js";
 import { getIntentDetail, getProjectCards, taskContextMarkdown } from "../../src/server/graph.js";
 import { listPeople } from "../../src/server/people.js";
 import { beginWork, reserveWork } from "../../src/server/work.js";
@@ -341,7 +340,7 @@ it("supports a warmed reader and author after enrollment, while older callers an
       () => db.begin(tx => createPageInTransaction(tx, outside)),
       () => db.begin(tx => updatePageInTransaction(tx, change)),
       () => db.begin(tx => showEntity(tx, ids.person)), () => listOrdinaryPages(db),
-      () => reserveWork(db), () => beginWork(db, {}), () => backupPostgres(config),
+      () => reserveWork(db), () => beginWork(db, {}),
     ]) await expect(request()).rejects.toMatchObject(unsupported);
     expect(await topic(["status"], config, ["lor-topic"], true)).toContain(slug + "\tbase=4");
     expect(await record()).toEqual(before);

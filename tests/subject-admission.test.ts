@@ -88,6 +88,10 @@ describe("immutable review, Git text, current SQL link", () => {
       [{ ...first, to: original }], [{ ...first, to: { ...successor, kind: "org" as const } }],
       [{ ...first, from: { ...original, createdAt: createdAt.replace("654", "655") } }],
       [first, { ...first, from: successor, to: original, revision: 2 }],
+      [first, { ...collision, keptPage: initial[0]! }],
+      [first, { ...collision, keptPage: { ...collision.keptPage, id: initial[0]!.id } }],
+      [first, { ...collision, keptPage: { ...collision.keptPage, slug: initial[0]!.slug } }],
+      [first, { ...collision, keptPage: { ...collision.keptPage, slug: linked.slug } }],
       [first, { ...collision, keptPage: linked }], [first, { ...collision, keptSubject: original }],
       [first, collision, { ...first, from: successor, revision: 3 }],
     ]) expect(() => verify(evidence(...changes))).toThrow();

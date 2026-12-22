@@ -7,11 +7,11 @@ decision to merge or delete.
 This is a **test-only publisher contract**. The installed commands still
 support [ordinary additions](topic-admission.md) only. Do not deploy
 this intermediate release on an installation with subject notes or try
-to add one using the ordinary helper. This release cannot back up SQL 4.
-The application startup, worker dispatch and scheduled backup still
-refuse that installation. The reader and file helper checks below run
-on isolated fixtures. Even a direct dated backup refuses to produce a
-journal-only set once SQL records topic ownership.
+to add one using the ordinary helper. Application startup and work
+dispatch still refuse SQL 4. The scheduled command now produces a
+[matched set](topic-admission-backup.md#restore-a-contact-or-project-note)
+on isolated subject fixtures. A journal-only backup still refuses
+once SQL records topic ownership.
 
 ## Three views of the same page
 
@@ -193,6 +193,7 @@ graph and the editor after a cold navigation and recovery.
 - [Recovery](../scripts/page-backup-history.ts). `verifyHistory` shares
   `validateTopicTransition` with online ancestry checks.
   `verifySqlGroup` compares the active SQL projection against the
-  matching Git state. These comparisons alone cannot create or restore
-  a matched set. The [existing formats](topic-admission-backup.md)
-  keep their original validation rules.
+  matching Git state. [Restore](../scripts/page-backup.ts) checks
+  the current attachment and the original approval independently
+  before rebinding either history. Reversing the topic group leaves
+  the last attachment record frozen while SQL can change again.

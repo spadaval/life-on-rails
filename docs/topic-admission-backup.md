@@ -13,7 +13,8 @@ reservation with the [admission operator](topic-admission.md).
 | Journal alone | 1 | 1 | Original dated format 1 |
 | Original topics and journal | 2 and 1 | 2 and 1 | `lor-page-backup-1` |
 | Settled addition or first cancellation | 3 and 1 | 2 and 1 | `lor-page-backup-2` |
-| Pending addition | 3 and 1 | 2 and 1 | Refused |
+| Subject reservation settled or cancelled | 4 and 1 | 2 and 1 | `lor-page-backup-3` |
+| Pending addition | 3 or 4 and 1 | 2 and 1 | Refused |
 
 The SQL and disk versions are independent. Older sets keep their existing
 metadata and restore behavior. Format 2 matched sets add strict `admission`
@@ -36,6 +37,40 @@ at the destination before creating the vault. Saved publisher file
 state retains its own identities and is rebound only on the new copy. Unrecognized
 files and displaced `.draft`/`.next` bytes are retained as unpublished data.
 
+## Restore a contact or project note
+
+Use the [same three commands](page-backup.md#offline-commands) for a
+`lor-page-backup-3` set. An older release cannot interpret subject
+membership. This format supports recovery tests while product admission
+remains disabled.
+
+`verify` checks both histories without opening a database. It compares
+each completed addition with its original linked approval after
+[removing the attachment on a copy](../scripts/subject-links.ts) and
+replays the ordered transfers and detachments. The retained contact can
+have an ordinary SQL page or a linked note. An already enrolled text-only
+page could not have held that contact. A later admission does not change
+which page belonged to the contact at the time of the merge. A contact
+may have changed names since approval. A deleted project's former row
+need no longer exist.
+
+`restore` loads the dump into the empty destination. Before changing either
+location, it checks the full SQL inventory, including phone receipts, the
+original database identity and the complete admission record. On an active
+installation it also compares the current link of every page against the
+restored contact or project. This requires the same table, kind, ID and
+creation timestamp down to the microsecond. A reused ID fails even if the
+name and note text agree. A disabled guard or missing uniqueness constraint
+also stops restore. Leave the failed pair offline and preserve it for
+inspection. Start the next attempt with fresh destinations.
+
+`validate` repeats the comparison after relocation. If an ordinary save
+was pending during a merge, its text can finish publishing on the new copy
+while the transferred attachment stays with the survivor. A cancelled first
+reservation remains recorded and attaches nothing. After reversal, the
+archived link history stays frozen. The dump supplies the later SQL text
+and links. Never rebuild a subject installation from Git alone.
+
 ## Capture and refusal
 
 Use the [existing scheduled settings and offline commands](page-backup.md).
@@ -46,8 +81,8 @@ while active, identities, membership, every Git candidate and file state must
 verify before success. The same transition validator and `topicPath` mapping
 are used by publication and offline history verification.
 
-Format 3 additionally requires both literal local exclusions, an empty index for
-both private subtrees and effective ignore protection:
+SQL controls 3 and 4 require both literal local exclusions. Keep the index
+empty for both private subtrees and verify effective ignore protection.
 
 ```gitignore
 /Wiki/topics/
@@ -70,7 +105,7 @@ Close editors for a guaranteed capture; ordinary editors do not take SQL locks.
 `verify`, `restore` and `validate` use only the set and the independently supplied
 target. They do not connect to source SQL, reopen the source vault or replay an
 uncertain admission. The [existing locale, empty database and fresh vault
-requirements](page-backup.md#offline-commands) apply to all three formats. Use
+requirements](page-backup.md#offline-commands) apply to every format. Use
 PostgreSQL 18 tools and a compatible locale and text-search implementation.
 
 Restore verifies metadata, safe paths, bundles and membership authority before
@@ -99,6 +134,18 @@ a verified matched set. `validate` describes the captured moment and correctly
 refuses after a new publication or an added/removed file or captured directory.
 
 ## Synthetic verification
+
+[Subject recovery](../tests/page-backup/subjects.trial.ts) exercises
+the scheduled command with a pending save, a transfer, a deletion,
+relocated authoring and reversal. It also checks an interrupted admission
+and a restored dump with consistent hashes but a different subject
+incarnation. Follow the [fixture requirements](page-backup.md#test-interface).
+Run both suites serially on the disposable databases.
+
+```sh
+node node_modules/vitest/vitest.mjs run --config vitest.page-backup.config.ts
+node node_modules/vitest/vitest.mjs run --config vitest.page-archive.config.ts
+```
 
 `tests/page-backup/admission.trial.ts` exercises the scheduled entry point,
 offline verification, source-denied restore, relocated admission and reversal.

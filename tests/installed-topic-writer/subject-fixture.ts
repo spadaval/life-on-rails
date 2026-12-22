@@ -20,12 +20,7 @@ export const subjectIds = {
 };
 export const subjectSlugs = { person: "people/pilot", org: "people/shipyard", project: "projects/ferry" };
 export const creation = "2026-02-01T13:03:02.123456Z";
-export async function subjectFixture(db: postgres.Sql, databaseUrl: string) {
-  await clean(db);
-  const f = await fixture(db, databaseUrl);
-  const inspect = await Topic.inspect(f.options);
-  const legacy = await Topic.activate(f.options, inspect.members, inspect.pin, TOPIC_CONFIRMATION);
-  await appendFile(f.options.repository + "/.git/info/exclude", "/Wiki/authored/\n");
+export async function seedSubjectNotes(db: postgres.Sql) {
   const additions: SubjectSelection[] = [];
   for (const kind of ["person", "org", "project"] as const) {
     const label = "Fictional " + kind, id = subjectIds[kind], slug = subjectSlugs[kind];
@@ -45,6 +40,16 @@ export async function subjectFixture(db: postgres.Sql, databaseUrl: string) {
     additions.push({ id: page!.id, slug, subject, label, purpose: "subject-note" });
   }
   await db`INSERT INTO entity(id,kind,name) VALUES (${subjectIds.other}, 'person', 'Fictional keeper')`;
+  return additions;
+}
+
+export async function subjectFixture(db: postgres.Sql, databaseUrl: string) {
+  await clean(db);
+  const f = await fixture(db, databaseUrl);
+  const inspect = await Topic.inspect(f.options);
+  const legacy = await Topic.activate(f.options, inspect.members, inspect.pin, TOPIC_CONFIRMATION);
+  await appendFile(f.options.repository + "/.git/info/exclude", "/Wiki/authored/\n");
+  const additions = await seedSubjectNotes(db);
   const core = subjectCore(f.options);
   const inspectSubjects = (operation = "admit-subjects", rows = additions) => PageWriter.inspectSubjectAdmission(core, rows, operation);
   async function close() {
