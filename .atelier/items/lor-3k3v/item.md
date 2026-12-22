@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-3k3v
 title: Make two submissions of one question reach the assistant only once
-status: open
+status: building
 mission: lor-6dc7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad0e25243-590f-4c13-b6a7-5e77e52e6125%3Adelegate-task%3Acf098ca2-b3b0-4681-bb06-107671870ccb
 ready: null
 trivial: null
 caused_by: null
