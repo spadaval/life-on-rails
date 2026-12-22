@@ -46,3 +46,7 @@ ranks by how many of the words, and how rare they are.
   already read tasks, people and the calendar; it can now read notes as well.
 - Tried by hand with six spoken-style questions against the real vault. Five put a clearly
   relevant note first, and the sixth put it third.
+
+### Responses
+
+- 1-rtxr.1: fixed in b23d726e6fcc7fdd502ae5c5eede878d15d11813
