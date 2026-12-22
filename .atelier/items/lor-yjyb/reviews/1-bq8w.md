@@ -45,6 +45,7 @@ Reviewed `main...723938eff03024adaa9860d40c010fee95ea8b10` against the mission d
 ## Finding 1: Useful: `subjectLinks` omits later text-only admissions from `knownMembers`
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Resolved in 691b601e9c4b. Each transition records the number of completed or cancelled admissions. Recovery rejects an earlier unbound page as the survivor’s page and still accepts its later admission.
 
 In [subject-links.ts](../../../../scripts/subject-links.ts#L49-L103), `knownMembers` is initialized to `e.initial` and only refreshed inside `review(approval: SubjectAdmission, settled)`, while the replay loop skips `lor-note-admission-1` records because `TopicAdmission` carries no `subjectRevision`. If a text-only `lor-note-admission-1` settles after a `lor-subject-admission-1` and before a subsequent `merge-detach` transition (with no intervening `lor-subject-admission-1` between the text-only admission and the merge), `knownMembers` does not contain that text-only addition when `advance()` checks `merge-detach`, so a forged self-consistent `admission` + `admission_digest` naming that already-enrolled text-only page as `keptPage` would still be accepted.
 

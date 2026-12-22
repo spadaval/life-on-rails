@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-lg93
 title: Keep subject notes editable in Git through contact merges and project changes
-status: open
+status: done
 labels: []
 lead: null
 planners:
@@ -81,6 +81,32 @@ history. Keep operational records in PostgreSQL. Stop for a decision on
 a product change, spending, credential access or possible data loss.
 
 ## Result
+
+A [reviewed note](../../../docs/subject-notes.md#review-and-reserve-a-linked-note)
+keeps its Markdown history when its contact or project changes. During
+a [merge](../../items/lor-w0fa/item.md#report), a contact without a
+page inherits the other contact’s page. If both contacts had pages,
+the survivor keeps its page and the other note stays readable on its
+own. An interrupted edit can finish against the new link without
+transferring it back.
+
+[Readers](../../items/lor-zhbr/item.md#report) withheld unverified text
+and links. A worker missing a required page received a diagnostic and
+no partial instructions. The editor kept its draft. A second task, an
+unrelated SQL page, phone capture and the journal remained available.
+
+All 37 phases of the [compiled exercise](../../items/lor-s1cj/item.md#report)
+passed in [independent review](../../items/lor-s1cj/reviews/1-c89x.md).
+The [matched backup](../../items/lor-yjyb/item.md#report) restored the
+pending edit and the surviving contact with both sources unavailable.
+A second restore kept the later transfer and edits after reversal. Each
+transition records how many reviews had settled or been cancelled, so
+recovery can distinguish a page that joined before a merge from one
+that joined later.
+
+The tests used fictional records with external delivery and job
+dispatch disabled. [Installation](../../../docs/subject-notes.md#what-to-verify-before-restarting)
+requires a reviewed list, a drained service and a separate restore.
 
 ## Plan responses
 
