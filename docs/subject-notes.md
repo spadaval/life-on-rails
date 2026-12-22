@@ -77,6 +77,29 @@ immediately with the [archive suite](../vitest.page-archive.config.ts)
 on the dedicated disposable databases. The [pure tests](../tests/subject-admission.test.ts)
 exercise replay, changed evidence, immutable copies and omission by ID.
 
+## What happens to a note during a merge
+
+[Contact merge](../src/server/memory/entities.ts) and
+[project deletion](../src/server/intents.ts) use the existing SQL commands.
+The [operation tests](../tests/installed-topic-writer/subject-writes.test.ts)
+run those commands on fictional data.
+
+| Action | Result |
+| --- | --- |
+| Rename, add an alias or sync a contact | The contact keeps its identity and its page. A pinned name stays pinned. |
+| Merge into a contact without a note | The source page transfers to the retained contact. |
+| Merge contacts that each have a note | The retained contact keeps its page. The second note loses only its attachment. Both notes keep their slugs and histories. |
+| Remove a project with time or commitments | The project is archived with its attachment. |
+| Delete an eligible project without history | Its page remains editable under the same slug, without a project. |
+
+An attachment change never advances either private Git ref or edits
+the page. A pending save can finish later with the new attachment.
+A pending admission blocks changes to enrolled attachments. A missing
+marker or an unavailable vault can hide a page reference in the reply.
+The contact merge still records the full original reference in its
+recovery observation. Inspect the note again once storage is available.
+Repeating the merge cannot refresh an old reply.
+
 ## Interfaces for the remaining work
 
 - [Admission evidence](../scripts/topic-admission.ts). Use
@@ -93,14 +116,19 @@ exercise replay, changed evidence, immutable copies and omission by ID.
   Register an explicit pool through `installPageServing` and close it
   after use. PostgreSQL 18 can require an independent socket probe.
   Verification never borrows another slot from the caller's pool.
-  `lookupSubjects` can lock actual rows. A real merge or delete must
-  append its transition and update the page and control digest in one
-  transaction. Only tests simulate this transaction in this item.
+  `lockSubjectPages` takes the topic lock before subject or page rows.
+  `changeSubjectLink` checks the locked rows and writes the binding,
+  transition and control digest in the operational transaction. Only
+  the binding statement gets a writer exemption. The subsequent read
+  checks the stored row, including microsecond edit timestamps.
+  `verifySubjectProjection` borrows the caller's connection to check
+  the read-only projection for the reply. A nested entity patch omits
+  the page because it cannot establish the outer lock order.
 - Readers. Use `topicOmissions` with evidence from the same locked read.
   Claims apply to both IDs and slugs. In the absence of a complete
   inventory a bound row can still be a subject member. The
   [temporary refusal](../scripts/subject-boundary.ts) stays at startup,
-  worker dispatch, page access, operational views and writes, file
+  worker dispatch, page access, other operational views, file
   commands and backup until each path can verify what it uses.
 - [Recovery](../scripts/page-backup-history.ts). `verifyHistory` shares
   `validateTopicTransition` with online ancestry checks.

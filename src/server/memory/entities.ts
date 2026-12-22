@@ -1,6 +1,7 @@
 // People, organisations, places, things: the subjects that raw data mentions.
 // Identifiers (an email address, a domain) are how a sender or attendee is
 // recognised as an entity.
+import { changeSubjectLink, lockSubjectPages, type SubjectPage, type SubjectVisibility } from "./subjectControl.js";
 import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
 import type { Sql, Tx } from "../../db/client.js";
 import { uuidv7 } from "../../shared/ids.js";
@@ -133,16 +134,23 @@ export async function groupsOf(tx: Tx, entityId: string): Promise<EntityView["gr
 
 export async function viewOf(tx: Tx, e: EntityRow): Promise<EntityView> {
   await refuseSubjectInstallation(tx);
+  return formatEntity(tx, e, () => true);
+}
+
+// A formatter may already hold an entity lock. It consumes the outer
+// operation's visibility decision and never opens or reconciles a writer.
+async function formatEntity(tx: Tx, e: EntityRow, visible: SubjectVisibility): Promise<EntityView> {
   const identifiers = await tx<Identifier[]>`
     SELECT kind, value FROM entity_identifier WHERE entity_id = ${e.id} ORDER BY kind, value`;
-  const page = await tx<{ slug: string }[]>`SELECT slug FROM page WHERE entity_id = ${e.id}`;
+  const [page] = await tx<SubjectPage[]>`
+    SELECT id, slug, entity_id, intent_id, in_digest FROM page WHERE entity_id = ${e.id}`;
   return {
     id: e.id,
     kind: e.kind,
     name: e.name,
     aliases: e.aliases,
     identifiers: identifiers.map((i) => ({ kind: i.kind, value: i.value })),
-    page: page[0]?.slug ?? null,
+    page: page && visible(page) ? page.slug : null,
     priority: e.priority,
     google_contact_id: e.google_contact_id,
     name_pinned: e.name_pinned,
@@ -171,7 +179,6 @@ export interface UpsertEntityInput {
  * old name becomes an alias.
  */
 export async function upsertEntity(db: Sql, input: UpsertEntityInput): Promise<EntityView & { created: boolean }> {
-  await refuseSubjectInstallation(db);
   const name = input.name.trim();
   if (!name) throw new BadInput("an entity needs a name");
   if (!ENTITY_KINDS.includes(input.kind)) throw new BadInput(`kind must be one of ${ENTITY_KINDS.join(", ")}`);
@@ -179,6 +186,7 @@ export async function upsertEntity(db: Sql, input: UpsertEntityInput): Promise<E
   const aliases = (input.aliases ?? []).map((a) => a.trim()).filter(Boolean);
 
   return db.begin(async (tx) => {
+    const scope = await lockSubjectPages(db, tx);
     let found: EntityRow | undefined;
     const owners = new Set<string>();
     for (const i of identifiers) {
@@ -221,7 +229,7 @@ export async function upsertEntity(db: Sql, input: UpsertEntityInput): Promise<E
         ON CONFLICT (kind, value) DO NOTHING`;
     }
     const row = (await tx<EntityRow[]>`SELECT * FROM entity WHERE id = ${id}`)[0]!;
-    return { ...(await viewOf(tx, row)), created };
+    return { ...(await formatEntity(tx, row, scope.visible)), created };
   }) as Promise<EntityView & { created: boolean }>;
 }
 
@@ -288,8 +296,17 @@ export function parseBirthday(value: string): { month: number; day: number; year
 }
 
 export async function updateEntity(db: Tx, id: string, patch: EntityPatch): Promise<EntityView> {
-  await refuseSubjectInstallation(db);
-  const rows = await db<EntityRow[]>`SELECT * FROM entity WHERE id = ${id}`;
+  // A nested call cannot prove the caller's lock order. Keep the patch and
+  // omit the page rather than acquiring a publisher lock under a row lock.
+  if (!("begin" in db)) return patchEntity(db, id, patch, () => false);
+  return db.begin(async tx => {
+    const scope = await lockSubjectPages(db, tx);
+    return patchEntity(tx, id, patch, scope.visible);
+  });
+}
+
+async function patchEntity(db: Tx, id: string, patch: EntityPatch, visible: SubjectVisibility) {
+  const rows = await db<EntityRow[]>`SELECT * FROM entity WHERE id = ${id} FOR UPDATE`;
   const e = rows[0];
   if (!e) throw new NotFound(`no entity ${id}`);
   if (patch.keepInTouchDays !== undefined && patch.keepInTouchDays !== null && !(Number.isInteger(patch.keepInTouchDays) && patch.keepInTouchDays > 0)) {
@@ -315,7 +332,7 @@ export async function updateEntity(db: Tx, id: string, patch: EntityPatch): Prom
       birthday_month = ${month}, birthday_day = ${day}, birthday_year = ${year},
       updated_at = ${clockNow()}
     WHERE id = ${id}`;
-  return viewOf(db, (await db<EntityRow[]>`SELECT * FROM entity WHERE id = ${id}`)[0]!);
+  return formatEntity(db, (await db<EntityRow[]>`SELECT * FROM entity WHERE id = ${id}`)[0]!, visible);
 }
 
 export async function setEntityPriority(db: Tx, id: string, priority: boolean): Promise<void> {
@@ -335,10 +352,10 @@ export interface MergeResult {
  * as an agent observation, so the merge can be undone by hand.
  */
 export async function mergeEntities(db: Sql, keepId: string, fromId: string, thread: string): Promise<MergeResult> {
-  await refuseSubjectInstallation(db);
   if (keepId === fromId) throw new BadInput("an entity cannot be merged into itself");
   return db.begin(async (tx) => {
-    const rows = await tx<EntityRow[]>`SELECT * FROM entity WHERE id IN (${keepId}, ${fromId}) FOR UPDATE`;
+    const scope = await lockSubjectPages(db, tx);
+    const rows = await tx<EntityRow[]>`SELECT * FROM entity WHERE id IN (${keepId}, ${fromId}) ORDER BY id FOR UPDATE`;
     const keep = rows.find((r) => r.id === keepId);
     const from = rows.find((r) => r.id === fromId);
     if (!keep) throw new NotFound(`no entity ${keepId}`);
@@ -348,30 +365,21 @@ export async function mergeEntities(db: Sql, keepId: string, fromId: string, thr
       throw new Refused("both-from-google", `${keep.name} and ${from.name} are both Google contacts: merge the cards in Google Contacts instead`);
     }
     const snapshot = { ...from, identifiers: [...(await tx<Identifier[]>`SELECT kind, value FROM entity_identifier WHERE entity_id = ${fromId}`)] };
-    const pages = await tx<{ slug: string; entity_id: string }[]>`SELECT slug, entity_id FROM page WHERE entity_id IN (${keepId}, ${fromId})`;
-    const keepPage = pages.find((p) => p.entity_id === keepId)?.slug ?? null;
-    const fromPage = pages.find((p) => p.entity_id === fromId)?.slug ?? null;
+    const move = await changeSubjectLink(db, tx, scope, { from: fromId, keep: keepId });
 
     await tx`UPDATE entity_identifier SET entity_id = ${keepId} WHERE entity_id = ${fromId}`;
     await tx`INSERT INTO entity_member (entity_id, kind, value)
       SELECT ${keepId}, kind, value FROM entity_member WHERE entity_id = ${fromId} ON CONFLICT DO NOTHING`;
     await tx`UPDATE intent SET waiting_on_entity_id = ${keepId} WHERE waiting_on_entity_id = ${fromId}`;
     await tx`UPDATE attribution_rule SET match_place = ${keepId} WHERE match_place = ${fromId}`;
-    let detached: string | null = null;
-    if (fromPage && keepPage) {
-      await tx`UPDATE page SET entity_id = NULL WHERE slug = ${fromPage}`;
-      detached = fromPage;
-    } else if (fromPage) {
-      await tx`UPDATE page SET entity_id = ${keepId} WHERE slug = ${fromPage}`;
-    }
-
     // The kept entity's name stays, and stays even when it takes over the Google link.
     const google = keep.google_contact_id ?? from.google_contact_id;
     const aliases = new Map<string, string>();
     for (const a of [...keep.aliases, ...from.aliases, from.name]) aliases.set(a.toLowerCase(), a);
     aliases.delete(keep.name.toLowerCase());
     const bday = keep.birthday_month ? keep : from;
-    await tx`DELETE FROM entity WHERE id = ${fromId}`;
+    const removed = await tx`DELETE FROM entity WHERE id = ${fromId} RETURNING id`;
+    if (removed.length !== 1) throw new Refused("merge-incomplete", "the original contact could not be removed");
     await tx`UPDATE entity SET
         aliases = ${[...aliases.values()]},
         google_contact_id = ${google},
@@ -389,9 +397,10 @@ export async function mergeEntities(db: Sql, keepId: string, fromId: string, thr
       device: "buildbot",
       source: "agent",
       title: `Merged ${from.name} into ${keep.name}`,
-      payload: { thread, kept: keepId, merged: snapshot, page: fromPage, detached_page: detached },
+      payload: { thread, kept: keepId, merged: snapshot, page: move.page, detached_page: move.detached?.slug ?? null },
     });
     const row = (await tx<EntityRow[]>`SELECT * FROM entity WHERE id = ${keepId}`)[0]!;
-    return { entity: await viewOf(tx, row), detached_page: detached };
+    return { entity: await formatEntity(tx, row, scope.visible),
+      detached_page: move.detached && scope.visible(move.detached) ? move.detached.slug : null };
   }) as Promise<MergeResult>;
 }

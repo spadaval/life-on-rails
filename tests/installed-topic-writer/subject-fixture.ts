@@ -56,3 +56,23 @@ export async function subjectFixture(db: postgres.Sql, databaseUrl: string) {
   }
   return { ...f, core, legacy, additions, inspectSubjects, close };
 }
+
+export type SubjectFixture = Awaited<ReturnType<typeof subjectFixture>>;
+export function subjectSettings(f: SubjectFixture) {
+  const { databaseUrl, repository, prefix } = f.options;
+  return {
+    DATABASE_URL: databaseUrl, LOR_TOPIC_MODE: "git", LOR_TOPIC_REPOSITORY: repository,
+    LOR_TOPIC_PREFIX: prefix, LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: repository, LOR_DATED_PREFIX: "Journal",
+  };
+}
+
+/** Install an independently eligible page on the other side of a merge.
+ * Call before reserving so either page can remain an ordinary SQL sibling. */
+export async function secondContactPage(db: postgres.Sql): Promise<SubjectSelection> {
+  const slug = "people/keeper", id = subjectIds.other, label = "Fictional keeper";
+  await db`UPDATE entity SET created_at = ${db.typed(creation,25)}::timestamptz WHERE id = ${id}`;
+  await createPage(db, { slug, entityId: id, title: label, body: "Keep this version", ...agent });
+  const [page] = await db`SELECT id FROM page WHERE slug = ${slug}`;
+  return { slug, label, id: page!.id, purpose: "subject-note",
+    subject: { table: "entity", id, kind: "person", createdAt: creation } };
+}
