@@ -77,6 +77,8 @@ dbDescribe("what LoRA reads", () => {
     expect(await first("what is my task about the harbor?")).toBe("Call the harbor office");
     expect(await first("how is my marathon training going?")).toBe("Run a marathon");
     expect(await first("when did I last talk to Ada?")).toBe("Ada Lovelace");
+    // Every row's id holds a 7.
+    expect((await voiceSearch(sql, "what do I have at 7?")).others).toEqual([]);
   });
 
   it("takes a title only from the header", async () => {

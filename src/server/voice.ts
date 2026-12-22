@@ -38,7 +38,7 @@ export interface VoiceNote {
   url: string | null;
 }
 
-/** `id` is a file in the vault, a page's slug, or a row's id. */
+/** `id` is a file in the vault or a page's slug, and is searched as part of the name. */
 interface Doc { id: string; title: string; text: string; modified: Date }
 
 /** Markdown the owner keeps: hidden folders are left out, except Atelier's program records. */
@@ -75,12 +75,12 @@ const readPages = async (db: Tx, vault: boolean): Promise<Doc[]> => await db<Doc
   SELECT slug AS id, title, body AS text, updated_at AS modified FROM page
   WHERE ${!vault} OR slug = 'inbox' OR slug LIKE 'briefs/%'`;
 
-/** Goals, tasks, projects and habits, then people and the rest LoR knows by name. */
+/** Goals, tasks, projects and habits (without a row's id, whose digits a question could match), then people and the rest LoR knows by name. */
 const readOthers = async (db: Tx): Promise<(Doc & { kind: string })[]> => await db<(Doc & { kind: string })[]>`
-  SELECT 'intent' AS kind, id::text, title, concat_ws(' · ', type::text, status::text, description) AS text, updated_at AS modified
+  SELECT 'intent' AS kind, '' AS id, title, concat_ws(' · ', type::text, status::text, description) AS text, updated_at AS modified
   FROM intent WHERE NOT system AND status <> 'archived'
   UNION ALL
-  SELECT 'entity', e.id::text, e.name, concat_ws(' · ', e.kind, nullif(array_to_string(e.aliases, ', '), ''),
+  SELECT 'entity', '', e.name, concat_ws(' · ', e.kind, nullif(array_to_string(e.aliases, ', '), ''),
     (SELECT string_agg(i.value, ', ') FROM entity_identifier i WHERE i.entity_id = e.id)), e.updated_at
   FROM entity e`;
 
