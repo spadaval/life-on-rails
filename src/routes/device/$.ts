@@ -6,6 +6,7 @@ import { BadInput, NotFound, Refused } from "../../server/errors.js";
 import { errorMessage, log } from "../../server/log.js";
 import { handleNoteRequest } from "../../server/noteCapture.js";
 import { handleAssistantRequest } from "../../server/assistantHttp.js";
+import { voiceNote, voiceSearch, voiceThread, voiceToday } from "../../server/voice.js";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -24,6 +25,10 @@ async function handle(request: Request): Promise<Response> {
     if (request.method === "GET" && path === "/tasks") return json(200, await deviceTasks());
     if (request.method === "GET" && path === "/people") return json(200, await devicePeople());
     if (request.method === "GET" && path === "/search") return json(200, await deviceSearch(url.searchParams.get("q")));
+    if (request.method === "GET" && path === "/voice/thread") return json(200, voiceThread());
+    if (request.method === "GET" && path === "/voice/today") return json(200, await voiceToday(sql));
+    if (request.method === "GET" && path === "/voice/search") return json(200, await voiceSearch(sql, url.searchParams.get("q")));
+    if (request.method === "GET" && path === "/voice/note") return json(200, await voiceNote(sql, url.searchParams.get("path"), url.searchParams.get("from")));
     if (request.method === "POST" && path === "/ingest") return json(200, await ingest(await request.json()));
     if (request.method === "POST" && path === "/whatsapp-backup") return json(200, await receiveWhatsappBackup(request.body, url.searchParams.get("device")));
     if (request.method === "POST" && path === "/habit") {
