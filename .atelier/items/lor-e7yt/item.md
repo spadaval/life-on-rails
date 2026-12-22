@@ -83,3 +83,4 @@ rebuilding the index from the files alone.
 ### Responses
 
 - 1-3spy.1: fixed in 14b87a284d2deba0d9e2857b23a7d983e37fb779
+- 1-3spy.2: fixed in 0d6a40486e901da3a988fc3b99c1992aaed55d16
