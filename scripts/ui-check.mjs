@@ -981,6 +981,40 @@ const flows = {
       psql(`SELECT c.id || ' ' || c.kind || ' ' || c.via || ' ' || round(c.value::numeric, 2) FROM commitment c JOIN time_block b ON b.id = c.time_block_id WHERE b.origin = 'manual' AND b.title = 'Writing the spec' ORDER BY c.id`).trim();
     const wasCounted = counted();
     expect(/^\S+ time_spent ui 0\.50$/.test(wasCounted) && /Writing the spec -> Ship Life on Rails \[committed\]/.test(stopped), "the stopped block committed, with one time_spent commitment of half an hour", { wasCounted, stopped });
+    // Exercise both replies without handing a test message to an assistant. Only
+    // the question's POST is stubbed. Today's loader still refreshes normally.
+    const ask = page.getByRole("textbox", { name: "Ask the agent" });
+    const askSend = page.locator("form", { has: ask }).getByRole("button", { name: "Send", exact: true });
+    const sent = notice.filter({ hasText: "Sent to Assistant" });
+    let asks = 0;
+    const inbox = (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.continue();
+      if (!request.postData()?.includes("ferry")) return route.abort();
+      asks++;
+      return asks === 2
+        ? route.fulfill({ json: { error: "Fictional inbox unavailable", context: {} } })
+        : route.fulfill({ json: { result: { ok: true }, context: {} } });
+    };
+    await page.route("**/*", inbox);
+    await ask.fill("When is the ferry?");
+    await askSend.click();
+    await sent.waitFor();
+    await settle();
+    expect(await sent.isVisible() && !await ask.inputValue(), "Sent stays after refresh and the submitted text clears");
+    await shot("today-ask-sent");
+    await ask.press("F");
+    await sent.waitFor({ state: "detached" });
+    await ask.fill("Which ferry?");
+    await askSend.click();
+    await notice.getByText("Fictional inbox unavailable").waitFor();
+    await settle();
+    expect(await ask.inputValue() === "Which ferry?", "a refused question stays editable");
+    await askSend.click();
+    await sent.waitFor();
+    await settle();
+    await page.unroute("**/*", inbox);
+    expect(asks === 3, "one request per click, including the explicit retry", asks);
     // Delete the stopped block from its panel, without a confirm; Undo brings it back with its commitment.
     await actual("Ship Life on Rails").click();
     await page.waitForSelector("#relabel-search");
@@ -988,6 +1022,10 @@ const flows = {
     await undo.waitFor();
     await settle();
     expect(!/Writing the spec/.test(blocks()) && /Deleted\./.test(await notice.innerText()), "the block gone at once, and a notice offering Undo", blocks());
+    expect(!await sent.count(), "the next action ends the send confirmation");
+    await ask.fill("A draft");
+    expect(await undo.isVisible(), "typing in Ask leaves a different action's Undo alone");
+    await ask.fill("");
     await shot("today-4c-deleted");
     await undo.click();
     await notice.getByText("Put back.").waitFor();
