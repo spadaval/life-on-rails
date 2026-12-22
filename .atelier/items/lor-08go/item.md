@@ -19,6 +19,27 @@ created_at: 2026-12-22T14:06:43.783Z
 
 ## Goal
 
+Prove the [mission outcome](../../missions/lor-6dc7/mission.md#success-criteria)
+with the production web build, emulator, separate local receiver and
+two offline snapshots. Make the trial reproducible.
+
 ## Ready for review
 
+- [ ] Exercise accepted and uncertain sends through the compiled web
+  and phone clients. Lose a reply after commit, restart the service,
+  and check before editing. Interrupt the path between handoff and
+  observation. Record the independent counts, outcomes, same-text
+  repeats and next drafts on each surface.
+- [ ] Compare an earlier matched set with one holding both receipt and
+  uncertain attempt. Restore with the source unavailable. Confirm no
+  side effect on check and verify the other evidence named in the
+  mission. Keep the tests independent of any real account.
+- [ ] Verify old and new client combinations. Record operator recovery
+  and rollback boundaries, client lifetimes, exact build inputs, test
+  commands and any remaining unverified behavior.
+
 ## Scope
+
+Integrate [web](../lor-181w/item.md) and [phone](../lor-c62r/item.md).
+Use the existing release and backup paths. No changes to production
+semantics as a substitute for an independent trial.

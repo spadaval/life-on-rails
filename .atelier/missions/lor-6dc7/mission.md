@@ -14,12 +14,65 @@ created_at: 2026-12-22T14:02:13.816Z
 
 ## Why
 
+The owner asked on 19 December 2026 to preserve the assistant inbox
+and avoid duplicate replies. In a [lost-response trial](decisions.md#what-happened)
+on 22 December, the assistant received one question twice even
+though the first submission succeeded. A missing observation can
+hide the second delivery from someone checking the inbox.
+
 ## Outcome
+
+When the reply to Send goes missing, the person can check the same
+submission from Today, Search or the Assistant inbox on the web or
+phone. That check can confirm one accepted message without sending
+a second one. If LoR cannot establish acceptance it says so and keeps
+the draft. An intentional second message can use the same words.
 
 ## Success criteria
 
+- On isolated PostgreSQL, race matching and conflicting requests and
+  interrupt the service before and after the receiver accepts. Count
+  actual receiver calls separately from committed observations. One
+  operation may reach the receiver at most once while evidence is
+  retained. Confirm only a matching durable receipt.
+- Use the compiled app with a local substitute for the assistant.
+  Repeat the lost response in Today, Search and Assistant, including
+  a quoted reply. Check from the same draft after a server restart.
+  Demonstrate two deliberate identical sends and preserve a newer
+  edit during a delayed response. Repeat the corresponding phone
+  behavior in Android tests and on a disposable emulator. Count
+  taps, handoffs and observations. No pasted IDs.
+- Restore a matched backup with the source unavailable. Check one
+  accepted submission and an unresolved one. Prove a check against
+  an older snapshot cannot send. Preserve the journal, topics, phone
+  Note receipts and versioned work decisions.
+- Show that old clients still work, new submissions refuse an
+  incompatible server before delivery, and a malformed or unrelated
+  reply cannot clear a draft. Document the [limits](decisions.md#say-what-is-known)
+  on process death, legacy clients and lost history.
+
 ## Scope
 
+Start with [the server and a real SQL trial](../../items/lor-3k3v/item.md).
+Then [the web composers](../../items/lor-181w/item.md) and
+[the Android inbox](../../items/lor-c62r/item.md) can proceed separately.
+Finish with [the installed interruption and restore trial](../../items/lor-08go/item.md).
+
+Keep the current assistant conversation, command and interaction with
+waiting questions. Exclude WhatsApp, outbound assistant notifications,
+T3 tools, voice, Quick Capture, work decisions and other writers. No
+on-disk composer queue or new service. This mission covers the current
+draft and the original SQL evidence. It does not prove delivery to a
+real assistant, execution of a task, or recovery of a lost client.
+
 ## Authority
+
+The implementers may change this repository, use fictional fixtures,
+build the public source on the build host and exercise isolated test
+servers and emulators. Use actual database transactions and client
+actions. Count the receiver independently. No private inputs, accounts,
+live messages, live service changes, new credentials, new permissions,
+spending or deletion of user data. Changes of product direction and
+irreversible operations remain with the owner.
 
 ## Result
