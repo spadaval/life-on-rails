@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-e7yt
 title: Make the vault's Markdown files LoR's original notes
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
