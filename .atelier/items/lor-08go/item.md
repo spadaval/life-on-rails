@@ -153,3 +153,18 @@ or replaying a first submit against that older copy can still duplicate a
 message. Keep writers stopped and reconcile with the original inbox before
 resuming. [Recovery and rollback](../../../docs/assistant-delivery-trial.md#recovery-and-rollback)
 describe the client and service limits.
+
+### Reproducing the review
+
+The first review exposed a locale-dependent Android export. I reproduced
+two different manifest hashes for the same files. At `1241d52c` the
+current and earlier exports each matched the recorded build manifest under
+`C`, `C.UTF-8` and `en_US.UTF-8`. All three runs also agreed on the
+original manifest and included paths for each version.
+
+The Assistant outage case now requires a failed inbox GET and the visible
+last-available-messages warning before restarting the service. The repeated
+web run recorded two failed reads on Assistant, three on Search and three
+on Today. All five web cases passed, including both client and server
+version orders. This follow-up changed no app, APK or installed-release
+inputs.
