@@ -432,7 +432,17 @@ export class PageWriter {
     }
     requireThat(await guardsEnabled(tx, !!this.opts.dated, !!this.opts.topic), "publisher guards are missing or altered");
   }
-  private static async connect(opts: CoreOptions): Promise<PageWriter> {
+  /** Check a reference returned by an operational write without repairing a
+   * pending publication, borrowing another pool slot or closing the caller's pool. */
+  static async verifySubjectProjection(db: postgres.Sql, tx: postgres.TransactionSql, opts: CoreOptions) {
+    requireThat(opts.topic && !opts.topic.restore, "an installed topic projection is required");
+    const writer = await PageWriter.connect(opts, db);
+    try {
+      const current = await writer.inspectTopic(tx, "inventory");
+      requireThat(current.active && current.revision === current.projected, "publication pending");
+    } finally { await writer.directory.close(); }
+  }
+  private static async connect(opts: CoreOptions, borrowed?: postgres.Sql): Promise<PageWriter> {
     if (!(opts.dated || opts.topic) || (opts.dated ?? opts.topic)?.files?.kind === "disposable") requireThat(process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1", "the trial requires LOR_ENV_FILE=/dev/null and LOR_NO_JOBS=1");
     const target = localDatabase(opts.databaseUrl);
     if (opts.topic?.testSubjects) requireThat(target.database.endsWith("_test") &&
@@ -454,14 +464,14 @@ export class PageWriter {
         requireThat(!opts.topic || mode!.files.kind === "vault", "installed topics require the vault adapter");
         requireThat(mode!.files.kind !== "disposable" || target.database.endsWith("_test"), "disposable adapters require a test database");
       }
-      db = postgres({ ...target, username: userInfo().username, password: () => "", ssl: false, max: 1,
+      db = borrowed ?? postgres({ ...target, username: userInfo().username, password: () => "", ssl: false, max: 1,
         prepare: false, fetch_types: false, connect_timeout: 5, onnotice: () => {},
         connection: { application_name: "lor-topic-trial", search_path: "public", timezone: "UTC" } });
-      await db.begin((tx) => checkConnection(tx, target));
+      if (!borrowed) await db.begin((tx) => checkConnection(tx, target));
       const writer = new PageWriter(db, opts, directory, await directory.stat({ bigint: true }));
       if (mode) { const marker = await writer.marker(); writer.markerId = marker.id; writer.historyDatabase = marker.originDatabase; }
       return writer;
-    } catch (err) { await db?.end(); await directory.close(); throw err; }
+    } catch (err) { if (!borrowed) await db?.end(); await directory.close(); throw err; }
   }
   private async lock<T>(fn: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
     return await this.db.begin(async (tx) => {

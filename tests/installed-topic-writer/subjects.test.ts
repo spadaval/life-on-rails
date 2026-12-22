@@ -1,17 +1,15 @@
 import { topic } from "../../scripts/lor-topic.js";
 import { backupDatedVault } from "../../scripts/dated-backup.js";
 import { backupPostgres } from "../../scripts/backup-postgres.js";
-import { deleteIntent } from "../../src/server/intents.js";
 import { getIntentDetail, getProjectCards, taskContextMarkdown } from "../../src/server/graph.js";
 import { listPeople } from "../../src/server/people.js";
 import { beginWork, reserveWork } from "../../src/server/work.js";
 import { getNotes } from "../../src/server/memory/notes.js";
 import { installPageServing } from "../../src/server/memory/pageServing.js";
 import { verifySubjectControl } from "../../src/server/memory/subjectControl.js";
-import { mergeEntities, showEntity, updateEntity, upsertEntity } from "../../src/server/memory/entities.js";
+import { mergeEntities, showEntity } from "../../src/server/memory/entities.js";
 import { createPage, createPageInTransaction, listOrdinaryPages, pageHistory, readPage, setInDigest, updatePage, updatePageInTransaction } from "../../src/server/memory/pages.js";
 import { beforeAll, beforeEach, afterEach, afterAll, it, expect } from "vitest";
-import { lookupSubjects } from "../../scripts/subject-links.js";
 import { DatedWriter, DATED_CONFIRMATION } from "../../scripts/dated-writer.js";
 import { createDatedFiles, datedFileStatus, FILE_RESOLUTION } from "../../scripts/dated-files.js";
 import { cp, readFile, writeFile } from "node:fs/promises";
@@ -26,10 +24,10 @@ import { fileDigest } from "../../scripts/dated-contract.js";
 import { InstalledTopicWriter as Topic, createTopicFiles, captureTopicVault, TOPIC_CONFIRMATION } from "../../scripts/installed-topic-writer.js";
 import { verifyHistory, verifySqlGroup, type GroupControl } from "../../scripts/page-backup-history.js";
 import {
-  ADMISSION_CONFIRMATION, SUBJECT_CONFIRMATION, discoverTopicEvidence, saveAdmission, topicPath, type SubjectAdmission,
+  ADMISSION_CONFIRMATION, SUBJECT_CONFIRMATION, discoverTopicEvidence, topicPath, type SubjectAdmission,
 } from "../../scripts/topic-admission.js";
 import { agent, clean, checkedDatabase, daySlug, topicSlug } from "./fixture.js";
-import { subjectFixture, subjectIds as ids, subjectSlugs as slugs } from "./subject-fixture.js";
+import { subjectFixture, subjectSettings, subjectIds as ids, subjectSlugs as slugs } from "./subject-fixture.js";
 
 const source = process.env.LOR_TOPIC_SOURCE_URL!;
 let db: postgres.Sql, peer: postgres.Sql, f: Awaited<ReturnType<typeof subjectFixture>>;
@@ -303,11 +301,7 @@ it("serializes with a competing transaction and refuses its stale subject review
   expect((await status()).format).toBe(2);
 });
 
-const settings = () => ({
-  DATABASE_URL: source, LOR_TOPIC_MODE: "git", LOR_TOPIC_REPOSITORY: f.options.repository,
-  LOR_TOPIC_PREFIX: f.options.prefix, LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository,
-  LOR_DATED_PREFIX: "Journal",
-});
+const settings = () => subjectSettings(f);
 const unsupported = { code: "installed-topic-serving-unavailable" };
 
 it("refuses ordinary, partial, helper and operational access before a stale binding or editor can escape", async () => {
@@ -334,9 +328,7 @@ it("refuses ordinary, partial, helper and operational access before a stale bind
     for (const request of [
       () => listPeople(db), () => getProjectCards(db, { nodes: [], links: [] }),
       () => getIntentDetail(db, ids.project), () => taskContextMarkdown(db, ids.project),
-      () => showEntity(db, ids.person), () => updateEntity(db, ids.person, { name: "Hidden" }),
-      () => upsertEntity(db, { name: "Fictional person", kind: "person" }),
-      () => deleteIntent(db, ids.project), () => mergeEntities(db, ids.other, ids.person, "test"),
+      () => showEntity(db, ids.person),
       () => createPage(db, outside), () => db.begin(tx => createPageInTransaction(tx, outside)),
       () => updatePage(db, change), () => setInDigest(db, slug, true), () => pageHistory(db, slug),
       () => reserveWork(db), () => beginWork(db, {}), () => backupPostgres(config),
@@ -409,8 +401,6 @@ async function waitForPublisher() {
   }, { timeout: 10_000 }).toBe(true);
 }
 
-// Stand in for a later committed SQL-only operation. Only tests may construct
-// these rows directly. No production merge/delete is enabled by this release.
 it("replays a pending text save onto a transferred link without borrowing the original approval", async () => {
   const a = await f.inspectSubjects(), first = await approve(a), slug = slugs.person;
   const change = { slug, body: "Published before transfer", base: 4, ...agent };
@@ -422,23 +412,15 @@ it("replays a pending text save onto a transferred link without borrowing the or
   } finally { await writer.close(); }
   const pendingHead = (await status()).revision;
   expect(pendingHead).not.toBe(first.revision);
-  await db.begin(async tx => {
-    await tx`SELECT pg_advisory_xact_lock(190027,1)`;
-    const proof = await discoverTopicEvidence(tx);
-    const e = proof.evidence;
-    if (!e || e.format !== 2) throw Error("missing subject evidence");
-    const page = a.additions.find(p => p.slug === slug)!;
-    const from = page.subject;
-    const to = (await lookupSubjects(tx, [{ table: "entity", id: ids.other }], true)).get("entity/" + ids.other)!.subject;
-    if (from.table !== "entity" || to.table !== "entity") throw Error("expected people");
-    e.transitions.push({ installation: e.installation, approvalPin: a.pin, pageId: page.id, from, to,
-      kind: "transfer", revision: 1 });
-    await tx`SELECT set_config('lor_topic_writer.writing', txid_current()::text, true)`;
-    await tx`UPDATE page SET entity_id = ${ids.other} WHERE id = ${page.id}`;
-    await tx`SELECT set_config('lor_topic_writer.writing', '', true)`;
-    await saveAdmission(tx, e, 4);
-    await tx`DELETE FROM entity WHERE id = ${ids.person}`;
-  });
+  const service = installPageServing(db, settings());
+  try {
+    const merged = await mergeEntities(db, ids.other, ids.person, "interrupted-edit");
+    expect(merged.entity.page).toBeNull();
+    expect((await evidence()).evidence).toMatchObject({ transitions: [{ kind: "transfer", revision: 1 }] });
+  } finally {
+    await service.close();
+    await db`DELETE FROM observation WHERE payload->>'thread' = 'interrupted-edit'`;
+  }
   expect((await status()).revision).toBe(pendingHead);
   expect((await record()).pages.find(p => p.slug === slug)).toMatchObject({ entity_id: ids.other, body: "Second" });
   expect(await approve(a)).toEqual(first);

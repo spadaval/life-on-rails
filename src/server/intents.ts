@@ -1,7 +1,7 @@
 // The world model: goals, projects, habits, tasks, metrics, and the links
 // between them. The UI and the agent both write through here. What the agent
 // writes is stamped (via, source_ref) so the UI can badge it and undo it.
-import { refuseSubjectInstallation } from "../../scripts/subject-boundary.js";
+import { changeSubjectLink, lockSubjectPages } from "./memory/subjectControl.js";
 import type { Sql, Tx } from "../db/client.js";
 import { NON_GOAL_CATEGORIES } from "../db/seed.js";
 import { uuidv7 } from "../shared/ids.js";
@@ -229,7 +229,7 @@ export async function updateIntent(db: Sql, id: string, patch: IntentPatch): Pro
   return getIntent(db, id);
 }
 
-export async function archiveIntent(db: Sql, id: string): Promise<void> {
+export async function archiveIntent(db: Tx, id: string): Promise<void> {
   const current = await getIntent(db, id);
   if (current.system) throw new Refused("system-intent", `${current.title} is a system intent and cannot be archived`);
   await db`UPDATE intent SET status = 'archived', archived_at = ${clockNow()}, updated_at = ${clockNow()} WHERE id = ${id}`;
@@ -480,18 +480,23 @@ export async function commitMetric(db: Sql, id: string, value: number, opts: { d
  * it is archived instead, because history cannot vanish.
  */
 export async function deleteIntent(db: Sql, id: string): Promise<{ removed: "deleted" | "archived" }> {
-  await refuseSubjectInstallation(db);
-  const current = await getIntent(db, id);
-  if (current.system) throw new Refused("system-intent", "system intents cannot be removed");
-  const history = await db<{ n: number }[]>`
-    SELECT (SELECT count(*) FROM commitment WHERE intent_id = ${id})::int
-         + (SELECT count(*) FROM time_block WHERE intent_id = ${id})::int AS n`;
-  if ((history[0]?.n ?? 0) > 0) {
-    await archiveIntent(db, id);
-    return { removed: "archived" };
-  }
-  await db`DELETE FROM intent WHERE id = ${id}`;
-  return { removed: "deleted" };
+  return db.begin(async tx => {
+    const scope = await lockSubjectPages(db, tx);
+    const [current] = await tx`SELECT id, system FROM intent WHERE id = ${id} FOR UPDATE`;
+    if (!current) throw new NotFound(`no intent ${id}`);
+    if (current.system) throw new Refused("system-intent", "system intents cannot be removed");
+    const history = await tx<{ n: number }[]>`
+      SELECT (SELECT count(*) FROM commitment WHERE intent_id = ${id})::int
+           + (SELECT count(*) FROM time_block WHERE intent_id = ${id})::int AS n`;
+    if ((history[0]?.n ?? 0) > 0) {
+      await archiveIntent(tx, id);
+      return { removed: "archived" as const };
+    }
+    await changeSubjectLink(db, tx, scope, { project: id });
+    const removed = await tx`DELETE FROM intent WHERE id = ${id} RETURNING id`;
+    if (removed.length !== 1) throw new Refused("delete-incomplete", "the project could not be removed");
+    return { removed: "deleted" as const };
+  });
 }
 
 /** Delete a commitment (an agent-written habit, metric, or done mark) and put its task back. */

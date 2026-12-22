@@ -6,7 +6,7 @@ import type { Sql, Tx } from "../../db/client.js";
 import { sql } from "../../db/client.js";
 import { env } from "../env.js";
 import { Refused } from "../errors.js";
-import { registerSubjectLocation } from "./subjectControl.js";
+import { claimRepository, registerSubjectLocation } from "./subjectControl.js";
 import { registerPageWriter, requirePageWriterUnselected, withEditingDestinations, withPageOmissions, type PageWriter as ClientWriter } from "./client.js";
 import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } from "../../../scripts/page-writer-core.js";
 import { createDatedFiles } from "../../../scripts/dated-files.js";
@@ -46,22 +46,6 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
   const values = (group: Group) => group === "topics"
     ? [config.LOR_TOPIC_MODE, config.LOR_TOPIC_REPOSITORY, config.LOR_TOPIC_PREFIX]
     : [config.LOR_DATED_MODE, config.LOR_DATED_REPOSITORY, config.LOR_DATED_PREFIX];
-
-  // An application URL can include options which the publisher refuses.
-  // Match the local database actually used by the caller for vetoes only.
-  // This must never supply a writer connection or grant ownership.
-  async function claimRepository(probe: Tx) {
-    const { host: hosts, database } = db.options;
-    const host = hosts[0];
-    if (hosts.length !== 1 || !host || !path.isAbsolute(host)) return;
-    const controls = await probe`SELECT to_jsonb(c)->>'repository' AS path,
-      to_jsonb(c)->>'database_identity' AS identity, current_setting('port')::int AS port
-      FROM lor_topic_writer.control c
-      WHERE inet_server_addr() IS NULL AND current_database()=${database}`;
-    const row = controls[0];
-    if (controls.length !== 1 || !row || typeof row.path !== "string" || !path.isAbsolute(row.path)) return;
-    if (row.identity === fingerprint({ host, database, port: row.port })) return row.path;
-  }
 
   async function discover(tx: import("postgres").TransactionSql, group: Group): Promise<Discovery> {
     const schema = group === "topics" ? "lor_topic_writer" : "lor_dated_writer";
@@ -181,7 +165,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       if (!found.control && found.active) {
         // A damaged or incomplete configuration must not hide a surviving
         // Git claim. Keep this location out of the verified control.
-        const repository = await tx.savepoint(probe => claimRepository(probe)).catch(() => undefined);
+        const repository = await tx.savepoint(probe => claimRepository(db, probe)).catch(() => undefined);
         if (repository && repository !== config.LOR_TOPIC_REPOSITORY) await retainClaims(found, repository);
       }
       found.legacy = await originalScope(tx, found);
@@ -276,7 +260,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     const repositories = new Set<string>();
     if (config.LOR_TOPIC_REPOSITORY) repositories.add(config.LOR_TOPIC_REPOSITORY);
     if (trace.installed) {
-      const location = await claimRepository(probe);
+      const location = await claimRepository(db, probe);
       if (location) repositories.add(location);
     }
     for (const repository of repositories) {
@@ -408,7 +392,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     },
   };
   const unregister = registerPageWriter(db, writer, owns);
-  const forget = registerSubjectLocation(db, config.DATABASE_URL);
+  const forget = registerSubjectLocation(db, config);
   let detached = false;
   function detach() {
     if (detached) return;
