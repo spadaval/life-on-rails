@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { env } from "../../src/server/env.js";
 import { createIntent, deleteIntent } from "../../src/server/intents.js";
-import { mergeEntities, showEntity, upsertEntity } from "../../src/server/memory/entities.js";
+import { mergeEntities, showEntity, updateEntity, upsertEntity } from "../../src/server/memory/entities.js";
 import { appendInbox, createPage, pageHistory, readPage, searchPages, setInDigest, updatePage } from "../../src/server/memory/pages.js";
 import { exportPages, freshVault, syncVault, vaultJob, vaultRoot } from "../../src/server/memory/vault.js";
 import { hasDb } from "./setup.js";
@@ -175,11 +176,15 @@ describe.skipIf(!hasDb)("notes as files", () => {
   });
 
   it("uses the id when two people share a name", async () => {
-    const a = await upsertEntity(sql, { kind: "person", name: "Sam Example", identifiers: [{ kind: "email", value: "a@example.com" }] });
-    await upsertEntity(sql, { kind: "person", name: "Sam Example", identifiers: [{ kind: "email", value: "b@example.com" }] });
+    const a = await upsertEntity(sql, { kind: "person", name: "Sam Example" });
+    const b = await upsertEntity(sql, { kind: "person", name: "Samuel" });
+    await updateEntity(sql, b.id, { name: "Sam Example" });
+    expect(await sql`SELECT 1 FROM entity WHERE name = 'Sam Example'`).toHaveLength(2);
     await createPage(sql, { slug: "people/sam", title: "Sam", body: "x\n", entityId: a.id, ...agent });
-    const [{ n }] = await sql<[{ n: number }]>`SELECT count(*)::int AS n FROM entity WHERE name = 'Sam Example'`;
-    expect(await read("Wiki/people/sam.md")).toContain(n > 1 ? `person: ${a.id}` : "person: Sam Example");
+    expect(await read("Wiki/people/sam.md")).toContain(`person: ${a.id}\n`);
+    await sql`DELETE FROM page WHERE slug = 'people/sam'`;
+    await vaultJob(sql);
+    expect((await readPage(sql, "people/sam")).entity_id).toBe(a.id);
   });
 
   it("rebuilds an empty index from the files", async () => {
@@ -191,6 +196,42 @@ describe.skipIf(!hasDb)("notes as files", () => {
     await vaultJob(sql);
     expect([...(await columns())]).toEqual(before);
     expect(await exportPages(sql)).toBe(0);
+  });
+
+  it("drops what a removed line said, and restores lines a rewrite lost", async () => {
+    const ada = await upsertEntity(sql, { kind: "person", name: "Ada Example" });
+    await createPage(sql, { slug: "people/ada", title: "Ada E.", body: "one\n", entityId: ada.id, ...agent });
+    await setInDigest(sql, "people/ada", true);
+    // The whole file replaced: still about Ada, still loaded, and the file says so again.
+    await write("Wiki/people/ada.md", "two\n");
+    await syncVault(sql);
+    expect(await readPage(sql, "people/ada")).toMatchObject({ body: "two\n", title: "Ada E.", entity_id: ada.id, in_digest: true });
+    expect(await read("Wiki/people/ada.md")).toBe("---\ntitle: Ada E.\nperson: Ada Example\ndigest: true\n---\ntwo\n");
+    await write("Wiki/people/ada.md", "---\ntitle: Ada E.\n---\ntwo\n");
+    await syncVault(sql);
+    expect(await readPage(sql, "people/ada")).toMatchObject({ entity_id: null, in_digest: false });
+    await updatePage(sql, { slug: "people/ada", append: "three", ...agent });
+    expect(await read("Wiki/people/ada.md")).toBe("---\ntitle: Ada E.\n---\ntwo\n\nthree\n");
+  });
+
+  it("puts a renamed person's new name in the file", async () => {
+    const ada = await upsertEntity(sql, { kind: "person", name: "Ada Example" });
+    await createPage(sql, { slug: "people/ada", title: "Ada", body: "x\n", entityId: ada.id, ...agent });
+    await updateEntity(sql, ada.id, { name: "Ada Sample" });
+    await vaultJob(sql);
+    expect(await read("Wiki/people/ada.md")).toContain("person: Ada Sample\n");
+    expect((await readPage(sql, "people/ada")).entity_id).toBe(ada.id);
+  });
+
+  it("removes nothing on another branch or when a small vault's folder is missing", async () => {
+    await createPage(sql, { slug: "topics/a", title: "A", body: "a\n", ...ui });
+    execFileSync("git", ["-C", root, "init", "-q", "-b", "other"]);
+    await rm(at("Wiki/topics/a.md"));
+    for (let i = 0; i < 3; i++) await expect(vaultJob(sql)).rejects.toThrow(/is on other, not main: nothing was removed/);
+    execFileSync("git", ["-C", root, "symbolic-ref", "HEAD", "refs/heads/main"]);
+    await rm(at("Wiki"), { recursive: true });
+    for (let i = 0; i < 3; i++) await expect(vaultJob(sql)).rejects.toThrow(/folder Wiki is missing/);
+    expect((await readPage(sql, "topics/a")).body).toBe("a\n");
   });
 
   it("serializes two saves of one page", async () => {

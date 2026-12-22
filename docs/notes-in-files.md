@@ -32,12 +32,14 @@ tags: [boats]
 Likes boats.
 ```
 
-- `title:` otherwise the title is the one LoR already has, the first heading, or the file name.
+- `title:` otherwise the title is the first heading, or the file name.
 - `person:`, `org:`, `project:` or `goal:` (any kind LoR knows) says what the note is
-  about, by name or id. An empty value unlinks it. LoR writes the id when two share a name.
+  about, by name or id. LoR writes the id when two share a name, and the new name after a rename.
 - `digest: true` loads the page into every agent run.
 
-All are optional, a missing line changes nothing, and LoR leaves other lines as they are.
+All are optional, and LoR leaves other lines as they are. Take a line out and it no longer
+applies. If a program replaces the whole file without any lines, LoR puts back the ones for a
+subject or `digest`, so an agent rewriting `agent.md` cannot drop it from its own instructions.
 
 ## Saving
 
@@ -45,8 +47,8 @@ All are optional, a missing line changes nothing, and LoR leaves other lines as 
   text was read, the save is refused as `stale-base`, and Notes merges the two.
 - A run of saves in an editor within ten minutes is one version in the history, by "the file editor".
 - A renamed file keeps its history if its text is unchanged. A deleted one leaves LoR after
-  a minute or two. If more than half of the files vanish at once (an unmounted folder, another
-  branch) nothing is removed and the job fails.
+  a minute or two. Nothing is removed, and the job says why, if a note folder is missing, the
+  repository is not on `main`, or more than half of the notes are gone at once.
 - The `notes_git` job commits note files on `main` once they have been left alone for two
   minutes, and pushes. It touches only `Journal/days`, `Journal/weeks`, `Wiki` and the
   Notebook folder, and leaves anything else you have staged or changed alone.

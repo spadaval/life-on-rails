@@ -15,6 +15,7 @@ import { uuidv7 } from "../../shared/ids.js";
 import { clockNow } from "../clock.js";
 import { env } from "../env.js";
 import { BadInput, Refused } from "../errors.js";
+import { git } from "../git.js";
 import { errorMessage, log } from "../log.js";
 import { type Header, joinNote, setHeader, splitNote } from "./noteFile.js";
 import { writeVersion } from "./versions.js";
@@ -120,16 +121,15 @@ interface Link {
 }
 
 /**
- * What the note says it is about: `person: Ada Example` or the subject's id. An absent
- * line changes nothing, an empty one unlinks. A subject that cannot be linked is a problem
+ * What the note says it is about: `person: Ada Example` or the subject's id. No
+ * line, no subject. A subject that cannot be linked is a problem
  * to report, never a reason to leave the text out.
  */
 async function subjectOf(tx: Tx, header: Header, now: Pick<Indexed, "entity_id" | "intent_id"> & { id?: string }): Promise<Link> {
   const keep = { entity_id: now.entity_id, intent_id: now.intent_id };
-  const kind = SUBJECT_KINDS.find((k) => header.values.has(k));
-  if (!kind) return keep;
+  const kind = SUBJECT_KINDS.find((k) => header.values.get(k)?.trim());
+  if (!kind) return { entity_id: null, intent_id: null };
   const value = header.values.get(kind)!.trim();
-  if (!value) return { entity_id: null, intent_id: null };
   const isEntity = ENTITY_KINDS.includes(kind);
   const rows = isEntity
     ? await tx<{ id: string }[]>`SELECT id FROM entity WHERE kind = ${kind} AND (id::text = ${value} OR lower(name) = lower(${value}))`
@@ -165,9 +165,12 @@ async function importFile(tx: Tx, root: string, file: string): Promise<{ changed
     page = taken ?? await movedPage(tx, root, body);
   }
   const heading = /^#\s+(.+?)\s*$/m.exec(body)?.[1];
-  const title = header.values.get("title")?.trim() || page?.title || heading || path.basename(file, ".md");
-  const link = await subjectOf(tx, header, page ?? { entity_id: null, intent_id: null });
-  const digest = header.values.has("digest") ? header.values.get("digest") === "true" : page?.in_digest ?? false;
+  // A program that replaced the whole file dropped lines it did not know about. The file gets
+  // them back, so it stays the original; taking out one line is a change like any other.
+  const dropped = header.bare && page && (page.entity_id || page.intent_id || page.in_digest) ? page : null;
+  const title = header.values.get("title")?.trim() || dropped?.title || heading || path.basename(file, ".md");
+  const link: Link = dropped ? { entity_id: dropped.entity_id, intent_id: dropped.intent_id } : await subjectOf(tx, header, page ?? { entity_id: null, intent_id: null });
+  const digest = dropped?.in_digest ?? header.values.get("digest") === "true";
   const at = clockNow();
   if (!page) {
     const id = uuidv7();
@@ -184,6 +187,7 @@ async function importFile(tx: Tx, root: string, file: string): Promise<{ changed
       WHERE id = ${page.id}`;
   }
   if (edited) await writeVersion(tx, page.id, { title, body, via: "file" });
+  if (dropped) await finishVaultWrite(tx, { root, before: new Map([[file, text]]) }, [slug]);
   return { changed: edited || rest, problem: link.problem };
 }
 
@@ -244,6 +248,40 @@ export async function freshVault(db: Sql): Promise<void> {
   }
 }
 
+/** A renamed person or project keeps its page when the index is rebuilt: the file gets the new name. */
+async function renameSubjects(db: Sql, root: string): Promise<void> {
+  const linked = await db<{ slug: string; file: string; id: string; name: string }[]>`
+    SELECT p.slug, p.file, coalesce(e.id, i.id) AS id, coalesce(e.name, i.title) AS name
+    FROM page p LEFT JOIN entity e ON e.id = p.entity_id LEFT JOIN intent i ON i.id = p.intent_id
+    WHERE p.file IS NOT NULL AND (e.id IS NOT NULL OR i.id IS NOT NULL)`;
+  for (const p of linked) {
+    // A file that cannot be read is already in `problems`.
+    if (problems.has(p.file)) continue;
+    const text = await readText(root, p.file);
+    if (text === null) continue;
+    const { values } = splitNote(text).header;
+    const named = SUBJECT_KINDS.map((k) => values.get(k)?.trim()).find(Boolean);
+    if (named === p.id || named?.toLowerCase() === p.name.toLowerCase()) continue;
+    await db.begin(async (tx) => finishVaultWrite(tx, await beginVaultWrite(tx, [p.slug]), [p.slug]));
+  }
+}
+
+/**
+ * Why missing files do not mean deleted notes, or null. A page takes its history with it, so
+ * an unmounted folder or another Git branch must never look like the owner deleting notes.
+ */
+async function notDeletions(root: string, absent: string[], total: number): Promise<string | null> {
+  for (const folder of Object.keys(NOTE_FOLDERS)) {
+    if (!absent.some((file) => file.startsWith(`${folder}/`))) continue;
+    if (!(await lstat(path.join(root, folder)).catch(() => null))) return `the folder ${folder} is missing`;
+  }
+  if (await lstat(path.join(root, ".git")).catch(() => null)) {
+    const branch = (await git(root, ["branch", "--show-current"])).trim();
+    if (branch !== "main") return `the repository is on ${branch || "no branch"}, not main`;
+  }
+  return absent.length > 5 && absent.length * 2 > total ? "more than half of the notes are gone at once" : null;
+}
+
 /**
  * The minute's job: everything above, plus deletions. Editors replace a file by removing
  * it first, so a page goes only when its file was already missing the last time.
@@ -255,6 +293,7 @@ export async function vaultJob(db: Sql): Promise<{ imported: number; exported: n
   for (const file of problems.keys()) seen.delete(file);
   const imported = await syncVault(db);
   const exported = await exportPages(db);
+  await renameSubjects(db, root);
   const removed = await db.begin(async (tx) => {
     await lockVault(tx);
     const pages = await tx<{ id: string; file: string }[]>`SELECT id, file FROM page WHERE file IS NOT NULL`;
@@ -267,9 +306,10 @@ export async function vaultJob(db: Sql): Promise<{ imported: number; exported: n
         absent.push(p);
       }
     }
-    // An unmounted folder or another Git branch, not the owner deleting notes.
-    if (absent.length > 5 && absent.length * 2 > pages.length) {
-      throw new Error(`${absent.length} of ${pages.length} note files are missing from ${root}; nothing was removed from LoR`);
+    const reason = absent.length ? await notDeletions(root, absent.map((p) => p.file), pages.length) : null;
+    if (reason) {
+      gone.clear();
+      throw new Error(`${absent.length} of ${pages.length} note files are missing from ${root}, but ${reason}: nothing was removed from LoR`);
     }
     const confirmed = absent.filter((p) => gone.has(p.file));
     gone = new Set(absent.map((p) => p.file));
@@ -343,7 +383,7 @@ export async function finishVaultWrite(tx: Tx, write: VaultWrite, slugs: string[
       if (kind === page.subject_kind) setHeader(header, kind, page.shared ? (page.entity_id ?? page.intent_id)! : page.subject!);
       else setHeader(header, kind, null);
     }
-    if (page.in_digest || header.values.has("digest")) setHeader(header, "digest", page.in_digest ? "true" : null);
+    setHeader(header, "digest", page.in_digest ? "true" : null);
     if (!page.file) await tx`UPDATE page SET file = ${file} WHERE id = ${page.id}`;
     const text = joinNote(header, page.body);
     if (text !== before) await replaceFile(write.root, file, before, text);

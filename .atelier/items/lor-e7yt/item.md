@@ -56,7 +56,10 @@ Judgment calls worth a look:
   `stale-base`, which Notes already merges. There is still a gap of microseconds between the
   last comparison and the rename in which another program's save could be lost.
 - Deletion waits for two passes of the minute job, because editors replace files by removing
-  them first. Nothing is removed when more than half the files vanish.
+  them first. Nothing is removed off `main`, when a note folder is missing, or when more than
+  half the files vanish.
+- Taking out a `person:` or `digest:` line takes effect. A file replaced whole, with no lines at
+  all, gets them back, so an agent rewriting `agent.md` cannot drop it from every run.
 - `page_version` stays, for the history, "take back" and who-wrote-it marks. Git is the second copy.
 - The brief still reports changes to the standing pages; nothing blocks them.
 - The retry IDs on page writes (`--operation-id`) are gone. A blind retry of `--append` after a
@@ -70,7 +73,7 @@ The phone note trials (`tests/note-capture`, `tests/note-recovery`) were built o
 writers. `tests/db/noteCapture.test.ts` keeps the server's promises covered; the Android
 rehearsal's server half is only in Git history.
 
-Verified: `pnpm test` (530), `pnpm test:db:fast` (375), typecheck, build, the notes and people
+Verified: `pnpm test` (530), `pnpm test:db:fast` (378), typecheck, build, the notes and people
 UI flows, the Notebook browser test, and a production build driven in Chrome with a fictional vault: typing in Notes
 reached the file, an outside edit appeared on focus and merged with unsaved typing, and the
 jobs committed and pushed. The cutover ran on a restored copy of the live database and folder:

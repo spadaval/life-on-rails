@@ -6,6 +6,8 @@ export interface Header {
   lines: string[];
   values: Map<string, string>;
   newline: string;
+  /** The file has no fences at all. */
+  bare: boolean;
 }
 
 const LINE = /^([A-Za-z_][\w -]*):(?:[ \t]+(.*?)|)[ \t]*$/;
@@ -23,7 +25,7 @@ function unquote(value: string): string {
 
 export function splitNote(source: string): { header: Header; body: string } {
   const text = source.replace(/^\uFEFF/, "");
-  const none = { header: { lines: [], values: new Map<string, string>(), newline: "\n" }, body: text };
+  const none = { header: { lines: [], values: new Map<string, string>(), newline: "\n", bare: true }, body: text };
   const open = /^---[ \t]*(\r?\n)/.exec(text);
   if (!open) return none;
   const lines: string[] = [];
@@ -38,7 +40,7 @@ export function splitNote(source: string): { header: Header; body: string } {
         const m = LINE.exec(l);
         if (m && !values.has(m[1]!)) values.set(m[1]!, unquote(m[2] ?? ""));
       }
-      return { header: { lines, values, newline: open[1]! }, body: text.slice(at) };
+      return { header: { lines, values, newline: open[1]!, bare: false }, body: text.slice(at) };
     }
     // A rule at the top of ordinary text is not a header.
     if (line.trim() && !LINE.test(line) && !/^(\s|#|- )/.test(line)) return none;

@@ -42,7 +42,10 @@ test("commits and pushes new, changed and deleted notes, and nothing else", asyn
   await put("Notebook/Idea.md", "y\n");
   await put("Journal/days/2026-12-01.md", "z\n");
   await put("Journal/2023-01-01.md", "the owner's own journal\n");
+  await put("Wiki/.trash/gone.md", "hidden\n");
+  await put("Wiki/photo.png", "not a note\n");
   await rm(path.join(root, "Wiki/old.md"));
+  await utimes(path.join(root, "Wiki"), Date.now() / 1000 - 300, Date.now() / 1000 - 300);
   await put("README.md", "staged by someone else\n");
   git("add", "README.md");
   expect(await saveNotesToGit()).toEqual({ committed: 4, pushed: true });
@@ -56,6 +59,9 @@ test("commits and pushes new, changed and deleted notes, and nothing else", asyn
 test("waits until the notes have been left alone", async () => {
   await put("Wiki/a.md", "still typing\n", 10);
   expect(await saveNotesToGit()).toEqual({ committed: 0, pushed: false });
+  expect((await saveNotesToGit(Date.now() + 200_000)).committed).toBe(1);
+  await rm(path.join(root, "Wiki/a.md"));
+  expect((await saveNotesToGit()).committed).toBe(0);
   expect((await saveNotesToGit(Date.now() + 200_000)).committed).toBe(1);
 });
 

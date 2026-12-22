@@ -1,7 +1,7 @@
 // One-off: move an installation from the Git page writers to plain vault files.
 //   DATABASE_URL=… LOR_VAULT_DIR=… npx tsx .atelier/items/lor-e7yt/cutover.ts [--apply] <folder for the replaced files>
 // Without --apply it only checks. Run with LoR and its timers stopped, after a restored backup.
-import { mkdir, readFile, readdir, rename, rmdir } from "node:fs/promises";
+import { mkdir, stat, readFile, readdir, rename, rmdir } from "node:fs/promises";
 import path from "node:path";
 import { connect } from "../../../src/db/client.js";
 import { runMigrations } from "../../../src/db/migrate.js";
@@ -13,6 +13,8 @@ const apply = process.argv.includes("--apply");
 const aside = process.argv.at(-1)!;
 const root = vaultRoot();
 if (!root || !path.isAbsolute(aside)) throw new Error("set LOR_VAULT_DIR and give an absolute folder for the replaced files");
+await mkdir(aside, { recursive: true });
+if ((await stat(aside)).dev !== (await stat(root)).dev) throw new Error("the folder for the replaced files must be on the vault's disk");
 const sql = connect(env.DATABASE_URL, 2);
 const inVault = (slug: string) => slug !== "inbox" && !slug.startsWith("briefs/");
 const pages = async () => new Map((await sql<{ slug: string; body: string; title: string; entity_id: string | null; intent_id: string | null; in_digest: boolean; head_version: number }[]>`
