@@ -51,3 +51,4 @@ ranks by how many of the words, and how rare they are.
 
 - 1-rtxr.1: fixed in b23d726e6fcc7fdd502ae5c5eede878d15d11813
 - 1-rtxr.2: fixed in b23d726e6fcc7fdd502ae5c5eede878d15d11813
+- 2-wfr0.3: fixed in 3942f136c34c84c947d982c69c6ec14d36703bb2
