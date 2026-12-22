@@ -55,7 +55,7 @@ action, the clients' warning states and the compiled delivery trial are gone.
   server is ours, and a wrong guess is now harmless.
 - Both unused `askAgentFn` server functions are removed.
 
-Verified: typecheck, `pnpm test` (504), `pnpm test:db:fast` (360) and the Android build with its
+Verified: typecheck, `pnpm test` (504), `pnpm test:db:fast` (360), the assistant, today and search UI flows and the Android build with its
 1,122 tests on the Mac. A production build in Chrome against a fictional T3 that takes a message
 and drops the reply: Today, Search and the inbox each sent twice and delivered once. The packaged
 T3 `0.1.17-nightly.20261217.6373` on a throwaway home gave the same command the same sequence
