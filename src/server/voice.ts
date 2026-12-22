@@ -2,21 +2,23 @@
 // covers every Markdown file in the vault, not only the folders LoR keeps as pages,
 // and ranks by words, since a spoken question rarely has a note's exact phrase.
 // Read-only. Served at /device/voice/, to the owner's own devices.
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import type { Tx } from "../db/client.js";
 import { env } from "./env.js";
 import { BadInput, NotFound } from "./errors.js";
 import { git } from "./git.js";
 import { getContext } from "./memory/context.js";
+import { splitNote } from "./memory/noteFile.js";
 import { readPage } from "./memory/pages.js";
+import "./memory/todaySection.js"; // Sections print in import order, the same here as in api/v1.ts.
 import "./memory/peopleSection.js";
-import { search } from "./memory/search.js";
-import "./memory/todaySection.js";
 import { vaultRoot } from "./memory/vault.js";
 import "./memory/worldSections.js";
 
 const NOTES = 8;
+/** Briefs and the inbox get places of their own, so neither a month of briefs nor the vault crowds the other out. */
+const PAGES = 3;
 const EXCERPT_LINES = 3;
 const LINE_CHARS = 300;
 /** One read's share of a long note; `next` says where the rest starts. */
@@ -36,31 +38,51 @@ export interface VoiceNote {
   url: string | null;
 }
 
-interface VaultFile { file: string; text: string; modified: Date }
+/** `id` is a file in the vault, a page's slug, or a row's id. */
+interface Doc { id: string; title: string; text: string; modified: Date }
 
 /** Markdown the owner keeps: hidden folders are left out, except Atelier's program records. */
 async function vaultFiles(root: string): Promise<string[]> {
   const listed = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"]);
   return [...new Set(listed.split("\0").filter(Boolean))]
-    .filter((file) => file.startsWith(".atelier/work/") || !file.split("/").some((part) => part.startsWith(".")));
+    .filter((file) => !file.replace(/^\.atelier\/work\//, "").split("/").some((part) => part.startsWith(".")));
 }
 
-async function readFileAt(root: string, file: string): Promise<VaultFile | null> {
+async function readFileAt(root: string, file: string): Promise<Doc | null> {
   const at = path.join(root, file);
   try {
-    // A link could point outside the vault, and a deleted file is still listed until it is committed.
     const stat = await lstat(at);
-    return stat.isFile() ? { file, text: await readFile(at, "utf8"), modified: stat.mtime } : null;
+    // The file or a folder above it may be a link out of the vault.
+    if (!stat.isFile() || await realpath(at) !== path.join(await realpath(root), file)) return null;
+    const text = await readFile(at, "utf8");
+    return { id: file, title: titleOf(file, text), text, modified: stat.mtime };
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    // A deleted or moved file is still listed until that is committed.
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return null;
     throw err;
   }
 }
 
-async function readVault(root: string): Promise<VaultFile[]> {
+async function readVault(root: string): Promise<Doc[]> {
   const files = await Promise.all((await vaultFiles(root)).map((file) => readFileAt(root, file)));
   return files.filter((f) => f !== null);
 }
+
+/** With a vault, a page is read from its file, under the vault's rules. Only briefs and the inbox have none. */
+const withoutFile = (slug: string) => slug === "inbox" || slug.startsWith("briefs/");
+
+const readPages = async (db: Tx, vault: boolean): Promise<Doc[]> => await db<Doc[]>`
+  SELECT slug AS id, title, body AS text, updated_at AS modified FROM page
+  WHERE ${!vault} OR slug = 'inbox' OR slug LIKE 'briefs/%'`;
+
+/** Goals, tasks, projects and habits, then people and the rest LoR knows by name. */
+const readOthers = async (db: Tx): Promise<(Doc & { kind: string })[]> => await db<(Doc & { kind: string })[]>`
+  SELECT 'intent' AS kind, id::text, title, concat_ws(' · ', type::text, status::text, description) AS text, updated_at AS modified
+  FROM intent WHERE NOT system AND status <> 'archived'
+  UNION ALL
+  SELECT 'entity', e.id::text, e.name, concat_ws(' · ', e.kind, nullif(array_to_string(e.aliases, ', '), ''),
+    (SELECT string_agg(i.value, ', ') FROM entity_identifier i WHERE i.entity_id = e.id)), e.updated_at
+  FROM entity e`;
 
 const plain = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -75,22 +97,19 @@ export function searchWords(q: string): string[] {
 const startOf = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${w}`, "gu");
 
 function titleOf(file: string, text: string): string {
-  const title = /^---\n[\s\S]*?^title: *(.+)$[\s\S]*?^---$/m.exec(text)?.[1]?.trim().replace(/^(["'])(.*)\1$/, "$2");
-  return title || /^# +(.+)$/m.exec(text)?.[1]?.trim() || path.basename(file, ".md");
+  const { header, body } = splitNote(text);
+  return header.values.get("title") || /^# +(.+)$/m.exec(body)?.[1]?.trim() || path.basename(file, ".md");
 }
 
-/** Notes holding the most, and the rarest, of the words; words in the name or title count for more. */
-export function rankNotes(files: VaultFile[], q: string): (VaultFile & { title: string; excerpt: string })[] {
+/** What holds the most, and the rarest, of the words; words in the name or title count for more. */
+export function rank<D extends Doc>(from: D[], q: string, limit: number): (D & { excerpt: string })[] {
   const words = searchWords(q);
   if (!words.length) return [];
   const found = words.map(startOf);
-  const docs = files.map((f) => {
-    const title = titleOf(f.file, f.text);
-    const text = plain(f.text);
-    const lines = f.text.split("\n").map((line) => ({ line, plain: plain(line) }));
-    const counts = found.map((w) => (text.match(w) ?? []).length);
-    const name = plain(`${f.file} ${title}`);
-    return { ...f, title, lines, counts, named: found.map((w) => name.match(w) !== null) };
+  const docs = from.map((doc) => {
+    const text = plain(doc.text);
+    const name = plain(`${doc.id} ${doc.title}`);
+    return { doc, text, counts: found.map((w) => (text.match(w) ?? []).length), named: found.map((w) => name.match(w) !== null) };
   });
   const rarity = words.map((_, i) => Math.log(1 + docs.length / (1 + docs.filter((d) => d.counts[i] || d.named[i]).length)));
   const phrase = plain(q).trim();
@@ -101,18 +120,19 @@ export function rankNotes(files: VaultFile[], q: string): (VaultFile & { title: 
         if (d.counts[i]) score += rare * (1 + Math.log(d.counts[i]!) / 4);
         if (d.named[i]) score += rare * 1.5;
       });
-      if (words.length > 1 && score && plain(d.text).includes(phrase)) score *= 1.5;
+      if (words.length > 1 && score && d.text.includes(phrase)) score *= 1.5;
       return { d, score };
     })
     .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || b.d.modified.getTime() - a.d.modified.getTime())
-    .slice(0, NOTES)
-    .map(({ d }) => ({ file: d.file, text: d.text, modified: d.modified, title: d.title, excerpt: excerptOf(d.lines, found) }));
+    .sort((a, b) => b.score - a.score || b.d.doc.modified.getTime() - a.d.doc.modified.getTime())
+    .slice(0, limit)
+    .map(({ d }) => ({ ...d.doc, excerpt: excerptOf(d.doc.text, found) }));
 }
 
-function excerptOf(lines: { line: string; plain: string }[], words: RegExp[]): string {
-  return lines
-    .map((l, i) => ({ ...l, i, hits: words.filter((w) => l.plain.match(w)).length }))
+function excerptOf(text: string, words: RegExp[]): string {
+  return text.split("\n")
+    .map((line, i) => ({ line, i, plain: plain(line) }))
+    .map((l) => ({ ...l, hits: words.filter((w) => l.plain.match(w)).length }))
     .filter((l) => l.hits)
     .sort((a, b) => b.hits - a.hits || a.i - b.i)
     .slice(0, EXCERPT_LINES)
@@ -140,33 +160,32 @@ export async function voiceSearch(db: Tx, q: string | null) {
   const query = (q ?? "").trim().slice(0, 200);
   if (!query) throw new BadInput("q is required");
   const root = vaultRoot();
-  const [files, pages, others] = await Promise.all([
-    root ? readVault(root) : [],
-    search(db, { q: query, in: ["page"], limit: NOTES }),
-    search(db, { q: query, in: ["intent", "entity"], limit: NOTES }),
-  ]);
+  const [files, pages, others] = await Promise.all([root ? readVault(root) : [], readPages(db, root !== null), readOthers(db)]);
   const base = root ? await gitHubBase(root) : null;
-  const notes: VoiceNote[] = rankNotes(files, query)
-    .map((n) => ({ path: n.file, title: n.title, excerpt: n.excerpt, modified: n.modified.toISOString(), url: fileUrl(base, n.file) }));
-  // With a vault, only briefs and the inbox are pages without a file.
-  for (const p of pages) {
-    if (root && p.id !== "inbox" && !p.id.startsWith("briefs/")) continue;
-    notes.push({ path: p.id, title: p.title, excerpt: p.snippet, modified: p.t, url: pageUrl(p.id) });
-  }
-  return { query, notes, others: others.map((h) => ({ kind: h.kind, title: h.title, detail: h.snippet })) };
+  const note = (url: (id: string) => string | null) => (d: Doc & { excerpt: string }): VoiceNote =>
+    ({ path: d.id, title: d.title, excerpt: d.excerpt, modified: d.modified.toISOString(), url: url(d.id) });
+  return {
+    query,
+    notes: [
+      ...rank(files, query, NOTES).map(note((file) => fileUrl(base, file))),
+      ...rank(pages, query, root ? PAGES : NOTES).map(note(pageUrl)),
+    ],
+    others: rank(others, query, NOTES).map((o) => ({ kind: o.kind, title: o.title, detail: o.text.slice(0, 400) })),
+  };
 }
 
 export async function voiceNote(db: Tx, wanted: string | null, from: string | null) {
   const start = Number(from ?? 0);
   if (!wanted || !Number.isSafeInteger(start) || start < 0) throw new BadInput("expected ?path=<from a search> and an optional &from=<number>");
   let note: { title: string; text: string; url: string | null };
+  const root = vaultRoot();
   if (wanted.endsWith(".md")) {
-    const root = vaultRoot();
     // Only a listed file can be read, so a path cannot leave the vault or reach what it hides.
     const file = root && (await vaultFiles(root)).includes(wanted) ? await readFileAt(root, wanted) : null;
     if (!root || !file) throw new NotFound(`no note ${wanted}`);
-    note = { title: titleOf(wanted, file.text), text: file.text, url: fileUrl(await gitHubBase(root), wanted) };
+    note = { title: file.title, text: file.text, url: fileUrl(await gitHubBase(root), wanted) };
   } else {
+    if (root && !withoutFile(wanted)) throw new NotFound(`no note ${wanted}`);
     const page = await readPage(db, wanted);
     note = { title: page.title, text: page.body, url: pageUrl(wanted) };
   }

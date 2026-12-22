@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { sql } from "../../src/db/client.js";
 import { env } from "../../src/server/env.js";
 import { createIntent } from "../../src/server/intents.js";
+import { upsertEntity } from "../../src/server/memory/entities.js";
 import { createPage } from "../../src/server/memory/pages.js";
 import { vaultJob } from "../../src/server/memory/vault.js";
 import { voiceNote, voiceSearch, voiceThread, voiceToday } from "../../src/server/voice.js";
@@ -63,6 +64,28 @@ dbDescribe("what LoRA reads", () => {
     expect((await voiceNote(sql, "briefs/2026-12-01", null)).text).toContain("at ten");
   });
 
+  it("answers spoken questions about briefs, the inbox, tasks, goals and people, however many notes match", async () => {
+    for (let i = 0; i < 9; i++) await write(`Wiki/topics/harbor-${i}.md`, `# Harbor ${i}\n\nThe harbor schedule and meeting.\n`);
+    await createPage(sql, { slug: "briefs/2026-12-01", title: "Brief", body: "Harbor meeting at ten.\n", via: "agent" });
+    await sql`UPDATE page SET body = 'Check the harbor schedule.' WHERE slug = 'inbox'`;
+    await createIntent(sql, { type: "task", title: "Call the harbor office" }, { via: "ui" });
+    await createIntent(sql, { type: "goal", title: "Run a marathon" }, { via: "ui" });
+    await upsertEntity(sql, { kind: "person", name: "Ada Lovelace" });
+    expect(await paths("did the morning brief mention the harbor meeting?")).toContain("briefs/2026-12-01");
+    expect(await paths("what did I capture in my inbox about the harbor schedule?")).toContain("inbox");
+    const first = async (q: string) => (await voiceSearch(sql, q)).others[0]?.title;
+    expect(await first("what is my task about the harbor?")).toBe("Call the harbor office");
+    expect(await first("how is my marathon training going?")).toBe("Run a marathon");
+    expect(await first("when did I last talk to Ada?")).toBe("Ada Lovelace");
+  });
+
+  it("takes a title only from the header", async () => {
+    await write("Plain.md", "---\ntags: x\n---\n# Real heading\n\ntitle: Wrong cobblestone\n\n---\n");
+    await write("Windows.md", "---\r\ntitle: Cobblestone quay\r\n---\r\nText\r\n");
+    const titles = (await voiceSearch(sql, "cobblestone")).notes.map((n) => n.title);
+    expect(titles.sort()).toEqual(["Cobblestone quay", "Real heading"]);
+  });
+
   it("reads a long note in parts, and nothing outside the listing", async () => {
     await write("Projects/Long.md", "x".repeat(16_000) + "end");
     const first = await voiceNote(sql, "Projects/Long.md", null);
@@ -71,11 +94,24 @@ dbDescribe("what LoRA reads", () => {
     const outside = await mkdtemp(path.join(tmpdir(), "lor-outside-"));
     await writeFile(path.join(outside, "secret.md"), "harbor");
     await symlink(path.join(outside, "secret.md"), path.join(root, "Linked.md"));
-    for (const bad of ["../secret.md", `${outside}/secret.md`, "Linked.md", ".trash/Old.md", "Private/Diary.md", "Missing.md"]) {
+    // LoR imports an ignored page too, but its slug is no way around the vault's rules.
+    await write("Wiki/Private/diary.md", "# Diary\n\nharbor\n");
+    await vaultJob(sql);
+    // Listed by Git, but reached through a link that replaced its folder, or a file that did.
+    await write("Moved/secret.md", "old");
+    await write("Flat/note.md", "old");
+    execFileSync("git", ["-C", root, "add", "Moved", "Flat"]);
+    await rm(path.join(root, "Moved"), { recursive: true });
+    await symlink(outside, path.join(root, "Moved"));
+    await rename(path.join(root, "Flat/note.md"), path.join(root, "x"));
+    await rm(path.join(root, "Flat"), { recursive: true });
+    await rename(path.join(root, "x"), path.join(root, "Flat"));
+    await write(".atelier/work/.draft.md", "harbor");
+    for (const bad of ["private/diary", "topics/none", "Moved/secret.md", "Flat/note.md", ".atelier/work/.draft.md", "../secret.md", `${outside}/secret.md`, "Linked.md", ".trash/Old.md", "Private/Diary.md", "Missing.md"]) {
       await expect(voiceNote(sql, bad, null), bad).rejects.toThrow(/no note/);
     }
     await expect(voiceNote(sql, "Projects/Long.md", "-1")).rejects.toThrow(/expected/);
-    expect(await paths("harbor")).not.toContain("Linked.md");
+    expect((await paths("harbor")).sort()).toEqual(["Notebook/Harbor walk.md", "Programs/Night boat.md"]);
     await rm(outside, { recursive: true });
   });
 
