@@ -1,6 +1,5 @@
 // Follow-ups are candidates for work, not personal commitments. Only the owner
 // endpoints below can promote proposals. A replay cannot revise an old decision.
-import { refuseSubjectInstallation } from "../../scripts/subject-boundary.js";
 import { z } from "zod";
 import type { Sql, Tx } from "../db/client.js";
 import { uuidv7 } from "../shared/ids.js";
@@ -120,7 +119,6 @@ export const AUTO_PER_DAY = 3;
 // A worker must call begin before doing anything. Its version is the ticket:
 // even two T3 deliveries of the same prompt cannot both start the work.
 export async function reserveWork(db: Sql) {
-  await refuseSubjectInstallation(db);
   const now = clockNow();
   const day = localDayBounds(env.LOR_TZ, localYmd(env.LOR_TZ, now));
   return db.begin(async (tx) => {
@@ -143,7 +141,6 @@ export async function reserveWork(db: Sql) {
 
 const worker = z.object({ thread: text, id: z.string().uuid(), version: z.number().int().positive() });
 export async function beginWork(db: Sql, body: unknown) {
-  await refuseSubjectInstallation(db);
   const d = worker.parse(body);
   return db.begin(async (tx) => {
     const [task] = await tx`SELECT id FROM intent WHERE id=${d.id} FOR UPDATE`;

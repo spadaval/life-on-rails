@@ -145,8 +145,7 @@ it.each([2, 3])("upgrades control %i once, including a first cancellation and la
 it("rejects stale review and authority changes without reserving, even if an ID or label matches", async () => {
   const selected = f.additions[0]!, a = await f.inspectSubjects(), statusBefore = await status();
   await expect(PageWriter.approveAdmission(f.core, a, ADMISSION_CONFIRMATION)).rejects.toThrow();
-  await expect(PageWriter.approveAdmission({ ...f.core, topic: { ...f.core.topic!, testSubjects: undefined } },
-    a, SUBJECT_CONFIRMATION)).rejects.toThrow();
+  await expect(PageWriter.approveAdmission(f.core, a, SUBJECT_CONFIRMATION + " ")).rejects.toThrow("explicit admission");
   for (const bad of [
     [{ ...selected, label: "Imposter" }],
     [{ ...selected, subject: { ...selected.subject, kind: "org" as const, table: "entity" as const } }],
@@ -306,7 +305,7 @@ it("serializes with a competing transaction and refuses its stale subject review
 const settings = () => subjectSettings(f);
 const unsupported = { code: "installed-topic-serving-unavailable" };
 
-it("supports a warmed reader and author after enrollment, while older callers and unreleased commands still refuse", async () => {
+it("supports a warmed reader, author and work queue after enrollment and refuses unchecked page helpers", async () => {
   const config = settings();
   const warm = installPageServing(db, config);
   const slug = slugs.person;
@@ -340,8 +339,9 @@ it("supports a warmed reader and author after enrollment, while older callers an
       () => db.begin(tx => createPageInTransaction(tx, outside)),
       () => db.begin(tx => updatePageInTransaction(tx, change)),
       () => db.begin(tx => showEntity(tx, ids.person)), () => listOrdinaryPages(db),
-      () => reserveWork(db), () => beginWork(db, {}),
     ]) await expect(request()).rejects.toMatchObject(unsupported);
+    expect(await reserveWork(db)).toBeNull();
+    await expect(beginWork(db, { thread: "fixture", id: ids.person, version: 1 })).rejects.toMatchObject({ code: "work-changed" });
     expect(await topic(["status"], config, ["lor-topic"], true)).toContain(slug + "\tbase=4");
     expect(await record()).toEqual(before);
     expect((await status()).format).toBe(4);

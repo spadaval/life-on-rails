@@ -58,7 +58,7 @@ export interface TrialOptions {
 }
 export type CoreOptions = Omit<TrialOptions, "boundary"> & {
   dated?: DatedMode;
-  topic?: DatedMode & { testSubjects?: true; restore?: { databaseUrl: string; repository: string } };
+  topic?: DatedMode & { restore?: { databaseUrl: string; repository: string } };
   boundary?: (point: "before-ref" | "after-ref" | "after-projection" | "after-commit" | "after-files" | "after-journal" | "after-control" | "before-control-commit" | "before-reservation" | "after-reservation", tx?: postgres.TransactionSql) => Promise<void>;
 };
 function requireThat(ok: unknown, message: string): asserts ok {
@@ -450,9 +450,6 @@ export class PageWriter {
   private static async connect(opts: CoreOptions, borrowed?: postgres.Sql): Promise<PageWriter> {
     if (!(opts.dated || opts.topic) || (opts.dated ?? opts.topic)?.files?.kind === "disposable") requireThat(process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1", "the trial requires LOR_ENV_FILE=/dev/null and LOR_NO_JOBS=1");
     const target = localDatabase(opts.databaseUrl);
-    if (opts.topic?.testSubjects) requireThat(target.database.endsWith("_test") &&
-      process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1",
-      "subject admission requires an isolated test installation");
     requireThat(opts.dated || opts.topic || target.database.endsWith("_test"), "a dedicated local *_test database is required");
     requireThat(process.platform === "linux", "the rehearsal requires Linux directory anchoring");
     requireThat(path.isAbsolute(opts.repository) && path.normalize(opts.repository) === opts.repository &&
@@ -628,8 +625,7 @@ export class PageWriter {
     operationId: string) {
     requireThat(this.opts.topic, "installed topic admission required");
     const linked = selection[0]?.purpose === "subject-note" ? validateSubjectSelection(selection) : null;
-    if (linked) requireThat(this.opts.topic.testSubjects, "subject admission requires the isolated operator");
-    else validateSelection(selection);
+    if (!linked) validateSelection(selection);
     WriterOperation.parse(operationId);
     await this.adoptionJournal(tx);
     const c = await this.control(tx), head = await this.ref(), marker = await this.marker();
@@ -671,8 +667,8 @@ export class PageWriter {
     finally { await writer.close(); }
   }
   static async approveAdmission(opts: CoreOptions, approval: PublisherAdmission, confirmation: string) {
-    requireThat(approval.kind === "lor-subject-admission-1" ? opts.topic?.testSubjects &&
-      confirmation === SUBJECT_CONFIRMATION : confirmation === ADMISSION_CONFIRMATION, "explicit admission confirmation required");
+    const expected = approval.kind === "lor-subject-admission-1" ? SUBJECT_CONFIRMATION : ADMISSION_CONFIRMATION;
+    requireThat(confirmation === expected, "explicit admission confirmation required");
     const writer = await this.connect(opts).catch(unavailable);
     try {
       const { validateAdmission } = await import("./topic-admission.js"); approval = validateAdmission(approval);
@@ -730,8 +726,6 @@ export class PageWriter {
     return { revision: candidate, published: ref === candidate };
   }
   static async admissionFiles<T>(opts: CoreOptions, approval: PublisherAdmission, fn: () => Promise<T>): Promise<T> {
-    requireThat(approval.kind !== "lor-subject-admission-1" || opts.topic?.testSubjects,
-      "subject admission requires the isolated operator");
     const writer = await this.connect(opts).catch(unavailable);
     try { return await writer.lock(async tx => {
       await writer.guards(tx);
@@ -744,8 +738,6 @@ export class PageWriter {
     }); } finally { await writer.close(); }
   }
   static async cancelAdmission(opts: CoreOptions, approval: PublisherAdmission) {
-    requireThat(approval.kind !== "lor-subject-admission-1" || opts.topic?.testSubjects,
-      "subject admission requires the isolated operator");
     const writer = await this.connect(opts).catch(unavailable);
     try { await writer.lock(async tx => {
       await writer.guards(tx);
@@ -764,8 +756,6 @@ export class PageWriter {
     }); } finally { await writer.close(); }
   }
   static async resumeAdmission(opts: CoreOptions, approval: PublisherAdmission) {
-    requireThat(approval.kind !== "lor-subject-admission-1" || opts.topic?.testSubjects,
-      "subject admission requires the isolated operator");
     const writer = await this.connect(opts).catch(unavailable);
     try {
       const result = await writer.lock(async tx => {

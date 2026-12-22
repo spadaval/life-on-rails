@@ -3,7 +3,6 @@
 // so a dev server can never own the clock. LOR_NO_JOBS=1 (the throwaway test
 // server, scripts/ui-server.sh) serves without the scheduler or the channel:
 // they would poll WhatsApp, Google and mail with the real keys in the env file.
-import { refuseSubjectInstallation } from "../../scripts/subject-boundary.js";
 import { sql } from "../db/client.js";
 import { withPageRead } from "./memory/client.js";
 import { ensureSeed } from "../db/seed.js";
@@ -20,7 +19,6 @@ declare global {
 async function start(): Promise<void> {
   try {
     await sql`SELECT 1`;
-    await refuseSubjectInstallation(sql);
     await ensureSeed(sql);
   } catch (err) {
     log("error", "database unavailable at boot", { err: errorMessage(err) });
