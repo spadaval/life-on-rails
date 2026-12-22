@@ -44,6 +44,16 @@ A broken ref or missing tip object can leave the prepared child readable.
 A pending approval permits only its recorded parent and the exact approved
 candidate. A later Git admission invalidates an older pending SQL copy.
 
+An interrupted ordinary edit can leave two revisions in the publisher
+marker while the private ref still names the first. Reading an unrelated
+SQL note checks the prepared edit and its parent without advancing the
+ref, replacing the marker or changing the files. Partial Notes uses the
+same check when topic settings are missing or disagree. It can still
+show a verified SQL neighbor. Restore the correct settings and read the
+affected note to finish the edit. A retry with its original operation ID
+identifies the published version. A pending admission still requires
+the operator's exact approval.
+
 A missing original guard table still blocks writes. The original Git
 history and surviving control or exact members with intact triggers can
 establish the narrower original scope. This keeps other pages readable

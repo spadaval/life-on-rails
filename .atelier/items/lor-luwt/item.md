@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-luwt
 title: Leave an interrupted publication untouched when checking an unrelated note without publisher settings
-status: open
+status: approved
 mission: null
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready: null
 trivial: null
 caused_by: null
@@ -30,17 +31,40 @@ Taken from deferred finding lor-quzl/2-jjoj.3, in .atelier/items/lor-quzl/review
 
 ## Ready for review
 
-- [ ] Reproduce the interrupted ordinary publication above. A cold or warm
+- [x] Reproduce the interrupted ordinary publication above. A cold or warm
   read of an unrelated SQL note with settings missing leaves both Git heads,
   the journal, projection, files and receipts unchanged.
-- [ ] Keep conflicting Git and SQL ownership claims unavailable in exact and
+- [x] Keep conflicting Git and SQL ownership claims unavailable in exact and
   partial reads. Keep the neighboring SQL page usable.
-- [ ] Restore the settings and reconcile the pending ordinary operation
+- [x] Restore the settings and reconcile the pending ordinary operation
   exactly once. Pending admission still needs its explicit operator.
-- [ ] Run typecheck, installed serving and writer tests and the archive suite
+- [x] Run typecheck, installed serving and writer tests and the archive suite
   on isolated fixtures. Document the behavior during a settings outage.
 
 ## Scope
 
 Reuse the verified reader and the existing lock order. No new writers,
 migration, setting changes, live installations or direct edits to Git state.
+
+## Report
+
+A read of an unrelated SQL note no longer finishes a prepared Git save.
+The inventory check now validates the recorded parent and candidate, the
+SQL projection and the admission history without moving a pointer. The
+selected publisher can still reconcile an ordinary save. An admission
+still needs its operator.
+
+The [three regressions](../../../tests/installed-page-serving/admission.test.ts)
+failed on the former implementation after stopping at `after-journal`.
+Each observed the private ref move. On the fixed implementation the
+original group, an expanded group and a mismatched prefix all preserve
+the two candidate manifests, refs, receipts, SQL projection, files and
+journal across the unrelated reads. Reopening the affected note with
+matching settings installs one version. Retrying the operation returns
+its original receipt. The [serving guide](../../../docs/topic-admission-serving.md)
+explains which operations can finish a save.
+
+TypeScript passed. In a fresh network-isolated environment on three
+disposable PostgreSQL 18 databases, all 93 installed serving tests and
+158 installed topic writer tests passed, immediately followed by all
+34 archive tests. This exercise used synthetic data only.

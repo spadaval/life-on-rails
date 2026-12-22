@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { checkedDatabase, clean, fixture, agent, topicSlug, daySlug } from "../installed-topic-writer/fixture.js";
 import { PageWriter } from "../../scripts/page-writer-core.js";
-import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION, ADMISSION_CONFIRMATION } from "../../scripts/installed-topic-writer.js";
+import { InstalledTopicWriter as Topic, TOPIC_CONFIRMATION, ADMISSION_CONFIRMATION, topicPath } from "../../scripts/installed-topic-writer.js";
 import { sql } from "../../src/db/client.js";
 import { env } from "../../src/server/env.js";
 import { closePageServing, installPageServing, type ServingSettings } from "../../src/server/memory/pageServing.js";
@@ -224,7 +224,7 @@ it("distinguishes structural guard damage from unavailable expanded storage", as
 
 it("selects once per Notes save and keeps one verification in each selected transaction", async () => {
   await expand(); const app=await bind();
-  const select=vi.spyOn(app.writer,"select"), prepare=vi.spyOn(PageWriter.prototype,"prepareRead"), inspect=vi.spyOn(PageWriter.prototype,"inspectForCapture");
+  const select=vi.spyOn(app.writer,"select"), prepare=vi.spyOn(PageWriter.prototype,"prepareRead"), inspect=vi.spyOn(PageWriter.prototype,"checkInventoryForServing");
   expect(await saveNote(db,{slug:member,base:1,body:"Single selected UI save",operationId:"single-selection"})).toMatchObject({status:"saved",version:2});
   expect(select).toHaveBeenCalledTimes(1);expect(prepare).toHaveBeenCalledTimes(1);expect(inspect).not.toHaveBeenCalled();
   select.mockClear();prepare.mockClear();inspect.mockClear();
@@ -423,6 +423,67 @@ it.each(["marker", "control", "membership"])("tracks original topic scope during
     expect(pageWriter(db, "topics/later-sql")).toBeUndefined();
     expect(pageWriter(db, topicSlug)).toBe(app.writer);
   }
+});
+
+it.each(["original", "expanded", "wrong-prefix"])("leaves an interrupted %s edit untouched during a settings outage", async kind => {
+  if (kind !== "original") await expand();
+  const slug = kind === "original" ? topicSlug : member;
+  const base = slug === topicSlug ? 4 : 1;
+  const edit = { slug, base, body: "Prepared ordinary edit 雪\r\n", ...agent };
+  const writer = await Topic.open({ ...f.options, boundary: async point => {
+    if (point === "after-journal") throw Error("stop ordinary save");
+  } });
+  try {
+    await expect(writer.update(edit, "pending-edit")).rejects.toMatchObject({ code: "publication-pending" });
+  } finally { await writer.close(); }
+
+  // Inspect the two immutable manifests directly. The backup inspector may
+  // finish a prepared publication and would mask a change made by serving.
+  const repo = f.options.repository;
+  const git = async (...args: string[]) => (await promisify(execFile)("git", ["-C", repo, ...args])).stdout;
+  const read = (name: string) => readFile(path.join(repo, name), "utf8");
+  const marker = ".git/lor-topic-writer.json", file = topicPath("Wiki", slug);
+  const { heads } = JSON.parse(await read(marker)) as { heads: [string, string] };
+  expect(heads).toHaveLength(2);
+  const record = async () => ({
+    refs: await git("show-ref"), marker: await read(marker),
+    manifests: await Promise.all(heads.map(head => git("show", head + ":.lor/manifest.json"))),
+    working: await read(file), privateState: await read(".git/lor-topic-files/state.json"),
+    journal: await read(".git/lor-dated-writer.json"), day: await read("Journal/" + daySlug + ".md"),
+    control: [...await db`SELECT * FROM lor_topic_writer.control`],
+    pages: [...await db`SELECT * FROM page ORDER BY id`],
+    versions: [...await db`SELECT * FROM page_version ORDER BY page_id, version`],
+  });
+  const pending = await record();
+  expect(pending.refs).toContain(heads[0] + " refs/lor/topic-pages");
+  expect(pending.control[0]?.projected).toBe(heads[0]);
+  expect(pending.working).not.toBe(edit.body);
+  await bind(kind === "wrong-prefix" ? { LOR_TOPIC_PREFIX: "Other" }
+    : { LOR_TOPIC_MODE: "", LOR_TOPIC_REPOSITORY: "", LOR_TOPIC_PREFIX: "" });
+  for (const pass of ["cold", "warm"]) {
+    expect((await pages.readPage(db, neighbor)).version).toBe(2);
+    await expect(pages.readPage(db, slug)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+    const notes = await getNotes(db, { slug: neighbor, graph: true });
+    expect(notes.page?.view.slug).toBe(neighbor);
+    expect(notes.pages.map(p => p.slug)).not.toContain(slug);
+    expect(notes.pages.flatMap(p => p.links)).not.toContain(slug);
+    expect(await record(), pass).toEqual(pending);
+  }
+
+  const app = await bind();
+  // Even a correctly configured inventory probe has no reason to publish.
+  expect((await pages.readPage(db, neighbor)).version).toBe(2);
+  expect(await record()).toEqual(pending);
+  expect(await pages.readPage(db, slug)).toMatchObject({ version: base + 1, body: edit.body });
+  const settled = await record();
+  expect(JSON.parse(settled.marker).heads).toEqual([heads[1]]);
+  expect(settled.refs).toContain(heads[1] + " refs/lor/topic-pages");
+  expect(settled.control[0]?.projected).toBe(heads[1]);
+  expect(settled.working).toBe(edit.body);
+  expect(settled.manifests).toEqual(pending.manifests);
+  expect(JSON.parse(settled.manifests[1]!).receipts).toEqual([expect.objectContaining({ id: "pending-edit", version: base + 1 })]);
+  await expect(app.writer.update(edit, "pending-edit")).rejects.toMatchObject({ code: "already-published", detail: { version: base + 1 } });
+  expect(await record()).toEqual(settled);
 });
 
 it("checks a present marker even when serving settings are absent", async () => {
