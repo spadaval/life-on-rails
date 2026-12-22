@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ylym
 title: Recover a reviewed note, an untouched neighbor and a journal draft in the shipped application
-status: in_review
+status: approved
 mission: lor-ovu6
 labels: []
 priority: medium
