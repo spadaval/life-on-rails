@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-luwt
 title: Leave an interrupted publication untouched when checking an unrelated note without publisher settings
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
