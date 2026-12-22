@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: lor-lg93
 title: Keep subject notes editable in Git through contact merges and project changes
-status: open
+status: done
 labels: []
 lead: null
 planners:
