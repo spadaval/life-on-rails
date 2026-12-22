@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: lor-yfm0
 title: Today's Ask box keeps its Sent notice until the next message is typed
-status: ready
+status: building
 mission: null
 labels:
 - dashboard
 - bug
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready:
   by: lead of lor-2803, from the design audit
   at: 2026-11-17T14:42:51.161795015Z
