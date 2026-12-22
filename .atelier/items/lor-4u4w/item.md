@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-4u4w
 title: LoRA can search and read every note in the vault, and today, over the tailnet
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
