@@ -40,7 +40,7 @@ export const Route = createFileRoute("/")({
 
 type Data = typeof Route.types.loaderData;
 type Block = Data["today"]["actual"][number];
-type Act = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
+type Act = <T>(fn: () => Promise<T>, done?: string | ((result: T) => string), where?: "page" | "ask") => Promise<void>;
 /** What a change hands back so the page can offer Undo: one block's snapshot, or one per piece of a session. */
 type BlockSnapshot = NonNullable<Awaited<ReturnType<typeof deleteBlockFn>>["undo"]>;
 type UndoOffer = BlockSnapshot | BlockSnapshot[];
@@ -73,13 +73,16 @@ function Today() {
   // A delete offers Undo on its notice (a stop offers its own, on the timer in the page head). The offer holds the snapshot the server returned
   // and lasts until the next action on the page or a navigation. Each of those bumps `epoch` and
   // drops the offer; an action installs its own offer only if nothing bumped `epoch` while it ran.
-  const [notice, setNoticeState] = useState<{ text: string; undo: UndoOffer | null } | null>(null);
-  const setNotice = (text: string | null) => setNoticeState(text ? { text, undo: null } : null);
+  const [notice, setNotice] = useState<{ text: string; undo: UndoOffer | null; where: "page" | "ask" } | null>(null);
+  const clearAsk = () => setNotice((n) => n?.where === "ask" ? null : n);
   const [busy, setBusy] = useState(false);
   const epoch = useRef(0);
   const endOffer = () => {
     epoch.current++;
-    setNoticeState((n) => (n?.undo ? { text: n.text, undo: null } : n));
+    setNotice((n) => {
+      if (n?.where === "ask") return null;
+      return n?.undo ? { ...n, undo: null } : n;
+    });
   };
   const href = useRouterState({ select: (s) => s.location.href });
   useEffect(endOffer, [href]);
@@ -91,19 +94,22 @@ function Today() {
   const hm = (ms: number) => hm24.format(new Date(ms));
   const clock = (iso: string) => hm24.format(new Date(iso));
 
-  const act: Act = async (fn, done) => {
+  const act: Act = async (fn, done, where = "page") => {
     if (busy) return;
     setBusy(true);
     // Tells the timer in the page head too, so the Undo its stop offered ends with this action.
     announcePageAction();
     const mine = epoch.current;
+    const finish = (text?: string, undo: UndoOffer | null = null) => {
+      if (where === "ask" && epoch.current !== mine) return;
+      setNotice(text ? { text, undo: epoch.current === mine ? undo : null, where } : null);
+    };
     try {
       const r = await fn();
       const offered = r && typeof r === "object" && "undo" in r ? ((r as { undo: UndoOffer | null }).undo ?? null) : null;
-      const undo = epoch.current === mine ? offered : null;
-      setNoticeState(done ? { text: done, undo } : null);
+      finish(typeof done === "function" ? done(r) : done, offered);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err));
+      finish(err instanceof Error ? err.message : String(err));
     }
     await router.invalidate();
     setBusy(false);
@@ -187,7 +193,7 @@ function Today() {
       </PageHead>
 
       <Notice
-        text={notice?.text ?? null}
+        text={notice?.where === "page" ? notice.text : null}
         onClose={() => setNotice(null)}
         action={notice?.undo ? { label: "Undo", disabled: busy, onClick: () => void act(() => undoBlockFn({ data: notice.undo! }), "Put back.") } : null}
       />
@@ -305,17 +311,23 @@ function Today() {
 
       {data.record && t.date <= data.yesterday ? <DayRecord record={data.record} timezone={t.timezone} highlight={search.obs} /> : null}
 
-      <AskAgent about={`Today, ${t.date}`} busy={busy} act={act} setNotice={setNotice} />
+      <AskAgent
+        about={`Today, ${t.date}`}
+        busy={busy}
+        act={act}
+        notice={notice?.where === "ask" ? notice.text : null}
+        clearNotice={clearAsk}
+      />
 
       {/* The day's measure, time accounted for, is on /status. */}
       <footer className="flex justify-end border-t border-line pt-3">
         <button
           className="btn btn-quiet btn-sm"
           onClick={() =>
-            act(async () => {
-              const r = await resetVisibilityFn({ data: {} });
-              setNotice(r.moved === 0 ? "Nothing overdue to clear." : `Moved ${r.moved} overdue to Later. Nothing was deleted.`);
-            })
+            act(
+              () => resetVisibilityFn({ data: {} }),
+              (r) => r.moved === 0 ? "Nothing overdue to clear." : `Moved ${r.moved} overdue to Later. Nothing was deleted.`,
+            )
           }
         >
           Too much? Reset visibility
@@ -840,30 +852,42 @@ function Brief({ body, opened, available }: { body: string; opened: boolean; ava
 }
 
 /** Sends straight to the in-app Assistant inbox; replies arrive there (WhatsApp stays explicit backup). */
-function AskAgent({ about, busy, act, setNotice }: { about: string; busy: boolean; act: Act; setNotice: (s: string) => void }) {
-  const [text, setText] = useState("");
+function AskAgent({ about, busy, act, notice, clearNotice }: {
+  about: string;
+  busy: boolean;
+  act: Act;
+  notice: string | null;
+  clearNotice: () => void;
+}) {
+  const [draft, setDraft] = useState({ text: "" });
   const send = () => {
-    const question = text.trim();
-    if (!question) return;
+    const question = draft.text.trim();
+    if (!question || busy) return;
     void act(async () => {
       await askAgentFn({ data: { text: question, about } });
       announceAssistantChanged();
-      setText((current) => current === text ? "" : current);
-      setNotice("Sent to Assistant. The reply will appear in your inbox.");
-    });
+      // Retyping the same words while the request is pending is a new draft.
+      setDraft((current) => current === draft ? { text: "" } : current);
+    }, "Sent to Assistant. The reply will appear in your inbox.", "ask");
   };
   return (
-    <form className="flex flex-wrap gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <input
-        className="input min-w-0 flex-1"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Message the assistant, or hand it something"
-        aria-label="Ask the agent"
-      />
-      <button className="btn btn-secondary" disabled={busy || !text.trim()}>Send</button>
-      <Link to="/assistant" className="btn btn-quiet">Assistant</Link>
-    </form>
+    <div className="grid gap-2">
+      <Notice text={notice} onClose={clearNotice} />
+      <form className="flex flex-wrap gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input
+          className="input min-w-0 flex-1"
+          value={draft.text}
+          onChange={(e) => {
+            clearNotice();
+            setDraft({ text: e.target.value });
+          }}
+          placeholder="Message the assistant, or hand it something"
+          aria-label="Ask the agent"
+        />
+        <button className="btn btn-secondary" disabled={busy || !draft.text.trim()}>Send</button>
+        <Link to="/assistant" className="btn btn-quiet">Assistant</Link>
+      </form>
+    </div>
   );
 }
 
