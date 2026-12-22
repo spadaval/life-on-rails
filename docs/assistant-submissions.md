@@ -11,8 +11,9 @@ of the requested work.
 Today calls `submitAskAgentFn({data: request})` in `src/server/functions/today.ts`.
 Search and Assistant use `POST /device/assistant` with JSON under the existing
 owner/device access gate. The shared operation is `submitAssistant` in
-`src/server/channel/submission.ts`. The three production web composers use
-this contract. Legacy endpoints remain available for earlier clients.
+`src/server/channel/submission.ts`. Today, Search and the web and Android
+Assistant inboxes use this contract. Legacy endpoints remain available for
+earlier clients.
 
 ```json
 {
@@ -120,6 +121,9 @@ fresh submit after deleting its hold/receipt is outside the guarantee. The
 ordinary SQL backup retains these rows without new schema or grants.
 
 ## Reusable fixtures and verification
+
+The [compiled delivery trial](assistant-delivery-trial.md) checks lost replies,
+old clients and restored submissions against a separate receiver.
 
 `android/fixtures/assistant-submission-v1.json` is fictional shared input for
 both languages and travels with `android/` to the build host. Its

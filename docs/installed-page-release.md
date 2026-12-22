@@ -203,6 +203,26 @@ Follow the [operator instructions](subject-notes.md#review-and-reserve-a-linked-
 on the actual installation. A rehearsal approval belongs only to its
 disposable checkout. Keep all rehearsal files private.
 
+## Check a message after restoring an older backup
+
+The same run now takes two extra format-3 matched sets, one before
+and one after two fictional Assistant sends. A separate executable
+records both invocations. The second observation fails after the
+command succeeds. After the server restarts, repeating either original
+request and checking both IDs must leave the invocation count at two.
+
+`deliveryRestore-earlier` restores with neither attempt recorded.
+`deliveryRestore-later` restores one accepted observation and two
+attempts. The original cluster and vault are unavailable in each case.
+Neither Check can call the command. The earlier copy must say uncertain
+twice. The later one must return the original receipt once and leave
+the second attempt uncertain. In both copies, replaying the phone Note
+returns its original receipt and an out-of-date work decision still
+fails. Compare the full table inventory before and after those reads.
+
+For lost responses, draft edits and mixed versions in the actual web
+and phone composers, run [the delivery trial](assistant-delivery-trial.md).
+
 ## Database regressions
 
 For the accompanying database checks, use only the explicitly assigned, migrated

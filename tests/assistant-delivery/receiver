@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -ISB
+"""Record a single command invocation in the synthetic cluster."""
+from pathlib import Path
+import sys
+import uuid
+
+root = Path("/trial")
+assert not Path("/home").exists() and (root / "ASK-FIXTURE").is_file()
+
+# Create the witness before checking the destination or reading stdin.
+# Even two concurrent calls or a rejected command must be visible.
+with (root / f"request.{uuid.uuid4().int}").open("x") as record:
+    assert sys.argv[1:] == ["thread", "send", "fictional-ask", "-"]
+    assert "ferry" in sys.stdin.read().lower()
+    record.write("delivered\n")
