@@ -1,4 +1,5 @@
 // Offline matched backup and relocation. Vault text and saved paths are data, never commands.
+import { refuseSubjectInstallation } from "./subject-boundary.js";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
@@ -65,6 +66,7 @@ async function sqlInventory(tx: postgres.TransactionSql) {
   return inventory;
 }
 async function control(tx: postgres.TransactionSql, topic: boolean) {
+  await refuseSubjectInstallation(tx);
   const schema = topic ? "lor_topic_writer" : "lor_dated_writer";
   await tx`LOCK TABLE ${tx.unsafe(schema + ".control")}, ${tx.unsafe(schema + ".member")} IN SHARE MODE`;
   const rows = await tx`SELECT * FROM ${tx.unsafe(schema + ".control")}`;

@@ -224,9 +224,10 @@ The legacy format does not record the source database locator, so it cannot
 enforce a distinct locator. Its format-1 marker also does not bind a vault
 path; a fresh absent vault at the lost path is permitted. The empty database
 and fresh absent vault checks still apply before either target is written.
-A nested dated set extracted from a matched backup is not a substitute for
-the matched top-level set: its SQL contains topic ownership and requires the
-topic artifacts too.
+Once the database has topic ownership, use the matched top-level set.
+The dated backup command refuses a standalone capture even after reversal.
+A nested dated set extracted from a matched backup contains topic ownership
+in SQL and needs the accompanying topic history and files to restore.
 
 ## Test interface
 

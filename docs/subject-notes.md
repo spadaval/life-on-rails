@@ -1,0 +1,110 @@
+# What a subject note can change
+
+A file edits a note's text. It cannot attach that note to somebody else.
+LoR still owns the contact or project, the current relationship and the
+decision to merge or delete.
+
+This is a **test-only publisher contract**. The installed commands still
+support [ordinary additions](topic-admission.md) only. Do not deploy
+this intermediate release on an installation with subject notes or try
+to add one using the ordinary helper. This release cannot back up SQL 4.
+It refuses to open that installation in the application, worker, helper
+and scheduled backup. Even a direct dated backup refuses to produce
+a journal-only set once SQL records topic ownership.
+
+## Three views of the same page
+
+Imagine the operator approved the note about Pilot A. A later merge
+transferred it to Pilot B while a published edit was waiting for SQL.
+
+| Compare | Required identity and content |
+| --- | --- |
+| Original review | Pilot A's table, UUID, kind, exact creation instant and label. Keep the linked page and every retained version, with both binding columns as reviewed. |
+| Git history | The marked child adds precisely the reviewed text, with both binding columns null in the page entries. The embedded approval stays unchanged. Each later edit keeps both columns null. |
+| Active SQL | The verified transfer now names Pilot B. Check B's actual row and the actual page link before comparing text. Replaying the edit writes text with B still attached. A missing SQL page stops replay. |
+
+The [shared comparison](../scripts/subject-links.ts) checks identity,
+slug, digest eligibility and the expected links before copying a
+snapshot. Only the two link columns in that copy are cleared. It uses
+microsecond UTC strings from PostgreSQL. A one-microsecond difference
+with the same UUID breaks identity. A label change after reservation
+does not. Neither a name nor a provider contact ID can establish identity.
+
+Reversal freezes Git and hands the whole publisher back to SQL. Later
+links, text and versions in SQL are independent of the frozen history.
+Git alone cannot prove which transfers or detachments were committed.
+A Git-only rebuild therefore refuses before writing the group. An initial
+cancellation has no Git child and requires independent SQL evidence too.
+
+## Reservation and recovery in tests
+
+[The fixture](../tests/installed-topic-writer/subject-fixture.ts) uses
+a disposable local database, disabled jobs, an isolated environment
+and the existing topic and dated publishers. The only opt-in is an
+internal option on [PageWriter](../scripts/page-writer-core.ts). It
+has no environment switch or installed command.
+
+1. Drain applications, workers, editors and older transactions. Keep them
+   stopped through cancellation or completion. Inspect an explicit
+   selection with `inspectSubjectAdmission`. Each entry gives the page
+   UUID, slug, purpose `subject-note`, subject and displayed label. Only a
+   person, organization or project qualifies. Use a separate operation
+   for unbound pages. No root, reserved family or digest page qualifies.
+2. Review the full returned approval, including its operation ID,
+   installation, original database, parent, current link revision,
+   paths, prior membership, page rows and histories. Pass that same
+   approval and `SUBJECT_CONFIRMATION` to `approveAdmission`. Rechecking
+   takes the topic lock, then dated, then subject rows in table and UUID
+   order before locking pages and versions. A concurrent editor, rename
+   or physical deletion can make the review stale.
+3. The reservation commits the new inventory, guard checks and approval
+   together. SQL control becomes 4 and its singleton admission record
+   becomes 2. Marker and file state remain 2. `admissionStatus` inspects
+   without moving a ref. The reservation blocks changes even before
+   there is a file. Ordinary reads cannot finish it.
+4. Use `cancelAdmission` with the precise pending approval only before
+   publication begins. Cancellation stays in the record. Once the marker
+   includes a child, `resumeAdmission` must finish the same child. For a
+   blocked file, use `admissionFiles` to inspect and resolve the exact
+   observed file state under the same reservation. Preserve displaced
+   local work. A lost reply permits an exact retry with the same ID.
+   A changed request or replay of a cancelled request cannot publish.
+
+[The process tests](../tests/installed-topic-writer/subjects.test.ts)
+stop the operator at reservation, marker, ref, file, projection and
+commit boundaries. They run in the installed topic suite. Follow it
+immediately with the [archive suite](../vitest.page-archive.config.ts)
+on the dedicated disposable databases. The [pure tests](../tests/subject-admission.test.ts)
+exercise replay, changed evidence, immutable copies and omission by ID.
+
+## Interfaces for the remaining work
+
+- [Admission evidence](../scripts/topic-admission.ts). Use
+  `discoverTopicEvidence` under the topic lock. It checks the singleton,
+  constraints, control digest, reviewed history, inventory and active
+  subject map. `subjectLinks` replays transitions from the approved
+  subjects. It also checks the page keys, the single-subject constraint and
+  both foreign keys. Only completed additions acquire live links. The revision
+  increases by one for each transfer, two-page detachment or physical
+  project deletion. Never derive a successor from the text.
+- [Link operations](../src/server/memory/subjectControl.ts). Pass the
+  caller's pool and its existing locked transaction to
+  `verifySubjectControl`. The application pool uses the boot URL.
+  Register an explicit pool through `installPageServing` and close it
+  after use. PostgreSQL 18 can require an independent socket probe.
+  Verification never borrows another slot from the caller's pool.
+  `lookupSubjects` can lock actual rows. A real merge or delete must
+  append its transition and update the page and control digest in one
+  transaction. Only tests simulate this transaction in this item.
+- Readers. Use `topicOmissions` with evidence from the same locked read.
+  Claims apply to both IDs and slugs. In the absence of a complete
+  inventory a bound row can still be a subject member. The
+  [temporary refusal](../scripts/subject-boundary.ts) stays at startup,
+  worker dispatch, page access, operational views and writes, file
+  commands and backup until each path can verify what it uses.
+- [Recovery](../scripts/page-backup-history.ts). `verifyHistory` shares
+  `validateTopicTransition` with online ancestry checks.
+  `verifySqlGroup` compares the active SQL projection against the
+  matching Git state. These comparisons alone cannot create or restore
+  a matched set. The [existing formats](topic-admission-backup.md)
+  keep their original validation rules.

@@ -1,5 +1,6 @@
 // One publisher per pool. Serving configuration opens only an explicitly activated writer.
 // Keep this independent of a writer implementation so dated files can use it too.
+import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
 import { sql, type Sql, type Tx } from "../../db/client.js";
 import { possibleTopicMember } from "../../../scripts/topic-admission.js";
 import { Refused } from "../errors.js";
@@ -72,6 +73,7 @@ export function requireOperationWriter(operationId: string | undefined): void {
 
 /** Direct handlers and jobs-off processes discover ownership through the same registration. */
 export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db): Promise<Registration | undefined> {
+  await refuseSubjectInstallation(probe);
   if (!("begin" in db)) return;
   const existing = clients.get(db);
   // Old registrations have no independently verified admission inventory. Never

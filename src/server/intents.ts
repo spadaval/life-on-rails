@@ -1,6 +1,7 @@
 // The world model: goals, projects, habits, tasks, metrics, and the links
 // between them. The UI and the agent both write through here. What the agent
 // writes is stamped (via, source_ref) so the UI can badge it and undo it.
+import { refuseSubjectInstallation } from "../../scripts/subject-boundary.js";
 import type { Sql, Tx } from "../db/client.js";
 import { NON_GOAL_CATEGORIES } from "../db/seed.js";
 import { uuidv7 } from "../shared/ids.js";
@@ -479,6 +480,7 @@ export async function commitMetric(db: Sql, id: string, value: number, opts: { d
  * it is archived instead, because history cannot vanish.
  */
 export async function deleteIntent(db: Sql, id: string): Promise<{ removed: "deleted" | "archived" }> {
+  await refuseSubjectInstallation(db);
   const current = await getIntent(db, id);
   if (current.system) throw new Refused("system-intent", "system intents cannot be removed");
   const history = await db<{ n: number }[]>`

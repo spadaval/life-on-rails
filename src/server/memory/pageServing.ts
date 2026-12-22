@@ -1,15 +1,17 @@
 // Resume installed ownership only. Operators alone create controls, guards or membership.
+import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import type { Sql, Tx } from "../../db/client.js";
 import { sql } from "../../db/client.js";
 import { env } from "../env.js";
 import { Refused } from "../errors.js";
+import { registerSubjectLocation } from "./subjectControl.js";
 import { registerPageWriter, requirePageWriterUnselected, withEditingDestinations, withPageOmissions, type PageWriter as ClientWriter } from "./client.js";
 import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } from "../../../scripts/page-writer-core.js";
 import { createDatedFiles } from "../../../scripts/dated-files.js";
 import { validDatedSlug, fingerprint } from "../../../scripts/dated-contract.js";
-import { discoverTopicEvidence, readWriterControls, validateTopicEvidence, possibleTopicMember, validAdditionSlug, topicPath, type TopicMember } from "../../../scripts/topic-admission.js";
+import { topicOmissions, discoverTopicEvidence, readWriterControls, validateTopicEvidence, possibleTopicMember, validAdditionSlug, topicPath, type TopicMember } from "../../../scripts/topic-admission.js";
 import { checkConnection, localDatabase } from "../../../scripts/page-archive.js";
 
 type Group = "topics" | "dated";
@@ -254,9 +256,6 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     return writer;
   }
   const claims = (found: Discovery, slug: string, row?: Identity) => found.members.some(m => m.slug === slug || row?.id === m.id);
-  const excluded = (found: Discovery, slug: string, row?: Identity) => claims(found, slug, row) ||
-    (!found.inventory && (found.legacy ? slug.startsWith("topics/") : possibleTopicMember(slug)) &&
-      !(validAdditionSlug(slug) && row && (row.entity_id || row.intent_id || row.in_digest)));
 
   // An excluded root or a generated slug stays independent of the topic
   // publisher. A row moved there with an enrolled ID is not such a page.
@@ -299,6 +298,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       retiring.add(done);
     }
     const transaction = db.begin(async tx => {
+      await refuseSubjectInstallation(tx);
       if (!scope.topics && exact !== undefined) await checkExcludedId(tx, exact);
       // Partial Notes reads also hold both locks before discovery and all rows.
       if (scope.topics || exact === undefined) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
@@ -320,8 +320,11 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
               omittedGroups.topicCandidates = omittedGroups.topics && !found.legacy;
               const rows = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page FOR SHARE`;
               const bySlug = new Map(rows.map(p => [p.slug, p]));
+              // SQL 4 is still refused at the outer boundary in this release.
+              const excluded = topicOmissions(found.members, found.inventory ? "complete" :
+                found.legacy ? "original-only" : "unbound-possible");
               const priorOmit = omit;
-              omit = slug => priorOmit(slug) || (found.active || found.invalid) && (excluded(found, slug, bySlug.get(slug)) ||
+              omit = slug => priorOmit(slug) || (found.active || found.invalid) && (excluded(slug, bySlug.get(slug)) ||
                 found.legacy && known.get(group) !== found.signature && slug.startsWith("topics/"));
             } else {
               const priorOmit = omit;
@@ -380,6 +383,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     async select(slug, operation = "read", probe = db) {
       open();
       if (!possibleTopicMember(slug) && !dateNamespace(slug)) {
+        await refuseSubjectInstallation(probe);
         await checkExcludedId(probe, slug);
         return false;
       }
@@ -403,7 +407,15 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       return selectedHandle("dated").create(input, operationId);
     },
   };
-  const detach = registerPageWriter(db, writer, owns);
+  const unregister = registerPageWriter(db, writer, owns);
+  const forget = registerSubjectLocation(db, config.DATABASE_URL);
+  let detached = false;
+  function detach() {
+    if (detached) return;
+    detached = true;
+    unregister();
+    forget();
+  }
   return { writer, detach, async close() {
     if (closed) return;
     closed = true; detach();
@@ -412,6 +424,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
 }
 let current: ReturnType<typeof installPageServing> | undefined;
 export async function initializePageServing(probe: Tx = sql) {
+  await refuseSubjectInstallation(probe);
   if (current) return current.writer;
   const configured = env.LOR_TOPIC_MODE || env.LOR_TOPIC_REPOSITORY || env.LOR_TOPIC_PREFIX ||
     env.LOR_DATED_MODE || env.LOR_DATED_REPOSITORY || env.LOR_DATED_PREFIX;
