@@ -87,3 +87,7 @@ irreversible operations remain with the owner.
 - 1-4nu5.4: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
 - 1-qeh8.1: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
 - 1-qeh8.2: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
+
+## Authorization
+
+- Go-ahead from human for the plan at dcc1a68282dbf05b882ec8fe6baff4ae39a77b2f, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-22T14:21:10.770Z: just implement the thing.
