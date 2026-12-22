@@ -593,10 +593,10 @@ private fun InboxPane(
                 ) {
                     Text(
                         replyTarget?.let { "Replying to: ${it.text.replace('\n', ' ').take(72)}" }
-                            ?: if (aUi.submissionId != null) "Checking a reply to an earlier message outside this inbox window."
-                            else "The quoted message is no longer in this inbox.",
+                            ?: if (aUi.submissionId != null) "Reply to an earlier message"
+                            else "Quote no longer visible",
                         style = SmallText.copy(color = Txt),
-                        maxLines = 1,
+                        maxLines = if (replyTarget == null) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
