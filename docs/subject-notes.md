@@ -8,9 +8,10 @@ This is a **test-only publisher contract**. The installed commands still
 support [ordinary additions](topic-admission.md) only. Do not deploy
 this intermediate release on an installation with subject notes or try
 to add one using the ordinary helper. This release cannot back up SQL 4.
-It refuses to open that installation in the application, worker, helper
-and scheduled backup. Even a direct dated backup refuses to produce
-a journal-only set once SQL records topic ownership.
+The application startup, worker dispatch and scheduled backup still
+refuse that installation. The reader and file helper checks below run
+on isolated fixtures. Even a direct dated backup refuses to produce a
+journal-only set once SQL records topic ownership.
 
 ## Three views of the same page
 
@@ -100,7 +101,58 @@ The contact merge still records the full original reference in its
 recovery observation. Inspect the note again once storage is available.
 Repeating the merge cannot refresh an old reply.
 
-## Interfaces for the remaining work
+## What remains available when a note is offline
+
+A contact, a project and a task have their own operational records. Losing
+a note must not make one disappear. A name is never a key for choosing a
+note. The [serving coordinator](../src/server/memory/pageServing.ts) verifies
+IDs, slugs, the active link map, guards and history under the publisher lock.
+The check includes pages detached by a merge or deletion. Those pages keep
+their Git ownership.
+
+| Reader | With an unavailable attachment |
+| --- | --- |
+| [People](../src/server/people.ts), contact lookup, device feed and [People in context](../src/server/memory/peopleSection.ts) | Count a page for importance before hiding its reference. Keep names, cadence, contact history and waiting tasks. |
+| [Person detail](../src/server/memory/personHub.ts) | Read the person, their page, waiting tasks and directory row in one transaction. The screen says when note storage is unavailable. |
+| [Project cards and intent detail](../src/server/graph.ts) | Omit both the link and the first paragraph. [Next](../src/server/nextAction.ts), [History](../src/server/history.ts) and [Review](../src/server/review.ts) still have operational facts. |
+| [Notes](../src/server/memory/notes.ts) and its graph | Return a [partial view](topic-admission-serving.md#notes-during-an-outage). Clear saved destinations and history on refusal. Keep the editor and its draft. |
+| [Search](../src/server/memory/search.ts), [changes](../src/server/memory/changes.ts), [general context](../src/server/memory/context.ts), recent pages and the full page index | Refuse a mixed request that needs an unavailable publisher. Exact page, history and author requests verify their own group. |
+| [Task context](../src/server/graph.ts) | Require `agent`, the task's own page, its direct parents' pages and the waiting contact's page when present. A missing witness can make even this selection uncertain. Refuse before emitting Markdown. |
+
+The [API](../src/server/api/v1.ts) and CLI use those same readers. Run the
+[worker's](../runner/work.sh) exact `lor context --task <id> --md` again
+after restoring storage. A refusal gives the operator a reason to check
+the installation. It supplies no partial instructions. A grandparent,
+a name match or a digest flag cannot add a page. An unrelated task still
+loads if membership and its own selection are provable.
+
+The [file helper](lor-topic.md) checks the saved bytes, base, approval and
+current projection. A contact transfer changes where the next published
+text appears. Import cannot restore the former attachment. If a working
+file is missing, preserve the editor's draft and inspect file status.
+Reads can still show the last verified publication. During a publisher
+outage, restore the installation before saving or importing again.
+
+[Page creation](../src/server/memory/pages.ts) checks both the requested
+slug and the proposed subject, even for a generated slug. If a duplicate
+cannot be verified, there is no suggested update target. The phone inbox
+uses its own transaction and never waits on the topic advisory lock.
+Other SQL saves read the base and update the note in the transaction
+that verifies its owner. A publisher takes its own mutation lock after
+selection. Neither path can turn an interrupted selection into a save.
+
+Briefs stay in SQL. Today, the phone and the wall read each brief by
+its exact slug. A private note displaced to that slug cannot supply its
+text. A genuine brief remains readable when the vault is offline. The
+journal resumes independently using its own group.
+
+The [reader tests](../tests/installed-page-serving/subjects.test.ts) run
+with fictional contacts and one-slot pools. The
+[browser exercise](topic-admission-serving.md#reproduce-the-checks)
+also checks the contact and project screens, graph and editor after a
+cold navigation and recovery.
+
+## Publisher and recovery interfaces
 
 - [Admission evidence](../scripts/topic-admission.ts). Use
   `discoverTopicEvidence` under the topic lock. It checks the singleton,
@@ -127,9 +179,9 @@ Repeating the merge cannot refresh an old reply.
 - Readers. Use `topicOmissions` with evidence from the same locked read.
   Claims apply to both IDs and slugs. In the absence of a complete
   inventory a bound row can still be a subject member. The
-  [temporary refusal](../scripts/subject-boundary.ts) stays at startup,
-  worker dispatch, page access, other operational views, file
-  commands and backup until each path can verify what it uses.
+  [temporary refusal](../scripts/subject-boundary.ts) still applies at
+  startup, work dispatch, raw transactions without a verified reader
+  or writer, older registrations and unmatched backup commands.
 - [Recovery](../scripts/page-backup-history.ts). `verifyHistory` shares
   `validateTopicTransition` with online ancestry checks.
   `verifySqlGroup` compares the active SQL projection against the

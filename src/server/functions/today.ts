@@ -14,6 +14,7 @@ import { NON_GOAL_CATEGORIES } from "../../db/seed.js";
 import { activeGoals, doneTodayTasks, getGraph, lastTouched, openTasks } from "../graph.js";
 import { needsOwner, pickableIntents, recentIntents } from "../intents.js";
 import { withPageRead } from "../memory/client.js";
+import { briefBody } from "../memory/pages.js";
 import { resolveDate } from "../memory/day.js";
 import { dayTimeline } from "../memory/timeline.js";
 import { calendarDay, calendarSource } from "../calendarDay.js";
@@ -82,7 +83,7 @@ export const getTodayFn = createServerFn({ method: "GET" })
         ...openTasks(graph.nodes).map((t) => ({ ...t, done: false })),
         ...doneToday.map((t) => ({ ...t, done: true })),
       ],
-      brief: (await sql<{ body: string }[]>`SELECT body FROM page WHERE slug = ${`briefs/${date}`}`)[0]?.body ?? null,
+      brief: await briefBody(sql, date),
       needsYou: (await needsOwner(sql)).map((n) => ({ id: n.id, title: n.title, note: n.flag_note ?? "" })),
       yesterday: addDays(localYmd(env.LOR_TZ, now), -1),
       // A day gone by: what the nightly run wrote about it, and everything recorded on it.

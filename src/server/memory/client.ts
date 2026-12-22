@@ -15,7 +15,8 @@ export interface PageWriter {
     read<T>(reader: (tx: Tx) => Promise<T>, scope: { topics: boolean; dated: boolean }): Promise<T>;
   };
   managesAllReads?: boolean;
-  select?(slug: string, operation?: "read" | "create" | "update" | "digest", probe?: Tx): Promise<boolean>;
+  select?(slug: string, operation?: "read" | "create" | "update" | "digest", probe?: Tx,
+    ordinary?: (tx: Tx) => Promise<void>): Promise<boolean>;
   read<T>(reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T>;
   create?(input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }>;
   update(input: UpdatePageInput, operationId?: string): Promise<UpdateResult>;
@@ -61,10 +62,88 @@ function currentRegistration(db: Tx, expected: Registration | undefined) {
  * Transaction handles aren't registered: inner helpers use the already-held gate.
  */
 export async function withPageRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T> {
+  const groups = omissionGroups.get(db);
+  if (groups) {
+    if (groups.exact !== undefined && groups.exact !== slug ||
+      (slug === undefined ? groups.topics || groups.dated : pageOmitted(db, slug))) throw pageUnavailable();
+    return reader(db);
+  }
   const entry = await initializePageWriter(db, slug);
   const registered = currentRegistration(db, entry);
   const writer = slug === undefined || registered?.managesAllReads ? registered : pageWriter(db, slug);
   return writer ? writer.read(reader, slug) : reader(db);
+}
+
+/** People and project screens need operational facts even when a publisher
+ * is down. Enter the reader once, after selection, under the same locks.
+ * Nested lookups (notably the person hub) share the exact same transaction. */
+export async function withSubjectRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>): Promise<T> {
+  const groups = omissionGroups.get(db);
+  if (groups) {
+    if (groups.exact !== undefined) throw pageUnavailable();
+    return reader(db);
+  }
+  const registered = currentRegistration(db, await initializePageWriter(db));
+  const scope = registered?.notesScope;
+  if (scope?.verifiedOmissions) {
+    let entered = false;
+    try {
+      return await scope.read(tx => {
+        entered = true;
+        return reader(tx);
+      }, { topics: true, dated: false });
+    } catch (err) {
+      // Never replay a reader's own refusal or any work after its entry.
+      if (entered || !(err instanceof Refused) || err.code !== "topic-writer-unavailable") throw err;
+      return scope.read(reader, { topics: false, dated: false });
+    }
+  }
+  if (!("begin" in db)) return reader(db);
+  return db.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
+    await refuseSubjectInstallation(tx);
+    return reader(tx);
+  }) as Promise<T>;
+}
+
+export const pageUnavailable = () => new Refused("topic-writer-unavailable",
+  "Page storage or settings are unavailable. Keep your draft and ask the operator to check this group.");
+
+/** SQL saves run inside selection so the approved inventory cannot change
+ * before reading a base or returning an error. A publisher must instead
+ * leave the selection transaction before acquiring its own mutation lock. */
+export async function withPageWrite<T>(db: Sql, slug: string, operation: "create" | "update" | "digest",
+  change: (tx: Tx) => Promise<T>, publish: (writer: PageWriter) => Promise<T>, subject = false): Promise<T> {
+  const entry = await initializePageWriter(db, slug);
+  const registered = currentRegistration(db, entry);
+  if (registered?.managesAllReads && registered.select && !subject) {
+    let result: { value: T } | undefined;
+    const selected = await registered.select(slug, operation, db, async tx => {
+      currentRegistration(db, entry);
+      result = { value: await change(tx) };
+    });
+    if (result) return result.value;
+    if (!selected) throw pageUnavailable();
+    return publish(registered);
+  }
+
+  // A selected slug can collide with a *different* attached page. No
+  // publisher creates subject links. Check both claims together before
+  // even suggesting an existing target. Keep legacy dispatch for writers
+  // without the application coordinator's verified omission scope.
+  if (!subject || !registered?.notesScope?.verifiedOmissions) {
+    const writer = await selectRegistered(db, entry, slug, db, operation);
+    if (writer && (operation !== "create" || writer.create)) return publish(writer);
+  }
+  if (subject) {
+    return withSubjectRead(db, tx => {
+      if (pageOmissionGroups(tx)?.uncertainSubjects || pageOmitted(tx, slug)) {
+        throw pageUnavailable();
+      }
+      return change(tx);
+    });
+  }
+  return db.begin(tx => change(tx)) as Promise<T>;
 }
 
 export function requireOperationWriter(operationId: string | undefined): void {
@@ -73,9 +152,12 @@ export function requireOperationWriter(operationId: string | undefined): void {
 
 /** Direct handlers and jobs-off processes discover ownership through the same registration. */
 export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db): Promise<Registration | undefined> {
-  await refuseSubjectInstallation(probe);
-  if (!("begin" in db)) return;
+  if (!("begin" in db)) {
+    await refuseSubjectInstallation(probe);
+    return;
+  }
   const existing = clients.get(db);
+  if (!existing?.writer.managesAllReads && (existing || db !== sql)) await refuseSubjectInstallation(probe);
   // Old registrations have no independently verified admission inventory. Never
   // let one bypass discovery, including on caller-owned pools or with jobs off.
   if (!existing?.writer.managesAllReads && (slug === undefined || possibleTopicMember(slug))) {
@@ -102,7 +184,11 @@ export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db
 
 /** Keep registration on its pool while discovery uses an already-held transaction. */
 export async function selectedPageWriter(db: Sql, slug: string, probe: Tx = db, operation: "read" | "create" | "update" | "digest" = "read"): Promise<PageWriter | undefined> {
-  const entry = await initializePageWriter(db, slug, probe);
+  return selectRegistered(db, await initializePageWriter(db, slug, probe), slug, probe, operation);
+}
+
+async function selectRegistered(db: Sql, entry: Registration | undefined, slug: string, probe: Tx,
+  operation: "read" | "create" | "update" | "digest") {
   const registered = currentRegistration(db, entry);
   if (registered?.select) {
     const selected = await registered.select(slug, operation, probe);
@@ -127,9 +213,16 @@ export function pageDestination(tx: Tx, slug: string): EditingDestination | null
 // transaction. It never derives membership from a previous request's cache.
 const omissions = new WeakMap<Tx, (slug: string) => boolean>();
 export function pageOmitted(tx: Tx, slug: string): boolean { return omissions.get(tx)?.(slug) ?? false; }
-const omissionGroups = new WeakMap<Tx, { topics: boolean; topicCandidates: boolean; dated: boolean }>();
+interface OmissionGroups {
+  topics: boolean;
+  topicCandidates: boolean;
+  dated: boolean;
+  uncertainSubjects: boolean;
+  exact?: string;
+}
+const omissionGroups = new WeakMap<Tx, OmissionGroups>();
 export function pageOmissionGroups(tx: Tx) { return omissionGroups.get(tx)!; }
-export async function withPageOmissions<T>(tx: Tx, omit: (slug: string) => boolean, groups: { topics: boolean; topicCandidates: boolean; dated: boolean }, reader: () => Promise<T>): Promise<T> {
+export async function withPageOmissions<T>(tx: Tx, omit: (slug: string) => boolean, groups: OmissionGroups, reader: () => Promise<T>): Promise<T> {
   omissions.set(tx, omit); omissionGroups.set(tx, groups);
   try { return await reader(); } finally { omissions.delete(tx); omissionGroups.delete(tx); }
 }

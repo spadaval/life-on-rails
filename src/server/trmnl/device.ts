@@ -22,6 +22,7 @@ import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { sql, type Tx } from "../../db/client.js";
+import { briefBody } from "../memory/pages.js";
 import { addDays, localDayBounds, localTimeOnDay, localYmd, type Ymd } from "../../shared/localTime.js";
 import { env } from "../env.js";
 import { type IntentView, needsOwner } from "../intents.js";
@@ -153,8 +154,7 @@ export async function tasksInput(shell: Shell): Promise<TasksInput> {
 
 /** The first line of a day's brief (the `briefs/<date>` page), or null without one. */
 export async function briefLine(db: Tx, date: Ymd): Promise<string | null> {
-  const rows = await db<{ body: string }[]>`SELECT body FROM page WHERE slug = ${`briefs/${date}`}`;
-  return rows[0]?.body.trim().split("\n")[0] || null;
+  return (await briefBody(db, date))?.trim().split("\n")[0] || null;
 }
 
 /** What a running block is called: its intent, else its own title. */

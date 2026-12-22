@@ -101,7 +101,7 @@ async function projectionVisible(db: Sql, tx: Transaction, proof: Inventory) {
     const repository = c.repository, prefix = c.prefix;
     await PageWriter.verifySubjectProjection(db, q, {
       databaseUrl: cfg.DATABASE_URL!, repository,
-      topic: { prefix, testSubjects: true, files: createDatedFiles({ repository, prefix, group: "topic", expanded: true }) },
+      topic: { prefix, files: createDatedFiles({ repository, prefix, group: "topic", expanded: true }) },
     });
     return true;
   }).catch(() => false);

@@ -258,12 +258,38 @@ it("withholds an inactive group on conflicting disk evidence without replaying S
   expect((await pages.readPage(db,daySlug)).slug).toBe(daySlug);
 });
 
-it("protects an SQL Notes save whose selection finishes before another pool reserves it", async () => {
+it("holds the topic lock from SQL Notes selection through the actual update", async () => {
+  await expand();
+  const app = await bind();
+  const select = app.writer.select!.bind(app.writer);
+  let writes = 0;
+  vi.spyOn(app.writer, "select").mockImplementationOnce((slug, operation, probe, ordinary) =>
+    select(slug, operation, probe, async tx => {
+      expect(ordinary).toBeDefined();
+      const current = async () => (await tx`SELECT head_version FROM page WHERE slug=${neighbor}`)[0]!.head_version;
+      const canReserve = () => peer.begin(async q =>
+        (await q`SELECT pg_try_advisory_xact_lock(190027,1) AS free`)[0]!.free);
+      expect(await current()).toBe(2);
+      expect(await canReserve()).toBe(false);
+      await ordinary!(tx);
+      writes++;
+      expect(await current()).toBe(3);
+      expect(await canReserve()).toBe(false);
+    }));
+  expect(await saveNote(db, { slug: neighbor, base: 2, body: "One SQL write", operationId: "sql" }))
+    .toMatchObject({ status: "saved", version: 3 });
+  expect(writes).toBe(1);
+  expect((await pages.readPage(db, neighbor)).body).toBe("One SQL write");
+});
+
+it("refuses an interrupted SQL selection with no change callback after another pool reserves the page", async () => {
   const app=await bind({},peer), select=app.writer.select!.bind(app.writer);
   expect((await pages.readPage(peer,topicSlug)).version).toBe(4);
   let classified!:()=>void, release!:()=>void;
   const ready=new Promise<void>(resolve=>classified=resolve), held=new Promise<void>(resolve=>release=resolve);
   vi.spyOn(app.writer,"select").mockImplementationOnce(async(slug,operation)=>{
+    // Simulate an earlier coordinator that only classified the slug.
+    // A false result cannot authorize a second, unlocked SQL write.
     const chosen=await select(slug,operation);expect(chosen).toBe(false);classified();await held;return chosen;
   });
   const saving=saveNote(peer,{slug:member,base:1,body:"Racing pre-reservation SQL draft",operationId:"classified-before-reservation"});
@@ -326,7 +352,11 @@ it.each(["missing-schema", "old-sql", "old-sql-missing-table", "old-sql-digest",
     .toMatchObject({ status: "refused", code: "topic-writer-unavailable" });
   await expect(pages.setInDigest(db, member, true)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
   await expect(pages.createPage(db, { slug: "projects/absent", title: "No", body: "No", ...agent })).rejects.toMatchObject({ code: "topic-writer-unavailable" });
-  for (const slug of [bound, digest, "agent", "inbox"]) expect((await pages.readPage(db, slug)).slug).toBe(slug);
+  // Neither an absent schema nor SQL behind a newer Git history proves
+  // the old bound-row exception. An unclaimed digest page is independent.
+  await expect(pages.readPage(db, bound)).rejects.toMatchObject({ code: "topic-writer-unavailable" });
+  expect(notes.pages.some(p => p.slug === bound)).toBe(false);
+  for (const slug of [digest, "agent", "inbox"]) expect((await pages.readPage(db, slug)).slug).toBe(slug);
   if (fault === "old-sql-option-digest") await expect(pages.readPage(db, daySlug)).rejects.toMatchObject({code:"topic-writer-unavailable"});
   else expect((await pages.readPage(db, daySlug)).slug).toBe(daySlug);
   expect(await db`SELECT * FROM public.page ORDER BY id`).toEqual(rows);

@@ -1,8 +1,8 @@
 import type postgres from "postgres";
 import { Refused } from "../src/server/errors.js";
 
-/** Temporary during lor-lg93. Refuse before degraded reads, raw SQL, job dispatch or
- * a partial backup. Either SQL witness is sufficient, even on a previously open pool. */
+/** Refuse unsupported raw SQL, older registrations, job dispatch and partial
+ * backups, even if the installation changed on a previously open pool. */
 export async function refuseSubjectInstallation(db: postgres.TransactionSql | postgres.Sql) {
   const [trace] = await db`SELECT to_regclass('lor_topic_writer.control') IS NOT NULL AS control,
     to_regclass('lor_topic_writer.admission') IS NOT NULL AS admission,
@@ -19,7 +19,8 @@ export async function refuseSubjectInstallation(db: postgres.TransactionSql | po
 /** A linked publisher sets the existing transaction-local writing flag only
  * after verifying the active projection. Bare callers must refuse before a
  * stale-base error, duplicate result or dry run can include private content. */
-export async function requireTextMutation(tx: postgres.TransactionSql | postgres.Sql) {
-  const [own] = await tx`SELECT current_setting('lor_topic_writer.writing', true) = txid_current_if_assigned()::text AS verified`;
+export async function requireTextMutation(tx: postgres.TransactionSql | postgres.Sql, dated: boolean) {
+  const [own] = await tx`SELECT current_setting(${dated ? 'lor_dated_writer.writing' : 'lor_topic_writer.writing'}, true)
+    = txid_current_if_assigned()::text AS verified`;
   if (!own?.verified) await refuseSubjectInstallation(tx);
 }

@@ -335,7 +335,7 @@ function PersonHub({ hub, act }: { hub: Hub; act: Act }) {
 
         <div className="min-w-0 space-y-[22px]">
           <Panel
-            title={page ? "Their page" : "No page yet"}
+            title={page ? "Their page" : hub.notesUnavailable ? "Notes unavailable" : "No page yet"}
             aside={
               page ? (
                 <Link to="/notes" search={{ slug: page.slug }} className="btn btn-secondary btn-sm">
@@ -352,6 +352,8 @@ function PersonHub({ hub, act }: { hub: Hub; act: Act }) {
                   last written by {page.via} · <Ago iso={page.written_at} />
                 </p>
               </>
+            ) : hub.notesUnavailable ? (
+              <Empty>Check again when note storage is available.</Empty>
             ) : (
               <Empty>The agent writes a page for someone once there is something worth keeping about them.</Empty>
             )}

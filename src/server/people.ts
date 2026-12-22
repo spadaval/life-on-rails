@@ -3,7 +3,7 @@
 // cadence the owner set, and whose birthday is coming. Everything is matched by
 // identifiers at read time, so mail that arrived before a contact was imported
 // still counts.
-import { refuseSubjectInstallation } from "../../scripts/subject-boundary.js";
+import { pageOmitted, withSubjectRead } from "./memory/client.js";
 import type { Tx } from "../db/client.js";
 import { type Ymd, addDays, localDaysBetween, localYmd, parseYmd } from "../shared/localTime.js";
 import { env } from "./env.js";
@@ -124,7 +124,10 @@ function important(p: Person): boolean {
 }
 
 export async function listPeople(db: Tx, query: PeopleQuery = {}): Promise<{ people: Person[]; total: number; shown: number }> {
-  await refuseSubjectInstallation(db);
+  return withSubjectRead(db, tx => people(tx, query));
+}
+
+async function people(db: Tx, query: PeopleQuery) {
   const now = query.now ?? clockNow();
   const tz = env.LOR_TZ;
   const today = localYmd(tz, now);
@@ -198,6 +201,8 @@ export async function listPeople(db: Tx, query: PeopleQuery = {}): Promise<{ peo
   if (filter === "groups") shown.sort((a, b) => (b.last.at ?? "").localeCompare(a.last.at ?? ""));
   const total = shown.length;
   shown = shown.slice(0, query.limit ?? 200);
+  // A page still counts for importance while its reference is unavailable.
+  for (const person of shown) if (person.page && pageOmitted(db, person.page)) person.page = null;
   return { people: shown, total, shown: shown.length };
 }
 
