@@ -15,20 +15,16 @@ class AssistantSubmissionTest {
     private val observation = "9110ddf0-6360-829a-a755-158c2efd085f"
     private val settings = ServerSettings("https://lor.example", "fixture-id", "fixture-secret")
     private val endpoint = "https://lor.example/device/assistant"
-    private val request = SubmissionRequest(SubmissionAction.SUBMIT, AssistantSubmission(id, "Paper moon", null))
+    private val request = SubmissionRequest(AssistantSubmission(id, "Paper moon", null))
     private fun accepted() = """{"version":1,"submission_id":"$id","outcome":"accepted","observation_id":"$observation"}"""
     private fun refused() = """{"version":1,"submission_id":"$id","outcome":"refused","phase":"preflight","code":"assistant-unavailable"}"""
 
     @Test
     fun aBadAssistantAddressGivesSetupGuidanceBeforeSending() {
         val client = LorClient(ServerSettings("not a url")) { error("unexpected connection") }
-        val before = assertThrows(LorFailure::class.java) { client.assistantEndpoint() }
-        val onSend = assertThrows(LorFailure::class.java) { client.assistantSubmission(request, endpoint) }
-        for (error in listOf(before, onSend)) {
-            assertEquals(ServiceState.Unconfigured, LorClient.state(error))
-            assertEquals("Enter an HTTP or HTTPS server address.", LorClient.describe(error))
-        }
-        assertEquals(endpoint, LorClient(settings).assistantEndpoint())
+        val error = assertThrows(LorFailure::class.java) { client.assistantSubmission(request) }
+        assertEquals(ServiceState.Unconfigured, LorClient.state(error))
+        assertEquals("Enter an HTTP or HTTPS server address.", LorClient.describe(error))
     }
 
     private class Conn(url: URL, val status: Int, val body: String) : HttpURLConnection(url) {
@@ -67,10 +63,7 @@ class AssistantSubmissionTest {
                 val row = v.jsonObject
                 val raw = row.getValue("result").toString()
                 val expected = row.getValue("expected_id").jsonPrimitive.content
-                assertEquals(row["name"].toString(), valid, SubmissionResult.parse(raw, expected, SubmissionAction.SUBMIT) != null)
-                // Even an otherwise valid preflight refusal cannot turn Check back into Send.
-                val refusal = (row["result"] as? JsonObject)?.get("outcome") == JsonPrimitive("refused")
-                assertEquals(row["name"].toString(), valid && !refusal, SubmissionResult.parse(raw, expected, SubmissionAction.CHECK) != null)
+                assertEquals(row["name"].toString(), valid, SubmissionResult.parse(raw, expected) != null)
             }
         }
         for (v in vectors.getValue("text_boundaries").jsonArray) {
@@ -88,7 +81,7 @@ class AssistantSubmissionTest {
     @Test fun transportSendsNestedPayloadAndExplicitNullUsingExistingAccess() {
         lateinit var conn: Conn
         val client = LorClient(settings) { url -> Conn(url, 200, accepted()).also { conn = it } }
-        assertEquals(SubmissionResult.Accepted(id, observation), client.assistantSubmission(request, endpoint))
+        assertEquals(SubmissionResult.Accepted(id, observation), client.assistantSubmission(request))
         assertEquals(endpoint, conn.url.toExternalForm())
         assertEquals("POST", conn.requestMethod)
         assertEquals("fixture-id", conn.getRequestProperty("CF-Access-Client-Id"))
@@ -101,73 +94,20 @@ class AssistantSubmissionTest {
         assertTrue(conn.disconnected)
     }
 
-    @Test fun onlyTypedOriginalSubmitRefusalAuthorizesRetry() {
-        val original = LorClient(settings) { Conn(it, 409, refused()) }
-        assertEquals(SubmissionResult.Refused(id, "assistant-unavailable"), original.assistantSubmission(request, endpoint))
-        assertNull(original.assistantSubmission(request.copy(action = SubmissionAction.CHECK), endpoint))
-        for ((status, body) in listOf(
-            200 to """{"ok":true}""", // Generic success from an incompatible server.
-            409 to """{"error":{"message":"not configured"}}""",
-            409 to refused().replace(id, "20000000-0000-4000-8000-000000000001"),
-            202 to """{"version":1,"submission_id":"$id","outcome":"uncertain"}""",
-            409 to """{"version":1,"submission_id":"$id","outcome":"conflict"}""",
-        )) {
-            val result = LorClient(settings) { Conn(it, status, body) }.assistantSubmission(request, endpoint)
-            assertFalse(result is SubmissionResult.Accepted || result is SubmissionResult.Refused)
-        }
-        for (status in listOf(400, 401, 403, 500)) {
-            assertThrows(LorFailure::class.java) {
-                LorClient(settings) { Conn(it, status, refused()) }.assistantSubmission(request, endpoint)
-            }
-        }
-    }
-
-    @Test fun repeatedFieldsCannotGrantPermissionToRetryOrAcknowledge() {
-        for ((status, body) in listOf(
-            200 to accepted().replace("\"outcome\"", "\"outcome\":\"uncertain\",\"outcome\""),
-            409 to refused().replace("\"outcome\"", "\"outcome\":\"conflict\",\"outcome\""),
-            409 to refused().replace("\"outcome\"", "\"outcome\":\"conflict\",\"\\u006futcome\""),
-        )) {
-            val result = LorClient(settings) { Conn(it, status, body) }.assistantSubmission(request, endpoint)
-            assertNull(result)
-        }
-    }
-
-    @Test fun statusAndResultMustAgreeBeforeAcceptanceOrAnotherSend() {
-        for ((status, body) in listOf(
-            200 to refused(), 202 to refused(), 202 to accepted(), 409 to accepted(),
-        )) {
-            val result = LorClient(settings) { Conn(it, status, body) }.assistantSubmission(request, endpoint)
-            assertNull(result)
-        }
-    }
-
-    @Test fun onlyOneCompleteJsonReplyCanAcknowledgeOrReleaseTheDraft() {
-        // The platform's JSONObject constructor can ignore trailing input
-        // and accepts some values that aren't JSON on the wire.
-        for ((status, body) in listOf(
-            200 to (accepted() + " incomplete"),
-            200 to accepted().replace('"', '\''),
-            409 to (refused() + "{}"),
-            409 to refused().replace('"', '\''),
-        )) {
-            val result = LorClient(settings) { Conn(it, status, body) }.assistantSubmission(request, endpoint)
-            assertNull(result)
-        }
-    }
-
-    @Test fun malformedAndUnavailableTransportNeverConfirms() {
-        for (body in listOf("", "not JSON", "[]", "null", accepted().replace(observation, "1-0-4000-8000-1"))) {
-            val result = runCatching { LorClient(settings) { Conn(it, 200, body) }.assistantSubmission(request, endpoint) }.getOrNull()
-            assertNull(result)
+    @Test fun aRefusalIsAnAnswerAndOtherErrorsAreFailures() {
+        assertEquals(SubmissionResult.Refused(id, "assistant-unavailable"), LorClient(settings) { Conn(it, 409, refused()) }.assistantSubmission(request))
+        for (status in listOf(302, 400, 401, 403, 500)) {
+            assertThrows(LorFailure::class.java) { LorClient(settings) { Conn(it, status, refused()) }.assistantSubmission(request) }
         }
         assertThrows(java.io.IOException::class.java) {
-            LorClient(settings) { throw java.io.IOException("offline") }.assistantSubmission(request, endpoint)
+            LorClient(settings) { throw java.io.IOException("offline") }.assistantSubmission(request)
         }
-        assertNull(LorClient(ServerSettings("https://other.example")) { error("Must not open a different server") }
-            .assistantSubmission(request.copy(action = SubmissionAction.CHECK), endpoint))
-        assertThrows(LorFailure::class.java) {
-            LorClient(settings) { Conn(it, 302, accepted()) }.assistantSubmission(request, endpoint)
+    }
+
+    @Test fun anythingElseIsNoAnswer() {
+        for (body in listOf("", "not JSON", "[]", "null", """{"ok":true}""", accepted() + " incomplete",
+            accepted().replace(observation, "1-0-4000-8000-1"), accepted().replace(id, "20000000-0000-4000-8000-000000000001"))) {
+            assertNull(body, LorClient(settings) { Conn(it, 200, body) }.assistantSubmission(request))
         }
     }
 }

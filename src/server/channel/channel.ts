@@ -42,22 +42,17 @@ export function assistantConfigured(): boolean {
 /** Passes text to a T3 thread. A busy thread gets it as its next turn. */
 export type Handoff = (text: string) => Promise<void>;
 
-export interface AssistantDestination { thread: string; executable: string }
-
-/** Uses the destination captured before reservation, even if settings change. */
-export function handoffToAssistant(text: string, destination: AssistantDestination): Promise<void> {
-  if (!destination.thread) {
+export const t3Handoff: Handoff = (text) => {
+  if (!env.LOR_CHANNEL_THREAD) {
     return Promise.reject(new Refused("channel-off", "the assistant thread is not set up: LOR_CHANNEL_THREAD"));
   }
   return new Promise((resolve, reject) => {
-    const child = execFile(destination.executable, ["thread", "send", destination.thread, "-"], { timeout: 60_000, env: assistantEnvironment() }, (err, _out, stderr) =>
+    const child = execFile(env.LOR_T3_BIN, ["thread", "send", env.LOR_CHANNEL_THREAD, "-"], { timeout: 60_000, env: assistantEnvironment() }, (err, _out, stderr) =>
       err ? reject(new Error(`t3 thread send: ${stderr.trim() || err.message}`)) : resolve(),
     );
     child.stdin?.end(text);
   });
-}
-
-export const t3Handoff: Handoff = text => handoffToAssistant(text, { thread: env.LOR_CHANNEL_THREAD, executable: env.LOR_T3_BIN });
+};
 
 /** Starts a thread in the assistant project and returns its id. */
 export async function t3StartThread(title: string, prompt: string): Promise<string> {

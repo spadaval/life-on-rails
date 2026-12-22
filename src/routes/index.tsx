@@ -11,7 +11,7 @@ import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
 import { Markdown } from "../components/Markdown.js";
 import { Empty, Meter, Notice, PAGE_ACTION, PageHead, Panel, Star, announcePageAction } from "../components/ui.js";
 import { announceAssistantChanged } from "../components/assistantClient.js";
-import { SubmissionFeedback, submissionButtonLabel, useSubmissionComposer } from "../components/SubmissionControls.js";
+import { submissionButtonLabel, useSubmissionComposer } from "../components/SubmissionControls.js";
 import { canSubmitDraft } from "../shared/submissionComposer.js";
 import { habitFn, resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
 import {
@@ -883,7 +883,7 @@ function AskAgent({ about, busy, refresh }: {
   };
   return (
     <div className="grid gap-2" data-today-composer>
-      <SubmissionFeedback composer={composer} state={state} />
+      <Notice text={state.notice} onClose={() => composer.dismissNotice()} />
       <form className="flex flex-wrap gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <input
           className="input min-w-0 flex-1"

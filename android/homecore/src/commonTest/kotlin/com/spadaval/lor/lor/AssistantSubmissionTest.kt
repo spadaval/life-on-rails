@@ -6,19 +6,13 @@ class AssistantSubmissionTest {
     private val id = "10000000-0000-4000-8000-000000000001"
     private val quote = "9110ddf0-6360-829a-a755-158c2efd085f"
 
-    @Test fun checkRemainsAvailableWhenTheQuoteLeavesTheInbox() {
+    @Test fun aRetryStaysAvailableWhenTheQuoteLeavesTheInbox() {
         val ui = AssistantUi(draft = "Paper moon", replyToId = quote, submissionId = id)
         assertNull(ui.composerProblem(LorAssistant()))
-        assertEquals("Check", ui.sendLabel)
+        assertEquals("Send", ui.sendLabel)
+        assertEquals("Sending…", ui.copy(busy = setOf(AssistantUi.SEND_KEY)).sendLabel)
         assertNotNull(ui.copy(submissionId = null).composerProblem(LorAssistant()))
         assertNull(ui.copy(submissionId = null, replyToId = null).composerProblem(LorAssistant()))
-    }
-
-    @Test fun sendAndCheckHaveDistinctBusyLabels() {
-        val ui = AssistantUi(busy = setOf(AssistantUi.SEND_KEY), submissionId = id)
-        assertEquals("Sending…", ui.sendLabel)
-        assertEquals("Checking…", ui.copy(checkingSubmission = true).sendLabel)
-        assertEquals("Send", AssistantUi().sendLabel)
     }
 
     @Test fun strictUuidAndUtf16TextRulesMatchTheServer() {
@@ -33,21 +27,17 @@ class AssistantSubmissionTest {
         assertEquals("\u0085moon\u0085", trimSubmissionText("\u0085moon\u0085"))
     }
 
-    @Test fun checkRefusalCannotAuthorizeAnotherSend() {
+    @Test fun anAnswerMustBeAboutThisMessage() {
         val raw = """{"version":1,"submission_id":"$id","outcome":"refused","phase":"preflight","code":"quote-missing"}"""
-        assertEquals(SubmissionResult.Refused(id, "quote-missing"), SubmissionResult.parse(raw, id, SubmissionAction.SUBMIT))
-        assertNull(SubmissionResult.parse(raw, id, SubmissionAction.CHECK))
-        assertNull(SubmissionResult.parse(raw, quote, SubmissionAction.SUBMIT))
+        assertEquals(SubmissionResult.Refused(id, "quote-missing"), SubmissionResult.parse(raw, id))
+        assertNull(SubmissionResult.parse(raw, quote))
     }
 
-    @Test fun requestRoundTripKeepsExplicitNullAndChecksCannotLoseTheQuote() {
+    @Test fun requestRoundTripKeepsExplicitNull() {
         for (reply in listOf(null, quote)) {
-            val frozen = AssistantSubmission(id, "Paper moon", reply)
-            for (action in SubmissionAction.entries) {
-                val request = SubmissionRequest(action, frozen)
-                assertEquals(request, SubmissionRequest.parse(request.toJson()))
-                assertTrue(request.toJson().contains("\"reply_to\":"))
-            }
+            val request = SubmissionRequest(AssistantSubmission(id, "Paper moon", reply))
+            assertEquals(request, SubmissionRequest.parse(request.toJson()))
+            assertTrue(request.toJson().contains("\"reply_to\":"))
         }
         assertNull(SubmissionRequest.parse("""{"action":"send","text":"Paper moon"}"""))
     }

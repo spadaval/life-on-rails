@@ -7,7 +7,6 @@ import {
   startManualBlock, stopRunningBlock, uncommitBlocks, undoBlockChanges, type BlockSnapshot,
 } from "../attribution/blocks.js";
 import { releaseExclusion } from "../attribution/reconstruct.js";
-import { askFromDashboard, assistantConfigured, t3Handoff } from "../channel/channel.js";
 import { submitAssistant } from "../channel/submission.js";
 import { dashboardSubmissionRequestSchema } from "../../shared/assistantSubmission.js";
 import { env } from "../env.js";
@@ -186,14 +185,6 @@ export const undoBlockFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.union([blockSnapshotSchema, z.array(blockSnapshotSchema).min(1).max(200)]).parse(d) as BlockSnapshot | BlockSnapshot[])
   .handler(async ({ data }) => {
     await undoBlockChanges(sql, Array.isArray(data) ? data : [data]);
-    return { ok: true };
-  });
-
-export const askAgentFn = createServerFn({ method: "POST" })
-  .validator(z.object({ text: z.string().trim().min(1), about: z.string().nullish() }))
-  .handler(async ({ data }) => {
-    if (!assistantConfigured()) throw new BadInput("the assistant thread is not set up");
-    await askFromDashboard(sql, t3Handoff, data.text, data.about);
     return { ok: true };
   });
 

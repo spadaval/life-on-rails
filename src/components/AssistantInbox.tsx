@@ -10,9 +10,9 @@ import {
   postAssistantSubmission,
   threadHref,
 } from "./assistantClient.js";
-import { Empty, Panel } from "./ui.js";
-import { SubmissionFeedback, submissionButtonLabel, useSubmissionComposer } from "./SubmissionControls.js";
-import { canSubmitDraft, submissionNeedsCheck, submissionBusy } from "../shared/submissionComposer.js";
+import { Empty, Notice, Panel } from "./ui.js";
+import { submissionButtonLabel, useSubmissionComposer } from "./SubmissionControls.js";
+import { canSubmitDraft } from "../shared/submissionComposer.js";
 
 export interface AssistantInboxProps {
   messages: readonly AssistantMessage[];
@@ -210,7 +210,7 @@ export function AssistantInbox({
                 {replyTarget.text}
               </span>
             ) : (
-              <span role="status">That message is no longer in the inbox. {submissionNeedsCheck(state) || submissionBusy(state) ? "The original submission keeps its quote. Check its acceptance without sending again." : "Remove the quote or choose a visible message before sending."}</span>
+              <span role="status">That message is no longer in the inbox. {state.submission ? "Your reply keeps its quote." : "Remove the quote or choose a visible message before sending."}</span>
             )}
             <button
               type="button"
@@ -252,7 +252,7 @@ export function AssistantInbox({
             {submissionButtonLabel(state, replyToId ? "Send reply" : "Send")}
           </button>
         </div>
-        <SubmissionFeedback composer={composer} state={state} />
+        <Notice text={state.notice} onClose={() => composer.dismissNotice()} />
       </form>
     </Panel>
   );

@@ -4,14 +4,14 @@ import { z, ZodError } from "zod";
 import type { Sql } from "../db/client.js";
 import { appSubmissionRequestSchema } from "../shared/assistantSubmission.js";
 import { markInboxRead, readInbox, replyInbox } from "./channel/channel.js";
-import { submitAssistant, type SubmissionHandoff } from "./channel/submission.js";
+import { submitAssistant, type Dispatch } from "./channel/submission.js";
 import { BadInput, NotFound, Refused } from "./errors.js";
 import { decideWork, workList } from "./work.js";
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const badInput = () => json(400, { error: { code: "bad-input", message: "Invalid assistant request." } });
 
-export async function handleAssistantRequest(request: Request, db: Sql, handoff?: SubmissionHandoff): Promise<Response> {
+export async function handleAssistantRequest(request: Request, db: Sql, dispatch?: Dispatch | null): Promise<Response> {
   if (request.method === "GET") {
     const [work, inbox] = await Promise.all([workList(db), readInbox(db)]);
     return json(200, { work, ...inbox });
@@ -22,10 +22,10 @@ export async function handleAssistantRequest(request: Request, db: Sql, handoff?
   }
   let body;
   try { body = await request.json(); } catch { return badInput(); }
-  if (body?.action === "submission-submit" || body?.action === "submission-check") {
+  if (body?.action === "submission-submit") {
     const parsed = appSubmissionRequestSchema.safeParse(body);
     if (!parsed.success) return badInput();
-    const result = await submitAssistant(db, parsed.data, handoff);
+    const result = await submitAssistant(db, parsed.data, dispatch);
     return json(result.outcome === "accepted" ? 200 : result.outcome === "uncertain" ? 202 : 409, result);
   }
   try {

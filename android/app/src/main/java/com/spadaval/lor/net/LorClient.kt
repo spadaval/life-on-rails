@@ -53,23 +53,10 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
         }
     }
 
-    /** Use the same address checks and setup guidance before the first tap and on the wire. */
-    fun assistantEndpoint(): String = deviceAddress("/device/assistant").toExternalForm()
-
-    /** Parse versioned receipts even on 409; a status code alone never authorizes another send. */
-    fun assistantSubmission(operation: SubmissionRequest, expectedEndpoint: String): SubmissionResult? {
-        // Pending state retains only the destination URL. Use current credentials only for that URL.
-        if (assistantEndpoint() != expectedEndpoint) return null
-        val (status, text) = exchange("POST", "/device/assistant", operation.toJson(), submissionReply = true)
-        // JSONObject tolerates trailing bytes. Only one complete response with
-        // the expected status can confirm a send or release a pending draft.
-        val result = SubmissionResult.parse(text, operation.submission.id, operation.action) ?: return null
-        val expected = when (result) {
-            is SubmissionResult.Accepted -> 200
-            is SubmissionResult.Uncertain -> 202
-            is SubmissionResult.Conflict, is SubmissionResult.Refused -> 409
-        }
-        return result.takeIf { status == expected }
+    /** Refusals are answers too, so the status says nothing more. Null when the reply is not one. */
+    fun assistantSubmission(operation: SubmissionRequest): SubmissionResult? {
+        val (_, text) = exchange("POST", "/device/assistant", operation.toJson(), submissionReply = true)
+        return SubmissionResult.parse(text, operation.submission.id)
     }
 
     /** Log a habit today, or on [date]; with [remove], take back that day's latest log. */

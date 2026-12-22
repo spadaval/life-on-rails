@@ -41,32 +41,6 @@
       }
     },
     {
-      "name": "check original day",
-      "request": {
-        "version": 1,
-        "action": "submission-check",
-        "submission": {
-          "id": "10000000-0000-4000-8000-000000000001",
-          "origin": "dashboard",
-          "text": "Fictional question about the paper moon.",
-          "about": "Today, 2026-12-22"
-        }
-      }
-    },
-    {
-      "name": "check vanished quote",
-      "request": {
-        "version": 1,
-        "action": "submission-check",
-        "submission": {
-          "id": "10000000-0000-4000-8000-000000000001",
-          "origin": "app",
-          "text": "Fictional question about the paper moon.",
-          "reply_to": "20000000-0000-4000-8000-000000000001"
-        }
-      }
-    },
-    {
       "name": "trim at boundary",
       "request": {
         "version": 1,
@@ -414,6 +388,19 @@
           "reply_to": null
         }
       }
+    },
+    {
+      "name": "removed check action",
+      "request": {
+        "version": 1,
+        "action": "submission-check",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "dashboard",
+          "text": "Fictional question about the paper moon.",
+          "about": "Today, 2026-12-22"
+        }
+      }
     }
   ],
   "valid_results": [
@@ -697,14 +684,14 @@
     },
     {
       "name": "astral at limit",
-      "unit": "\ud83c\udf19",
+      "unit": "🌙",
       "repeat": 8000,
       "suffix": "",
       "valid": true
     },
     {
       "name": "astral over limit",
-      "unit": "\ud83c\udf19",
+      "unit": "🌙",
       "repeat": 8000,
       "suffix": "x",
       "valid": false
@@ -720,14 +707,14 @@
       "name": "ECMAScript trim at limit",
       "unit": "x",
       "repeat": 16000,
-      "suffix": "\ufeff\u00a0",
+      "suffix": "﻿ ",
       "valid": true
     },
     {
       "name": "non-ECMAScript whitespace retained",
       "unit": "x",
       "repeat": 16000,
-      "suffix": "\u0085",
+      "suffix": "",
       "valid": false
     }
   ],

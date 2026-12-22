@@ -158,14 +158,6 @@ export const bulkTasksFn = createServerFn({ method: "POST" })
     return { changed, skipped };
   });
 
-/** Ask Agent from search (lor-uh4l): a task in the agent's queue for its next run, as the phone's capture `ask` makes. */
-export const askAgentFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ text: z.string().trim().min(1).max(8000) }).parse(d))
-  .handler(async ({ data }) => {
-    const task = await createIntent(sql, { type: "task", title: data.text, assignee: "agent", queueForAgent: true }, ui);
-    return { id: task.id };
-  });
-
 export const linkFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ fromId: z.string().uuid(), toId: z.string().uuid(), kind: z.enum(LINK_KINDS) }).parse(d))
   .handler(async ({ data }) => linkIntents(sql, data, ui));

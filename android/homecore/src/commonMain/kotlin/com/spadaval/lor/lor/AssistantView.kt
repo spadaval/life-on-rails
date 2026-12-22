@@ -105,24 +105,19 @@ data class AssistantUi(
     val answerDrafts: Map<String, String> = emptyMap(),
     /** A manual refresh of `/device/assistant` is currently running. */
     val refreshing: Boolean = false,
-    /** Frozen pending identity. A primary tap can only Check while this exists. */
+    /** The message Send repeats, until LoR confirms it or the draft changes. */
     val submissionId: String? = null,
     val sendNotice: String? = null,
-    val checkingSubmission: Boolean = false,
 ) {
     fun composerProblem(assistant: LorAssistant?): String? = when {
-        submissionId != null -> null // A receipt can outlive the visible quote.
+        submissionId != null -> null // A retry keeps the quote it was sent with.
         submissionTextProblem(draft) != null -> submissionTextProblem(draft)
         replyToId != null && (!submissionUuid(replyToId) || assistant?.messages?.none { it.id == replyToId } != false) ->
             "The quoted message is no longer in this inbox. Choose a visible message or clear the quote before sending."
         else -> null
     }
 
-    val sendLabel: String get() = when {
-        SEND_KEY in busy -> if (checkingSubmission) "Checking…" else "Sending…"
-        submissionId != null -> "Check"
-        else -> "Send"
-    }
+    val sendLabel: String get() = if (SEND_KEY in busy) "Sending…" else "Send"
 
     companion object {
         const val SEND_KEY = "assistant:send"
@@ -139,7 +134,6 @@ class AssistantActions(
     val selectReplyTo: (messageId: String?) -> Unit = {},
     val send: () -> Unit = {},
     val markRead: (latestMessageId: String) -> Unit = {},
-    val startOver: () -> Unit = {},
 )
 
 private enum class QueueFilter(val label: String) {
@@ -637,25 +631,6 @@ private fun InboxPane(
                         enabled = !sendBusy && problem == null,
                         onClick = on.assistant.send,
                     )
-                }
-            }
-            if (aUi.submissionId != null) {
-                var confirmStartOver by remember(aUi.submissionId) { mutableStateOf(false) }
-                if (confirmStartOver) {
-                    Text(
-                        "Starting over keeps these words and does not cancel the earlier message. Sending again may create a duplicate. Check the original inbox first.",
-                        style = SmallText.copy(color = Or), modifier = Modifier.padding(top = 6.dp),
-                    )
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Pill("Start over, keep words", enabled = !sendBusy, onClick = on.assistant.startOver)
-                        Pill("Keep checking") { confirmStartOver = false }
-                    }
-                } else {
-                    Pill("Start over…", enabled = !sendBusy) { confirmStartOver = true }
                 }
             }
         }

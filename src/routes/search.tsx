@@ -9,7 +9,7 @@ import { longDate } from "../components/format.js";
 import { TimeThis } from "../components/TimerControl.js";
 import { Empty, Notice, PageHead, Panel } from "../components/ui.js";
 import { announceAssistantChanged, postAssistantSubmission } from "../components/assistantClient.js";
-import { SubmissionFeedback, submissionButtonLabel, useSubmissionComposer } from "../components/SubmissionControls.js";
+import { submissionButtonLabel, useSubmissionComposer } from "../components/SubmissionControls.js";
 import { canSubmitDraft } from "../shared/submissionComposer.js";
 import { habitFn, saveIntentFn } from "../server/functions/graph.js";
 import { findFn } from "../server/functions/memory.js";
@@ -208,7 +208,7 @@ function SearchSubmission({ text, busy }: { text: string; busy: boolean }) {
       <button className="btn btn-secondary btn-sm max-sm:min-h-11" disabled={busy || !canSubmitDraft(state, context)} onClick={() => void send()}>
         {submissionButtonLabel(state, "Ask Agent")}
       </button>
-      <SubmissionFeedback composer={composer} state={state} />
+      <Notice text={state.notice} onClose={() => composer.dismissNotice()} />
     </div>
   );
 }
