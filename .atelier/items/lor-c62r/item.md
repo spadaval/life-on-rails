@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-c62r
 title: Keep a phone reply attached to its submission while the result is uncertain
-status: approved
+status: in_review
 mission: lor-6dc7
 labels: []
 priority: medium
@@ -63,11 +63,17 @@ an unquoted send, and edits during a pending send. Controller tests also
 cover retargeting, changing the device URL, independent work and read
 actions, and a fresh send with an unavailable quote.
 
-At `3529e31f`, TypeScript checking and 85 tests in the shared contract and
+After round one, both start-over choices use the wrapping layout and a
+bad address gets the same setup guidance at the first tap as on the wire.
+The earlier web change at `0ecc3449` corrected the protocol overview on
+main. The emulator showed both choices, with no clipping at its normal
+size. Enlarged fonts were not tested.
+
+At `cbb05c80`, TypeScript checking and 85 tests in the shared contract and
 Assistant suites passed. The build host ran `:app:assembleDebug`,
 `:app:assembleNoteRehearsal`, `:app:testDebugUnitTest`,
 `:app:testReleaseUnitTest`, `:homecore:allTests` and
-`:app:processReleaseMainManifest`. The reports showed 209 debug, 209 release,
+`:app:processReleaseMainManifest`. The reports showed 210 debug, 210 release,
 362 Android host and 360 Wasm Node tests passed. Gradle skipped the Wasm
 browser task. The rehearsal variant alone used a disposable inbox activity
 and package. The production app and shared source files matched Git.
@@ -75,7 +81,7 @@ The manifest check found one activity, Internet only, no services or
 launcher role. The release manifest kept its normal entries.
 
 The API 35 emulator ran the compiled inbox against an isolated server
-built from `4e5f767a`, a disposable PostgreSQL database with 22 migrations
+built from `fac251f2`, a disposable PostgreSQL database with 22 migrations
 and a fictional recording command. The receiver recorded one call for a
 quoted reply when the server stopped after commit and the phone lost the
 response. Refresh, Queue, Inbox and Check preserved the quote and confirmed
