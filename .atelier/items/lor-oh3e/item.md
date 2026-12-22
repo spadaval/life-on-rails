@@ -64,3 +64,4 @@ twice and stored one message. The Android screen was not looked at on a device.
 ### Responses
 
 - 1-78d9.1: fixed in 9eb2cc5a8fa718986b2882c623711e49eea35a4d
+- 1-78d9.2: fixed in 8c60399169cf44d5419db9a83f2a851620c26fd0
