@@ -42,7 +42,6 @@ if (process.argv.includes("--serve")) {
   const fixture = await mkdtemp(path.join(tmpdir(), "lor-notebook-browser-"));
   const out = path.resolve(process.env.LOR_NOTEBOOK_TEST_OUT || path.join(fixture, "evidence"));
   const notebook = path.join(fixture, "notes", "Notebook");
-  const gitRoot = path.dirname(notebook);
   await mkdir(notebook, { recursive: true });
   await mkdir(out, { recursive: true });
   await mkdir(path.join(fixture, "home"));
@@ -59,19 +58,9 @@ if (process.argv.includes("--serve")) {
     LOR_LAN_BACKUP_BIND: "", LOR_LAN_BACKUP_TOKEN: "", LOR_CHANNEL_KEY: "", LOR_CHANNEL_THREAD: "",
     LOR_AGENT_TOKEN: "", GOOGLE_ACCOUNT: "", GOOGLE_MAPS_KEY: "",
     GOOGLE_TOKEN_FILE: path.join(fixture, "no-token"), GOOGLE_OAUTH_CLIENT: path.join(fixture, "no-client"),
-    LOR_NOTEBOOK_DIR: notebook, LOR_NOTEBOOK_GIT_ROOT: gitRoot, LOR_NOTEBOOK_DRAFT_SECRET: "ab".repeat(32),
+    LOR_NOTEBOOK_DIR: notebook, LOR_VAULT_DIR: "", LOR_NOTEBOOK_DRAFT_SECRET: "ab".repeat(32),
     LOR_LAB_DIR: path.join(fixture, "lab"), LOR_VITE_CACHE_DIR: path.join(fixture, "vite-cache"),
-    GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
   };
-  const git = (...args) => execFileSync("git", ["-C", gitRoot, ...args], { env, encoding: "utf8" });
-  git("init", "--initial-branch=editor");
-  await writeFile(path.join(gitRoot, "unrelated.txt"), "Base\n");
-  git("add", "unrelated.txt");
-  git("-c", "user.name=Fiction", "-c", "user.email=fiction@example.invalid", "commit", "-qm", "Fictional base");
-  await writeFile(path.join(gitRoot, "unrelated.txt"), "Staged unrelated\n");
-  git("add", "unrelated.txt");
-  await writeFile(path.join(gitRoot, "unrelated.txt"), "Unstaged unrelated\n");
-  const head = git("rev-parse", "HEAD"), index = await readFile(path.join(gitRoot, ".git/index"));
   let server, logs = "", keyURL, createURL, checkURL;
   const stop = async () => {
     if (server && server.exitCode === null) { server.kill(); await once(server, "exit"); }
@@ -171,10 +160,9 @@ if (process.argv.includes("--serve")) {
   const nextPost = page.waitForRequest((r) => r.method() === "POST" && (r.postData() || "").includes('"name"'));
   await page.getByRole("button", { name: "Create file", exact: true }).click();
   createURL = (await nextPost).url(); counts.creates++;
-  await page.getByText("Matching local Git copy confirmed.").waitFor();
+  await page.getByText("File saved: Notebook / Offline thought.md").waitFor();
   assert.equal(await readFile(path.join(notebook, "Offline thought.md"), "utf8"), body + "Typed offline.\n");
-  assert.equal(git("show", "refs/lor/notebook-captures:Notebook/Offline thought.md"), body + "Typed offline.\n");
-  await shot("saved-git-phone");
+  await shot("saved-phone");
   await page.getByRole("link", { name: "Open file", exact: true }).click();
   await page.getByRole("heading", { name: "Offline thought.md", exact: true }).waitFor();
   assert.equal(await page.locator("img[src*='example.invalid']").count(), 0);
@@ -212,7 +200,6 @@ if (process.argv.includes("--serve")) {
   await newDraft("Identical", "Exact match\n");
   await page.getByRole("button", { name: "Create file", exact: true }).click();
   await page.getByText("Matching file confirmed: Notebook / Identical.md").waitFor();
-  await page.getByText("No matching local Git copy.", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Close", exact: true }).click();
 
   // A known create refusal can leave an unreadable name, never overwrite it.
@@ -335,16 +322,13 @@ if (process.argv.includes("--serve")) {
   await shot("rotated-key-retained");
   await page.close(); page = await context.newPage();
   await page.setViewportSize({ width: 1500, height: 950 });
-  await start({ LOR_NOTEBOOK_DRAFT_SECRET: "ab".repeat(32), LOR_NOTEBOOK_GIT_ROOT: "" });
+  await start({ LOR_NOTEBOOK_DRAFT_SECRET: "ab".repeat(32) });
   await load(); await page.getByRole("button", { name: "Recover Tab B" }).waitFor();
-  await newDraft("No Git", "Plain file\n");
+  await newDraft("Plain", "Plain file\n");
   await page.getByRole("button", { name: "Create file", exact: true }).click();
-  await page.getByText("Local Git recording is off.").waitFor();
-  await shot("saved-without-git-desktop");
-  assert.equal(await readFile(path.join(notebook, "No Git.md"), "utf8"), "Plain file\n");
-  assert.equal(git("rev-parse", "HEAD"), head);
-  assert.deepEqual(await readFile(path.join(gitRoot, ".git/index")), index);
-  assert.equal(await readFile(path.join(gitRoot, "unrelated.txt"), "utf8"), "Unstaged unrelated\n");
+  await page.getByText("File saved: Notebook / Plain.md").waitFor();
+  await shot("saved-desktop");
+  assert.equal(await readFile(path.join(notebook, "Plain.md"), "utf8"), "Plain file\n");
 
   await page.close(); page = await context.newPage();
   await start({ LOR_NOTEBOOK_DRAFT_SECRET: "" });
@@ -366,6 +350,6 @@ if (process.argv.includes("--serve")) {
   }
   assert.deepEqual(assetErrors, []);
   assert.deepEqual(pageErrors, []);
-  await writeFile(path.join(out, "result.json"), JSON.stringify({ ok: true, sourceCommit: execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { env, encoding: "utf8" }).trim(), fixture: { host: "127.0.0.1", port: 3979, production, database: "life_on_rails_test" }, counts, cases: ["offline reopen", "exact bytes", "Git on/off", "lost reply", "matching conflict", "competing edit", "unreadable name", "uncertain reopen", "missing attempt checked before retry", "late acknowledgement", "two tabs", "deliberate discard", "quota", "rotation", "malformed", "denied storage", "disabled recovery", "lab CSP", "CSRF", "no-store", "inert content", "HEAD/index unchanged"], assetErrors, pageErrors }, null, 2));
+  await writeFile(path.join(out, "result.json"), JSON.stringify({ ok: true, sourceCommit: execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { env, encoding: "utf8" }).trim(), fixture: { host: "127.0.0.1", port: 3979, production, database: "life_on_rails_test" }, counts, cases: ["offline reopen", "exact bytes", "lost reply", "matching conflict", "competing edit", "unreadable name", "uncertain reopen", "missing attempt checked before retry", "late acknowledgement", "two tabs", "deliberate discard", "quota", "rotation", "malformed", "denied storage", "disabled recovery", "lab CSP", "CSRF", "no-store", "inert content"], assetErrors, pageErrors }, null, 2));
   console.log(`Notebook browser evidence: ${out}`);
 });

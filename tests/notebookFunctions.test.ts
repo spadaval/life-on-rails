@@ -46,8 +46,8 @@ test("file reads are private GETs and the draft key, create and check use privat
     for (const [fn, helper] of [[createNotebookFileFn, fns.create], [checkNotebookFileFn, fns.check]] as const) {
       fns.header.mockClear();
       expect({ ...fn }).toMatchObject({ options: { method: "POST" }, middlewares: [{ csrf: true }] });
-      helper.mockResolvedValueOnce({ match: "match", id: "opaque", git: "off" });
-      expect(await fn({ data: { ...input, path: "/ignored" } } as never)).toEqual({ match: "match", id: "opaque", git: "off" });
+      helper.mockResolvedValueOnce({ match: "match", id: "opaque" });
+      expect(await fn({ data: { ...input, path: "/ignored" } } as never)).toEqual({ match: "match", id: "opaque" });
       expect(helper).toHaveBeenLastCalledWith(input);
       expect(fns.header).toHaveBeenLastCalledWith("Cache-Control", "private, no-store");
       expect(() => fn({ data: { name: input.name } } as never)).toThrow();

@@ -11,12 +11,6 @@ const errors = {
   name: "Use a short name without a leading dot, slashes or control characters.",
   body: "Enter a note in plain text.", large: "Notebook files can be up to 1 MiB.",
 };
-const gitMessages = {
-  off: "Local Git recording is off.", recorded: "Matching local Git copy confirmed.",
-  missing: "No matching local Git copy. The ordinary file is confirmed.",
-  conflict: "The older Git copy has different text. The ordinary file is confirmed.",
-  unavailable: "Couldn’t confirm a local Git copy. The ordinary file is confirmed.",
-};
 
 export function useNotebookRecovery() {
   const [store, setStore] = useState<NotebookDrafts>();
@@ -70,7 +64,7 @@ export function NotebookCapture({ store, source, recoveryStatus, onClose, onOpen
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [conflict, setConflict] = useState("");
-  const [saved, setSaved] = useState<{ id: string; name: string; git: keyof typeof gitMessages; checked: boolean }>();
+  const [saved, setSaved] = useState<{ id: string; name: string; checked: boolean }>();
   const dirty = !!(draft.name || draft.body || draft.pending);
   useBlocker({ disabled: !dirty, shouldBlockFn: () => busy || !window.confirm("Leave this draft? Only a completed device checkpoint can be recovered.") });
 
@@ -104,11 +98,11 @@ export function NotebookCapture({ store, source, recoveryStatus, onClose, onOpen
     return () => window.clearTimeout(timer);
   }, [draft, store]);
 
-  async function confirm(attempt: CaptureText, result: { id: string; git: keyof typeof gitMessages }, checked: boolean) {
+  async function confirm(attempt: CaptureText, result: { id: string }, checked: boolean) {
     if (!active.current) return;
     setNotice("");
     setConflict("");
-    setSaved({ ...result, name: filename(attempt.name), checked });
+    setSaved({ id: result.id, name: filename(attempt.name), checked });
     const confirmedRevision = revision.current;
     if (same(current.current, attempt)) {
       const target = session.current;
@@ -202,7 +196,6 @@ export function NotebookCapture({ store, source, recoveryStatus, onClose, onOpen
   return <Panel framed title="New Markdown file" className="max-w-3xl">
     {saved && <div role="status" className="mb-4 space-y-2 [overflow-wrap:anywhere]">
       <p>{saved.checked ? "Matching file confirmed" : "File saved"}: Notebook / {saved.name}</p>
-      <p>{gitMessages[saved.git]}</p>
       {!dirty && <Link onClick={onOpen} to="/notebook-files" search={{ file: saved.id }} className="btn btn-secondary min-h-12 inline-flex items-center">Open file</Link>}
     </div>}
     <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>

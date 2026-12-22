@@ -6,7 +6,6 @@ import { updateEntity } from "../memory/entities.js";
 import { PEOPLE_FILTERS, type PeopleFilter, listPeople } from "../people.js";
 import { createPage, pageAuthors, readPage, revertPage, searchPages, setInDigest, takeBackVersion } from "../memory/pages.js";
 import { find } from "../find.js";
-import { withPageRead } from "../memory/client.js";
 import { getNotes, saveNote } from "../memory/notes.js";
 
 const ui = { via: "ui" as const };
@@ -36,16 +35,16 @@ export const getPersonFn = createServerFn({ method: "GET" })
   .handler(({ data }) => personHub(sql, data.id));
 
 export const savePageFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ slug: z.string(), base: z.number().int(), body: z.string(), operationId: z.string().optional() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ slug: z.string(), base: z.number().int(), body: z.string() }).parse(d))
   .handler(({ data }) => saveNote(sql, data));
 
 /** The page as it is now: what a refused save merges with. */
 export const pageHeadFn = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ slug: z.string() }).parse(d))
-  .handler(async ({ data }) => withPageRead(sql, async (sql) => {
+  .handler(async ({ data }) => {
     const p = await readPage(sql, data.slug);
     return { version: p.head_version, body: p.body, via: p.via, authors: (await pageAuthors(sql, data.slug)).map((a) => (a.via === "agent" ? a.version : 0)) };
-  }, data.slug));
+  });
 
 export const takeBackFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ slug: z.string(), version: z.number().int() }).parse(d))

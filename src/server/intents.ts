@@ -1,7 +1,7 @@
 // The world model: goals, projects, habits, tasks, metrics, and the links
 // between them. The UI and the agent both write through here. What the agent
 // writes is stamped (via, source_ref) so the UI can badge it and undo it.
-import { changeSubjectLink, lockSubjectPages } from "./memory/subjectControl.js";
+import { beginVaultWrite, finishVaultWrite } from "./memory/vault.js";
 import type { Sql, Tx } from "../db/client.js";
 import { NON_GOAL_CATEGORIES } from "../db/seed.js";
 import { uuidv7 } from "../shared/ids.js";
@@ -481,7 +481,9 @@ export async function commitMetric(db: Sql, id: string, value: number, opts: { d
  */
 export async function deleteIntent(db: Sql, id: string): Promise<{ removed: "deleted" | "archived" }> {
   return db.begin(async tx => {
-    const scope = await lockSubjectPages(db, tx);
+    // The page outlives its project, but its file must stop naming it.
+    const about = (await tx<{ slug: string }[]>`SELECT slug FROM page WHERE intent_id = ${id}`).map((p) => p.slug);
+    const write = await beginVaultWrite(tx, about);
     const [current] = await tx`SELECT id, system FROM intent WHERE id = ${id} FOR UPDATE`;
     if (!current) throw new NotFound(`no intent ${id}`);
     if (current.system) throw new Refused("system-intent", "system intents cannot be removed");
@@ -492,9 +494,8 @@ export async function deleteIntent(db: Sql, id: string): Promise<{ removed: "del
       await archiveIntent(tx, id);
       return { removed: "archived" as const };
     }
-    await changeSubjectLink(db, tx, scope, { project: id });
-    const removed = await tx`DELETE FROM intent WHERE id = ${id} RETURNING id`;
-    if (removed.length !== 1) throw new Refused("delete-incomplete", "the project could not be removed");
+    await tx`DELETE FROM intent WHERE id = ${id}`;
+    await finishVaultWrite(tx, write, about);
     return { removed: "deleted" as const };
   });
 }

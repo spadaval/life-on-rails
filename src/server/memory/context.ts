@@ -1,4 +1,3 @@
-import { withPageRead } from "./client.js";
 // The digest every agent run starts with: who it is, what it knows by heart,
 // and what today looks like. Kept short on purpose; there is no size budget
 // until a digest is actually too long.
@@ -74,10 +73,6 @@ function render(ctx: Omit<Context, "markdown">): string {
 }
 
 export async function getContext(db: Tx): Promise<Context> {
-  return withPageRead(db, (tx) => getContextRows(tx));
-}
-
-async function getContextRows(db: Tx): Promise<Context> {
   const now = clockNow();
   const pages = await digestPages(db);
   const recent = await db<(Omit<RecentPage, "updated_at"> & { updated_at: Date })[]>`

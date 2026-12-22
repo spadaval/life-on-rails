@@ -12,7 +12,6 @@ import { type Checkin, listCheckins } from "./checkins.js";
 import { clockNow } from "./clock.js";
 import { env } from "./env.js";
 import { BadInput, Refused } from "./errors.js";
-import { pageDestination, withPageRead, selectedPageWriter } from "./memory/client.js";
 import { createPage, updatePage } from "./memory/pages.js";
 import { type Graph, type GraphNode, type ProjectCard, getGraph, getProjectCards } from "./graph.js";
 import { type HabitDay, type Week, habitWeeks } from "./history.js";
@@ -183,8 +182,8 @@ export interface WeekNote {
   /** Null when no note was written for the week. */
   version: number | null;
   body: string;
-  destination: string | null;
-  unavailable: string | null;
+  /** The note's Markdown file, once it has one. */
+  file: string | null;
 }
 
 export interface Review {
@@ -383,7 +382,7 @@ export async function weeklyReview(db: Tx, weekOf?: Ymd, now = clockNow()): Prom
     db<{ intent_id: string; at: Date }[]>`
       SELECT intent_id, max(coalesce(t_end, t)) AS at FROM commitment
       WHERE kind = ANY(${RECORDED}::commitment_kind[]) AND coalesce(t_end, t) <= ${now} GROUP BY intent_id`,
-    readWeekNote(db, weekNoteSlug(week.from)),
+    db<{ head_version: number; body: string; file: string | null }[]>`SELECT head_version, body, file FROM page WHERE slug = ${weekNoteSlug(week.from)}`,
   ]);
 
   const spans: ReviewSpan[] = spanRows.map((r) => ({ intentId: r.intent_id, t: r.t.getTime(), tEnd: r.t_end.getTime(), source: timeSource(r.origin, r.via) }));
@@ -538,7 +537,7 @@ export async function weeklyReview(db: Tx, weekOf?: Ymd, now = clockNow()): Prom
     neglected,
     next_steps,
     patterns: { ...patterns, entries: entries.length, window: { from: patternFrom, to: week.to } },
-    note: { slug: weekNoteSlug(week.from), version: note.version ?? null, body: note.body, destination: note.destination, unavailable: note.unavailable },
+    note: { slug: weekNoteSlug(week.from), version: note[0]?.head_version ?? null, body: note[0]?.body ?? "", file: note[0]?.file ?? null },
     today,
     now_hm: localHm(tz, now),
   };
@@ -608,46 +607,26 @@ function stepCandidates(
  * through the same stale-base check as every page write, so an edit made in Notes or by the agent in the
  * meantime is refused rather than overwritten.
  */
-export async function saveWeekNote(db: Sql, weekOf: Ymd, base: number | null, body: string, who: { via: "ui" | "agent" }, operationId?: string): Promise<{ slug: string; version: number }> {
+export async function saveWeekNote(db: Sql, weekOf: Ymd, base: number | null, body: string, who: { via: "ui" | "agent" }): Promise<{ slug: string; version: number }> {
   if (!isYmd(weekOf)) throw new BadInput(`bad date ${weekOf}`);
   const from = weekStart(weekOf);
   const slug = weekNoteSlug(from);
-  try {
-    if (base === null) {
-      const p = await createPage(db, { slug, title: `Week ${isoWeek(from)}, ${weekLabel(from, addDays(from, 6))}`, body, ...who }, await selectedPageWriter(db, slug) ? operationId : undefined);
-      return { slug, version: p.head_version };
-    }
-    const r = await updatePage(db, { slug, base, body, ...who }, await selectedPageWriter(db, slug) ? operationId : undefined);
-    return { slug, version: r.page.version };
-  } catch (err) {
-    if (operationId && err instanceof Refused && err.code === "already-published") {
-      return { slug, version: (err.detail as { version: number }).version };
-    }
-    throw err;
+  if (base === null) {
+    const p = await createPage(db, { slug, title: `Week ${isoWeek(from)}, ${weekLabel(from, addDays(from, 6))}`, body, ...who });
+    return { slug, version: p.head_version };
   }
+  const r = await updatePage(db, { slug, base, body, ...who });
+  return { slug, version: r.page.version };
 }
 
-/** Domain refusals are known outcomes. Only pending publication and lost
- * transport replies keep the original request for an identified retry. */
+/** A refusal is an answer the page shows beside the draft; anything else is a lost reply. */
 export async function saveWeekNoteOutcome(...args: Parameters<typeof saveWeekNote>) {
-  try { return { status: "saved" as const, ...await saveWeekNote(...args) }; }
-  catch (err) {
-    if (err instanceof Refused || err instanceof BadInput) return {
-      status: err instanceof Refused && err.code === "publication-pending" ? "pending" as const : "refused" as const,
-      code: err instanceof Refused ? err.code : "bad-input", message: err.message,
-    };
-    throw err;
-  }
-}
-
-async function readWeekNote(db: Tx, slug: string) {
   try {
-    return await withPageRead(db, async (tx) => {
-      const [p] = await tx<{ head_version: number; body: string }[]>`SELECT head_version, body FROM page WHERE slug = ${slug}`;
-      return { version: p?.head_version ?? null, body: p?.body ?? "", destination: p ? pageDestination(tx, slug)?.path ?? null : null, unavailable: null as string | null };
-    }, slug);
+    return { status: "saved" as const, ...(await saveWeekNote(...args)) };
   } catch (err) {
-    if (!(err instanceof Refused)) throw err;
-    return { version: null, body: "", destination: null, unavailable: err.message };
+    if (err instanceof Refused || err instanceof BadInput) {
+      return { status: "refused" as const, code: err instanceof Refused ? err.code : "bad-input", message: err.message };
+    }
+    throw err;
   }
 }

@@ -39,7 +39,6 @@ export const noteErrors = {
   "operation-conflict": [409, "This operation was accepted with a different request. Keep the submitted Note."],
   "instance-changed": [409, "The server restarted. Review the inbox before retrying this Note."],
   "inbox-changed": [409, "The inbox is missing or changed. Keep the submitted Note."],
-  "writer-unavailable": [409, "The inbox cannot accept this Note. Keep the submitted Note."],
   "server-error": [500, "The Note result is unavailable. Keep the submitted Note and check again."],
 } as const;
 export class NoteRefusal extends Error {

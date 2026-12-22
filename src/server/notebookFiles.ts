@@ -4,7 +4,6 @@ import { constants } from "node:fs";
 import { link, lstat, open, readdir, readlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import { env } from "./env.js";
-import { notebookGit } from "./notebookGit.js";
 
 const maxBytes = 1024 * 1024;
 
@@ -130,7 +129,7 @@ export function createNotebookFile(input: { name: string; body: string }) {
     } finally {
       await unlink(staged);
     }
-    return { id: fileId(name), git: await notebookGit(directory, name, input.body, true) };
+    return { id: fileId(name) };
   });
 }
 
@@ -148,6 +147,6 @@ export function checkNotebookFile(input: { name: string; body: string }) {
     const note = await readNote(path.join(directory, selected.name)).catch(() => ({ error: "unreadable" }));
     if ("error" in note) return { match: "uncertain" } as const;
     if (note.body !== input.body) return { match: "mismatch" } as const;
-    return { match: "match", id: selected.id, git: await notebookGit(directory, selected.name, input.body, false) } as const;
+    return { match: "match", id: selected.id } as const;
   });
 }

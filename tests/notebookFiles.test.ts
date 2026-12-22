@@ -9,7 +9,7 @@ import { env } from "../src/server/env.js";
 import { checkNotebookFile, createNotebookFile, getNotebookFiles, notebookFilesEnabled } from "../src/server/notebookFiles.js";
 
 vi.mock("node:fs/promises", async (original) => ({ ...await original<typeof fs>() }));
-vi.mock("../src/server/env.js", () => ({ env: { LOR_NOTEBOOK_DIR: "", LOR_NOTEBOOK_GIT_ROOT: "" } }));
+vi.mock("../src/server/env.js", () => ({ env: { LOR_NOTEBOOK_DIR: "" } }));
 
 let fixture: string;
 let dir: string;
@@ -147,8 +147,7 @@ test("refuses empty or oversized capture and reports unreadable files separately
 test("an exact check confirms bytes without creating, retrying, echoing or attributing a file", async () => {
   expect(await checkNotebookFile(draft)).toEqual({ match: "missing" });
   const created = await createNotebookFile(draft);
-  expect(created).toMatchObject({ git: "off" });
-  expect(await checkNotebookFile({ ...draft, name: "  Garden.md  " })).toEqual({ match: "match", id: (created as { id: string }).id, git: "off" });
+  expect(await checkNotebookFile({ ...draft, name: "  Garden.md  " })).toEqual({ match: "match", id: (created as { id: string }).id });
   expect(await createNotebookFile(draft)).toEqual({ error: "conflict" });
   expect(await checkNotebookFile({ ...draft, body: draft.body.replaceAll("\n", "\r\n") })).toEqual({ match: "mismatch" });
   await fs.rename(path.join(dir, "Garden.md"), path.join(dir, "Renamed.md"));

@@ -1,6 +1,6 @@
 // Notes: the wiki the agent and the owner both write. An index by folder, the
 // reader with what links here, and the whole wiki as a star map.
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, createFileRoute, redirect, useBlocker, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { Ago } from "../components/Ago.js";
@@ -10,7 +10,6 @@ import { Empty, Notice, PageHead, Panel, Star } from "../components/ui.js";
 import { createPageFn, getNotesFn, pageHeadFn, revertPageFn, savePageFn, searchNotesFn, setInDigestFn, takeBackFn } from "../server/functions/memory.js";
 import { type Merge, carry, join, mergeDraft } from "../shared/merge.js";
 import { NoteEditor } from "../components/NoteEditor.js";
-import { possibleTopicMember } from "../shared/topicScope.js";
 import { folderOf, titleFromSlug, wikiExcerpt } from "../shared/wiki.js";
 import { GlobalActions } from "./__root.js";
 
@@ -47,7 +46,6 @@ export const Route = createFileRoute("/notes")({
 type Data = Awaited<ReturnType<typeof getNotesFn>>;
 type Page = Data["pages"][number];
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-const unavailablePage = (data: Data, slug: string) => (data.unavailableGroups.topicCandidates && possibleTopicMember(slug) && !data.unavailableGroups.topicExceptions?.includes(slug)) || (data.unavailableGroups.topicNamespace && slug.startsWith("topics/") && !data.unavailableGroups.topicExceptions?.includes(slug)) || data.unavailableGroups.topics.includes(slug) || (data.unavailableGroups.dated && /^(days|weeks)\//.test(slug));
 
 /** Folders whose pages are dated: newest first, and folded away unless open. */
 const DATED = new Set(["days", "weeks", "briefs"]);
@@ -56,37 +54,12 @@ function writer(via?: string) {
   return via === "ui" ? "you" : via === "agent" ? "the agent" : via === "seed" ? "LoR setup" : via === "file" ? "the file editor" : "unknown";
 }
 
-const RefreshRefusal = createContext<(slug: string) => void>(() => {});
-
 function Notes() {
-  const loaded = Route.useLoaderData();
+  const data = Route.useLoaderData();
   const search = Route.useSearch();
-  const [outage, setOutage] = useState<{ origin: Data; data: Data } | null>(null);
-  const data = outage?.origin === loaded ? outage.data : loaded;
-  const refreshRefusal = (slug: string) => {
-    // A storage refusal can arrive without a focus event. Hide the stale
-    // group immediately. Query in place so a failed loader cannot unmount
-    // the editor. Only a result for this loader and refusal can replace it.
-    const dated = /^(days|weeks)\//.test(slug);
-    const hidden = (name: string) => dated ? /^(days|weeks)\//.test(name) : possibleTopicMember(name);
-    const pending = {
-      origin: loaded,
-      data: {
-        ...data, page: null, layout: null,
-        pages: data.pages.filter(p => !hidden(p.slug)).map(p => ({ ...p, links: p.links.filter(link => !hidden(link)) })),
-        unavailableGroups: { ...data.unavailableGroups, ...(dated ? { dated: true } : { topicCandidates: true, topicExceptions: [] }) },
-      },
-    };
-    setOutage(pending);
-    void getNotesFn({ data: { slug, graph: false } }).then(
-      next => setOutage(old => old === pending ? { origin: loaded, data: next } : old),
-      () => { /* Keep the draft and conservative omissions until the next successful read. */ },
-    );
-  };
   const router = useRouter();
   const navigate = useNavigate({ from: "/notes" });
-  // Refresh the mixed index and connections as well as LiveBody's head.
-  // Otherwise an unavailable head leaves cached dated metadata on screen.
+  // Refresh the index and connections too, not only the open page's text.
   useEffect(() => {
     const refresh = () => { void router.invalidate(); };
     window.addEventListener("focus", refresh);
@@ -119,7 +92,6 @@ function Notes() {
 
   // Following a link to a page nobody has written yet starts it.
   const follow = async (slug: string, label: string | null) => {
-    if (unavailablePage(data, slug)) { void navigate({ search: { slug } }); return; }
     if (!data.pages.some((p) => p.slug === slug)) {
       const title = label ?? titleFromSlug(slug);
       if (!(await act(() => createPageFn({ data: { slug, title, body: `# ${title}\n\n` } }), `Started “${title}”.`))) return;
@@ -129,9 +101,7 @@ function Notes() {
 
   return (
     <div className="space-y-5 pb-4">
-      {data.unavailableGroups.dated ? <p role="status">Dated pages unavailable. Keep any open draft here until the journal reconnects. Other available pages can still be edited.</p> : null}
-      {data.unavailableGroups.topicCandidates || data.unavailableGroups.topicNamespace || data.unavailableGroups.topics.length ? <p role="status">Topic pages unavailable. Keep any open draft here until the topic repository reconnects. Other available pages can still be edited.</p> : null}
-      <PageHead title="Notebook" sub={`${data.pages.length} ${data.unavailable ? "available " : ""}pages in LoR`}>
+      <PageHead title="Notebook" sub={`${data.pages.length} pages in LoR`}>
         <GlobalActions />
       </PageHead>
 
@@ -151,7 +121,6 @@ function Notes() {
       {draft !== null ? (
         <NewPage
           initialBody={draft}
-          unavailable={slug => unavailablePage(data, slug)}
           pages={data.pages}
           onCancel={() => setDraft(null)}
           onCreate={(input) =>
@@ -167,9 +136,7 @@ function Notes() {
       <Notice text={notice} onClose={() => setNotice(null)} />
 
       {graph ? <GraphView data={data} selected={search.slug ?? null} /> : (
-        <RefreshRefusal.Provider value={refreshRefusal}>
-          <PagesView data={data} act={act} onFollow={follow} />
-        </RefreshRefusal.Provider>
+        <PagesView data={data} act={act} onFollow={follow} />
       )}
     </div>
   );
@@ -234,18 +201,8 @@ function LinkList({ title, pages, graph = false }: { title: string; pages: { slu
   );
 }
 
-function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFollow: (slug: string, label: string | null) => void }) {
+function PagesView({ data, act, onFollow }: { data: Data; act: Act; onFollow: (slug: string, label: string | null) => void }) {
   const { history, slug, version } = Route.useSearch();
-  // Keep only this mounted editor alive during an outage. Graph and history
-  // navigation must never reopen an unavailable head from a previous view.
-  const editor = useRef<Data["page"]>(null);
-  if (version !== undefined) editor.current = null;
-  else if (!slug || !unavailablePage(loaded, slug)) editor.current = loaded.page;
-  else if (editor.current?.view.slug !== slug) editor.current = null;
-  const prior = editor.current;
-  const data = slug && unavailablePage(loaded, slug) && prior
-    ? { ...loaded, page: { ...prior, destination: null, fileCommand: null, history: [], backlinks: [], missing: [], authors: [], diff: null } }
-    : loaded;
   const current = data.page?.view.slug ?? null;
   const [filter, setFilter] = useState("");
   const [mine, setMine] = useState(false);
@@ -332,20 +289,19 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
           key={`${data.page.view.slug}@${data.page.view.version === data.page.view.head_version ? "head" : data.page.view.version}`}
           page={data.page}
           pages={data.pages}
-          unavailable={(slug) => unavailablePage(data, slug)}
           history={!!history}
           act={act}
           onFollow={onFollow}
         />
       ) : (
         <div className={`min-w-0 space-y-4 ${f ? "hidden lg:block" : ""}`}>
-          {slug && !unavailablePage(data, slug) ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
+          {slug ? <p role="status" className="wrap-anywhere">Could not find {version ? `version ${version} of ` : ""}{slug}. <Link className="link" to="/notes">All notes</Link></p> : null}
           <Panel title="Recently changed" aside={
             <label className="flex cursor-pointer items-center gap-2 py-1">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Started by me
             </label>
           }>
-          {!recent.length ? <Empty>{mine ? "No pages started by you yet." : data.unavailable ? "No ordinary pages available." : "Your first note will appear here."}</Empty> : null}
+          {!recent.length ? <Empty>{mine ? "No pages started by you yet." : "Your first note will appear here."}</Empty> : null}
           <ul>
             {recent.map((p) => (
               <li key={p.slug} className="border-t border-line first:border-t-0">
@@ -366,9 +322,8 @@ function PagesView({ data: loaded, act, onFollow }: { data: Data; act: Act; onFo
   );
 }
 
-function NewPage({ pages, initialBody, unavailable, onCreate, onCancel }: {
+function NewPage({ pages, initialBody, onCreate, onCancel }: {
   initialBody: string;
-  unavailable: (slug: string) => boolean;
   pages: Page[];
   onCreate: (input: { slug: string; title: string; body: string }) => Promise<boolean>;
   onCancel: () => void;
@@ -386,7 +341,6 @@ function NewPage({ pages, initialBody, unavailable, onCreate, onCancel }: {
   for (let i = 2; used.has(suggestion); i++) suggestion = `${stem}-${i}`;
   const slug = path?.trim() ?? suggestion;
   const duplicate = used.has(slug);
-  const withheld = unavailable(slug);
   const dirty = () => !saved.current && !!(title || body || path);
   const discard = () => !saving && (!dirty() || window.confirm("Discard this unsaved note?"));
   useBlocker({
@@ -402,7 +356,7 @@ function NewPage({ pages, initialBody, unavailable, onCreate, onCancel }: {
   return (
     <form className="space-y-3 bg-panel p-4" onSubmit={async (e) => {
       e.preventDefault();
-      if (!heading || !slug || duplicate || withheld || saving) return;
+      if (!heading || !slug || duplicate || saving) return;
       setSaving(true);
       const text = title.trim() ? `# ${heading}\n\n${body}` : body;
       if (await onCreate({ slug, title: heading, body: text })) {
@@ -417,16 +371,15 @@ function NewPage({ pages, initialBody, unavailable, onCreate, onCancel }: {
         <label className="flex w-full min-w-0 items-center gap-2 text-small text-mute sm:w-auto sm:flex-1">
           LoR <input className="input min-w-0" aria-label="Page path" value={path ?? suggestion} onChange={(e) => setPath(e.target.value)} disabled={saving} />
         </label>
-        <button className="btn btn-secondary" type="submit" disabled={!heading || !slug || duplicate || withheld || saving}>{saving ? "Saving…" : "Save note"}</button>
+        <button className="btn btn-secondary" type="submit" disabled={!heading || !slug || duplicate || saving}>{saving ? "Saving…" : "Save note"}</button>
         <button className="btn btn-quiet" type="button" onClick={() => { if (discard()) onCancel(); }} disabled={saving}>Cancel</button>
       </div>
-      {withheld ? <p role="status">That page’s storage is unavailable. Keep your draft until it reconnects.</p> : null}
       {duplicate ? <p role="status">That path already exists. Choose a different path.</p> : null}
     </form>
   );
 }
 
-function PageView({ page, pages, unavailable, history: historyLinked, act, onFollow }: { page: NonNullable<Data["page"]>; pages: Page[]; unavailable: (slug: string) => boolean; history: boolean; act: Act; onFollow: (slug: string, label: string | null) => void }) {
+function PageView({ page, pages, history: historyLinked, act, onFollow }: { page: NonNullable<Data["page"]>; pages: Page[]; history: boolean; act: Act; onFollow: (slug: string, label: string | null) => void }) {
   const { view, history, diff, backlinks, missing } = page;
   const navigate = useNavigate({ from: "/notes" });
   const [showHistory, setShowHistory] = useState(historyLinked || view.version !== view.head_version);
@@ -449,7 +402,7 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
           bodyClass="sm:px-7 sm:py-5"
         >
           <p className="mb-4 border-b border-line pb-3 text-small wrap-anywhere text-mute">
-            LoR / {view.slug}{page.destination ? ` · Markdown original: ${page.destination}` : ""} · started by {writer(history.at(-1)?.via)} · version {view.version} of {view.head_version} by {writer(view.via)}
+            {view.file ?? `LoR / ${view.slug}`} · started by {writer(history.at(-1)?.via)} · version {view.version} of {view.head_version} by {writer(view.via)}
             {view.source_ref && view.via === "agent" ? ` · thread ${view.source_ref.slice(0, 8)}` : ""} · <Ago iso={view.written_at} />
             {view.entity_id ? (
               <>
@@ -460,7 +413,6 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
               </>
             ) : null}
           </p>
-          {page.fileCommand ? <p className="mb-4 text-small text-mute">A file save stays a draft. Review it locally with <code>{page.fileCommand}</code> before importing it.</p> : null}
           {!isHead ? (
             <div className="row-sel mb-4 flex flex-wrap items-center justify-between gap-2 rounded-sm px-3 py-2 text-body">
               <span>You are looking at an old version.</span>
@@ -481,9 +433,9 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
           ) : null}
 
           {isHead ? (
-            <LiveBody key={view.slug} fileCommand={page.fileCommand} view={view} authors={page.authors} pages={pages} unavailable={unavailable} onFollow={onFollow} />
+            <LiveBody key={view.slug} view={view} authors={page.authors} pages={pages} onFollow={onFollow} />
           ) : (
-            <Markdown source={view.body} unavailable={unavailable} />
+            <Markdown source={view.body} />
           )}
 
           {isHead ? (
@@ -573,16 +525,6 @@ function PageView({ page, pages, unavailable, history: historyLinked, act, onFol
 }
 
 type View = NonNullable<Data["page"]>["view"];
-/** File saves remain drafts; give each group its own local review command. */
-function pageSaveProblem(err: unknown, slug: string, command: string | null): string {
-  const message = err instanceof Error ? err.message : String(err);
-  if ((command || /^(days|weeks|topics)\//.test(slug)) && /file session|saved draft|files-status|file step|published file|file edit/i.test(message)) {
-    const helper = slug.startsWith("topics/") ? "lor-topic" : "lor-journal";
-    return `This note has a file edit to review. Keep your text here and run ${command ?? `${helper} review ${slug}`} locally.`;
-  }
-  return message;
-}
-
 type SaveState = "saved" | "unsaved" | "saving" | "clash" | "error";
 interface Head {
   version: number;
@@ -597,9 +539,8 @@ type Pick = "mine" | "theirs" | "both";
  * version). When someone else wrote meanwhile, their edit and yours are merged line by
  * line; only the passages you both changed are put to you.
  */
-function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: { view: View; fileCommand: string | null; authors: number[]; pages: Page[]; unavailable: (slug: string) => boolean; onFollow: (slug: string, label: string | null) => void }) {
+function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: number[]; pages: Page[]; onFollow: (slug: string, label: string | null) => void }) {
   const router = useRouter();
-  const refreshRefusal = useContext(RefreshRefusal);
   const base = useRef(view.head_version);
   /** The text of the base version: what both your typing and any other edit started from. */
   const saved = useRef(view.body);
@@ -607,7 +548,7 @@ function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: 
   const marks = useRef(authors);
   const timer = useRef<number | undefined>(undefined);
   const inflight = useRef<Promise<void> | null>(null);
-  const attempt = useRef<{ slug: string; base: number; body: string; operationId: string } | null>(null);
+  const attempt = useRef<{ slug: string; base: number; body: string } | null>(null);
   // A known stale refusal needs a comparison, not a replay. Retain its text
   // until that comparison so an undo to the old base remains deliberate.
   const comparison = useRef<string | null>(null);
@@ -635,8 +576,7 @@ function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: 
   /** Bring a newer version in under what is typed here. */
   const mergeWith = (head: Head) => {
     if (head.version <= base.current) return;
-    // A different head cannot settle a lost reply. Retry the exact operation
-    // before merging so its receipt can establish the true base.
+    // A different head cannot settle a lost reply. The retry's answer does.
     if (attempt.current && attempt.current.body !== head.body) return;
     const submitted = attempt.current?.body ?? comparison.current ?? undefined;
     attempt.current = null;
@@ -679,29 +619,27 @@ function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: 
     } catch (err) {
       if (generation !== readGeneration.current) return;
       setState("error");
-      setProblem(pageSaveProblem(err, view.slug, fileCommand));
+      setProblem(err instanceof Error ? err.message : String(err));
     }
   };
 
   const write = async (body: string) => {
     setState("saving");
-    const input = attempt.current ?? { slug: view.slug, base: base.current, body, operationId: crypto.randomUUID() };
+    const input = attempt.current ?? { slug: view.slug, base: base.current, body };
     let r: Awaited<ReturnType<typeof savePageFn>>;
     try {
       r = await savePageFn({ data: input });
     } catch (err) {
-      // Only a missing write outcome makes publication uncertain. A failed
-      // follow-up read must never relatch a definitely refused request.
+      // Only a missing reply leaves the save uncertain; a refusal is an answer.
       attempt.current = input;
       setState("error");
-      setProblem(pageSaveProblem(err, view.slug, fileCommand));
+      setProblem(err instanceof Error ? err.message : String(err));
       return;
     }
     if (r.status !== "saved") {
-      if (r.status === "pending") attempt.current = input;
-      if (r.status === "refused" && r.code === "stale-base") {
-        // A stale retry found no receipt. Release the request before reading;
-        // later reads can compare it even if this immediate read fails.
+      if (r.code === "stale-base") {
+        // Someone else saved, or this is a retry of a save whose reply was lost. Release the
+        // request before reading; later reads can compare it even if this one fails.
         attempt.current = null;
         comparison.current ??= input.body;
         try {
@@ -712,15 +650,13 @@ function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: 
           }
         } catch (err) {
           setState("error");
-          setProblem(pageSaveProblem(err, view.slug, fileCommand));
+          setProblem(err instanceof Error ? err.message : String(err));
           return;
         }
       }
-      // A fresh, refused draft was never published. A refused retry
-      // during an outage says nothing about the earlier lost reply.
+      // A refused save changed nothing. An earlier save whose reply was lost stays pending.
       setState("error");
-      setProblem(pageSaveProblem(r.message, view.slug, fileCommand));
-      if (r.code === "topic-writer-unavailable" && (possibleTopicMember(view.slug) || /^(days|weeks)\//.test(view.slug))) refreshRefusal(view.slug);
+      setProblem(r.message);
       return;
     }
     base.current = r.version;
@@ -826,8 +762,8 @@ function LiveBody({ view, fileCommand, authors, pages, unavailable, onFollow }: 
         external={external}
         readOnly={clash !== null}
         pages={targets}
-        unavailable={unavailable}
-        hideAuthors={unavailable(view.slug)}
+       
+       
         onChange={(text) => {
           current.current = text;
           // Acknowledging this write schedules any newer text. A lost reply

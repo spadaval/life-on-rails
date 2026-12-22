@@ -1077,7 +1077,7 @@ function DayRecord({ record, timezone, highlight }: { record: NonNullable<Data["
         }
         bodyClass="px-7 py-5"
       >
-        {record.unavailable ? <p role="status">Day page unavailable. {record.unavailable}</p> : record.page ? <Markdown source={record.page.body.trim()} unavailable={slug => !record.page?.links.includes(slug)} /> : <Empty>The nightly run did not write this day up.</Empty>}
+        {record.page ? <Markdown source={record.page.body.trim()} /> : <Empty>The nightly run did not write this day up.</Empty>}
       </Panel>
       <Panel title="Recorded" aside={record.timeline.length ? `${record.timeline.length}` : undefined}>
         {record.timeline.length === 0 ? <Empty>Nothing was recorded on this day.</Empty> : null}

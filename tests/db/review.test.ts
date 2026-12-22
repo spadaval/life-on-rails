@@ -195,7 +195,7 @@ dbDescribe("weekly review", () => {
     expect(r.neglected).toEqual([]);
     expect(r.next_steps).toEqual([]);
     expect(r.patterns).toMatchObject({ lines: [], entries: 0, needed: null });
-    expect(r.note).toEqual({ slug: "weeks/2026-w50", version: null, body: "", destination: null, unavailable: null });
+    expect(r.note).toEqual({ slug: "weeks/2026-w50", version: null, body: "", file: null });
     expect(r.gaps.map((g) => g.dates)).toEqual([[], ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"], []]);
     expect(r.gaps[2]!.text).toMatch(/Nothing was counted the week before/);
   });
@@ -270,6 +270,6 @@ dbDescribe("weekly review", () => {
     await expect(saveWeekNote(sql, "2026-12-07", null, "again", ui)).rejects.toThrow();
     await expect(saveWeekNote(sql, "2026-12-07", b.version + 5, "stale", ui)).rejects.toThrow(/version/);
     const r = await weeklyReview(sql, undefined, NOW);
-    expect(r.note).toEqual({ slug: "weeks/2026-w50", version: b.version, body: "Calm week. Shipped the review.\n", destination: null, unavailable: null });
+    expect(r.note).toEqual({ slug: "weeks/2026-w50", version: b.version, body: "Calm week. Shipped the review.\n", file: null });
   });
 });
