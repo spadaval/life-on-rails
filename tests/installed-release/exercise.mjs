@@ -359,7 +359,7 @@ async function optionalPort() {
 const destinations = {
   source: repository, before: at('pre-adoption'), restored: at('restored'), reversed: at('reversed'),
   admitted: at('admitted'), returned: at('returned'),
-  linked: at('linked'), detached: at('detached'),
+  linked: at('linked'), detached: at('detached'), earlier: at('earlier'), later: at('later'),
 };
 const names = Object.keys(destinations);
 function allowConnections(key, allow) {
@@ -402,7 +402,7 @@ async function checkRestoredGuards(destination) {
   const sql = copyConnection(destination);
   const slugs = destination === 'restored' ? [day, topic]
     : destination === 'admitted' ? [day, topic, 'projects/observatory']
-    : destination === 'linked' ? [day, topic, 'projects/observatory', 'people/captain', 'projects/lanterns'] : [day];
+    : ['linked', 'earlier', 'later'].includes(destination) ? [day, topic, 'projects/observatory', 'people/captain', 'projects/lanterns'] : [day];
   try {
     for (const slug of slugs) {
       const expected = { code: '55000', message: 'enrolled ' + (slug === day ? 'page' : 'topic') + ' requires the Git writer' };
@@ -419,9 +419,10 @@ async function checkRestoredGuards(destination) {
     return slugs.length * 2;
   } finally { await sql.end(); }
 }
-async function recover(set, from, into, whileOffline) {
+async function recover(set, from, into, whileOffline, capturedRows) {
   assert(names.includes(from) && names.includes(into) && from !== into);
-  const before = await inventory(from);
+  // Earlier backups can predate additional sends on the source.
+  const before = capturedRows ?? await inventory(from);
   const repo = destinations[into];
   const commands = ['scripts/page-backup.mjs'];
   const args = ['--source', set, '--database-url', target(into), '--repository', repo];
@@ -456,7 +457,7 @@ async function recover(set, from, into, whileOffline) {
     // Retry, reverse and test the next generation before allowing either source back.
     if (whileOffline) await whileOffline();
     return { blockedWrites, tables: Object.keys(before).length, pages: before['public.page'].length,
-      versions: before['public.page_version'].length, withoutSource: true, active: ['restored', 'admitted', 'linked'].includes(into) };
+      versions: before['public.page_version'].length, withoutSource: true, active: ['restored', 'admitted', 'linked', 'earlier', 'later'].includes(into) };
   } finally {
     try {
       allowConnections(from, true);
@@ -633,11 +634,13 @@ try {
   await measure('restoreActive', () => recover(matched, 'source', 'restored', () => measure('reverse', reverseRestored)));
   const { admissionChecks } = await import('./admission.mjs');
   const { subjectChecks } = await import('./subjects.mjs');
-  const harness = { root, app, source, repository, topic, nested, day, week, brief, env, Topic, git,
+  const { deliveryChecks } = await import('./delivery.mjs');
+  const harness = { root, app, source, origin, inventory, repository, topic, nested, day, week, brief, env, Topic, git,
     db: () => db, measure, run, operate, environment, settings, scheduled, serving, read, history, browserTrial,
     helper, fileFor, switchSettings, recover, target, destinations, copyConnection, outage, acknowledgement, weekDraft };
   await admissionChecks(harness);
-  await subjectChecks(harness);
+  const phone = await subjectChecks(harness);
+  await deliveryChecks(harness, phone);
   assert.deepEqual(await index(), staged);
   assert.equal(await readFile(repository + '/sketch.md', 'utf8'), 'Leave these bytes alone.\n');
   await writeFile(root + '/evidence/status.json', JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });

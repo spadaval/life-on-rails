@@ -295,4 +295,5 @@ export async function subjectChecks(h) {
   });
   await checkCopies(h, { active, crew, checkOutcomes, save, pending, head, file, receipt, context, unrelated });
   assert.deepEqual(status(), pending);
+  return phone;
 }
