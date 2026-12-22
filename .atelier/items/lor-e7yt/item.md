@@ -79,3 +79,7 @@ reached the file, an outside edit appeared on focus and merged with unsaved typi
 jobs committed and pushed. The cutover ran on a restored copy of the live database and folder:
 all 132 files written, the index checksum unchanged, and the same checksum again after
 rebuilding the index from the files alone.
+
+### Responses
+
+- 1-3spy.1: fixed in 14b87a284d2deba0d9e2857b23a7d983e37fb779
