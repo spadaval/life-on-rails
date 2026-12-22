@@ -21,7 +21,7 @@ import { topic } from "../../scripts/lor-topic.js";
 import { deleteIntent } from "../../src/server/intents.js";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import type postgres from "postgres";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { PageWriter } from "../../scripts/page-writer-core.js";
 import { validDatedSlug } from "../../scripts/dated-contract.js";
 import { registerPageWriter } from "../../src/server/memory/client.js";
@@ -32,7 +32,7 @@ import { showEntity, updateEntity, mergeEntities } from "../../src/server/memory
 import { briefBody, listOrdinaryPages, updatePageInTransaction, createPage, pageHistory, readPage, searchPages, setInDigest, updatePage } from "../../src/server/memory/pages.js";
 import { getNotes, saveNote } from "../../src/server/memory/notes.js";
 import { installPageServing, type ServingSettings } from "../../src/server/memory/pageServing.js";
-import { agent, checkedDatabase, daySlug, topicSlug } from "../installed-topic-writer/fixture.js";
+import { agent, checkedDatabase, clean, daySlug, topicSlug } from "../installed-topic-writer/fixture.js";
 import { subjectFixture, secondContactPage, subjectSettings, subjectIds as ids, subjectSlugs as slugs } from "../installed-topic-writer/subject-fixture.js";
 
 const source = process.env.LOR_TOPIC_SOURCE_URL!;
@@ -442,6 +442,28 @@ it("checks the local topic control before an unscoped write even without a journ
     slug: slugs.person, base: 1, body: "Never sent", via: "ui",
   }))).rejects.toMatchObject(hidden);
   await expect(taskContextMarkdown(peer, task)).rejects.toMatchObject(hidden);
+});
+
+it.each(["topic", "dated"])("limits configured %s claims to the matching database", async publisher => {
+  const separate = await checkedDatabase(process.env.LOR_TOPIC_TARGET_URL!);
+  try {
+    await clean(separate);
+    await createPage(separate, { slug: slugs.person, title: "Harbor", body: "Different database", ...agent });
+    await admit();
+    await db`DROP SCHEMA lor_topic_writer CASCADE`;
+    await db`DROP SCHEMA lor_dated_writer CASCADE`;
+    vi.stubEnv("DATABASE_URL", source + "&application_name=local-probe");
+    vi.stubEnv(publisher === "topic" ? "LOR_TOPIC_REPOSITORY" : "LOR_DATED_REPOSITORY", f.options.repository);
+    await expect(readPage(peer, slugs.person)).rejects.toMatchObject(hidden);
+    await expect(db.begin(tx => listOrdinaryPages(tx))).rejects.toMatchObject(hidden);
+    expect((await readPage(separate, slugs.person)).body).toBe("Different database");
+    expect(await separate.begin(tx => listOrdinaryPages(tx))).toMatchObject([{ slug: slugs.person }]);
+    await updatePage(separate, { slug: slugs.person, base: 1, body: "Saved here", ...agent });
+    expect((await readPage(separate, slugs.person)).body).toBe("Saved here");
+  } finally {
+    vi.unstubAllEnvs();
+    try { await clean(separate); } finally { await separate.end(); }
+  }
 });
 
 it.each(["bare", "dated", "peer"])("respects surviving journal evidence in a %s caller", async caller => {

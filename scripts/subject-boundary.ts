@@ -1,4 +1,5 @@
 import type postgres from "postgres";
+import { parseDatabaseUrl } from "../src/db/connectionOptions.js";
 import { Refused } from "../src/server/errors.js";
 
 /** Refuse unsupported raw SQL, older registrations, job dispatch and partial
@@ -52,19 +53,21 @@ export function extraClaims(found: readonly Member[], expected: readonly Member[
  * stale-base error, duplicate suggestion or ordinary listing. */
 export async function requireOrdinaryPages(tx: postgres.Sql | postgres.TransactionSql, slug?: string) {
   await refuseSubjectInstallation(tx);
-  const claims = await otherTopicClaims(tx, {
-    LOR_TOPIC_REPOSITORY: process.env.LOR_TOPIC_REPOSITORY,
-    LOR_DATED_REPOSITORY: process.env.LOR_DATED_REPOSITORY,
-  });
-  // A transaction has no registered pool or publisher settings. Even
-  // without a journal, its own local topic control may still point at
-  // a matching installation with more members than the restored SQL.
+  // These helpers also receive independent SQL pools. Use the same
+  // database name as connect(), including URLs with application options.
+  // The caller's own controls remain evidence regardless of settings.
   const [trace] = await tx`SELECT to_regclass('lor_topic_writer.member') IS NOT NULL AS installed,
-    inet_server_addr() IS NULL AND to_regclass('lor_topic_writer.control') IS NOT NULL AS topic`;
+    inet_server_addr() IS NULL AND to_regclass('lor_topic_writer.control') IS NOT NULL AS topic,
+    current_database() AS database`;
+  const configured = process.env.LOR_TOPIC_REPOSITORY || process.env.LOR_DATED_REPOSITORY;
+  const local = configured && trace?.database === parseDatabaseUrl(process.env.DATABASE_URL ?? "postgres:///life_on_rails").database
+    ? { LOR_TOPIC_REPOSITORY: process.env.LOR_TOPIC_REPOSITORY, LOR_DATED_REPOSITORY: process.env.LOR_DATED_REPOSITORY }
+    : undefined;
+  const claims = await otherTopicClaims(tx, local);
   if (trace?.topic) {
     const controls = await tx`SELECT to_jsonb(c) AS control FROM lor_topic_writer.control c`;
     const c = controls.length === 1 ? controls[0]?.control : undefined;
-    if (typeof c?.repository === "string" && c.repository !== process.env.LOR_TOPIC_REPOSITORY) {
+    if (typeof c?.repository === "string" && c.repository !== local?.LOR_TOPIC_REPOSITORY) {
       const { PageWriter } = await import("./page-writer-core.js");
       const tip = await PageWriter.topicRefClaims(c.repository).catch(() => null);
       if (tip && tip.installation === c.marker && tip.prefix === c.prefix) claims.push(...tip.members);
