@@ -108,6 +108,7 @@ the destination length preflight would close that edge case cleanly.
 ## Finding 2: Useful: `readSet` decodes `topic-files.json` twice and `control` skips a `SHARE` lock on `lor_topic_writer.admission`
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Implemented in 5ac4eb5a. readSet decodes the topic file list once and control locks the format 3 admission table in SHARE mode.
 
 In `scripts/page-backup.ts`:
 1. `readSet` decodes `topic-files.json` inside the `if (matched)` validation
