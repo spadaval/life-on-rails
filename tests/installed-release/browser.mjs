@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export async function browserChecks({ app, origin, playwright, executablePath, outage, read, history, saveShot, mode, missing = [], fileConflict,
+export async function browserChecks({ app, origin, playwright, executablePath, outage: changeMarker, read, history, saveShot, mode, missing = [], fileConflict,
   topic = 'topics/airship', journal, ordinary = 'notes/control', brief, surfaces = [], visit }) {
   const loaded = await import(pathToFileURL(playwright).href);
   const chromium = loaded.chromium ?? loaded.default?.chromium;
@@ -104,7 +104,16 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
     await painted(page);
     await unchanged(page, body);
   }
-  const restore = async () => { for (const [name] of cases) await outage(name, false); };
+  // The caller can hold a marker offline across browser, API and worker
+  // checks. Only undo changes made by this browser session.
+  const disconnected = new Set();
+  async function outage(name, offline) {
+    assert.equal(disconnected.has(name), !offline);
+    await changeMarker(name, offline);
+    if (offline) disconnected.add(name);
+    else disconnected.delete(name);
+  }
+  const restore = async () => { for (const name of disconnected) await outage(name, false); };
   try {
     const destination = async (page, slug, enabled) => {
       const [path, command] = slug.startsWith('topics/') ? ['Wiki/' + slug, 'lor-topic']
@@ -134,7 +143,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
     const controlLinks = ` [[${topic}]] and [[${journal}]] and [[notes/unwritten]]`;
     const publishedLinks = ` [[${ordinary}]] and [[notes/unwritten]]`;
     if (mode === 'subjects') {
-    assert(['settled', 'warm', 'cold'].includes(visit));
+      assert(['settled', 'warm', 'cold'].includes(visit));
       const online = !missing.includes('topic');
       for (const { route, title, action, slug, phrase, waiting } of surfaces) {
         const page = await create();

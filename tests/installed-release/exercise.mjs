@@ -241,8 +241,11 @@ async function fileConflict(step, published, draft) {
 }
 async function browserTrial(mode = 'both', missing = [], extra = {}) {
   const { browserChecks } = await import('./browser.mjs');
-  return browserChecks({ app, origin, playwright, executablePath: '/usr/bin/google-chrome',
+  const before = new Map(markers);
+  const result = await browserChecks({ app, origin, playwright, executablePath: '/usr/bin/google-chrome',
     outage, read, history, saveShot: image, mode, missing, fileConflict, journal: day, brief, ...extra });
+  assert.deepEqual(markers, before, 'Browser changed an enclosing outage');
+  return result;
 }
 
 const bin = env.HOME + '/.local/bin';
