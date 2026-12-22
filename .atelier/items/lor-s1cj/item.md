@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-s1cj
 title: Prove the shipped editor, worker context and restore agree after a merge
-status: in_review
+status: approved
 mission: lor-lg93
 labels: []
 priority: medium
