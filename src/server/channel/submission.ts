@@ -40,7 +40,12 @@ const refused = (id: string, code: "assistant-unavailable" | "quote-missing"): S
 /** A malformed existing row still holds the ID. Never repair it by sending. */
 async function prior(tx: Tx, s: AssistantSubmission): Promise<SubmissionResult | null> {
   const [row] = await tx<{ token: string | null }[]>`SELECT token FROM sync_cursor WHERE name = ${nameOf(s.id)}`;
-  if (!row) return null;
+  if (!row) {
+    // An older or partial restore may have kept only the inbox row. It
+    // cannot prove acceptance on its own, but it rules out a fresh attempt.
+    const [message] = await tx`SELECT id FROM observation WHERE id = ${observationId(s.id)}`;
+    return message ? outcome(s.id, "uncertain") : null;
+  }
   let parsed;
   try { parsed = evidenceSchema.safeParse(JSON.parse(row.token ?? "")); } catch { return outcome(s.id, "uncertain"); }
   if (!parsed.success || parsed.data.submission_id !== s.id) return outcome(s.id, "uncertain");
@@ -87,6 +92,9 @@ export async function submitAssistant(db: Sql, input: unknown, handoff: Submissi
         at: at.toISOString(), state: "held" };
       const token = JSON.stringify(hold);
       await tx`INSERT INTO sync_cursor (name, token, updated_at) VALUES (${nameOf(s.id)}, ${token}, now())`;
+      // A successful statement can still have skipped or changed the write.
+      const [stored] = await tx`SELECT token FROM sync_cursor WHERE name = ${nameOf(s.id)}`;
+      if (stored?.token !== token) throw new Error("assistant hold was not stored");
       return { hold, token, wrapped };
     });
     if (prepared.result) return prepared.result;
@@ -106,8 +114,14 @@ export async function submitAssistant(db: Sql, input: unknown, handoff: Submissi
         } });
       if (!recorded.inserted) throw new Error("submission observation already exists");
       const receipt: Evidence = { ...hold, state: "accepted", observation_id: id };
-      await tx`UPDATE sync_cursor SET token = ${JSON.stringify(receipt)}, updated_at = now() WHERE name = ${nameOf(s.id)}`;
-      return { version: 1 as const, submission_id: s.id, outcome: "accepted" as const, observation_id: id };
+      const value = JSON.stringify(receipt);
+      const [updated] = await tx`UPDATE sync_cursor SET token = ${value}, updated_at = now()
+        WHERE name = ${nameOf(s.id)} AND token = ${token} RETURNING token`;
+      // Require the same evidence a later check will see. Roll the entire
+      // observation transaction back if either record is missing or changed.
+      const result = await prior(tx, s);
+      if (updated?.token !== value || result?.outcome !== "accepted") throw new Error("assistant receipt was not stored");
+      return result;
     });
   } catch {
     // SQL and CLI errors can contain the text and destination. Neither belongs

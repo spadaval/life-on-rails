@@ -190,12 +190,43 @@ dbDescribe("assistant submission durable SQL evidence", () => {
     expect(await submitAssistant(sql, check(r), forbidden)).toMatchObject({ outcome: "uncertain" });
   });
 
-  it("never upgrades an unrelated preexisting observation into a receipt", async () => {
+  it.each(["hold", "receipt"] as const)("detects a silently skipped %s write", async phase => {
+    const r = request();
+    const call = vi.fn<SubmissionHandoff>(async () => {});
+    await sql.unsafe(`CREATE FUNCTION skip_submission_write() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RETURN NULL; END $$`);
+    try {
+      await sql.unsafe(`CREATE TRIGGER skip_submission_write BEFORE ${phase === "hold" ? "INSERT" : "UPDATE"} ON sync_cursor
+        FOR EACH ROW WHEN (NEW.name LIKE 'assistant_submission:v1:%') EXECUTE FUNCTION skip_submission_write()`);
+      for (const body of [r, check(r), r]) {
+        expect(await submitAssistant(sql, body, call)).toMatchObject({ outcome: "uncertain" });
+      }
+      expect(call).toHaveBeenCalledTimes(phase === "hold" ? 0 : 1);
+      expect(await messages()).toHaveLength(0);
+      if (phase === "hold") expect(await saved(r)).toBeUndefined();
+      else expect(JSON.parse((await saved(r))!).state).toBe("held");
+    } finally {
+      await sql.unsafe("DROP FUNCTION skip_submission_write() CASCADE");
+    }
+  });
+
+  it("does not dispatch again or claim acceptance from an inbox row without its receipt", async () => {
+    const r = request();
+    expect(await submitAssistant(sql, r, async () => {})).toMatchObject({ outcome: "accepted" });
+    await sql`DELETE FROM sync_cursor WHERE name = ${key(r)}`;
+    for (const body of [check(r), r]) {
+      expect(await submitAssistant(sql, body, forbidden)).toMatchObject({ outcome: "uncertain" });
+    }
+    expect(await saved(r)).toBeUndefined();
+    expect(await messages()).toHaveLength(1);
+  });
+
+  it("does not dispatch against an unrelated preexisting observation", async () => {
     const r = request();
     const id = stableId("assistant-submission-v1", r.submission.id);
     await sql`INSERT INTO observation (id,t_start,device,source,payload) VALUES (${id},now(),'app','channel',${sql.json({ kind: "channel", direction: "out", text: "Fictional unrelated observation" })})`;
-    expect(await submitAssistant(sql, r, async () => {})).toMatchObject({ outcome: "uncertain" });
-    expect(JSON.parse((await saved(r))!).state).toBe("held");
+    expect(await submitAssistant(sql, r, forbidden)).toMatchObject({ outcome: "uncertain" });
+    expect(await saved(r)).toBeUndefined();
     expect((await sql`SELECT payload FROM observation WHERE id = ${id}`)[0]!.payload.text).toBe("Fictional unrelated observation");
   });
 

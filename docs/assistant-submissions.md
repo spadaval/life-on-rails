@@ -32,8 +32,10 @@ The dashboard object has `origin: "dashboard"` and a required
 in that exact form is accepted. The app endpoint refuses dashboard objects
 and extra context. Today refuses app objects. Both schemas reject unknown
 fields, versions and actions. Text is trimmed and bounded to 1–16,000 UTF-16
-code units after trimming. IDs are lowercase UUIDs; clients create a random
-UUID for each intentional new submission. A quote is a UUID or explicit null.
+code units after trimming. Reject NUL and unpaired surrogates before sending
+because PostgreSQL cannot store them in JSON. IDs are lowercase canonical
+UUIDs. Clients create a random UUID for each intentional new submission.
+Accept UUIDv8 for observation IDs. A quote is a UUID or explicit null.
 
 Keep the submitted trimmed text, origin and date/quote frozen with the ID.
 A changed text, an explicit quote change, clearing and retyping, or a deliberate
@@ -83,8 +85,9 @@ destination stays private in SQL and is not part of client identity.
 
 First submit serializes by submission ID with a PostgreSQL advisory transaction
 lock. It checks existing evidence, configuration and a fresh quote before
-inserting a hold. Only the caller whose new hold commit is positively
-acknowledged dispatches. A lost commit acknowledgment cannot authorize sending.
+inserting a hold. It reads back the exact hold before committing. Only the
+caller whose new hold commit is positively acknowledged dispatches.
+A lost commit acknowledgment cannot authorize sending.
 Handoff takes place outside that transaction, using the captured destination.
 Concurrent submit/check calls can read the committed hold while handoff is
 blocked. No process takes over an old hold, by age or otherwise.
@@ -92,8 +95,10 @@ blocked. No process takes over an old hold, by age or otherwise.
 After handoff, one transaction inserts the ordinary channel observation and
 updates the exact original hold to accepted. The observation's ID is
 `stableId("assistant-submission-v1", id)` and its payload also records
-`submission_id` and `submission_version:1`. Collision with an existing
-observation rolls back acceptance. Check uses a repeatable-read, read-only
+`submission_id` and `submission_version:1`. An existing observation at that
+ID blocks a new handoff even if its receipt is missing. A collision during
+recording or a missing or inconsistent receipt rolls back the observation.
+Check uses a repeatable-read, read-only
 transaction and verifies the receipt against that observation's identity,
 timestamp, sender, source, type, text, context and quote. Current configuration
 and quote visibility do not affect a completed receipt. Malformed, empty,

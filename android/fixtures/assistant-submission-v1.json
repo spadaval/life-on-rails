@@ -258,11 +258,37 @@
           "origin2": "app"
         }
       }
+    },
+    {
+      "name": "uppercase UUID",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "AA000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "short UUID",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "1-0-4000-8000-1",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
     }
   ],
   "valid_results": [
     {
-      "name": "accepted ",
+      "name": "accepted",
       "expected_id": "10000000-0000-4000-8000-000000000001",
       "result": {
         "version": 1,
@@ -272,7 +298,7 @@
       }
     },
     {
-      "name": "uncertain ",
+      "name": "uncertain",
       "expected_id": "10000000-0000-4000-8000-000000000001",
       "result": {
         "version": 1,
@@ -281,7 +307,7 @@
       }
     },
     {
-      "name": "conflict ",
+      "name": "conflict",
       "expected_id": "10000000-0000-4000-8000-000000000001",
       "result": {
         "version": 1,
@@ -309,6 +335,16 @@
         "outcome": "refused",
         "phase": "preflight",
         "code": "quote-missing"
+      }
+    },
+    {
+      "name": "accepted with the UUIDv8 the server generates",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "9110ddf0-6360-829a-a755-158c2efd085f"
       }
     }
   ],
@@ -431,6 +467,26 @@
         "outcome": "ok",
         "observation_id": "30000000-0000-4000-8000-000000000001"
       }
+    },
+    {
+      "name": "uppercase UUID",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "AA000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "name": "short UUID",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "1-0-4000-8000-1"
+      }
     }
   ],
   "text_boundaries": [
@@ -460,6 +516,13 @@
       "unit": "🌙",
       "repeat": 8000,
       "suffix": "x",
+      "valid": false
+    },
+    {
+      "name": "embedded NUL",
+      "unit": "x",
+      "repeat": 1,
+      "suffix": "\u0000y",
       "valid": false
     }
   ]

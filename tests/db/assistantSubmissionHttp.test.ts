@@ -166,6 +166,9 @@ appendFileSync(${JSON.stringify(path.join(directory, "recordings"))}, JSON.strin
       { ...r, submission: { ...r.submission, about: "Today, 2026-12-22" } },
       { ...r, submission: { id: randomUUID(), origin: "dashboard", text: "Fictional", about: "Today, 2026-12-22" } },
       { ...r, version: 2 }, { ...r, submission: { ...r.submission, id: "bad" } },
+      { ...r, submission: { ...r.submission, text: "x\u0000y" } },
+      { ...r, submission: { ...r.submission, text: "\ud83dx" } },
+      { ...r, submission: { ...r.submission, text: "x\udc00" } },
       { ...r, submission: { ...r.submission, text: "x".repeat(16001) } },
       { ...r, submission: { ...r.submission, text: "🌙".repeat(8000) + "x" } },
     ]) expect((await fixture.post(bad)).status).toBe(400);

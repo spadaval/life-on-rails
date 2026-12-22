@@ -5,7 +5,11 @@ import { z } from "zod";
 export const submissionIdSchema = z.string().uuid().regex(/^[0-9a-f-]+$/);
 // Zod string max counts code points; Kotlin String.length and this wire limit
 // count UTF-16 code units. Check length explicitly for astral characters.
-const text = z.string().trim().min(1).refine(value => value.length <= 16000, "message exceeds 16000 UTF-16 code units");
+// PostgreSQL jsonb cannot represent NUL or unpaired surrogates. In
+// Unicode mode the expression still accepts a pair as one valid character.
+const text = z.string().trim().min(1)
+  .refine(value => value.length <= 16000, "message exceeds 16000 UTF-16 code units")
+  .refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value), "message contains an unsupported character");
 const about = z.string().regex(/^Today, \d{4}-\d{2}-\d{2}$/).refine(value => {
   const day = value.slice(7);
   const date = new Date(`${day}T00:00:00.000Z`);
