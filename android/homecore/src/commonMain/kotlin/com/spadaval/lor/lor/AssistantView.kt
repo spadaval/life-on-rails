@@ -105,7 +105,25 @@ data class AssistantUi(
     val answerDrafts: Map<String, String> = emptyMap(),
     /** A manual refresh of `/device/assistant` is currently running. */
     val refreshing: Boolean = false,
+    /** Frozen pending identity. A primary tap can only Check while this exists. */
+    val submissionId: String? = null,
+    val sendNotice: String? = null,
+    val checkingSubmission: Boolean = false,
 ) {
+    fun composerProblem(assistant: LorAssistant?): String? = when {
+        submissionId != null -> null // A receipt can outlive the visible quote.
+        submissionTextProblem(draft) != null -> submissionTextProblem(draft)
+        replyToId != null && (!submissionUuid(replyToId) || assistant?.messages?.none { it.id == replyToId } != false) ->
+            "The quoted message is no longer in this inbox. Choose a visible message or clear the quote before sending."
+        else -> null
+    }
+
+    val sendLabel: String get() = when {
+        SEND_KEY in busy -> if (checkingSubmission) "Checking…" else "Sending…"
+        submissionId != null -> "Check"
+        else -> "Send"
+    }
+
     companion object {
         const val SEND_KEY = "assistant:send"
         const val READ_KEY = "assistant:read"
@@ -121,6 +139,7 @@ class AssistantActions(
     val selectReplyTo: (messageId: String?) -> Unit = {},
     val send: () -> Unit = {},
     val markRead: (latestMessageId: String) -> Unit = {},
+    val startOver: () -> Unit = {},
 )
 
 private enum class QueueFilter(val label: String) {
@@ -473,6 +492,7 @@ private fun SourceLinkChip(label: String, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InboxPane(
     assistant: LorAssistant,
@@ -563,7 +583,7 @@ private fun InboxPane(
                 .border(1.dp, Line)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            if (replyTarget != null) {
+            if (aUi.replyToId != null) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -573,14 +593,16 @@ private fun InboxPane(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Replying to: ${replyTarget.text.replace('\n', ' ').take(72)}",
+                        replyTarget?.let { "Replying to: ${it.text.replace('\n', ' ').take(72)}" }
+                            ?: if (aUi.submissionId != null) "Reply to an earlier message"
+                            else "Quote no longer visible",
                         style = SmallText.copy(color = Txt),
-                        maxLines = 1,
+                        maxLines = if (replyTarget == null) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        "Clear",
+                        "Remove quote",
                         style = SmallText.copy(color = Or, fontWeight = FontWeight.Medium),
                         modifier = Modifier
                             .padding(start = 10.dp)
@@ -590,6 +612,13 @@ private fun InboxPane(
             }
             sendFailure?.let {
                 Text(it, style = SmallText.copy(color = Bad), modifier = Modifier.padding(bottom = 6.dp))
+            }
+            aUi.sendNotice?.let {
+                Text(it, style = SmallText.copy(color = Mute), modifier = Modifier.padding(bottom = 6.dp))
+            }
+            val problem = aUi.composerProblem(assistant)
+            if (aUi.draft.isNotEmpty() && problem != null && problem != sendFailure) {
+                Text(problem, style = SmallText.copy(color = Bad), modifier = Modifier.padding(bottom = 6.dp))
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f)) {
@@ -603,11 +632,30 @@ private fun InboxPane(
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.labAnchor("assistant-send")) {
                     Pill(
-                        text = if (sendBusy) "Sending…" else "Send",
+                        text = aUi.sendLabel,
                         primary = true,
-                        enabled = !sendBusy && aUi.draft.isNotBlank(),
+                        enabled = !sendBusy && problem == null,
                         onClick = on.assistant.send,
                     )
+                }
+            }
+            if (aUi.submissionId != null) {
+                var confirmStartOver by remember(aUi.submissionId) { mutableStateOf(false) }
+                if (confirmStartOver) {
+                    Text(
+                        "Starting over keeps these words and does not cancel the earlier message. Sending again may create a duplicate. Check the original inbox first.",
+                        style = SmallText.copy(color = Or), modifier = Modifier.padding(top = 6.dp),
+                    )
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Pill("Start over, keep words", enabled = !sendBusy, onClick = on.assistant.startOver)
+                        Pill("Keep checking") { confirmStartOver = false }
+                    }
+                } else {
+                    Pill("Start over…", enabled = !sendBusy) { confirmStartOver = true }
                 }
             }
         }

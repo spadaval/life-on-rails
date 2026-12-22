@@ -63,6 +63,8 @@ class AssistantWritesTest {
             send = { action -> sent += action; gate.await() },
             describe = { it.message ?: "?" },
             log = {},
+            submission = { _, _ -> error("Unexpected inbox submission") },
+            deviceEndpoint = { "https://lor.example/device/assistant" },
         )
 
         w.act(workProposed, AssistantAction.Approve(workProposed.id, workProposed.version))
@@ -84,7 +86,11 @@ class AssistantWritesTest {
         val readsCount = mutableListOf<Int>()
         val r = reader(readsCount)
         val sent = mutableListOf<AssistantAction>()
-        val w = AssistantWrites(backgroundScope, r, send = { sent += it }, describe = { it.message ?: "?" }, log = {})
+        val w = AssistantWrites(
+            backgroundScope, r, send = { sent += it }, describe = { it.message ?: "?" }, log = {},
+            submission = { _, _ -> error("Unexpected inbox submission") },
+            deviceEndpoint = { "https://lor.example/device/assistant" },
+        )
 
         w.act(workRunning, AssistantAction.Priority(workRunning.id, workRunning.version, WorkPriority.LOW))
         runCurrent()
@@ -107,6 +113,8 @@ class AssistantWritesTest {
             },
             describe = { it.message ?: "?" },
             log = {},
+            submission = { _, _ -> error("Unexpected inbox submission") },
+            deviceEndpoint = { "https://lor.example/device/assistant" },
         )
 
         w.editAnswer(workNeeds.id, "Run tonight at 2 AM")
@@ -126,41 +134,6 @@ class AssistantWritesTest {
     }
 
     @Test
-    fun sendPreservesDraftOnFailureAndClearsOnSuccessWithReplyTo() = runTest {
-        val readsCount = mutableListOf<Int>()
-        val r = reader(readsCount)
-        var fail = true
-        val sent = mutableListOf<AssistantAction>()
-        val w = AssistantWrites(
-            backgroundScope,
-            r,
-            send = { action ->
-                sent += action
-                if (fail) throw IllegalStateException("Offline")
-            },
-            describe = { it.message ?: "?" },
-            log = {},
-        )
-
-        w.selectReplyTo("m-3")
-        w.editDraft("  Go with option B  ")
-        w.sendMessage()
-        runCurrent()
-        assertEquals("  Go with option B  ", w.draft)
-        assertEquals("m-3", w.replyToId)
-        assertEquals("Offline", w.failures[AssistantUi.SEND_KEY])
-
-        fail = false
-        w.sendMessage()
-        runCurrent()
-        assertEquals("", w.draft)
-        assertNull(w.replyToId)
-        assertNull(w.failures[AssistantUi.SEND_KEY])
-        assertEquals(AssistantAction.Send("Go with option B", replyTo = "m-3"), sent.last())
-        assertEquals(1, readsCount.size)
-    }
-
-    @Test
     fun markReadPostsLatestIdInvokesCallbackAndRefreshes() = runTest {
         val readsCount = mutableListOf<Int>()
         val r = reader(readsCount)
@@ -172,6 +145,8 @@ class AssistantWritesTest {
             send = { sent += it },
             describe = { it.message ?: "?" },
             log = {},
+            submission = { _, _ -> error("Unexpected inbox submission") },
+            deviceEndpoint = { "https://lor.example/device/assistant" },
             onMarkedRead = { cleared += it },
         )
 

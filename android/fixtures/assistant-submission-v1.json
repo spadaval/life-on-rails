@@ -91,6 +91,45 @@
           "about": "Today, 2028-02-29"
         }
       }
+    },
+    {
+      "name": "UUIDv8 quote",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": "9110ddf0-6360-829a-a755-158c2efd085f"
+        }
+      }
+    },
+    {
+      "name": "nil UUID",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "00000000-0000-0000-0000-000000000000",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "max UUID",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
     }
   ],
   "invalid_requests": [
@@ -279,6 +318,97 @@
         "action": "submission-submit",
         "submission": {
           "id": "1-0-4000-8000-1",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "UUID with invalid version",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-9000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "UUID with invalid variant",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-7000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "uppercase quote",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": "AA000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "name": "short quote",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": "1-0-4000-8000-1"
+        }
+      }
+    },
+    {
+      "name": "non-string text",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": 42,
+          "reply_to": null
+        }
+      }
+    },
+    {
+      "name": "non-string quote",
+      "request": {
+        "version": 1,
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "origin": "app",
+          "text": "Fictional question about the paper moon.",
+          "reply_to": 42
+        }
+      }
+    },
+    {
+      "name": "string version",
+      "request": {
+        "version": "1",
+        "action": "submission-submit",
+        "submission": {
+          "id": "10000000-0000-4000-8000-000000000001",
           "origin": "app",
           "text": "Fictional question about the paper moon.",
           "reply_to": null
@@ -487,6 +617,67 @@
         "outcome": "accepted",
         "observation_id": "1-0-4000-8000-1"
       }
+    },
+    {
+      "name": "string version",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": "1",
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "30000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "name": "null observation",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": null
+      }
+    },
+    {
+      "name": "numeric observation",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": 42
+      }
+    },
+    {
+      "name": "invalid UUID variant",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "10000000-0000-4000-7000-000000000001"
+      }
+    },
+    {
+      "name": "invalid UUID version",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "10000000-0000-9000-8000-000000000001"
+      }
+    },
+    {
+      "name": "extra quote",
+      "expected_id": "10000000-0000-4000-8000-000000000001",
+      "result": {
+        "version": 1,
+        "submission_id": "10000000-0000-4000-8000-000000000001",
+        "outcome": "accepted",
+        "observation_id": "30000000-0000-4000-8000-000000000001",
+        "reply_to": null
+      }
     }
   ],
   "text_boundaries": [
@@ -506,14 +697,14 @@
     },
     {
       "name": "astral at limit",
-      "unit": "🌙",
+      "unit": "\ud83c\udf19",
       "repeat": 8000,
       "suffix": "",
       "valid": true
     },
     {
       "name": "astral over limit",
-      "unit": "🌙",
+      "unit": "\ud83c\udf19",
       "repeat": 8000,
       "suffix": "x",
       "valid": false
@@ -524,6 +715,54 @@
       "repeat": 1,
       "suffix": "\u0000y",
       "valid": false
+    },
+    {
+      "name": "ECMAScript trim at limit",
+      "unit": "x",
+      "repeat": 16000,
+      "suffix": "\ufeff\u00a0",
+      "valid": true
+    },
+    {
+      "name": "non-ECMAScript whitespace retained",
+      "unit": "x",
+      "repeat": 16000,
+      "suffix": "\u0085",
+      "valid": false
+    }
+  ],
+  "utf16_boundaries": [
+    {
+      "name": "unpaired high surrogate",
+      "units": [
+        120,
+        55296
+      ],
+      "valid": false
+    },
+    {
+      "name": "unpaired low surrogate",
+      "units": [
+        120,
+        57343
+      ],
+      "valid": false
+    },
+    {
+      "name": "high surrogate before ASCII",
+      "units": [
+        55296,
+        120
+      ],
+      "valid": false
+    },
+    {
+      "name": "paired surrogate",
+      "units": [
+        55356,
+        57113
+      ],
+      "valid": true
     }
   ]
 }
