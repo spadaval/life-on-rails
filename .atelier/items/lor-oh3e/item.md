@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-oh3e
 title: Pressing Send again after a lost reply can't send the message twice
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
