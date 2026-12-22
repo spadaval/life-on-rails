@@ -762,8 +762,6 @@ function LiveBody({ view, authors, pages, onFollow }: { view: View; authors: num
         external={external}
         readOnly={clash !== null}
         pages={targets}
-       
-       
         onChange={(text) => {
           current.current = text;
           // Acknowledging this write schedules any newer text. A lost reply

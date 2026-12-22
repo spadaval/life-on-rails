@@ -161,4 +161,3 @@ Client recovery from a lost phone remains outside this contract.
 `pnpm test:db:fast` runs `tests/db/noteCapture.test.ts` on a throwaway database: a retry and
 two simultaneous sends keep one copy, and other text under the same ID, an old server
 instance or a replaced inbox is refused.
-
