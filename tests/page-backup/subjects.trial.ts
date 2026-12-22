@@ -91,7 +91,7 @@ it("restores current links across a pending publication and preserves later SQL 
   const set = await capture(), m = await metadata(set);
   expect(m).toMatchObject({ format: "lor-page-backup-3", topic: { format: 4, origin_database: original.originDatabase },
     admission: { format: 2, originDatabase: original.originDatabase, records: [{ approval: cancelled, child: null }, first],
-      transitions: [{ kind: "transfer", revision: 1, from: { id: ids.person }, to: { id: ids.other } },
+      transitions: [{ kind: "transfer", revision: 1, admissionCount: 2, from: { id: ids.person }, to: { id: ids.other } },
         { kind: "project-delete", revision: 2, from: { id: ids.project }, to: null }], pending: null } });
   expect(m.admission).toEqual(status.evidence);
   expect(m.topic.admission_digest).toBe(admissionDigest(m.admission));
@@ -367,16 +367,18 @@ it("restores earlier text-only approvals alongside subject additions and detachm
   expect(current.links.has(older.additions[0]!.id)).toBe(false);
 });
 
-it.each(["original", "earlier addition"])("rejects a merge onto an unbound %s page", async kind => {
+it.each(["original", "earlier addition", "intervening addition"])("rejects a merge onto an unbound %s page", async kind => {
   await secondContactPage(db);
+  if (kind === "intervening addition") await approve("linked");
   const earlier = await admit();
-  await approve("linked");
+  if (kind !== "intervening addition") await approve("linked");
   await merge();
   const e = (await evidence(db)).evidence!;
   if (e.format !== 2) throw Error("Expected subject links");
   const change = e.transitions[0]!;
   if (change.kind !== "merge-detach") throw Error("Expected both pages");
   expect(change.keptPage.slug).toBe("people/keeper");
+  expect(change.admissionCount).toBe(2);
   const { set, unchanged } = await priorSet();
   await verifyPageBackup(set);
   const { id, slug } = (kind === "original" ? e.initial : earlier.additions)[0]!;

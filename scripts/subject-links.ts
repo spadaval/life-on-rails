@@ -18,7 +18,7 @@ export const SubjectSelection = z.strictObject({
 export type SubjectSelection = z.infer<typeof SubjectSelection>;
 const change = {
   installation: z.string().uuid(), approvalPin: z.string().regex(/^[a-f0-9]{64}$/),
-  revision: z.number().int().positive(), pageId: id,
+  revision: z.number().int().positive(), pageId: id, admissionCount: z.number().int().positive(),
 };
 export const SubjectTransition = z.discriminatedUnion("kind", [
   z.strictObject({ ...change, kind: z.literal("transfer"), from: entity, to: entity }),
@@ -40,7 +40,7 @@ export function reviewedLinks(approval: SubjectAdmission): SubjectMap {
     [id, { id, slug, approvalPin: approval.pin, current: subject }]));
 }
 
-/** Replay at each admission's observed revision. Never borrow today's names or require
+/** Replay admissions and changes in their original order. Never borrow today's names or require
  * deleted rows to exist. A reservation is verified but does not yet own a link. */
 export function subjectLinks(e: SubjectEvidence): SubjectMap {
   const links = new Map<string, SubjectLink>();
@@ -48,7 +48,8 @@ export function subjectLinks(e: SubjectEvidence): SubjectMap {
   const removed = new Set<string>();
   // A retained page can be an ordinary SQL sibling or a subject member.
   // A page already enrolled for text alone cannot have held a contact.
-  let knownMembers = e.initial;
+  const members = new Set(e.initial.map(p => p.id));
+  const slugs = new Set(e.initial.map(p => p.slug));
   let revision = 0;
   function attach(link: SubjectLink) {
     const target = link.current;
@@ -58,9 +59,8 @@ export function subjectLinks(e: SubjectEvidence): SubjectMap {
     }
     links.set(link.id, link);
   }
-  function advance(until: number) {
-    need(revision <= until && until <= e.transitions.length);
-    while (revision < until) {
+  function applyChanges(admissionCount: number) {
+    while (e.transitions[revision]?.admissionCount === admissionCount) {
       const t = e.transitions[revision++]!;
       const link = links.get(t.pageId);
       need(link && t.revision === revision && t.installation === e.installation &&
@@ -75,7 +75,7 @@ export function subjectLinks(e: SubjectEvidence): SubjectMap {
           if (other) {
             need(other.id !== link.id && other.slug === t.keptPage.slug && equal(other.current, kept));
           } else {
-            need(!knownMembers.some(p => p.id === t.keptPage.id || p.slug === t.keptPage.slug));
+            need(!members.has(t.keptPage.id) && !slugs.has(t.keptPage.slug));
           }
           need(!occupied.has(key(kept)) || occupied.get(key(kept)) === t.keptPage.id);
         }
@@ -84,21 +84,24 @@ export function subjectLinks(e: SubjectEvidence): SubjectMap {
     }
   }
   function review(approval: SubjectAdmission, settled: boolean) {
-    need(approval.originDatabase === e.originDatabase);
-    advance(approval.subjectRevision);
-    // Only the membership known at this revision applies to later merges.
-    // A subsequent approval cannot change an earlier SQL sibling's status.
-    knownMembers = settled ? [...approval.priorMembers, ...approval.additions] : approval.priorMembers;
+    need(approval.originDatabase === e.originDatabase && approval.subjectRevision === revision);
     for (const link of reviewedLinks(approval).values()) {
       need(!links.has(link.id) && link.current && !occupied.has(key(link.current)) &&
         !removed.has(incarnation(link.current)));
       if (settled) attach(link);
     }
   }
-  for (const { approval, child } of e.records) {
+  // Unbound approvals carry no link revision. Each change records how many
+  // admissions (including cancellations) had settled when it happened.
+  for (const [i, { approval, child }] of e.records.entries()) {
     if (approval.kind === "lor-subject-admission-1") review(approval, child !== null);
+    if (child) for (const page of approval.additions) {
+      members.add(page.id);
+      slugs.add(page.slug);
+    }
+    applyChanges(i + 1);
   }
-  advance(e.transitions.length);
+  need(revision === e.transitions.length);
   if (e.pending?.kind === "lor-subject-admission-1") review(e.pending, false);
   return links;
 }

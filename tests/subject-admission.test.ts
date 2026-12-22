@@ -28,7 +28,7 @@ const inputs = { kind: "lor-subject-admission-1" as const, installation, operati
   snapshot, additionDigest: admissionDigest(snapshot), priorMembers: initial, priorInventoryDigest: admissionDigest(initial),
   destinations: [{ slug: linked.slug, path: "Wiki/authored/people/pilot.md", state: "absent" as const }] };
 const approval = makeSubjectAdmission(inputs);
-const first = { approvalPin: approval.pin, installation, revision: 1, pageId: linked.id, kind: "transfer" as const, from: original, to: successor };
+const first = { approvalPin: approval.pin, installation, admissionCount: 1, revision: 1, pageId: linked.id, kind: "transfer" as const, from: original, to: successor };
 const collision = { ...first, kind: "merge-detach" as const, revision: 2, from: successor, to: null,
   keptSubject: person(23), keptPage: { id: uuid(24), slug: "people/kept" } };
 function evidence(...transitions: SubjectTransition[]): SubjectEvidence {
@@ -81,8 +81,27 @@ describe("immutable review, Git text, current SQL link", () => {
     expect(() => verify({ ...evidence(), originDatabase: "b".repeat(64) })).toThrow();
     expect(() => verify({ ...evidence(), records: [], settled: initial })).toThrow();
   });
+  it("counts cancellations and rejects changes on the wrong side of a linked approval", () => {
+    const cancelled = makeSubjectAdmission({ ...inputs, operationId: "cancelled" });
+    const two = evidence({ ...first, admissionCount: 2 });
+    two.records.unshift({ approval: cancelled, child: null });
+    expect(verify(two).links.get(linked.id)?.current).toEqual(successor);
+    expect(() => verify({ ...two, transitions: [first] })).toThrow();
+    // Even an otherwise valid transfer cannot move past a later linked
+    // review. That review pins the exact number of preceding link changes.
+    const other = note(13, "people/dock", person(25));
+    const after = makeSubjectAdmission({ ...inputs, operationId: "reviewed-after", subjectRevision: 1,
+      snapshot: other, additionDigest: admissionDigest(other), priorMembers: two.settled,
+      priorInventoryDigest: admissionDigest(two.settled),
+      additions: [{ ...inputs.additions[0]!, id: uuid(13), slug: "people/dock", subject: person(25), label: "Dock" }],
+      destinations: [{ slug: "people/dock", path: "Wiki/authored/people/dock.md", state: "absent" }] });
+    two.records.push({ approval: after, child: null });
+    expect(verify(two).links.size).toBe(1);
+    expect(() => verify({ ...two, transitions: [{ ...first, admissionCount: 3 }] })).toThrow();
+  });
   it("rejects forks, gaps, kind changes, cycles, foreign approvals and changes to detached or pending pages", () => {
     for (const changes of [
+      [{ ...first, admissionCount: 0 }], [{ ...first, admissionCount: 2 }],
       [first, first], [collision], [{ ...first, installation: uuid(30) }],
       [{ ...first, pageId: initial[0]!.id }], [{ ...first, approvalPin: "c".repeat(64) }],
       [{ ...first, to: original }], [{ ...first, to: { ...successor, kind: "org" as const } }],
