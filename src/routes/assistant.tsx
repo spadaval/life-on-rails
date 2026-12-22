@@ -68,22 +68,6 @@ function AssistantPage() {
     [act],
   );
 
-  const handleSendMessage = useCallback(
-    async (text: string, replyTo?: string): Promise<boolean> => {
-      const payload: AssistantAction = replyTo
-        ? { action: "send", text, reply_to: replyTo }
-        : { action: "send", text };
-      const res = await act(payload);
-      if (res.ok) {
-        setNotice(replyTo ? "Reply sent." : "Message sent.");
-        return true;
-      }
-      setNotice(res.error);
-      return false;
-    },
-    [act],
-  );
-
   // Silent read acknowledgement so background mark-read never locks queue buttons.
   const handleMarkRead = useCallback(
     async (latestId: string): Promise<void> => {
@@ -421,7 +405,7 @@ function AssistantPage() {
               viewed={activeTab === "inbox"}
               initialReplyTo={search.reply ?? null}
               timezone={shell.timezone}
-              onSend={handleSendMessage}
+              onAccepted={() => void refresh()}
               onMarkRead={handleMarkRead}
             />
           </div>

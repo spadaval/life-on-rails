@@ -8,7 +8,9 @@ import { z } from "zod";
 import { longDate } from "../components/format.js";
 import { TimeThis } from "../components/TimerControl.js";
 import { Empty, Notice, PageHead, Panel } from "../components/ui.js";
-import { announceAssistantChanged, postAssistant } from "../components/assistantClient.js";
+import { announceAssistantChanged, postAssistantSubmission } from "../components/assistantClient.js";
+import { SubmissionFeedback, submissionButtonLabel, useSubmissionComposer } from "../components/SubmissionControls.js";
+import { canSubmitDraft } from "../shared/submissionComposer.js";
 import { habitFn, saveIntentFn } from "../server/functions/graph.js";
 import { findFn } from "../server/functions/memory.js";
 import type { FindHit, Found } from "../server/find.js";
@@ -17,7 +19,7 @@ import { GlobalActions } from "./__root.js";
 export const Route = createFileRoute("/search")({
   validateSearch: (search) => z.object({ q: z.string().optional() }).parse(search),
   loaderDeps: ({ search }) => ({ q: search.q ?? "" }),
-  loader: ({ deps }) => findFn({ data: { q: deps.q } }),
+  loader: ({ deps, context }) => context.reads.load("search", deps.q, () => findFn({ data: { q: deps.q } })),
   component: SearchPage,
 });
 
@@ -27,6 +29,8 @@ const KIND: Record<FindHit["kind"], string> = {
 
 function SearchPage() {
   const found = Route.useLoaderData();
+  const { reads } = Route.useRouteContext();
+  reads.seed("search", Route.useLoaderDeps().q, found);
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/search" });
   const router = useRouter();
@@ -65,6 +69,7 @@ function SearchPage() {
         <GlobalActions showSearch={false} />
       </PageHead>
       <Notice text={notice} onClose={() => setNotice(null)} />
+      {found.readError ? <p role="alert">Search could not refresh. Showing the last results. <button className="btn btn-secondary" onClick={() => void router.invalidate()}>Retry search</button></p> : null}
       <form
         className="flex max-w-[640px] gap-2"
         onSubmit={(e) => {
@@ -178,21 +183,27 @@ function MakeNew({ found, busy, act }: { found: Found; busy: boolean; act: (fn: 
               Message Assistant “<span className="font-medium">{found.ask}</span>”
               <span className="text-small text-mute"> · replies in Assistant</span>
             </span>
-            <button
-              className="btn btn-secondary btn-sm ml-auto max-sm:min-h-11"
-              disabled={busy}
-              onClick={() =>
-                act(async () => {
-                  await postAssistant({ action: "send", text: found.ask! });
-                  announceAssistantChanged();
-                }, `Sent to Assistant: “${found.ask}”. Replies appear in Assistant.`)
-              }
-            >
-              Ask Agent
-            </button>
+            <SearchSubmission key={found.query} text={found.ask} busy={busy} />
           </li>
         ) : null}
       </ul>
     </Panel>
+  );
+}
+
+function SearchSubmission({ text, busy }: { text: string; busy: boolean }) {
+  const { composer, state } = useSubmissionComposer(text, null, false);
+  const context = { origin: "app" as const };
+  const send = async () => {
+    if (busy) return;
+    if (await composer.attempt(context, postAssistantSubmission)) announceAssistantChanged();
+  };
+  return (
+    <div className="ml-auto space-y-2" data-search-composer>
+      <button className="btn btn-secondary btn-sm max-sm:min-h-11" disabled={busy || !canSubmitDraft(state, context)} onClick={() => void send()}>
+        {submissionButtonLabel(state, "Ask Agent")}
+      </button>
+      <SubmissionFeedback composer={composer} state={state} />
+    </div>
   );
 }

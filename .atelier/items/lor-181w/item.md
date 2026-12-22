@@ -52,3 +52,71 @@ arrives. Keep web drafts in memory.
 Use the server contract from [lor-3k3v](../lor-3k3v/item.md). Keep the
 legacy server entry points for earlier clients. No Android changes or
 additional storage.
+
+## Report
+
+The three production web composers now use the strict version 1
+[submission contract](../../../docs/assistant-submissions.md). An unclear
+reply keeps the frozen request and changes the button to Check submission.
+Only a matching accepted receipt clears the submitted draft. A typed
+preflight refusal permits Send only when it answered a submission, never
+when it answered a check. Editing, changing a quote and explicitly starting
+over create separate drafts; late results cannot clear or confirm them.
+Search requires Start a new submission and a separate Ask Agent click for
+an intentional identical repeat. Starting over after uncertainty preserves
+the words and warns about possible duplication without sending anything.
+
+Failed shell, Today and Search reads now retain the last successful snapshot
+inside the router instance and label it stale. Their composers remain
+mounted through failed route revalidation, including Today's minute refresh.
+Older reads cannot overwrite a newer snapshot. No draft or submission is
+stored outside memory. An automatic date change retains the original
+submission context for Check; explicit day navigation opens a fresh composer.
+A check remains available when an inbox refresh removes the quoted message.
+A fresh reply still requires a visible target.
+
+The common lifecycle is in
+[submissionComposer.ts](../../../src/shared/submissionComposer.ts), with
+[focused tests](../../../tests/shared/submissionComposer.test.ts).
+[Route read tests](../../../tests/shared/routeReads.test.ts) cover hydration,
+repeated read failures, recovery, key separation and ordering. The Assistant
+fetch tests cover typed HTTP results separately from legacy/work success.
+Existing Today and Assistant browser checks now stub version 1 replies and
+assert that a late acceptance does not confirm a newer draft.
+
+Local checks passed:
+
+- `pnpm typecheck`.
+- `pnpm test`: 58 files, 567 tests.
+- `node --check scripts/ui-check.mjs` and `git diff --check`.
+
+Compiled screens, the counting receiver, a real service outage, installed
+midnight and quote-eviction trials, independent review and submission remain
+with the lead. No build, service, database, device or live account was used.
+The Ready for review boxes remain open pending that verification.
+
+Selectors and next checks:
+
+- Today: `[data-today-composer]`, input `Ask the agent`, Send, Check
+  submission, and `[data-submission-phase]`. Drop an accepted reply, keep
+  the service down through the minute refresh, recover, and check the same
+  ID and date without another handoff. Test automatic midnight separately
+  from Previous day. Confirm that dismissing feedback and unrelated actions
+  or Undo preserve Check, and typing does not remove another action's Undo.
+- Search: `[data-search-composer]`, Ask Agent, Check submission and Start a
+  new submission. After an unclear send, fail route revalidation and recover
+  in the same tab. Starting over must send nothing; the next explicit click
+  must use a new ID with the same query. Repeat this after confirmed success.
+  Keep Add task, New note, Start, Log and ordinary search behavior intact.
+- Assistant: `[data-inbox-composer]`, textarea `Message the assistant`,
+  `[data-reply-context]`, `[data-message-id]` and Check submission. Reply to
+  the oldest of 50 messages, lose the reply that evicts the quote, refresh
+  and check without cancelling it. A separate new submission with that
+  missing quote must remain blocked. Hold an acceptance, clear and retype
+  the same words and choose another quote; releasing the old result must
+  preserve both. Verify work decisions and mark-read separately.
+- Across all three, count receiver calls independently from observations.
+  Exercise a held handoff, a known preflight refusal, conflict, legacy or
+  malformed replies, and a check returning a preflight-shaped refusal.
+  Only the known refusal to a submission can return to Send. Invalid text,
+  including NUL, must start no operation. Reads and reopening must never send.

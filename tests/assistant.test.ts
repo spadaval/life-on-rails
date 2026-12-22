@@ -22,6 +22,7 @@ import {
   latestUnreadMessageId,
   partitionWork,
   postAssistant,
+  postAssistantSubmission,
   safeHref,
   sourceLinkLabel,
   threadHref,
@@ -205,6 +206,30 @@ describe("assistant fetch client", () => {
       "Work item changed; reload and retry.",
     );
   });
+
+  it("keeps submission HTTP results separate from legacy and work success", async () => {
+    const id = "10000000-0000-4000-8000-000000000001";
+    const request = { version: 1 as const, action: "submission-submit" as const,
+      submission: { id, origin: "app" as const, text: "Fictional question", reply_to: null } };
+    const accepted = { version: 1, submission_id: id, outcome: "accepted", observation_id: id };
+    const refused = { version: 1, submission_id: id, outcome: "refused", phase: "preflight", code: "assistant-unavailable" };
+    const conflict = { version: 1, submission_id: id, outcome: "conflict" };
+    const uncertain = { version: 1, submission_id: id, outcome: "uncertain" };
+    for (const [status, body, expected] of [
+      [200, accepted, accepted], [202, uncertain, uncertain],
+      [409, refused, refused], [409, conflict, conflict],
+      [200, { ok: true }, null], [409, { error: "unavailable" }, null],
+      [503, refused, null], [409, accepted, null], [200, refused, null],
+      [200, { ...accepted, diagnostic: "extra" }, null],
+    ] as const) {
+      const stub = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        expect(JSON.parse(String(init?.body))).toEqual(request);
+        return new Response(JSON.stringify(body), { status });
+      });
+      expect(await postAssistantSubmission(request, stub as typeof fetch)).toEqual(expected);
+      expect(stub).toHaveBeenCalledTimes(1);
+    }
+  });
 });
 
 describe("AssistantWorkCard markup", () => {
@@ -307,7 +332,7 @@ describe("AssistantInbox markup & dashboard copy", () => {
   it("keeps a missing reply distinct from sending a new question", () => {
     const html = renderWithClock(createElement(AssistantInbox, {
       messages: [], unread: 0, busy: false, viewed: true, initialReplyTo: "missing",
-      onSend: async () => true, onMarkRead: async () => {},
+      onAccepted: () => {}, onMarkRead: async () => {},
     }));
     expect(html).toContain("no longer in the inbox");
     expect(html).toContain("Cancel");
@@ -334,7 +359,7 @@ describe("AssistantInbox markup & dashboard copy", () => {
         viewed: true,
         initialReplyTo: "m3",
         timezone: "UTC",
-        onSend: async () => true,
+        onAccepted: () => {},
         onMarkRead: async () => {},
       }),
     );

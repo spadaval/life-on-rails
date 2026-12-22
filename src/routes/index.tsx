@@ -11,9 +11,11 @@ import { IntentPicker, type PickIntent } from "../components/IntentPicker.js";
 import { Markdown } from "../components/Markdown.js";
 import { Empty, Meter, Notice, PAGE_ACTION, PageHead, Panel, Star, announcePageAction } from "../components/ui.js";
 import { announceAssistantChanged } from "../components/assistantClient.js";
+import { SubmissionFeedback, submissionButtonLabel, useSubmissionComposer } from "../components/SubmissionControls.js";
+import { canSubmitDraft } from "../shared/submissionComposer.js";
 import { habitFn, resetVisibilityFn, taskDoneFn, unflagFn } from "../server/functions/graph.js";
 import {
-  askAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, releaseExclusionFn, splitBlockFn, uncommitFn, undoBlockFn,
+  submitAskAgentFn, deleteBlockFn, editBlockFn, getTodayFn, recategorizeFn, releaseExclusionFn, splitBlockFn, uncommitFn, undoBlockFn,
 } from "../server/functions/today.js";
 import { GlobalActions } from "./__root.js";
 
@@ -28,8 +30,8 @@ export const Route = createFileRoute("/")({
     date: search.date, obs: search.obs, at: search.at, data: search.data,
     block: search.date || !search.block || /^\d{2}:\d{2}$/.test(search.block) ? undefined : search.block,
   }),
-  loader: async ({ deps: { at, data, ...deps } }) => {
-    const result = await getTodayFn({ data: deps });
+  loader: async ({ context, deps: { at, data, ...deps } }) => {
+    const result = await context.reads.load("today", JSON.stringify([deps.date, deps.obs, deps.block, at, data]), () => getTodayFn({ data: deps }));
     if ("plan" in result) {
       throw redirect({ to: "/calendar", search: { date: result.plan, at, data }, replace: true });
     }
@@ -40,7 +42,7 @@ export const Route = createFileRoute("/")({
 
 type Data = typeof Route.types.loaderData;
 type Block = Data["today"]["actual"][number];
-type Act = <T>(fn: () => Promise<T>, done?: string | ((result: T) => string), where?: "page" | "ask") => Promise<void>;
+type Act = <T>(fn: () => Promise<T>, done?: string | ((result: T) => string)) => Promise<void>;
 /** What a change hands back so the page can offer Undo: one block's snapshot, or one per piece of a session. */
 type BlockSnapshot = NonNullable<Awaited<ReturnType<typeof deleteBlockFn>>["undo"]>;
 type UndoOffer = BlockSnapshot | BlockSnapshot[];
@@ -54,6 +56,9 @@ const fromWhere = (origin: string) =>
 
 function Today() {
   const data = Route.useLoaderData();
+  const { reads } = Route.useRouteContext();
+  const deps = Route.useLoaderDeps();
+  reads.seed("today", JSON.stringify([deps.date, deps.obs, deps.block, deps.at, deps.data]), data);
   const { today: t } = data;
   const search = Route.useSearch();
   const time = search.view === "time";
@@ -73,14 +78,12 @@ function Today() {
   // A delete offers Undo on its notice (a stop offers its own, on the timer in the page head). The offer holds the snapshot the server returned
   // and lasts until the next action on the page or a navigation. Each of those bumps `epoch` and
   // drops the offer; an action installs its own offer only if nothing bumped `epoch` while it ran.
-  const [notice, setNotice] = useState<{ text: string; undo: UndoOffer | null; where: "page" | "ask" } | null>(null);
-  const clearAsk = () => setNotice((n) => n?.where === "ask" ? null : n);
+  const [notice, setNotice] = useState<{ text: string; undo: UndoOffer | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const epoch = useRef(0);
   const endOffer = () => {
     epoch.current++;
     setNotice((n) => {
-      if (n?.where === "ask") return null;
       return n?.undo ? { ...n, undo: null } : n;
     });
   };
@@ -94,15 +97,14 @@ function Today() {
   const hm = (ms: number) => hm24.format(new Date(ms));
   const clock = (iso: string) => hm24.format(new Date(iso));
 
-  const act: Act = async (fn, done, where = "page") => {
+  const act: Act = async (fn, done) => {
     if (busy) return;
     setBusy(true);
     // Tells the timer in the page head too, so the Undo its stop offered ends with this action.
     announcePageAction();
     const mine = epoch.current;
     const finish = (text?: string, undo: UndoOffer | null = null) => {
-      if (where === "ask" && epoch.current !== mine) return;
-      setNotice(text ? { text, undo: epoch.current === mine ? undo : null, where } : null);
+      setNotice(text ? { text, undo: epoch.current === mine ? undo : null } : null);
     };
     try {
       const r = await fn();
@@ -192,8 +194,10 @@ function Today() {
         <GlobalActions />
       </PageHead>
 
+      {data.readError ? <p role="alert">The day could not refresh. Showing the last available data. <button className="btn btn-secondary" onClick={() => void router.invalidate()}>Retry day</button></p> : null}
+
       <Notice
-        text={notice?.where === "page" ? notice.text : null}
+        text={notice?.text ?? null}
         onClose={() => setNotice(null)}
         action={notice?.undo ? { label: "Undo", disabled: busy, onClick: () => void act(() => undoBlockFn({ data: notice.undo! }), "Put back.") } : null}
       />
@@ -311,12 +315,12 @@ function Today() {
 
       {data.record && t.date <= data.yesterday ? <DayRecord record={data.record} timezone={t.timezone} highlight={search.obs} /> : null}
 
+      {/* Explicit day navigation starts over; midnight does not change this key. */}
       <AskAgent
+        key={search.date ?? search.obs ?? "today"}
         about={`Today, ${t.date}`}
         busy={busy}
-        act={act}
-        notice={notice?.where === "ask" ? notice.text : null}
-        clearNotice={clearAsk}
+        refresh={() => void router.invalidate()}
       />
 
       {/* The day's measure, time accounted for, is on /status. */}
@@ -852,39 +856,39 @@ function Brief({ body, opened, available }: { body: string; opened: boolean; ava
 }
 
 /** Sends straight to the in-app Assistant inbox; replies arrive there (WhatsApp stays explicit backup). */
-function AskAgent({ about, busy, act, notice, clearNotice }: {
+function AskAgent({ about, busy, refresh }: {
   about: string;
   busy: boolean;
-  act: Act;
-  notice: string | null;
-  clearNotice: () => void;
+  refresh: () => void;
 }) {
-  const [draft, setDraft] = useState({ text: "" });
-  const send = () => {
-    const question = draft.text.trim();
-    if (!question || busy) return;
-    void act(async () => {
-      await askAgentFn({ data: { text: question, about } });
+  const { composer, state } = useSubmissionComposer();
+  const context = { origin: "dashboard" as const, about };
+  useEffect(() => {
+    const dismiss = () => composer.dismissNotice();
+    window.addEventListener(PAGE_ACTION, dismiss);
+    return () => window.removeEventListener(PAGE_ACTION, dismiss);
+  }, [composer]);
+  const send = async () => {
+    if (busy || !canSubmitDraft(state, context)) return;
+    announcePageAction();
+    const accepted = await composer.attempt(context, request => submitAskAgentFn({ data: request }));
+    if (accepted) {
       announceAssistantChanged();
-      // Retyping the same words while the request is pending is a new draft.
-      setDraft((current) => current === draft ? { text: "" } : current);
-    }, "Sent to Assistant. The reply will appear in your inbox.", "ask");
+      refresh();
+    }
   };
   return (
-    <div className="grid gap-2">
-      <Notice text={notice} onClose={clearNotice} />
-      <form className="flex flex-wrap gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); send(); }}>
+    <div className="grid gap-2" data-today-composer>
+      <SubmissionFeedback composer={composer} state={state} />
+      <form className="flex flex-wrap gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <input
           className="input min-w-0 flex-1"
-          value={draft.text}
-          onChange={(e) => {
-            clearNotice();
-            setDraft({ text: e.target.value });
-          }}
+          value={state.text}
+          onChange={(e) => composer.edit(e.target.value)}
           placeholder="Message the assistant, or hand it something"
           aria-label="Ask the agent"
         />
-        <button className="btn btn-secondary" disabled={busy || !draft.text.trim()}>Send</button>
+        <button className="btn btn-secondary" disabled={busy || !canSubmitDraft(state, context)}>{submissionButtonLabel(state)}</button>
         <Link to="/assistant" className="btn btn-quiet">Assistant</Link>
       </form>
     </div>
