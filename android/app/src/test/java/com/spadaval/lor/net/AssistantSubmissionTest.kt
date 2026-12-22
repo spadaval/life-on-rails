@@ -109,6 +109,29 @@ class AssistantSubmissionTest {
         }
     }
 
+    @Test fun statusAndResultMustAgreeBeforeAcceptanceOrAnotherSend() {
+        for ((status, body) in listOf(
+            200 to refused(), 202 to refused(), 202 to accepted(), 409 to accepted(),
+        )) {
+            val result = LorClient(settings) { Conn(it, status, body) }.assistantSubmission(request, endpoint)
+            assertNull(result)
+        }
+    }
+
+    @Test fun onlyOneCompleteJsonReplyCanAcknowledgeOrReleaseTheDraft() {
+        // The platform's JSONObject constructor can ignore trailing input
+        // and accepts some values that aren't JSON on the wire.
+        for ((status, body) in listOf(
+            200 to (accepted() + " incomplete"),
+            200 to accepted().replace('"', '\''),
+            409 to (refused() + "{}"),
+            409 to refused().replace('"', '\''),
+        )) {
+            val result = LorClient(settings) { Conn(it, status, body) }.assistantSubmission(request, endpoint)
+            assertNull(result)
+        }
+    }
+
     @Test fun malformedAndUnavailableTransportNeverConfirms() {
         for (body in listOf("", "not JSON", "[]", "null", accepted().replace(observation, "1-0-4000-8000-1"))) {
             val result = runCatching { LorClient(settings) { Conn(it, 200, body) }.assistantSubmission(request, endpoint) }.getOrNull()

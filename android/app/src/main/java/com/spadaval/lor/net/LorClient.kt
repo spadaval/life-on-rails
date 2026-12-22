@@ -57,8 +57,16 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
     fun assistantSubmission(operation: SubmissionRequest, expectedEndpoint: String): SubmissionResult? {
         // Pending state retains only the destination URL. Use current credentials only for that URL.
         if (settings.deviceUrl("/device/assistant").toExternalForm() != expectedEndpoint) return null
-        val raw = request("POST", "/device/assistant", JSONObject(operation.toJson()), submissionReply = true)
-        return SubmissionResult.parse(raw.toString(), operation.submission.id, operation.action)
+        val (status, text) = exchange("POST", "/device/assistant", operation.toJson(), submissionReply = true)
+        // JSONObject tolerates trailing bytes. Only one complete response with
+        // the expected status can confirm a send or release a pending draft.
+        val result = SubmissionResult.parse(text, operation.submission.id, operation.action) ?: return null
+        val expected = when (result) {
+            is SubmissionResult.Accepted -> 200
+            is SubmissionResult.Uncertain -> 202
+            is SubmissionResult.Conflict, is SubmissionResult.Refused -> 409
+        }
+        return result.takeIf { status == expected }
     }
 
     /** Log a habit today, or on [date]; with [remove], take back that day's latest log. */
@@ -102,7 +110,12 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
     fun uploadWhatsappBackup(device: String, file: File, wifi: BackupWifi): JSONObject =
         uploadBackup(settings, device, file, wifi)
 
-    private fun request(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 20_000, submissionReply: Boolean = false): JSONObject {
+    private fun request(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 20_000): JSONObject =
+        JSONObject(exchange(method, path, body?.toString(), readTimeoutMs).second)
+
+    private fun exchange(
+        method: String, path: String, body: String?, readTimeoutMs: Int = 20_000, submissionReply: Boolean = false,
+    ): Pair<Int, String> {
         val url = try {
             settings.deviceUrl(path)
         } catch (e: IllegalArgumentException) {
@@ -123,7 +136,7 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
             if (body != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("content-type", "application/json")
-                conn.outputStream.use { it.write(body.toString().toByteArray()) }
+                conn.outputStream.use { it.write(body.toByteArray()) }
             }
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_MOVED_TEMP) {
@@ -134,7 +147,7 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
             }
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299 && !(submissionReply && code == 409)) throw failure(code, text)
-            return JSONObject(text)
+            return code to text
         } finally {
             conn.disconnect()
         }
