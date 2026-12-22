@@ -4,14 +4,13 @@ A file edits a note's text. It cannot attach that note to somebody else.
 LoR still owns the contact or project, the current relationship and the
 decision to merge or delete.
 
-This is a **test-only publisher contract**. The installed commands still
-support [ordinary additions](topic-admission.md) only. Do not deploy
-this intermediate release on an installation with subject notes or try
-to add one using the ordinary helper. Application startup and work
-dispatch still refuse SQL 4. The scheduled command now produces a
-[matched set](topic-admission-backup.md#restore-a-contact-or-project-note)
-on isolated subject fixtures. A journal-only backup still refuses
-once SQL records topic ownership.
+An existing attachment can move into the topic history only through
+[review and reservation](#review-and-reserve-a-linked-note). The
+[ordinary command](topic-admission.md) accepts unbound pages. Neither
+a web edit, a contact merge nor a file import can admit a new page.
+Keep the application, helpers and scheduled backup on the same release.
+The first reservation requires [matched recovery](topic-admission-backup.md#restore-a-contact-or-project-note)
+even if the operator later cancels it.
 
 ## Three views of the same page
 
@@ -37,39 +36,99 @@ Git alone cannot prove which transfers or detachments were committed.
 A Git-only rebuild therefore refuses before writing the group. An initial
 cancellation has no Git child and requires independent SQL evidence too.
 
-## Reservation and recovery in tests
+## Review and reserve a linked note
 
-[The fixture](../tests/installed-topic-writer/subject-fixture.ts) uses
-a disposable local database, disabled jobs, an isolated environment
-and the existing topic and dated publishers. The only opt-in is an
-internal option on [PageWriter](../scripts/page-writer-core.ts). It
-has no environment switch or installed command.
+Complete the [compiled exercise](installed-page-release.md) and restore
+a current matched backup to a separate empty database and checkout
+before changing ownership. Follow the [drain and exclusion rules](topic-admission.md#review-and-reserve)
+for every writer, helper and reader. Keep clients stopped while changing
+ownership. Check both publishers and retain any drafts and sessions.
+The last chance to return to a release without SQL 4 support is **before
+the first subject reservation**.
+
+Set the [connection variables and file names](topic-admission.md#review-and-reserve).
+Use a private JSON array sorted by slug. Use canonical UUIDs, the exact
+current label and the creation time in UTC with six fractional digits.
+The table is `entity` for kind `person` or `org`, and `intent` for kind
+`project`. The page ID and subject ID are different fields.
+
+```json
+[
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slug": "people/harbor-pilot",
+    "purpose": "subject-note",
+    "subject": {
+      "table": "entity",
+      "id": "22222222-2222-4222-8222-222222222222",
+      "kind": "person",
+      "createdAt": "2026-01-01T12:00:00.123456Z"
+    },
+    "label": "Harbor Pilot"
+  }
+]
+```
+
+Use a fresh operation ID and a new private approval file. A practice
+run on a copy has a different database and checkout. Never reuse its
+approval on the original installation.
+
+```bash
+umask 077
+operator=("$NODE" --import "$LOR_CHECKOUT/node_modules/tsx/dist/loader.mjs"
+          "$LOR_CHECKOUT/scripts/topic-pages.ts")
+connection=(--database-url "$DATABASE_URL" --repository "$VAULT" --prefix "$PREFIX")
+(set -C
+ "${operator[@]}" inspect-subject-admission "${connection[@]}" \
+   --selection "$SELECTION" --operation-id reviewed-pilot-1 > "$APPROVAL")
+```
+
+Stop if inspection failed. Review the complete file, including the
+original links and all selected versions. Approve only that checked file.
+
+```bash
+"${operator[@]}" approve-admission "${connection[@]}" --approval "$APPROVAL" \
+  --confirmation 'add exactly these reviewed subject notes and preserve their SQL links'
+"${operator[@]}" admission-status "${connection[@]}"
+```
+
+## What to verify before restarting
 
 1. Drain applications, workers, editors and older transactions. Keep them
    stopped through cancellation or completion. Inspect an explicit
-   selection with `inspectSubjectAdmission`. Each entry gives the page
+   selection with `inspect-subject-admission`. Each entry gives the page
    UUID, slug, purpose `subject-note`, subject and displayed label. Only a
    person, organization or project qualifies. Use a separate operation
    for unbound pages. No root, reserved family or digest page qualifies.
 2. Review the full returned approval, including its operation ID,
    installation, original database, parent, current link revision,
    paths, prior membership, page rows and histories. Pass that same
-   approval and `SUBJECT_CONFIRMATION` to `approveAdmission`. Rechecking
+   approval and the exact confirmation to `approve-admission`. Rechecking
    takes the topic lock, then dated, then subject rows in table and UUID
    order before locking pages and versions. A concurrent editor, rename
    or physical deletion can make the review stale.
 3. The reservation commits the new inventory, guard checks and approval
    together. SQL control becomes 4 and its singleton admission record
-   becomes 2. Marker and file state remain 2. `admissionStatus` inspects
+   becomes 2. Marker and file state remain 2. `admission-status` inspects
    without moving a ref. The reservation blocks changes even before
    there is a file. Ordinary reads cannot finish it.
-4. Use `cancelAdmission` with the precise pending approval only before
+4. Use `cancel-admission` with the precise pending approval only before
    publication begins. Cancellation stays in the record. Once the marker
-   includes a child, `resumeAdmission` must finish the same child. For a
-   blocked file, use `admissionFiles` to inspect and resolve the exact
-   observed file state under the same reservation. Preserve displaced
+   includes a child, `resume-admission` must finish the same child. For a
+   blocked file, use [file recovery](topic-admission.md#resume-cancel-and-recover-a-file-race)
+   to resolve the exact state under the same reservation. Preserve displaced
    local work. A lost reply permits an exact retry with the same ID.
    A changed request or replay of a cancelled request cannot publish.
+
+Keep the original approval and operation ID. Check for a settled record
+with the expected child or an explicit cancellation, no pending operation,
+the expected members and a current projection. Compare the page history,
+contact or project link and task context with the reviewed originals.
+Run the scheduled backup command and restore the new matched set offline
+before returning service. If a check fails, keep the old set, the new
+set and the working files separate. Topic reversal hands text back to
+SQL and freezes the history. It does not undo a merge or downgrade the
+installation.
 
 [The process tests](../tests/installed-topic-writer/subjects.test.ts)
 stop the operator at reservation, marker, ref, file, projection and
@@ -169,7 +228,12 @@ graph and the editor after a cold navigation and recovery.
   subjects. It also checks the page keys, the single-subject constraint and
   both foreign keys. Only completed additions acquire live links. The revision
   increases by one for each transfer, two-page detachment or physical
-  project deletion. Never derive a successor from the text.
+  project deletion. Each change records the number of completed and
+  cancelled additions in `admissionCount`. Replay checks it against
+  each linked approval's revision. This distinguishes an unbound
+  addition that already belonged to the publisher during a merge from
+  an ordinary page that joined later. Never derive a successor from the
+  text.
 - [Link operations](../src/server/memory/subjectControl.ts). Pass the
   caller's pool and its existing locked transaction to
   `verifySubjectControl`. The application pool uses the boot URL.
@@ -187,9 +251,10 @@ graph and the editor after a cold navigation and recovery.
 - Readers. Use `topicOmissions` with evidence from the same locked read.
   Claims apply to both IDs and slugs. In the absence of a complete
   inventory a bound row can still be a subject member. The
-  [temporary refusal](../scripts/subject-boundary.ts) still applies at
-  startup, work dispatch, raw transactions without a verified reader
-  or writer, older registrations and unmatched backup commands.
+  [raw access check](../scripts/subject-boundary.ts) still rejects
+  unchecked transactions and older registrations. Startup and work
+  dispatch use the application readers. Journal-only backups refuse
+  when the database also has topic ownership.
 - [Recovery](../scripts/page-backup-history.ts). `verifyHistory` shares
   `validateTopicTransition` with online ancestry checks.
   `verifySqlGroup` compares the active SQL projection against the

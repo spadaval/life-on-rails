@@ -22,8 +22,11 @@ history, and maps additions to `<prefix>/authored/<slug>.md`. A first reservatio
 or cancellation upgrades SQL control to 3 while marker and file state remain 2.
 The application and installed author helper serve settled additions; the scheduled
 command captures them in [matched format 2](topic-admission-backup.md). Pending
-admission still refuses group access and backup. The
-[admission release report](../.atelier/items/lor-ylym/item.md#report) records the
+admission still refuses group access and backup. For an existing page
+about a contact or project, follow the [linked note procedure](subject-notes.md).
+Its first reservation upgrades SQL control to 4, keeps both disk formats at
+2 and requires [matched format 3](topic-admission-backup.md#restore-a-contact-or-project-note).
+The [admission release report](../.atelier/items/lor-ylym/item.md#report) records the
 integrated rehearsal; it does not authorize live admission.
 
 ## Installation contract

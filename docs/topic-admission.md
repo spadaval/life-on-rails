@@ -6,11 +6,12 @@ enrollment pin, topic sessions, unpublished drafts and the independent journal.
 This is an operator action. File helpers, startup, jobs and ordinary open cannot
 approve or finish an admission.
 
-[Notes linked to a contact or project](subject-notes.md) have a separate,
-test-only contract. This command cannot admit them.
+[Notes linked to a contact or project](subject-notes.md) use
+`inspect-subject-admission` and a different confirmation. The ordinary
+`inspect-admission` command cannot admit them.
 
 The application, installed `lor-topic` helper and scheduled backup support settled
-SQL format 3, including cancellation. [Serving](topic-admission-serving.md),
+SQL formats 3 and 4, including cancellation. [Serving](topic-admission-serving.md),
 [reviewed file import](lor-topic.md) and [matched recovery](topic-admission-backup.md)
 share the admission evidence and path contract. Run the
 [compiled release exercise](installed-page-release.md) against the exact inputs
@@ -66,16 +67,22 @@ The following Bash commands work from outside the source checkout. Set
 `LOR_CHECKOUT`, `NODE`, `DATABASE_URL`, `VAULT`, `PREFIX`, `SELECTION` and `APPROVAL`
 explicitly to your installation and private review files. The database URL must
 name a local Unix socket. No command loads the application's env file or defaults.
-Keep approval JSON private; it contains the complete selected history.
+Keep the approval file private. It contains the complete selected history.
+Use a fresh operation ID and a new file for each review.
 
 ```bash
 umask 077
 operator=("$NODE" --import "$LOR_CHECKOUT/node_modules/tsx/dist/loader.mjs"
           "$LOR_CHECKOUT/scripts/topic-pages.ts")
 connection=(--database-url "$DATABASE_URL" --repository "$VAULT" --prefix "$PREFIX")
-"${operator[@]}" inspect-admission "${connection[@]}" \
-  --selection "$SELECTION" --operation-id reviewed-observatory-1 > "$APPROVAL"
-# Read the complete approval before explicitly confirming it.
+(set -C
+ "${operator[@]}" inspect-admission "${connection[@]}" \
+   --selection "$SELECTION" --operation-id reviewed-observatory-1 > "$APPROVAL")
+```
+
+Stop if inspection failed. Read the complete approval before confirming it.
+
+```bash
 "${operator[@]}" approve-admission "${connection[@]}" --approval "$APPROVAL" \
   --confirmation 'add exactly these reviewed existing notes to this topic history'
 "${operator[@]}" admission-status "${connection[@]}"
@@ -116,7 +123,7 @@ original enrollment revision in the marker against SQL before continuing.
 Before any candidate is recorded, cancellation can release only the selected
 reservation. It requires the original ref/projection, exactly one parent in the
 marker, synchronized parent files, no pending file installation and unchanged
-reserved SQL. It retains format 3, both exclusions and the cancellation receipt.
+reserved SQL. It retains the upgraded SQL format, both exclusions and the cancellation receipt.
 Once `allowPublication` records a candidate, cancellation refuses even if the ref
 has not moved. Resume is then the only publication path.
 
@@ -147,9 +154,11 @@ them into the working file and use the installed operator's reviewed import.
 `scripts/topic-admission.ts` owns the strict wire schemas and exports:
 
 - `validateTopicEvidence({control, members, admission?, marker?, fileState?, recoveryFormat?})`
-  also accepts `group: "dated"` for SQL/disk format 1. It checks SQL format 2 without admission traces, or format 3 with matching evidence
-  and digest. Topic marker/file formats remain 2. Recovery set 1 is legacy; set 2
-  is required for format 3. A pending reservation refuses a recovery set.
+  also accepts `group: "dated"` for SQL/disk format 1. It checks SQL format 2 without
+  admission traces and formats 3 and 4 with matching evidence and digest.
+  Topic marker and file formats remain 2. SQL formats 2, 3 and 4 require
+  matched sets 1, 2 and 3 respectively. A pending reservation refuses a
+  recovery set.
 - `discoverTopicEvidence(tx)` reads the singleton and canonical member inventory,
   verifies the strict SQL format constraint and validates their evidence. Callers
   hold the topic lock before page access. It does not reconcile or read a marker.
@@ -162,7 +171,8 @@ them into the working file and use the installed operator's reviewed import.
   the cold candidate scope. `admissionDigest` canonicalizes object keys so SQL
   JSONB serialization does not change approval or evidence hashes.
 
-`lor_topic_writer.admission` is a singleton with `format=1` and `evidence` JSONB.
+In SQL format 3, `lor_topic_writer.admission` is a singleton with `format=1` and
+`evidence` JSONB.
 The evidence binds installation, baseline and enrollment pin, immutable initial
 inventory, settled inventory, all completed or cancelled approvals with their
 child OIDs (null means cancelled), and at most one pending approval. Control
@@ -171,7 +181,12 @@ format 3 has `admission_digest`. Its strict `CHECK(format=3)` replaces the origi
 evidence cannot masquerade as an earlier installation. The old verified guards
 remain installed and protect each selected ID and slug.
 
-`InstalledTopicWriter` exposes `inspectAdmission`, `approveAdmission`,
+SQL format 4 records the original database and upgrades that singleton to
+format 2. The [linked note contract](subject-notes.md) adds the reviewed
+SQL attachments and records subsequent transfers or detachments. A later
+unbound addition retains format 4.
+
+`InstalledTopicWriter` exposes `inspectAdmission`, `inspectSubjectAdmission`, `approveAdmission`,
 `admissionStatus`, `resumeAdmission`, `cancelAdmission`, `admissionFilesStatus`
 and `resolveAdmissionFiles`. Ordinary `open`, `observe`, reconciliation, capture,
 reversal and guard repair refuse a pending operation. Settled capture verification
@@ -179,10 +194,10 @@ compares typed Git admissions with independent SQL records, including the origin
 baseline. `verifyHistory` accepts captured admission evidence as its sixth argument;
 self-consistent Git declarations alone are insufficient. `captureTopicVault` also
 returns a relative `directories` inventory, including unrecognized empty directories.
-Pass `expanded: true` after verifying format 3, including a first cancelled admission.
+Pass `expanded: true` after verifying format 3 or 4, including a first cancelled admission.
 An existing admitted file state also selects the authored tree. Legacy captures
 stay inside the original topic tree.
-Matched format 2 backups preserve that inventory, unrecognized files and
+Matched formats 2 and 3 preserve that inventory, unrecognized files and
 cancellations. Original matched format 1 and dated format 1 sets remain readable;
 see [the supported formats and offline steps](topic-admission-backup.md).
 

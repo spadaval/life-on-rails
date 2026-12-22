@@ -41,8 +41,9 @@ files and displaced `.draft`/`.next` bytes are retained as unpublished data.
 
 Use the [same three commands](page-backup.md#offline-commands) for a
 `lor-page-backup-3` set. An older release cannot interpret subject
-membership. This format supports recovery tests while product admission
-remains disabled.
+membership. The first [subject reservation](subject-notes.md#review-and-reserve-a-linked-note)
+switches every subsequent matched backup to this format, including after
+cancellation or reversal.
 
 `verify` checks both histories without opening a database. It compares
 each completed addition with its original linked approval after
