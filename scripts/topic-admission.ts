@@ -33,6 +33,22 @@ const oid = z.string().regex(/^[a-f0-9]{40}$/), digest = z.string().regex(/^[a-f
 const operation = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/);
 export const TopicMember = z.object({ id: ArchivePage.shape.id, slug: z.string() }).strict();
 export type TopicMember = z.infer<typeof TopicMember>;
+/** Use only inside the locked read which collected these rows. A surviving
+ * claim vetoes both a renamed ID and an impostor at the old slug. Missing
+ * inventory is not permission to read a bound page on a possible SQL 4 copy. */
+export function topicOmissions(claims: readonly TopicMember[],
+  inventory: "complete" | "original-only" | "unbound-possible" | "subject-possible") {
+  const ids = new Set(claims.map(m => m.id));
+  const names = new Set(claims.map(m => m.slug));
+  return (slug: string, row?: { id: string; in_digest: boolean; entity_id: string | null; intent_id: string | null }) => {
+    if (names.has(slug) || row && ids.has(row.id)) return true;
+    if (inventory === "complete") return false;
+    if (slug.startsWith("topics/")) return true;
+    if (inventory === "original-only" || !validAdditionSlug(slug) || row?.in_digest) return false;
+    return inventory === "subject-possible" || !(row?.entity_id || row?.intent_id);
+  };
+}
+
 export const AdmissionSelection = TopicMember.extend({ purpose: z.enum(["authored-note", "working-draft"]) }).strict();
 export type AdmissionSelection = z.infer<typeof AdmissionSelection>;
 const snapshot = z.object({ pages: z.array(ArchivePage), versions: z.array(ArchiveVersion) }).strict();
@@ -228,6 +244,32 @@ export async function readWriterControls(tx: postgres.TransactionSql, schema: st
     : await tx<{ control: postgres.Row }[]>`SELECT to_jsonb(c) AS control FROM ${tx.unsafe(schema + ".control")} c`;
   return rows.map(row => row.control);
 }
+/** Version 4 is meaningful only while the database enforces the recorded
+ * cardinalities. A successful SELECT on today's rows doesn't prove that. */
+async function checkSubjectConstraints(tx: postgres.TransactionSql) {
+  const [schema] = await tx`WITH installation AS (
+      SELECT 'lor_topic_writer.control'::regclass AS control, 'lor_topic_writer.member'::regclass AS member,
+             'lor_topic_writer.admission'::regclass AS admission, 'public.page'::regclass AS page
+    ), required(relation, column_name, key_kind) AS (
+      SELECT keys.* FROM installation, LATERAL (VALUES
+        (control, 'singleton', 'p'), (control, 'format', NULL), (control, 'active', NULL),
+        (control, 'admission_digest', NULL), (control, 'origin_database', NULL),
+        (member, 'id', 'p'), (member, 'slug', 'u'), (admission, 'format', NULL), (admission, 'evidence', NULL),
+        (page, 'entity_id', 'u'), (page, 'intent_id', 'u')
+      ) keys
+    ) SELECT NOT EXISTS (
+      SELECT 1 FROM required r LEFT JOIN pg_attribute a ON a.attrelid = r.relation
+        AND a.attname = r.column_name AND NOT a.attisdropped
+      WHERE a.attnum IS NULL OR (r.relation <> 'public.page'::regclass AND NOT a.attnotnull)
+        OR (key_kind IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM pg_constraint c JOIN pg_index i ON i.indexrelid = c.conindid
+          WHERE c.conrelid = r.relation AND c.conkey = ARRAY[a.attnum] AND c.contype::text = key_kind
+            AND NOT c.condeferrable AND c.convalidated AND i.indisvalid AND i.indisready AND i.indimmediate
+        ))
+    ) AS intact`;
+  need(schema?.intact, "subject identity constraint missing or altered");
+}
+
 /** Caller holds topic lock before any page access. A missing evidence table is damage. */
 export async function discoverTopicEvidence(tx: postgres.TransactionSql) {
   const controls = await readWriterControls(tx, "lor_topic_writer");
@@ -254,6 +296,9 @@ export async function discoverTopicEvidence(tx: postgres.TransactionSql) {
     ) AS present`;
     need(key?.present, "admission singleton key missing or altered");
     if (control.format === 4) {
+      need(control.singleton === true && checks.some(c => c.definition === "CHECK (singleton)"),
+        "subject control singleton differs");
+      await checkSubjectConstraints(tx);
       const constraints = await tx`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
         WHERE conrelid = 'lor_topic_writer.admission'::regclass AND contype = 'c' AND convalidated`;
       need(["CHECK ((format = 2))", "CHECK (singleton)"].every(d => constraints.some(c => c.definition === d)),

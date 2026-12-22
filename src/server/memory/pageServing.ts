@@ -11,7 +11,7 @@ import { registerPageWriter, requirePageWriterUnselected, withEditingDestination
 import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } from "../../../scripts/page-writer-core.js";
 import { createDatedFiles } from "../../../scripts/dated-files.js";
 import { validDatedSlug, fingerprint } from "../../../scripts/dated-contract.js";
-import { discoverTopicEvidence, readWriterControls, validateTopicEvidence, possibleTopicMember, validAdditionSlug, topicPath, type TopicMember } from "../../../scripts/topic-admission.js";
+import { topicOmissions, discoverTopicEvidence, readWriterControls, validateTopicEvidence, possibleTopicMember, validAdditionSlug, topicPath, type TopicMember } from "../../../scripts/topic-admission.js";
 import { checkConnection, localDatabase } from "../../../scripts/page-archive.js";
 
 type Group = "topics" | "dated";
@@ -256,9 +256,6 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     return writer;
   }
   const claims = (found: Discovery, slug: string, row?: Identity) => found.members.some(m => m.slug === slug || row?.id === m.id);
-  const excluded = (found: Discovery, slug: string, row?: Identity) => claims(found, slug, row) ||
-    (!found.inventory && (found.legacy ? slug.startsWith("topics/") : possibleTopicMember(slug)) &&
-      !(validAdditionSlug(slug) && row && (row.entity_id || row.intent_id || row.in_digest)));
 
   // An excluded root or a generated slug stays independent of the topic
   // publisher. A row moved there with an enrolled ID is not such a page.
@@ -323,8 +320,11 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
               omittedGroups.topicCandidates = omittedGroups.topics && !found.legacy;
               const rows = await tx<Identity[]>`SELECT id, slug, entity_id, intent_id, in_digest FROM public.page FOR SHARE`;
               const bySlug = new Map(rows.map(p => [p.slug, p]));
+              // SQL 4 is still refused at the outer boundary in this release.
+              const excluded = topicOmissions(found.members, found.inventory ? "complete" :
+                found.legacy ? "original-only" : "unbound-possible");
               const priorOmit = omit;
-              omit = slug => priorOmit(slug) || (found.active || found.invalid) && (excluded(found, slug, bySlug.get(slug)) ||
+              omit = slug => priorOmit(slug) || (found.active || found.invalid) && (excluded(slug, bySlug.get(slug)) ||
                 found.legacy && known.get(group) !== found.signature && slug.startsWith("topics/"));
             } else {
               const priorOmit = omit;

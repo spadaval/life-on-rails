@@ -1,7 +1,7 @@
 // The wiki. One page per subject, plain markdown. Every write stores the whole
 // body as a new version; links and citations are text in the body that the
 // server does not parse. The UI and the agent both write through here.
-import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
+import { refuseSubjectInstallation, requireTextMutation } from "../../../scripts/subject-boundary.js";
 import type { Sql, Tx } from "../../db/client.js";
 import { BRIEF_LEAD_MAX, briefSentence } from "../../components/format.js";
 import { diffLines, renderDiff } from "../../shared/diff.js";
@@ -174,7 +174,7 @@ function validateCreateInput(input: CreatePageInput): void {
 
 /** Same validation and mutation inside a Git publisher's transaction. */
 export async function createPageInTransaction(tx: Tx, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
-  if (input.entityId || input.intentId) await refuseSubjectInstallation(tx);
+  await refuseSubjectInstallation(tx);
   validateCreateInput(input);
   const page = await createInTx(tx, input);
   return { ...page, warnings: footnoteWarnings(page.body) };
@@ -284,6 +284,7 @@ async function dispatchUpdate(db: Sql, input: UpdatePageInput, operationId: stri
 
 /** The trial writer owns the transaction so Git can publish before the SQL view commits. */
 export async function updatePageInTransaction(tx: Tx, input: UpdatePageInput): Promise<UpdateResult> {
+  await requireTextMutation(tx);
   const modes = [input.body !== undefined, input.find !== undefined, input.append !== undefined].filter(Boolean).length;
   if (modes > 1) throw new BadInput("give one of: a whole body, --find/--replace, or --append");
   if (modes === 0 && input.title === undefined) throw new BadInput("nothing to change");
@@ -409,7 +410,8 @@ export async function listPages(db: Tx, prefix = ""): Promise<PageListItem[]> {
 }
 
 /** An outage view may expose only ordinary rows, never the stale dated projection. */
-export function listOrdinaryPages(db: Tx): Promise<PageListItem[]> {
+export async function listOrdinaryPages(db: Tx): Promise<PageListItem[]> {
+  await refuseSubjectInstallation(db);
   return listPagesRows(db, "", true);
 }
 

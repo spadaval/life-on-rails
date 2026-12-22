@@ -691,6 +691,10 @@ export class PageWriter {
     try { return await writer.lock(async tx => {
       await writer.guards(tx,true);
       const proof = await writer.topicEvidence(tx), marker = await writer.marker(), revision = await writer.verifyRef();
+      if (proof.format === 4) {
+        if (proof.pending) await writer.checkPendingForServing(tx);
+        else await writer.checkInventoryForServing(tx);
+      }
       return {installation:writer.markerId!,format:proof.format,baseline:proof.control.baseline,projected:proof.control.projected,
         revision,heads:marker.heads,evidence:proof.evidence ?? null};
     }); } finally { await writer.close(); }

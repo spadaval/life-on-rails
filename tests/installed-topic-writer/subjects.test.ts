@@ -1,5 +1,19 @@
+import { topic } from "../../scripts/lor-topic.js";
+import { backupPostgres } from "../../scripts/backup-postgres.js";
+import { deleteIntent } from "../../src/server/intents.js";
+import { getIntentDetail, getProjectCards, taskContextMarkdown } from "../../src/server/graph.js";
+import { listPeople } from "../../src/server/people.js";
+import { beginWork, reserveWork } from "../../src/server/work.js";
+import { getNotes } from "../../src/server/memory/notes.js";
+import { installPageServing } from "../../src/server/memory/pageServing.js";
+import { verifySubjectControl } from "../../src/server/memory/subjectControl.js";
+import { mergeEntities, showEntity, updateEntity, upsertEntity } from "../../src/server/memory/entities.js";
+import { createPage, createPageInTransaction, listOrdinaryPages, pageHistory, readPage, setInDigest, updatePage, updatePageInTransaction } from "../../src/server/memory/pages.js";
 import { beforeAll, beforeEach, afterEach, afterAll, it, expect } from "vitest";
-import { readFile, writeFile } from "node:fs/promises";
+import { lookupSubjects } from "../../scripts/subject-links.js";
+import { DatedWriter, DATED_CONFIRMATION } from "../../scripts/dated-writer.js";
+import { createDatedFiles, datedFileStatus, FILE_RESOLUTION } from "../../scripts/dated-files.js";
+import { cp, readFile, writeFile } from "node:fs/promises";
 import { execFile, fork } from "node:child_process";
 import { once } from "node:events";
 import path from "node:path";
@@ -8,12 +22,12 @@ import type postgres from "postgres";
 import { PageWriter } from "../../scripts/page-writer-core.js";
 import { archiveGit as git, readSnapshot } from "../../scripts/page-archive.js";
 import { fileDigest } from "../../scripts/dated-contract.js";
-import { InstalledTopicWriter as Topic, captureTopicVault, TOPIC_CONFIRMATION } from "../../scripts/installed-topic-writer.js";
+import { InstalledTopicWriter as Topic, createTopicFiles, captureTopicVault, TOPIC_CONFIRMATION } from "../../scripts/installed-topic-writer.js";
 import { verifyHistory, verifySqlGroup, type GroupControl } from "../../scripts/page-backup-history.js";
 import {
-  ADMISSION_CONFIRMATION, SUBJECT_CONFIRMATION, discoverTopicEvidence, topicPath, type SubjectAdmission,
+  ADMISSION_CONFIRMATION, SUBJECT_CONFIRMATION, discoverTopicEvidence, saveAdmission, topicPath, type SubjectAdmission,
 } from "../../scripts/topic-admission.js";
-import { agent, checkedDatabase, topicSlug } from "./fixture.js";
+import { agent, clean, checkedDatabase, topicSlug } from "./fixture.js";
 import { subjectFixture, subjectIds as ids, subjectSlugs as slugs } from "./subject-fixture.js";
 
 const source = process.env.LOR_TOPIC_SOURCE_URL!;
@@ -205,7 +219,7 @@ it("keeps a session, an earlier edit receipt and both bindings through an interr
 });
 
 it.each(["before-reservation", "after-reservation", "before-ref", "after-journal", "after-ref",
-  "after-prepare", "after-link", "after-file-state", "after-files", "after-projection", "after-commit"])(
+  "after-prepare", "before-displace", "after-displace", "before-link", "after-link", "after-unlink", "after-file-state", "after-files", "after-projection", "after-commit"])(
   "preserves guarded identity across process death at %s", async point => {
     const a = await f.inspectSubjects(), before = await record(), approvalFile = f.root + "/approval.json";
     await writeFile(approvalFile, JSON.stringify(a), { mode: 0o600 });
@@ -234,6 +248,15 @@ it.each(["before-reservation", "after-reservation", "before-ref", "after-journal
         if (!["after-reservation", "before-ref"].includes(point)) {
           await expect(PageWriter.cancelAdmission(f.core, a)).rejects.toThrow();
         }
+        if (point === "before-displace" || point === "after-displace") {
+          const view = () => datedFileStatus({ ...f.options, expanded: true, group: "topic" });
+          await expect(PageWriter.resumeAdmission(f.core, a)).rejects.toThrow();
+          await expect(PageWriter.admissionFiles(f.core, { ...a, operationId: "other" }, view)).rejects.toThrow();
+          const observed = await PageWriter.admissionFiles(f.core, a, view);
+          await PageWriter.admissionFiles(f.core, a, () =>
+            createTopicFiles({ ...f.options, expanded: true }).resolve(observed.observed, FILE_RESOLUTION));
+          expect((await view()).recovery.some(item => item.body === "Keep the pilot's local draft\r\n")).toBe(true);
+        }
         await db`UPDATE intent SET title = 'Renamed after review' WHERE id = ${ids.project}`;
       }
       await promisify(execFile)(process.execPath, [...execArgv, worker, "resume"], { cwd: f.root, env });
@@ -256,16 +279,203 @@ it("serializes with a competing transaction and refuses its stale subject review
     await done;
     await tx`UPDATE entity SET name = 'Competing sync' WHERE id = ${ids.person}`;
   });
-  await ready;
+  await Promise.race([ready, older]);
   const attempt = expect(approve(a)).rejects.toThrow();
   try {
     // Observe the wait itself, without assuming a particular machine speed.
-    await expect.poll(async () => {
-      const [row] = await db`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
-        AND application_name = 'lor-topic-trial' AND wait_event_type = 'Lock') AS blocked`;
-      return row?.blocked;
-    }, { timeout: 10000 }).toBe(true);
+    await waitForPublisher();
   } finally { release(); await older; }
   await attempt;
   expect((await status()).format).toBe(2);
+});
+
+const settings = () => ({
+  DATABASE_URL: source, LOR_TOPIC_MODE: "git", LOR_TOPIC_REPOSITORY: f.options.repository,
+  LOR_TOPIC_PREFIX: f.options.prefix, LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository,
+  LOR_DATED_PREFIX: "Journal",
+});
+const unsupported = { code: "installed-topic-serving-unavailable" };
+
+it("refuses ordinary, partial, helper and operational access before a stale binding or editor can escape", async () => {
+  const config = settings();
+  const warm = installPageServing(db, config);
+  const slug = slugs.person;
+  try {
+    expect((await readPage(db, topicSlug)).slug).toBe(topicSlug);
+    expect((await readPage(db, slug)).entity_id).toBe(ids.person);
+    const before = await record();
+    await approve(await f.inspectSubjects());
+    await expect(warm.writer.read(async () => null, slug)).rejects.toMatchObject(unsupported);
+    await expect(getNotes(db, { slug })).rejects.toMatchObject(unsupported);
+    await expect(readPage(db, slug)).rejects.toMatchObject(unsupported);
+    await expect(getNotes(peer, { slug })).rejects.toMatchObject(unsupported);
+    await expect(readPage(peer, "inbox")).rejects.toMatchObject(unsupported);
+    const change = { slug, body: "stale", base: 1, ...agent };
+    const outside = { slug: "generated/duplicate", title: "New", body: "", entityId: ids.person, ...agent };
+    for (const request of [
+      () => listPeople(db), () => getProjectCards(db, { nodes: [], links: [] }),
+      () => getIntentDetail(db, ids.project), () => taskContextMarkdown(db, ids.project),
+      () => showEntity(db, ids.person), () => updateEntity(db, ids.person, { name: "Hidden" }),
+      () => upsertEntity(db, { name: "Fictional person", kind: "person" }),
+      () => deleteIntent(db, ids.project), () => mergeEntities(db, ids.other, ids.person, "test"),
+      () => createPage(db, outside), () => db.begin(tx => createPageInTransaction(tx, outside)),
+      () => updatePage(db, change), () => setInDigest(db, slug, true), () => pageHistory(db, slug),
+      () => reserveWork(db), () => beginWork(db, {}), () => backupPostgres(config),
+      () => db.begin(tx => updatePageInTransaction(tx, change)), () => listOrdinaryPages(db),
+    ]) await expect(request()).rejects.toMatchObject(unsupported);
+    await expect(topic(["status"], config, ["lor-topic"], true)).rejects.toThrow();
+    expect(await record()).toEqual(before);
+    expect((await status()).format).toBe(4);
+  } finally { await warm.close(); }
+});
+
+it("uses the caller's only pool slot and independent probe, never a control row as the locator", async () => {
+  await approve(await f.inspectSubjects());
+  async function probe() {
+    return db.begin(async tx => {
+      await tx`SELECT pg_advisory_xact_lock(190027,1)`;
+      return verifySubjectControl(db, tx);
+    });
+  }
+  await expect(probe()).rejects.toThrow();
+  const wrong = installPageServing(db, { ...settings(), DATABASE_URL: process.env.LOR_TOPIC_TARGET_URL! });
+  try { await expect(probe()).rejects.toThrow(); } finally { await wrong.close(); }
+  const right = installPageServing(db, settings());
+  try {
+    const verified = await probe();
+    expect(verified.links.size).toBe(3);
+    expect(verified.evidence.transitions).toEqual([]);
+    await db`ALTER TABLE public.page DISABLE TRIGGER lor_topic_guard`;
+    await expect(probe()).rejects.toThrow();
+    await PageWriter.restoreGuards(f.core, TOPIC_CONFIRMATION);
+    expect((await probe()).links.size).toBe(3);
+  } finally { await right.close(); }
+  await expect(probe()).rejects.toThrow();
+});
+
+it("requires enforceable keys and strict checks even if the stored links still agree", async () => {
+  await approve(await f.inspectSubjects());
+  const tests = [
+    "ALTER TABLE lor_topic_writer.control ALTER COLUMN origin_database DROP NOT NULL",
+    "ALTER TABLE lor_topic_writer.control ALTER COLUMN format DROP NOT NULL",
+    "ALTER TABLE lor_topic_writer.admission ALTER COLUMN evidence DROP NOT NULL",
+    "ALTER TABLE lor_topic_writer.admission DROP CONSTRAINT admission_format_check",
+    "ALTER TABLE lor_topic_writer.admission DROP CONSTRAINT admission_pkey",
+    "ALTER TABLE lor_topic_writer.member DROP CONSTRAINT member_slug_key",
+    "ALTER TABLE public.page DROP CONSTRAINT page_entity_id_unique",
+    "ALTER TABLE public.page DROP CONSTRAINT page_intent_id_unique",
+  ];
+  for (const ddl of tests) {
+    await db.begin(async tx => {
+      await tx.unsafe(ddl);
+      await expect(discoverTopicEvidence(tx), ddl).rejects.toThrow();
+      throw new Error("undo fixture damage");
+    }).catch(err => { if (err.message !== "undo fixture damage") throw err; });
+  }
+  expect((await evidence()).links.size).toBe(3);
+});
+async function waitForPublisher() {
+  await expect.poll(async () => {
+    const [row] = await db`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+      AND application_name = 'lor-topic-trial' AND wait_event_type = 'Lock') AS blocked`;
+    return row?.blocked;
+  }, { timeout: 10_000 }).toBe(true);
+}
+
+// Stand in for a later committed SQL-only operation. Only tests may construct
+// these rows directly. No production merge/delete is enabled by this release.
+it("replays a pending text save onto a transferred link without borrowing the original approval", async () => {
+  const a = await f.inspectSubjects(), first = await approve(a), slug = slugs.person;
+  const change = { slug, body: "Published before transfer", base: 4, ...agent };
+  const writer = await PageWriter.open({ ...f.core, boundary: async point => {
+    if (point === "after-ref") throw Error("stopped after Git");
+  } });
+  try {
+    await expect(writer.update(change, "move")).rejects.toMatchObject({ code: "publication-pending" });
+  } finally { await writer.close(); }
+  const pendingHead = (await status()).revision;
+  expect(pendingHead).not.toBe(first.revision);
+  await db.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(190027,1)`;
+    const proof = await discoverTopicEvidence(tx);
+    const e = proof.evidence;
+    if (!e || e.format !== 2) throw Error("missing subject evidence");
+    const page = a.additions.find(p => p.slug === slug)!;
+    const from = page.subject;
+    const to = (await lookupSubjects(tx, [{ table: "entity", id: ids.other }], true)).get("entity/" + ids.other)!.subject;
+    if (from.table !== "entity" || to.table !== "entity") throw Error("expected people");
+    e.transitions.push({ installation: e.installation, approvalPin: a.pin, pageId: page.id, from, to,
+      kind: "transfer", revision: 1 });
+    await tx`SELECT set_config('lor_topic_writer.writing', txid_current()::text, true)`;
+    await tx`UPDATE page SET entity_id = ${ids.other} WHERE id = ${page.id}`;
+    await tx`SELECT set_config('lor_topic_writer.writing', '', true)`;
+    await saveAdmission(tx, e, 4);
+    await tx`DELETE FROM entity WHERE id = ${ids.person}`;
+  });
+  expect((await status()).revision).toBe(pendingHead);
+  expect((await record()).pages.find(p => p.slug === slug)).toMatchObject({ entity_id: ids.other, body: "Second" });
+  expect(await approve(a)).toEqual(first);
+  const resumed = await PageWriter.open(f.core);
+  try {
+    await resumed.ensureFresh();
+    await expect(resumed.update(change, "move")).rejects.toMatchObject({ code: "already-published" });
+    expect((await record()).pages.find(p => p.slug === slug)).toMatchObject({ entity_id: ids.other, body: change.body });
+    expect((await status()).evidence?.records[0]?.approval).toEqual(a);
+    const proof = await offline();
+    expect(proof.head.snapshot.pages.find(p => p.slug === slug)).toMatchObject({ entity_id: null, body: change.body });
+    await resumed.reverse();
+    expect((await record()).pages.find(p => p.slug === slug)?.entity_id).toBe(ids.other);
+  } finally { await resumed.close(); }
+});
+
+it("requires an offline matched set before any rebuild writes, even on a fresh journal clone", async () => {
+  const targetUrl = process.env.LOR_TOPIC_TARGET_URL!;
+  expect(targetUrl).not.toBe(source);
+  const target = await checkedDatabase(targetUrl);
+  const repository = path.join(f.root, "restored");
+  try {
+    await clean(target);
+    const before = await status(), datedBaseline = (await f.dated.status()).baseline!;
+    await approve(await f.inspectSubjects());
+    await cp(f.options.repository, repository, { recursive: true });
+    const dates = { databaseUrl: targetUrl, repository, prefix: "Journal", files: createDatedFiles({ repository, prefix: "Journal" }) };
+    const dated = await DatedWriter.rebuild(dates, datedBaseline, DATED_CONFIRMATION);
+    await dated.close();
+    const sql = await target.begin(tx => readSnapshot(tx));
+    const files = () => Promise.all([".git/lor-topic-writer.json", ".git/lor-topic-files/state.json",
+      "Wiki/authored/" + slugs.person + ".md"].map(name => readFile(path.join(repository, name))));
+    const initial = await files();
+    await expect(Topic.rebuild({ ...f.options, databaseUrl: targetUrl, repository }, before.baseline!,
+      TOPIC_CONFIRMATION, { databaseUrl: source, repository: f.options.repository })).rejects.toThrow(/matched backup/);
+    expect(await files()).toEqual(initial);
+    expect(await target.begin(tx => readSnapshot(tx))).toEqual(sql);
+    expect((await target`SELECT to_regnamespace('lor_topic_writer') IS NULL AS absent`)[0]!.absent).toBe(true);
+  } finally { await clean(target); await target.end(); }
+});
+
+it.each(["text save", "physical delete", "older reader"])("requires a drain before reservation with a competing %s", async operation => {
+  const a = await f.inspectSubjects();
+  let hold!: () => void, finish!: () => void;
+  const ready = new Promise<void>(resolve => hold = resolve), released = new Promise<void>(resolve => finish = resolve);
+  const older = peer.begin(async tx => {
+    if (operation === "text save") {
+      await updatePageInTransaction(tx, { slug: slugs.person, body: "Written by another client", base: 4, ...agent });
+    } else if (operation === "physical delete") {
+      await tx`DELETE FROM intent WHERE id = ${ids.project}`;
+    } else await tx`SELECT 1`;
+    hold();
+    await released;
+  });
+  await Promise.race([ready, older]);
+  const attempt = approve(a);
+  const denied = expect(attempt).rejects.toThrow();
+  try {
+    if (operation === "older reader") await denied;
+    else await waitForPublisher();
+  } finally { finish(); await older; await denied; }
+  expect((await status()).format).toBe(2);
+  expect((await db`SELECT to_regclass('lor_topic_writer.admission') IS NULL AS absent`)[0]!.absent).toBe(true);
+  const result = (await record()).pages;
+  if (operation === "text save") expect(result.find(p => p.slug === slugs.person)?.body).toBe("Written by another client");
+  if (operation === "physical delete") expect(result.find(p => p.slug === slugs.project)?.intent_id).toBeNull();
 });

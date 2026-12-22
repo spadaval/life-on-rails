@@ -1,5 +1,5 @@
 // Only launched from the checked, disposable installed publisher suite.
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { PageWriter } from "../../scripts/page-writer-core.js";
 import { SUBJECT_CONFIRMATION, SubjectAdmission } from "../../scripts/topic-admission.js";
 import { checkedDatabase } from "./fixture.js";
@@ -11,6 +11,10 @@ await db.end();
 const repository = process.env.LOR_ADMISSION_REPOSITORY!;
 const approval = SubjectAdmission.parse(JSON.parse(await readFile(process.env.LOR_ADMISSION_APPROVAL!, "utf8")));
 const boundary = async (point: string) => {
+  if (point === "after-ref" && ["before-displace", "after-displace"].includes(process.env.LOR_ADMISSION_POINT ?? "")) {
+    await mkdir(repository + "/Wiki/authored/people", { recursive: true });
+    await writeFile(repository + "/Wiki/authored/people/pilot.md", "Keep the pilot's local draft\r\n", { flag: "wx" });
+  }
   if (point !== process.env.LOR_ADMISSION_POINT) return;
   process.send?.({ point });
   await new Promise<never>(() => {});

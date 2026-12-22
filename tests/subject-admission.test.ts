@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   admissionDigest, admissionText, makeSubjectAdmission, validateAdmission, validateTopicEvidence,
-  validateTopicTransition, subjectTextSnapshot, type SubjectEvidence, type SubjectTransition,
+  validateTopicTransition, topicOmissions, subjectTextSnapshot, type SubjectEvidence, type SubjectTransition,
 } from "../scripts/topic-admission.js";
 import { reviewedLinks, subjectLinks, type Subject } from "../scripts/subject-links.js";
 import { verifyTopicHistory } from "../scripts/page-writer-core.js";
@@ -94,4 +94,23 @@ describe("immutable review, Git text, current SQL link", () => {
     expect(() => verify({ ...evidence(first), records: [{ approval, child: null }], settled: initial })).toThrow();
     expect(() => subjectLinks({ ...evidence(first), records: [], pending: approval })).toThrow();
   });
+});
+it("withholds renamed members by ID and damaged membership by possible scope", () => {
+  const row = note(22, "people/lighthouse", person(3)).pages[0]!;
+  const claimed = [{ id: row.id, slug: "people/pilot" }];
+  const complete = topicOmissions(claimed, "complete");
+  claimed.length = 0;
+  expect(complete("generated/displaced", row)).toBe(true);
+  expect(complete("people/pilot", { ...row, id: uuid(23) })).toBe(true);
+  expect(complete("people/other", { ...row, id: uuid(23) })).toBe(false);
+  const unknown = topicOmissions([], "subject-possible");
+  expect(unknown(row.slug, row)).toBe(true);
+  expect(unknown(row.slug, { ...row, in_digest: true })).toBe(false);
+  expect(unknown("inbox")).toBe(false);
+  expect(unknown("days/2026-01-01")).toBe(false);
+  expect(unknown("generated/report")).toBe(false);
+  expect(unknown("projects/maybe")).toBe(true);
+  expect(topicOmissions([], "unbound-possible")(row.slug, row)).toBe(false);
+  expect(topicOmissions([], "original-only")("topics/unknown")).toBe(true);
+  expect(topicOmissions([], "original-only")("projects/maybe")).toBe(false);
 });

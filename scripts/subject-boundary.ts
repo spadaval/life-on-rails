@@ -15,3 +15,11 @@ export async function refuseSubjectInstallation(db: postgres.TransactionSql | po
     throw new Refused("installed-topic-serving-unavailable", "subject notes require the matching release");
   }
 }
+
+/** A linked publisher sets the existing transaction-local writing flag only
+ * after verifying the active projection. Bare callers must refuse before a
+ * stale-base error, duplicate result or dry run can include private content. */
+export async function requireTextMutation(tx: postgres.TransactionSql | postgres.Sql) {
+  const [own] = await tx`SELECT current_setting('lor_topic_writer.writing', true) = txid_current_if_assigned()::text AS verified`;
+  if (!own?.verified) await refuseSubjectInstallation(tx);
+}
