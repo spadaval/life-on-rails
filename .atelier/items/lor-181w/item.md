@@ -33,6 +33,18 @@ arrives. Keep web drafts in memory.
   visible drafts and intentional repeats. Exercise an unresolved
   handoff and a known refusal. Keep existing Today Undo, Search
   shortcuts and Assistant work actions intact.
+- [ ] A page action, dismiss or Undo cannot turn Check back into
+  Send. Allow an explicit new submission after uncertainty even
+  for a fixed Search query. Starting over sends nothing and warns
+  of the duplicate risk. Test this separately from a fresh Send.
+- [ ] Across automatic date rollover, Check uses the submitted date
+  and ID. A new send uses the newly displayed date. Drop the reply
+  that evicts its own quote from the 50-message window. Confirm
+  through Check without cancelling the quote or sending again.
+- [ ] Keep a pending draft and its check available in the same tab
+  when service loss includes the failed send and revalidation,
+  including Today's minute refresh. Recover without a document reload,
+  retyping or another send. A read failure can never trigger a write.
 
 ## Scope
 

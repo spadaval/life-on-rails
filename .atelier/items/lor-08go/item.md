@@ -37,6 +37,10 @@ two offline snapshots. Make the trial reproducible.
 - [ ] Verify old and new client combinations. Record operator recovery
   and rollback boundaries, client lifetimes, exact build inputs, test
   commands and any remaining unverified behavior.
+- [ ] Span the lost response and following route refresh with a
+  service outage. Restore service in the same tab. Check the original
+  submission, including after midnight and when a quoted message has
+  left the recent inbox. No extra delivery, retyping or hard reload.
 
 ## Scope
 

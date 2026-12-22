@@ -37,6 +37,11 @@ and prove it with a real database and a counting handoff.
   and identical text under a fresh ID. A refusal before reservation
   creates no attempt. An unclear result, interrupted process or
   failed observation never permits another dispatch under that hold.
+- [ ] Separate client identity from the recorded destination. Bound
+  inputs and keep dashboard context off the app endpoint. Test
+  operation-bound preflight refusals separately from uncertainty
+  and conflict, including identical HTTP statuses. Return no raw
+  message, CLI error or destination in reply metadata.
 - [ ] Exercise the HTTP boundary, actual SQL and independent receiver
   counts, including a real restart. Prove missing evidence on a
   check has no write side effect. Add reusable fixtures and document

@@ -33,6 +33,12 @@ including while the screen closes and reopens in the same process.
   incompatible servers, ambiguous check results, and independent read
   and work actions. Run affected Android and shared UI tests. Supply
   a testable build and the steps to exercise it with fictional inputs.
+- [ ] Distinguish a typed preflight refusal from a collision or
+  ambiguous error. Warn before starting over, keeping the draft.
+  Require a separate Send after that choice.
+- [ ] Check an unchanged reply after its own acceptance pushes the
+  quoted message out of the latest 50. Preserve the original ID and
+  quote on Check without enabling a fresh send to a missing target.
 
 ## Scope
 

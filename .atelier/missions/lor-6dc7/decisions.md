@@ -17,28 +17,42 @@ before recording a [channel message](../../../src/server/channel/channel.ts).
 A search through recent messages would miss a handoff with no record,
 and it cannot tell two intentional messages apart.
 
+We also kept Today and Search offline through the next
+refresh. The composer disappeared on both Today and Search and did
+not return when the server came back. A reply to the oldest of 50
+visible messages also pushed its own quote out of view. The draft
+survived, but the reply button could no longer be used.
+
 ## Decisions
 
 ### One ID for the life of one submission
 
-The client creates a fresh random UUID at the first explicit Send
-for a draft. Keep it in the existing in-memory composer until the
-answer is confirmed or that draft is replaced. Bind it to trimmed
-text, the channel surface (dashboard or app), and the exact Today
-context or quoted message ID. Use the app convention for both Search
-and Assistant. A change of text, quote or context starts a new draft,
-even if a later edit restores the old words. A successful send followed
-by another intentional click in Search has a new ID even if the search
-query stays the same. A rerender or a refresh of the inbox data alone
-keeps the ID.
+The client creates a fresh random UUID for the first explicit Send of
+a draft. Freeze the submitted trimmed text, the channel surface
+(dashboard or app) and the exact Today context or quoted message ID.
+Search and Assistant use the app convention. An edit that changes
+the text, including clearing and retyping the same words, or an
+explicit change of quote starts a new draft. A deliberate repeat in
+Search after success has a new ID even when the query stays the same.
 
-A late reply belongs to the submission that started it. It may report
-that outcome but cannot clear a newer draft or its quote, or mark a
-different send accepted. Reopening a client must never submit on its
-own. The web guarantee ends when the composer is destroyed. Android
-retains the draft in its existing process scope. We chose this limit
-over storing local message text. A user returning after that point
-should check the inbox before starting over.
+Keep the outstanding submission across data refreshes. A change of
+day on the clock does not create a new draft. After midnight Check
+still uses the submitted date. A new message uses the day shown when
+that message is submitted. If the quote drops out of the displayed
+inbox window, Check keeps the submitted ID and quote. Only a fresh
+reply requires a visible target. Never silently drop the reference
+or convert a check to an unquoted send.
+
+A late result belongs to the operation that started it. It cannot
+mark another message accepted or clear a newer draft or quote. Keep
+that rule when the user returns to the same words. Keep web state
+in memory across a failed send and failed route refreshes in the
+same tab. Restore the draft and check action when the service comes
+back without a document reload. Retrying a read must never send.
+Deliberate navigation away from the composer, a hard reload or
+closing the tab can end this protection. Android uses the existing
+process lifetime. Reopening never sends by itself. After losing
+client state, check the inbox before starting over.
 
 ### Keep the existing route and record the attempt first
 
@@ -52,10 +66,14 @@ No new grant, transport, automatic retry or background worker.
 
 Use a distinct namespace in [sync_cursor](../../../src/db/schema.ts)
 and the existing [observation](../../../src/server/observations.ts).
-Store a versioned fingerprint of the request, its destination and
-operation identity, plus the state and resulting observation ID where
-known. Keep message text in the existing channel record only. Use
-independent keys so an uncertain message cannot block the next one.
+Key each record by the operation UUID. Fingerprint the versioned
+client request separately from the original server destination. Keep
+the latter private and structurally validated. Compare the request
+with the stored fingerprint even after the thread setting changes,
+without requiring the old destination to match the current one.
+Record the outcome and observation ID on success. Keep message text
+in the existing channel record only.
+Use independent keys so an uncertain message cannot block the next one.
 Reject incomplete, contradictory or mismatched evidence.
 
 On first submission, validate the input, thread configuration, quote
@@ -79,7 +97,17 @@ delivery. Allow no retargeting. Return no quoted text, assistant
 context, private configuration or CLI diagnostics to the caller.
 
 Use a distinct request shape that earlier servers reject before
-delivery. An optional field on the old request would be ignored.
+delivery. Keep Today on its server function boundary. The app
+endpoint cannot supply a dashboard context. Bound new messages to
+the app's 16,000 UTF-16 code units. On the dashboard accept only a
+real date in the form `Today, YYYY-MM-DD`.
+Only a typed refusal for this submission known to precede reservation
+can permit another first attempt. Neither a generic error nor the
+HTTP status distinguishes a configuration refusal from an operation
+conflict. Treat conflicts, unreadable results and unknown errors as
+uncertain, never as permission to retry delivery.
+
+An optional field on the old request would be ignored.
 Keep old callers working without promising them retry protection.
 Only a versioned success for this operation with a valid observation
 ID is confirmation. Reject generic success, a different operation,
@@ -89,13 +117,25 @@ actions separate.
 
 ### Say what is known
 
+Sending and checking cannot require an immediate loader refresh to
+succeed. Keep pending state independent of temporary notices, Today
+actions, Undo and dismissal. A failed route refresh must not destroy
+the in-memory submission. A new draft in the same view always stays
+editable.
+
 Keep ordinary Send and its success feedback. An explicit refusal
 before reservation keeps the draft and permits another attempt. After
 a missing or unclear result, offer a delivery check for that submission.
 If acceptance remains uncertain, tell the person to check the original
-inbox before starting another message. A receipt confirms acceptance
-only. No claim about assistant completion, automatic reconciliation
-or recovery of undelivered text.
+inbox before starting another message. Offer an explicit way to start
+a separate submission, including in Search where the words are fixed.
+That action discards the pending identity without sending or claiming
+the first message was cancelled. Label the duplicate risk, preserve
+the words and require a separate deliberate Send. Continue to block
+a fresh send if a quote is missing.
+
+A receipt confirms acceptance only. It says nothing about assistant
+completion or recovery of undelivered text. Reconciliation is manual.
 
 The guarantee requires the original evidence. A restore can erase a
 committed hold or receipt. Keep writers stopped while restoring. Compare

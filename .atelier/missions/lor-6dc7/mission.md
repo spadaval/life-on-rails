@@ -37,7 +37,9 @@ the draft. An intentional second message can use the same words.
   retained. Confirm only a matching durable receipt.
 - Use the compiled app with a local substitute for the assistant.
   Repeat the lost response in Today, Search and Assistant, including
-  a quoted reply. Check from the same draft after a server restart.
+  a quoted reply. Recover in the same tab after an outage that also
+  interrupted the next page refresh. Check the
+  original submission through day rollover or a missing quote.
   Demonstrate two deliberate identical sends and preserve a newer
   edit during a delayed response. Repeat the corresponding phone
   behavior in Android tests and on a disposable emulator. Count
