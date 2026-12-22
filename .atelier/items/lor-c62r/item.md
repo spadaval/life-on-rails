@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-c62r
 title: Keep a phone reply attached to its submission while the result is uncertain
-status: in_review
+status: approved
 mission: lor-6dc7
 labels: []
 priority: medium
