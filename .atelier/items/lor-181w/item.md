@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-181w
 title: Check an uncertain send from Today, Search and the Assistant inbox
-status: open
+status: building
 mission: lor-6dc7
 labels: []
 priority: medium
 blocked_by:
 - lor-3k3v
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad0e25243-590f-4c13-b6a7-5e77e52e6125%3Adelegate-task%3Ac3485af8-e272-4814-beb4-3b51b4f46f36
 ready: null
 trivial: null
 caused_by: null
