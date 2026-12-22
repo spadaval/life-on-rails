@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-3k3v
 title: Make two submissions of one question reach the assistant only once
-status: approved
+status: in_review
 mission: lor-6dc7
 labels: []
 priority: medium
@@ -108,7 +108,42 @@ All three isolated PostgreSQL 18 databases retained exactly 22 migrations.
 The guarantee requires the retained original SQL evidence. A stranded hold is
 uncertain, never taken over by age. Acceptance does not prove assistant work
 completed. Legacy sends have no retry protection; losing client state or
-restoring over evidence requires manual reconciliation. Compiled web checking
-and independent review remain with the lead. Client UI, Kotlin compilation,
-emulator acceptance and the installed backup/restore trial belong to the
-following items and were not run here.
+restoring over evidence requires manual reconciliation.
+
+### Further verification
+
+A compiled trial exposed three gaps after the first review. PostgreSQL
+can skip a write without an error. An inbox row can survive without
+its receipt. JSON text containing NUL or a lone surrogate cannot be
+recorded in a PostgreSQL JSON column. Five database tests reproduced
+the problems on the original code.
+
+Commit `dfe23c37b9ff` checks the saved hold before dispatch,
+verifies the receipt and observation in their transaction, blocks a
+repeat on a surviving observation and rejects the unsupported text
+before dispatch. It also covers the canonical UUID cases from
+`1-iklq.1` in the shared vectors and includes the actual UUIDv8 format
+generated for an acceptance. Typecheck, all 125 affected database
+tests and all 531 pure tests passed on that tree. The three isolated
+databases each kept 22 migrations.
+
+On the compiled server, submit, check and repeated submit produced
+one receiver call and one observation. Suppressing the hold yielded
+zero calls. Suppressing the receipt yielded one call, an uncertain
+result and zero observations. Removing only the completed receipt
+yielded no further call. Both invalid messages returned HTTP 400
+before creating a hold. A missing quote returned a preflight refusal.
+A changed draft returned a conflict. The earlier server rejected all
+six new requests before calling the receiver. The verify skill's root
+and Today screens passed without browser or asset errors.
+
+Two disposable format 3 backups also restored with their source
+unavailable. The older copy returned two uncertain checks. The later
+one returned one acceptance and one uncertainty. Both checks left all
+38 tables and both publication heads unchanged and made no receiver
+call. A repeated phone Note matched its receipt and a stale work
+decision was refused. The reproducible client and restore trial still
+belongs to `lor-08go`.
+
+The clients still use their legacy send paths until the following items.
+This check used a fictional receiver. No live inbox was involved.
