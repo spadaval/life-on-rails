@@ -207,40 +207,16 @@ describe("assistant fetch client", () => {
     );
   });
 
-  it("rejects repeated fields before a reply can acknowledge a message or authorize a retry", async () => {
+  it("hands back what LoR said about a message, whatever the HTTP status", async () => {
     const id = "10000000-0000-4000-8000-000000000001";
     const request = { version: 1 as const, action: "submission-submit" as const,
       submission: { id, origin: "app" as const, text: "Fictional question", reply_to: null } };
-    for (const [status, body] of [
-      [200, '{"version":1,"outcome":"uncertain","outcome":"accepted","observation_id":"' + id + '","submission_id":"' + id + '"}'],
-      [409, '{"version":1,"outcome":"conflict","\\u006futcome":"refused","phase":"preflight","code":"assistant-unavailable","submission_id":"' + id + '"}'],
-    ] as const) {
-      expect(await postAssistantSubmission(request, async () => new Response(body, { status }))).toBeNull();
-    }
-  });
-
-  it("keeps submission HTTP results separate from legacy and work success", async () => {
-    const id = "10000000-0000-4000-8000-000000000001";
-    const request = { version: 1 as const, action: "submission-submit" as const,
-      submission: { id, origin: "app" as const, text: "Fictional question", reply_to: null } };
-    const accepted = { version: 1, submission_id: id, outcome: "accepted", observation_id: id };
     const refused = { version: 1, submission_id: id, outcome: "refused", phase: "preflight", code: "assistant-unavailable" };
-    const conflict = { version: 1, submission_id: id, outcome: "conflict" };
-    const uncertain = { version: 1, submission_id: id, outcome: "uncertain" };
-    for (const [status, body, expected] of [
-      [200, accepted, accepted], [202, uncertain, uncertain],
-      [409, refused, refused], [409, conflict, conflict],
-      [200, { ok: true }, null], [409, { error: "unavailable" }, null],
-      [503, refused, null], [409, accepted, null], [200, refused, null],
-      [200, { ...accepted, diagnostic: "extra" }, null],
-    ] as const) {
-      const stub = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-        expect(JSON.parse(String(init?.body))).toEqual(request);
-        return new Response(JSON.stringify(body), { status });
-      });
-      expect(await postAssistantSubmission(request, stub as typeof fetch)).toEqual(expected);
-      expect(stub).toHaveBeenCalledTimes(1);
-    }
+    const stub = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toEqual(request);
+      return Response.json(refused, { status: 409 });
+    });
+    expect(await postAssistantSubmission(request, stub as typeof fetch)).toEqual(refused);
   });
 });
 

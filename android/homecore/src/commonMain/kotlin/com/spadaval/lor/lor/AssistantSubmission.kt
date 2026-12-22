@@ -10,11 +10,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** Versioned inbox operations. Neither this model nor a Check can become a legacy send. */
-enum class SubmissionAction(val wire: String) {
-    SUBMIT("submission-submit"), CHECK("submission-check"),
-}
+private const val SUBMIT = "submission-submit"
 
+/** One inbox message. Sending it again under the same [id] cannot deliver it twice (docs/assistant-submissions.md). */
 data class AssistantSubmission(val id: String, val text: String, val replyTo: String?) {
     init {
         require(submissionUuid(id) && (replyTo == null || submissionUuid(replyTo)))
@@ -22,10 +20,10 @@ data class AssistantSubmission(val id: String, val text: String, val replyTo: St
     }
 }
 
-data class SubmissionRequest(val action: SubmissionAction, val submission: AssistantSubmission) {
+data class SubmissionRequest(val submission: AssistantSubmission) {
     fun toJson(): String = buildJsonObject {
         put("version", 1)
-        put("action", action.wire)
+        put("action", SUBMIT)
         put("submission", buildJsonObject {
             put("id", submission.id)
             put("origin", "app")
@@ -38,12 +36,11 @@ data class SubmissionRequest(val action: SubmissionAction, val submission: Assis
         /** The app boundary refuses dashboard context, missing nulls and unknown fields. */
         fun parse(raw: String): SubmissionRequest? = runCatching {
             val o = Json.parseToJsonElement(raw).jsonObject
-            require(o.keys == setOf("version", "action", "submission") && o.versionOne())
-            val action = SubmissionAction.entries.single { it.wire == o.string("action") }
+            require(o.keys == setOf("version", "action", "submission") && o.versionOne() && o.string("action") == SUBMIT)
             val s = o.getValue("submission").jsonObject
             require(s.keys == setOf("id", "origin", "text", "reply_to") && s.string("origin") == "app")
             val quote = if (s.getValue("reply_to") == JsonNull) null else s.string("reply_to")
-            SubmissionRequest(action, AssistantSubmission(s.string("id"), trimSubmissionText(s.string("text")), quote))
+            SubmissionRequest(AssistantSubmission(s.string("id"), trimSubmissionText(s.string("text")), quote))
         }.getOrNull()
     }
 }
@@ -56,12 +53,9 @@ sealed interface SubmissionResult {
     data class Refused(override val submissionId: String, val code: String) : SubmissionResult
 
     companion object {
-        /** Only a strict, matching result is evidence. A Check cannot grant preflight retry authority. */
-        fun parse(raw: String, expectedId: String, action: SubmissionAction): SubmissionResult? = runCatching {
+        /** Null for anything that is not a v1 answer about this message. */
+        fun parse(raw: String, expectedId: String): SubmissionResult? = runCatching {
             val o = Json.parseToJsonElement(raw).jsonObject
-            // V1 replies are flat. Every string is a fixed term or a UUID.
-            // Each colon belongs to one field, including ones the map would overwrite.
-            require(raw.count { it == ':' } == o.size)
             require(o.versionOne() && o.string("submission_id") == expectedId && submissionUuid(expectedId))
             val base = setOf("version", "submission_id", "outcome")
             when (o.string("outcome")) {
@@ -72,7 +66,7 @@ sealed interface SubmissionResult {
                 "uncertain" -> { require(o.keys == base); Uncertain(expectedId) }
                 "conflict" -> { require(o.keys == base); Conflict(expectedId) }
                 "refused" -> {
-                    require(action == SubmissionAction.SUBMIT && o.keys == base + setOf("phase", "code"))
+                    require(o.keys == base + setOf("phase", "code"))
                     require(o.string("phase") == "preflight")
                     Refused(expectedId, o.string("code").also { require(it in setOf("assistant-unavailable", "quote-missing")) })
                 }

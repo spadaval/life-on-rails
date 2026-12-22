@@ -10,7 +10,7 @@ const LIMIT = 65_536;
 const TIMEOUT = 10_000;
 class NativeFailure extends Error {}
 export function nativeFailure(reason: string): never {
-  throw new NativeFailure(`WhatsApp T3 native: ${reason}. Inbound delivery is unconfirmed. Preserve the saved attempt; see docs/whatsapp-native.md.`);
+  throw new NativeFailure(`T3 native: ${reason}. Delivery is unconfirmed. Preserve the saved attempt; see docs/whatsapp-native.md.`);
 }
 export interface NativeBinding {
   base: string; endpoint: string; thread: string; environment: string;
@@ -106,7 +106,7 @@ async function cli(binding: NativeBinding, args: string[]): Promise<string> {
     execFile(binding.executable, [...args, "--base-dir", binding.base], {
       cwd: binding.base, timeout: TIMEOUT, killSignal: "SIGKILL", maxBuffer: LIMIT,
       env: { PATH: process.env.PATH, HOME: process.env.HOME, T3CODE_HOME: binding.base, NO_PROXY: "*", no_proxy: "*" },
-    }, (error, stdout) => error ? reject(new NativeFailure("WhatsApp T3 native: CLI failed; retain the unchanged attempt.")) : resolve(stdout));
+    }, (error, stdout) => error ? reject(new NativeFailure("T3 native: CLI failed; retain the unchanged attempt.")) : resolve(stdout));
   });
 }
 
@@ -149,7 +149,7 @@ async function dispatch(endpoint: string, token: string, command: string, check:
       done = true;
       clearTimeout(timer);
       ws.close();
-      if (sequence === undefined) reject(new NativeFailure("WhatsApp T3 native: transport or RPC result unconfirmed; retain the unchanged attempt."));
+      if (sequence === undefined) reject(new NativeFailure("T3 native: transport or RPC result unconfirmed; retain the unchanged attempt."));
       else resolve(sequence);
     };
     const timer = setTimeout(() => finish(), TIMEOUT);

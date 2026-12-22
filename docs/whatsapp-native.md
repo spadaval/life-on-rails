@@ -1,6 +1,7 @@
-# Recover inbound WhatsApp acceptance after a short-lived T3 session expires
+# Send to T3 so that a retry cannot arrive twice
 
-This deliberate opt-in applies only to the existing WhatsApp poller's inbound
+Messages from the web and the phone need this ([contract](assistant-submissions.md)). For
+WhatsApp it is optional, and the rest of this page describes that use, the inbound
 handoff. LoR saves one exact native queue command before authorizing or sending
 it. A lost reply or receiver crash replays that command under a fresh session
 and recovers the original sequence, provided T3 still has its command receipt.
@@ -96,7 +97,8 @@ The exact command is `message.dispatch`, `createdBy: user`,
 No pending question is answered, no fresh context is selected, no model or
 runtime mode is changed, and no sender thread or MCP invocation scope is
 invented. Existing inbound wrapping and media paths retain their trust
-boundary: message text is data. Ordinary app/dashboard replies, outbound
+boundary: message text is data. App and dashboard
+messages use the same command with [their own ids](assistant-submissions.md). Outbound
 messages, thread launch and the WhatsApp API remain on their existing paths.
 
 Preparation commits separately from the send. Native, MCP and ordinary

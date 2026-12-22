@@ -16,7 +16,7 @@ describe("route refreshes during a service outage", () => {
       expect(await reads.load(slot, "same route", async () => { throw new Error("offline"); }))
         .toEqual({ value: "last read", readError: true });
     }
-    expect(composer.getSnapshot()).toMatchObject({ text: "Fictional question", phase: "uncertain", submission: pending });
+    expect(composer.getSnapshot()).toMatchObject({ text: "Fictional question", phase: "draft", submission: pending });
     expect(send).toHaveBeenCalledTimes(1);
     expect(await reads.load(slot, "same route", async () => ({ value: "fresh read" })))
       .toEqual({ value: "fresh read", readError: false });

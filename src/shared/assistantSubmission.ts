@@ -18,7 +18,8 @@ const about = z.string().regex(/^Today, \d{4}-\d{2}-\d{2}$/).refine(value => {
 const dashboard = z.object({ id: submissionIdSchema, origin: z.literal("dashboard"), text, about }).strict();
 const app = z.object({ id: submissionIdSchema, origin: z.literal("app"), text, reply_to: submissionIdSchema.nullable() }).strict();
 export const submissionSchema = z.discriminatedUnion("origin", [dashboard, app]);
-const action = z.enum(["submission-submit", "submission-check"]);
+// `uncertain` means no answer yet: sending the same submission again is safe and cannot repeat it.
+const action = z.literal("submission-submit");
 export const submissionRequestSchema = z.object({ version: z.literal(1), action, submission: submissionSchema }).strict();
 export const dashboardSubmissionRequestSchema = z.object({ version: z.literal(1), action, submission: dashboard }).strict();
 export const appSubmissionRequestSchema = z.object({ version: z.literal(1), action, submission: app }).strict();
@@ -35,7 +36,7 @@ export const submissionResultSchema = z.discriminatedUnion("outcome", [
 ]);
 export type SubmissionResult = z.infer<typeof submissionResultSchema>;
 
-/** Unknown, legacy or unrelated replies are uncertainty, never retry authority. */
+/** Null for anything that is not a v1 answer about this submission. */
 export function parseSubmissionResult(raw: unknown, expectedId: string): SubmissionResult | null {
   const parsed = submissionResultSchema.safeParse(raw);
   return parsed.success && parsed.data.submission_id === expectedId ? parsed.data : null;

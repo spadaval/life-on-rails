@@ -109,7 +109,6 @@ internal fun rememberPanelActions(model: AgentModel): PanelActions {
                 selectReplyTo = { messageId -> model.assistantWrites.selectReplyTo(messageId) },
                 send = { model.assistantWrites.sendMessage() },
                 markRead = { latestId -> model.assistantWrites.markRead(latestId) },
-                startOver = { model.assistantWrites.startOver() },
             ),
             openThread = { id, from -> model.openThread(id, from.launch()) },
             deny = model::deny,

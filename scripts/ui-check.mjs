@@ -190,8 +190,8 @@ const flows = {
     await composer.fill("Can I walk there in time?");
     await shot("assistant-reply-phone");
     await page.getByRole("button", {name:"Send reply"}).click();
-    await page.getByText(/^Not sent\. Assistant is unavailable/).waitFor();
-    expect((await page.getByText(/^Not sent\. Assistant is unavailable/).count()) === 1, "one notice for the refused send");
+    await page.getByText(/^Not sent\. The assistant is unavailable/).waitFor();
+    expect((await page.getByText(/^Not sent\. The assistant is unavailable/).count()) === 1, "one notice for the refused send");
     const dismiss = page.locator("[data-inbox-composer]").getByRole("button", {name:"dismiss"});
     expect(await dismiss.evaluate(button => button.type) === "button", "dismissing feedback is never a form submission");
     await dismiss.evaluate(button => button.click());
@@ -200,8 +200,7 @@ const flows = {
     expect(await composer.inputValue() === "Can I walk there in time?" && await page.locator("[data-reply-context]").isVisible(),
       "a refused send keeps the text and reply target");
     await page.getByRole("button", {name:"Send reply"}).click();
-    await page.getByText(/^Sent to Assistant\. Check your inbox/).waitFor();
-    expect(await page.getByRole("button", {name:"Start a new submission"}).count() === 0, "a cleared reply needs no start-over action");
+    await page.getByText(/^Sent\. Replies arrive in Assistant/).waitFor();
     expect(sends.slice(0, 2).every(send => send.submission.reply_to === message.id && send.submission.text === "Can I walk there in time?"), "reply retains its target");
     await page.setViewportSize({width:1500,height:950});
     await composer.fill("First message");
@@ -216,7 +215,7 @@ const flows = {
     await settle();
     expect(await composer.inputValue() === "Next draft", "send preserves the next draft");
     expect(await page.locator("[data-reply-context]").isVisible(), "send preserves the new reply target");
-    expect(await page.getByText(/^Sent to Assistant\. Check your inbox/).count() === 0, "a late acceptance does not confirm the new draft");
+    expect(await page.getByText(/^Sent\. Replies arrive in Assistant/).count() === 0, "a late acceptance does not confirm the new draft");
   },
 
   // The test server's fixed clock (src/server/clock.ts): Today drawn at 09:00 by link stays at
@@ -995,7 +994,7 @@ const flows = {
     // the question's POST is stubbed. Today's loader still refreshes normally.
     const ask = page.getByRole("textbox", { name: "Ask the agent" });
     const askSend = page.locator("form", { has: ask }).getByRole("button", { name: "Send", exact: true });
-    const sent = notice.filter({ hasText: "Sent to Assistant" });
+    const sent = notice.filter({ hasText: "Sent. Replies arrive in Assistant" });
     let asks = 0;
     const inbox = (route) => {
       const request = route.request();
@@ -1015,14 +1014,13 @@ const flows = {
     await askSend.click();
     await sent.waitFor();
     await settle();
-    expect(await page.getByRole("button", {name:"Start a new submission"}).count() === 0, "a cleared question needs no start-over action");
     expect(await sent.isVisible() && !await ask.inputValue(), "Sent stays after refresh and the submitted text clears");
     await shot("today-ask-sent");
     await ask.press("F");
     await sent.waitFor({ state: "detached" });
     await ask.fill("Which ferry?");
     await askSend.click();
-    await notice.getByText(/^Not sent\. Assistant is unavailable/).waitFor();
+    await notice.getByText(/^Not sent\. The assistant is unavailable/).waitFor();
     await settle();
     expect(await ask.inputValue() === "Which ferry?", "a refused question stays editable");
     await askSend.click();

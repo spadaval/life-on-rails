@@ -65,7 +65,7 @@ const Env = z.object({
   // either alone refuses delivery. Never discover a server or borrow CLI auth.
   LOR_CHANNEL_T3_MCP_URL: z.string().default(""),
   LOR_CHANNEL_T3_MCP_TOKEN_FILE: z.string().default(""),
-  // Inbound native receipts, under this OS user's CLI authority. Both required;
+  // T3 accepts each message once: web, phone and WhatsApp sends, under this OS user's CLI authority. Both required;
   // any MCP setting conflicts. No CLI runs until a prepared delivery is sent.
   LOR_CHANNEL_T3_NATIVE_BASE_DIR: z.string().default(""),
   LOR_CHANNEL_T3_NATIVE_URL: z.string().default(""),

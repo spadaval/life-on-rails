@@ -63,8 +63,7 @@ class AssistantWritesTest {
             send = { action -> sent += action; gate.await() },
             describe = { it.message ?: "?" },
             log = {},
-            submission = { _, _ -> error("Unexpected inbox submission") },
-            deviceEndpoint = { "https://lor.example/device/assistant" },
+            submission = { _ -> error("Unexpected inbox submission") },
         )
 
         w.act(workProposed, AssistantAction.Approve(workProposed.id, workProposed.version))
@@ -88,8 +87,7 @@ class AssistantWritesTest {
         val sent = mutableListOf<AssistantAction>()
         val w = AssistantWrites(
             backgroundScope, r, send = { sent += it }, describe = { it.message ?: "?" }, log = {},
-            submission = { _, _ -> error("Unexpected inbox submission") },
-            deviceEndpoint = { "https://lor.example/device/assistant" },
+            submission = { _ -> error("Unexpected inbox submission") },
         )
 
         w.act(workRunning, AssistantAction.Priority(workRunning.id, workRunning.version, WorkPriority.LOW))
@@ -113,8 +111,7 @@ class AssistantWritesTest {
             },
             describe = { it.message ?: "?" },
             log = {},
-            submission = { _, _ -> error("Unexpected inbox submission") },
-            deviceEndpoint = { "https://lor.example/device/assistant" },
+            submission = { _ -> error("Unexpected inbox submission") },
         )
 
         w.editAnswer(workNeeds.id, "Run tonight at 2 AM")
@@ -145,8 +142,7 @@ class AssistantWritesTest {
             send = { sent += it },
             describe = { it.message ?: "?" },
             log = {},
-            submission = { _, _ -> error("Unexpected inbox submission") },
-            deviceEndpoint = { "https://lor.example/device/assistant" },
+            submission = { _ -> error("Unexpected inbox submission") },
             onMarkedRead = { cleared += it },
         )
 

@@ -11,13 +11,13 @@ import java.util.UUID
 
 /**
  * Process-scoped writes and drafts for `/device/assistant` (lor-112k): work queue decisions
- * (`approve`, `later`, `dismiss`, `priority`, `answer`) and versioned inbox submit/check plus read.
+ * (`approve`, `later`, `dismiss`, `priority`, `answer`) and inbox messages plus read.
  *
  * Calls run in the process's [scope] so leaving the Assistant destination or folding never cancels
  * an in-flight action. Each key (work item id, [AssistantUi.SEND_KEY], or [AssistantUi.READ_KEY])
  * runs at most one request at a time; on success `/device/assistant` refreshes immediately. On
- * failure drafts stay intact. Inbox uncertainty keeps its frozen payload and endpoint in memory;
- * only an explicit Check can read its receipt. No draft or credential is stored on disk here.
+ * failure drafts stay intact, and Send repeats an unconfirmed message under the same id, which LoR
+ * delivers once. No draft or credential is stored on disk here.
  */
 class AssistantWrites(
     private val scope: CoroutineScope,
@@ -25,8 +25,7 @@ class AssistantWrites(
     private val send: suspend (AssistantAction) -> Unit,
     private val describe: (Exception) -> String,
     private val log: (String) -> Unit,
-    private val submission: suspend (SubmissionRequest, String) -> SubmissionResult?,
-    private val deviceEndpoint: () -> String,
+    private val submission: suspend (SubmissionRequest) -> SubmissionResult?,
     private val onMarkedRead: (String) -> Unit = {},
 ) {
     var busy by mutableStateOf(emptySet<String>())
@@ -39,11 +38,8 @@ class AssistantWrites(
         private set
     var answerDrafts by mutableStateOf(emptyMap<String, String>())
         private set
-    private data class Pending(val value: AssistantSubmission, val endpoint: String, val revision: Long)
-    private var pending by mutableStateOf<Pending?>(null)
-    private var revision = 0L
+    private var pending by mutableStateOf<AssistantSubmission?>(null)
     private var sendNotice by mutableStateOf<String?>(null)
-    private var checkingSubmission by mutableStateOf(false)
 
     fun ui(): AssistantUi = AssistantUi(
         busy = busy,
@@ -52,9 +48,8 @@ class AssistantWrites(
         replyToId = replyToId,
         answerDrafts = answerDrafts,
         refreshing = reads.refreshingAssistant,
-        submissionId = pending?.value?.id,
+        submissionId = pending?.id,
         sendNotice = sendNotice,
-        checkingSubmission = checkingSubmission,
     )
 
     fun editAnswer(workId: String, text: String) {
@@ -75,18 +70,11 @@ class AssistantWrites(
         replyToId = messageId
     }
 
+    /** Changed words or another quote make another message, with its own id. */
     private fun newDraft() {
-        // A send already in flight can still arrive after an edit, just like an uncertain one.
-        revision++
-        sendNotice = if (pending != null || sendNotice == NEW_MESSAGE) NEW_MESSAGE else null
+        sendNotice = null
         pending = null
         failures = failures - AssistantUi.SEND_KEY
-    }
-
-    /** Called only after the UI warns that a separate submission may duplicate the first. */
-    fun startOver() {
-        if (AssistantUi.SEND_KEY in busy || pending == null) return
-        newDraft()
     }
 
     fun refresh() {
@@ -126,65 +114,54 @@ class AssistantWrites(
         }
     }
 
-    /** Explicit first Send or read-only Check. Reads, reopening and refresh never call this. */
+    /** Sends the draft, or repeats the last send if LoR has not confirmed it. */
     fun sendMessage() {
         val key = AssistantUi.SEND_KEY
         if (key in busy) return
-        val existing = pending
-        if (existing == null) {
+        val message = pending ?: run {
             val problem = ui().composerProblem(reads.assistant.value)
             if (problem != null) {
                 failures = failures + (key to problem)
                 return
             }
+            AssistantSubmission(UUID.randomUUID().toString(), trimSubmissionText(draft), replyToId).also { pending = it }
         }
-        val endpoint = try { deviceEndpoint() } catch (e: Exception) {
-            failures = failures + (key to if (existing == null) describe(e) else ORIGINAL_SERVER)
-            return
-        }
-        if (existing != null && existing.endpoint != endpoint) {
-            failures = failures + (key to ORIGINAL_SERVER)
-            return
-        }
-        val operation = existing ?: Pending(
-            AssistantSubmission(UUID.randomUUID().toString(), trimSubmissionText(draft), replyToId), endpoint, revision,
-        ).also { pending = it }
-        val action = if (existing == null) SubmissionAction.SUBMIT else SubmissionAction.CHECK
-        checkingSubmission = action == SubmissionAction.CHECK
         busy = busy + key
         failures = failures - key
         sendNotice = null
         scope.launch {
             try {
-                val result = submission(SubmissionRequest(action, operation.value), operation.endpoint)
-                // Raw text equality is insufficient: edits can return to the same words or quote.
-                if (pending === operation && revision == operation.revision) {
-                    when {
-                        result?.submissionId != operation.value.id -> sendNotice = UNCERTAIN
-                        result is SubmissionResult.Accepted && submissionUuid(result.observationId) -> {
-                            newDraft()
-                            draft = ""
-                            replyToId = null
-                            sendNotice = "Message accepted. Assistant work may still be in progress."
-                        }
-                        result is SubmissionResult.Refused && action == SubmissionAction.SUBMIT &&
-                            (result.code == "assistant-unavailable" ||
-                                (result.code == "quote-missing" && operation.value.replyTo != null)) -> {
-                            pending = null
-                            sendNotice = if (result.code == "quote-missing")
-                                "This reply was not sent because the quoted message is unavailable. Choose a visible message or clear the quote."
-                            else "This message was not sent because the assistant is unavailable. You can try Send later."
-                        }
-                        else -> sendNotice = UNCERTAIN
+                val result = submission(SubmissionRequest(message))
+                // Edited while sending: the answer is about the earlier message, not this draft.
+                if (pending === message) when (result) {
+                    is SubmissionResult.Accepted -> {
+                        newDraft()
+                        draft = ""
+                        replyToId = null
+                        sendNotice = "Sent. Replies arrive here."
                     }
+                    is SubmissionResult.Refused -> {
+                        newDraft()
+                        sendNotice = if (result.code == "quote-missing")
+                            "Not sent. The message you're replying to is gone. Remove the quote or choose another."
+                        else "Not sent. The assistant is unavailable right now. Try again in a minute."
+                    }
+                    is SubmissionResult.Conflict -> {
+                        newDraft()
+                        sendNotice = "Not sent. Press Send again."
+                    }
+                    is SubmissionResult.Uncertain, null -> sendNotice = UNCONFIRMED
                 }
-                log("assistant ${action.wire}: finished")
+                log("assistant send: ${result?.let { it::class.simpleName } ?: "no answer"}")
                 if (result is SubmissionResult.Accepted) reads.refreshAssistant()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (pending === operation && revision == operation.revision) sendNotice = UNCERTAIN
-                log("assistant ${action.wire}: ${e.javaClass.simpleName}")
+                if (pending === message) {
+                    failures = failures + (key to describe(e))
+                    sendNotice = UNCONFIRMED
+                }
+                log("assistant send: ${e.javaClass.simpleName}")
             } finally {
                 busy = busy - key
             }
@@ -192,9 +169,7 @@ class AssistantWrites(
     }
 
     private companion object {
-        const val UNCERTAIN = "Delivery is uncertain. Check the original inbox first. Sending again may duplicate this message."
-        const val NEW_MESSAGE = "The earlier message may still arrive. Sending again may duplicate it."
-        const val ORIGINAL_SERVER = "Restore the original LoR address in Settings to check this submission. It cannot be checked on another server."
+        const val UNCONFIRMED = "LoR didn't confirm this message. Press Send again. It can't arrive twice."
     }
 
     /** Marks inbox messages read up through [latestMessageId]. */
