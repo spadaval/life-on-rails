@@ -35,8 +35,9 @@ android/mac-build.sh "$PWD" "$out" :app:testNoteRehearsalUnitTest \
 
 The second command creates a new `out` as well.
 
-Follow [the cross-process rehearsal](../tests/note-recovery/README.md)
-for the loopback ports, exact fictional words and all 19 requests.
+The server half of this rehearsal, with its loopback ports, exact fictional words and
+all 19 requests, was removed with the page writers it was built on. It is in Git at
+`18c1ffd0:tests/note-recovery/README.md`.
 Check the counts independently of the Android screen. Only a matching
 receipt can resolve the submitted attempt. The phone should retain
 newer typing through a refused check, sheet dismissal or process stop.

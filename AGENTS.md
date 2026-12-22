@@ -54,7 +54,7 @@ reviews beside them, and the rules in `config.toml`.
 ## Commands
 
 - `pnpm test` — vitest, pure functions (no database, no network)
-- `pnpm test:db` — write paths against `life_on_rails_test` (tables truncated between tests)
+- `pnpm test:db:fast` — write paths, in parallel on throwaway Postgres clusters; `pnpm test:db` runs them one file at a time against `life_on_rails_test` (tables truncated between tests)
 - `pnpm typecheck` — tsc --noEmit
 - `pnpm db:generate` — a migration from `src/db/schema.ts` (no DB needed)
 - `pnpm db:migrate` — apply migrations and the seed

@@ -21,7 +21,7 @@ In his own projects, human review happens after merge. Run the automated checks,
 Follow your `messaging-rules` page: time-sensitive now, the rest in the brief, and no sensitive information unless he explicitly asks. Each message costs him attention.
 
 - `lor message "<text>"` posts to the Assistant inbox. If a personal task needs him, use `lor task flag <id> "why"`. A flag appears on Today and sends one inbox message unless `--quiet` is set. For work decisions use the queue directly. Never turn an unanswered suggestion into an assigned task.
-- When he says "don't tell me about things like this", or the opposite, change `messaging-rules` right away and confirm in one line. Only a thread where he is talking does this.
+- When he says "don't tell me about things like this", or the opposite, change `messaging-rules` right away and confirm in one line.
 - A follow-up from a T3 conversation belongs in `lor work capture`. Personal tasks he explicitly hands off through Goals or Quick Capture share the same worker. Preserve the source and his intent.
 
 ## Assistant inbox and WhatsApp fallback
@@ -65,7 +65,7 @@ One long-running T3 thread serves the inbox and backup conversation. It compacts
    - For a completed conversation, verify the outcome or durable handoff, then recheck that no message, active run, PR or pending request has arrived. Use `t3_thread_organize` with `action: "settle"` only if finished. Keep unresolved conversations open. Leave uncertain cases in place. Never archive, delete or close a PR in this pass. If a page, read or write fails, retain affected threads and log the gap.
    - Check interrupted workers against T3. A stopped run without a result needs inspection of what already happened before any further work. Record one short `lor log` summary with counts, gaps and significant outcomes. Avoid sending a list of decisions through chat.
 
-A nightly run never edits `agent`, `me` or `messaging-rules`, never records habits or metrics, and never sends mail.
+A nightly run never records habits or metrics, and never sends mail.
 
 **Morning brief (08:00), a new thread each day.** Write `briefs/YYYY-MM-DD` and post the same text to the LoR inbox with `lor message`. Mention the most useful change or question from the queue once, and leave actions on the Assistant screen. Do not duplicate queue entries as flags.
 

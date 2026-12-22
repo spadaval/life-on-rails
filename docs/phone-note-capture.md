@@ -111,7 +111,6 @@ Every endpoint error has exactly this shape, with a fixed code and message:
 | 409 | `operation-conflict` | This operation was accepted with a different request. Keep the submitted Note. |
 | 409 | `instance-changed` | The server restarted. Review the inbox before retrying this Note. |
 | 409 | `inbox-changed` | The inbox is missing or changed. Keep the submitted Note. |
-| 409 | `writer-unavailable` | The inbox cannot accept this Note. Keep the submitted Note. |
 | 500 | `server-error` | The Note result is unavailable. Keep the submitted Note and check again. |
 
 Unknown versions, actions, fields and malformed JSON produce `bad-input`.
@@ -159,30 +158,7 @@ Client recovery from a lost phone remains outside this contract.
 
 ## Reproduce the server proof
 
-Set `LOR_NOTE_NODE_BIN` to the approved Node 22.20.0 bin directory, then run:
+`pnpm test:db:fast` runs `tests/db/noteCapture.test.ts` on a throwaway database: a retry and
+two simultaneous sends keep one copy, and other text under the same ID, an old server
+instance or a replaced inbox is refused.
 
-```sh
-bash tests/note-capture/run.sh all
-```
-
-The script creates one private throwaway PG18 cluster with local trust,
-Unix socket only and no TCP. It passes every database URL explicitly, starts
-each check with an empty environment and new private HOME, disables env-file
-loading, jobs and test boot, then stops and removes only that fixture. It
-uses installed local Node entrypoints, runs checks sequentially and installs
-no dependencies. Separate `typecheck`, `protocol`, `server`, `legacy` and `db`
-arguments narrow the run.
-
-The server trial uses the remaining-wiki fictional pages, real request
-validators, device gates and SQL. It tests fresh and populated migrations,
-same-ID concurrency on independent pools, discarded replies, fresh server
-processes, amended history, replacement inboxes, selected writers, damaged
-guards and failures before each write completes. A subprocess bounded to five
-seconds reserves four of the default pool's five connections. Discovery probes
-use its acceptance transaction, while registration stays on the pool. The
-installed coordinator excludes the root inbox before any group query. Normal
-writer callers keep their existing discovery path. The old remaining-wiki
-capture trial and existing device/memory tests retain their earlier contract.
-It does not build or run Android, bind an HTTP listener, exercise a proxy's
-real identity verification, restore a matched backup, or prove phone storage
-and UI recovery. Those are the subsequent mission items' work.
