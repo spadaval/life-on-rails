@@ -601,7 +601,7 @@ private fun InboxPane(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        "Clear",
+                        "Remove quote",
                         style = SmallText.copy(color = Or, fontWeight = FontWeight.Medium),
                         modifier = Modifier
                             .padding(start = 10.dp)

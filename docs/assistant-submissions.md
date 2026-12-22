@@ -161,9 +161,10 @@ and back to the same value. Late outcomes cannot change that new draft.
 
 A quote disappearing from the latest 50 does not unbind Check. Its composer
 still identifies it as a reply to an earlier message. Fresh sends require a
-visible quote or an explicit Clear. Start over has a duplicate-risk warning;
-confirming it keeps the words and quote, discards the pending identity and
-sends nothing. The next Send is a separate submission.
+visible quote or an explicit **Remove quote**. Confirming **Start over**
+keeps the words and quote, discards the pending identity and sends nothing.
+Editing the words or changing the quote also starts a separate draft. Each
+path warns that the next Send may duplicate an earlier unconfirmed message.
 
 A pending submission retains its original endpoint URL, without retaining a
 settings snapshot or credentials. Checks stop before HTTP if the configured

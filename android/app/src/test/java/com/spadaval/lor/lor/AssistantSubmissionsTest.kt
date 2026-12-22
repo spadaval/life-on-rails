@@ -99,6 +99,29 @@ class AssistantSubmissionsTest {
         assertEquals(SubmissionAction.SUBMIT, f.requests.last().action)
     }
 
+    @Test fun changingAnUnconfirmedQuoteWarnsBeforeAnotherSend() = runTest {
+        for (target in listOf(null, otherQuote)) {
+            val f = Fixture(this)
+            runCurrent()
+            f.writes.editDraft("Paper moon")
+            f.writes.selectReplyTo(quote)
+            f.respond = { null }
+            f.writes.sendMessage()
+            runCurrent()
+            val earlier = f.requests.single().submission
+            f.writes.selectReplyTo(target)
+            assertEquals(1, f.requests.size)
+            assertEquals("Send", f.writes.ui().sendLabel)
+            assertTrue(f.writes.ui().sendNotice.orEmpty().contains("duplicate"))
+            f.writes.editDraft("Paper moon again")
+            assertTrue(f.writes.ui().sendNotice.orEmpty().contains("duplicate"))
+            f.writes.sendMessage()
+            runCurrent()
+            assertNotEquals(earlier.id, f.requests.last().submission.id)
+            assertEquals(target, f.requests.last().submission.replyTo)
+        }
+    }
+
     @Test fun explicitStartOverKeepsWordsAndQuoteAndRequiresAnotherSend() = runTest {
         val f = Fixture(this)
         runCurrent()
@@ -227,11 +250,13 @@ class AssistantSubmissionsTest {
         runCurrent()
         f.writes.editDraft("New words")
         f.writes.selectReplyTo(otherQuote)
+        val warning = f.writes.ui().sendNotice
+        assertTrue(warning.orEmpty().contains("duplicate"))
         gate.complete(SubmissionResult.Accepted(f.requests.first().submission.id, observation))
         runCurrent()
         assertEquals("New words", f.writes.draft)
         assertEquals(otherQuote, f.writes.replyToId)
-        assertNull(f.writes.ui().sendNotice)
+        assertEquals(warning, f.writes.ui().sendNotice)
         assertEquals("Send", f.writes.ui().sendLabel)
     }
 

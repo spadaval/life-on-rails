@@ -76,9 +76,11 @@ class AssistantWrites(
     }
 
     private fun newDraft() {
+        // Editing or changing a quote can leave an uncertain attempt just like Start over.
+        val leavesCheck = pending != null && (checkingSubmission || AssistantUi.SEND_KEY !in busy)
         revision++
         pending = null
-        sendNotice = null
+        sendNotice = if (leavesCheck || sendNotice == NEW_MESSAGE) NEW_MESSAGE else null
         failures = failures - AssistantUi.SEND_KEY
     }
 
@@ -86,7 +88,6 @@ class AssistantWrites(
     fun startOver() {
         if (AssistantUi.SEND_KEY in busy || pending == null) return
         newDraft()
-        sendNotice = "The earlier message may still arrive. Review the inbox before sending again."
     }
 
     fun refresh() {
@@ -192,7 +193,8 @@ class AssistantWrites(
     }
 
     private companion object {
-        const val UNCERTAIN = "Acceptance is uncertain. Check this submission or inspect the original inbox before starting another message."
+        const val UNCERTAIN = "Delivery is uncertain. Check the original inbox first. Sending again may duplicate this message."
+        const val NEW_MESSAGE = "The earlier message may still arrive. Sending again may duplicate it."
         const val ORIGINAL_SERVER = "Restore the original LoR address in Settings to check this submission. It cannot be checked on another server."
     }
 
