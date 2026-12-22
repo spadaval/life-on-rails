@@ -84,3 +84,4 @@ irreversible operations remain with the owner.
 - 1-4nu5.1: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
 - 1-4nu5.2: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
 - 1-4nu5.3: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
+- 1-4nu5.4: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
