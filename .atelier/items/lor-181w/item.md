@@ -27,23 +27,23 @@ arrives. Keep web drafts in memory.
 
 ## Ready for review
 
-- [ ] Follow [the composer and confirmation rules](../../missions/lor-6dc7/decisions.md#decisions)
+- [x] Follow [the composer and confirmation rules](../../missions/lor-6dc7/decisions.md#decisions)
   at all three entry points. Include delayed and out-of-order results,
   same-text replacement, changed context or quote and old servers.
-- [ ] Repeat the compiled lost-response trial using the verify skill.
+- [x] Repeat the compiled lost-response trial using the verify skill.
   Count calls and observations as well as clicks, confirmations,
   visible drafts and intentional repeats. Exercise an unresolved
   handoff and a known refusal. Keep existing Today Undo, Search
   shortcuts and Assistant work actions intact.
-- [ ] A page action, dismiss or Undo cannot turn Check back into
+- [x] A page action, dismiss or Undo cannot turn Check back into
   Send. Allow an explicit new submission after uncertainty even
   for a fixed Search query. Starting over sends nothing and warns
   of the duplicate risk. Test this separately from a fresh Send.
-- [ ] Across automatic date rollover, Check uses the submitted date
+- [x] Across automatic date rollover, Check uses the submitted date
   and ID. A new send uses the newly displayed date. Drop the reply
   that evicts its own quote from the 50-message window. Confirm
   through Check without cancelling the quote or sending again.
-- [ ] Keep a pending draft and its check available in the same tab
+- [x] Keep a pending draft and its check available in the same tab
   when service loss includes the failed send and revalidation,
   including Today's minute refresh. Recover without a document reload,
   retyping or another send. A read failure can never trigger a write.
@@ -56,68 +56,48 @@ additional storage.
 
 ## Report
 
-The three production web composers now use the strict version 1
-[submission contract](../../../docs/assistant-submissions.md). An unclear
-reply keeps the frozen request and changes the button to Check submission.
-Only a matching accepted receipt clears the submitted draft. A typed
-preflight refusal permits Send only when it answered a submission, never
-when it answered a check. Editing, changing a quote and explicitly starting
-over create separate drafts; late results cannot clear or confirm them.
-Search requires Start a new submission and a separate Ask Agent click for
-an intentional identical repeat. Starting over after uncertainty preserves
-the words and warns about possible duplication without sending anything.
+A lost response leaves **Check submission** on Today, Search and Assistant.
+It checks the frozen request without sending again. Changing words or
+a quote can only create a new draft. When the abandoned submission is
+still pending or uncertain, the draft warns about possible duplication.
+Only the matching acceptance confirms the message. See the
+[contract](../../../docs/assistant-submissions.md).
 
-Failed shell, Today and Search reads now retain the last successful snapshot
-inside the router instance and label it stale. Their composers remain
-mounted through failed route revalidation, including Today's minute refresh.
-Older reads cannot overwrite a newer snapshot. No draft or submission is
-stored outside memory. An automatic date change retains the original
-submission context for Check; explicit day navigation opens a fresh composer.
-A check remains available when an inbox refresh removes the quoted message.
-A fresh reply still requires a visible target.
+At `4e5f767a`, TypeScript checking, 573 pure tests and 125 affected
+PostgreSQL tests passed. The compiled production archive had SHA-256
+`20b12af72204265d7f2c4c3b4bc87ccc049361ac31c088ca8f82de0b1fc2b691`.
+Six isolated Chrome runs used a fictional recording command, 22 migrations
+and fresh databases. The screen and order checks passed for Today (116),
+Search (12), Assistant (21) and Assistant refresh ordering (25). The console
+recorded the intended 409 and simulated 503 responses. There were no
+missing assets.
 
-The common lifecycle is in
-[submissionComposer.ts](../../../src/shared/submissionComposer.ts), with
-[focused tests](../../../tests/shared/submissionComposer.test.ts).
-[Route read tests](../../../tests/shared/routeReads.test.ts) cover hydration,
-repeated read failures, recovery, key separation and ordering. The Assistant
-fetch tests cover typed HTTP results separately from legacy/work success.
-Existing Today and Assistant browser checks now stub version 1 replies and
-assert that a late acceptance does not confirm a newer draft.
+- On each surface a click reached the receiver and committed before a
+  forced stop and dropped response. Reads failed in the same tab. Each
+  recovery confirmed that ID with one Check and zero new calls. A deliberate
+  repeat of the same words brought the total to six receiver calls, six
+  observations and six receipts across three surfaces. Today checked the
+  previous day's context and used the new date on the repeat. Assistant
+  checked after its quote fell out of the 50-message window.
+- A second run verified dismiss, Today opened through a time block at
+  midnight and Search finding its accepted question after refresh. The
+  browser waited for the next result on Back. Tests of the route cache
+  cover the case where the visible entry differs from the latest load.
+- With the assistant turned off, all three surfaces refused before handoff.
+  A database interruption after handoff left one hold per surface. Checks stayed
+  uncertain, including across Today Delete and Undo. Starting over sent
+  nothing. The three explicit retries after refusal, three interrupted
+  handoffs and three separate sends made nine calls and six observations.
+- Delayed responses did not clear retyped words, another quote or a
+  different Search query. Both ways of removing a missing quote warned
+  without sending. Duplicate result keys and an impossible quote refusal
+  left Check available and recovered with zero extra calls.
+- Earlier clients at `b6d759c6` made three accepted legacy sends. In
+  the other direction, new Send and Check both failed on the earlier server
+  (HTTP 500 on Today and 400 on Assistant and Search). None reached the
+  receiver. All three drafts stayed unconfirmed.
 
-Local checks passed:
-
-- `pnpm typecheck`.
-- `pnpm test`: 58 files, 567 tests.
-- `node --check scripts/ui-check.mjs` and `git diff --check`.
-
-Compiled screens, the counting receiver, a real service outage, installed
-midnight and quote-eviction trials, independent review and submission remain
-with the lead. No build, service, database, device or live account was used.
-The Ready for review boxes remain open pending that verification.
-
-Selectors and next checks:
-
-- Today: `[data-today-composer]`, input `Ask the agent`, Send, Check
-  submission, and `[data-submission-phase]`. Drop an accepted reply, keep
-  the service down through the minute refresh, recover, and check the same
-  ID and date without another handoff. Test automatic midnight separately
-  from Previous day. Confirm that dismissing feedback and unrelated actions
-  or Undo preserve Check, and typing does not remove another action's Undo.
-- Search: `[data-search-composer]`, Ask Agent, Check submission and Start a
-  new submission. After an unclear send, fail route revalidation and recover
-  in the same tab. Starting over must send nothing; the next explicit click
-  must use a new ID with the same query. Repeat this after confirmed success.
-  Keep Add task, New note, Start, Log and ordinary search behavior intact.
-- Assistant: `[data-inbox-composer]`, textarea `Message the assistant`,
-  `[data-reply-context]`, `[data-message-id]` and Check submission. Reply to
-  the oldest of 50 messages, lose the reply that evicts the quote, refresh
-  and check without cancelling it. A separate new submission with that
-  missing quote must remain blocked. Hold an acceptance, clear and retype
-  the same words and choose another quote; releasing the old result must
-  preserve both. Verify work decisions and mark-read separately.
-- Across all three, count receiver calls independently from observations.
-  Exercise a held handoff, a known preflight refusal, conflict, legacy or
-  malformed replies, and a check returning a preflight-shaped refusal.
-  Only the known refusal to a submission can return to Send. Invalid text,
-  including NUL, must start no operation. Reads and reopening must never send.
+The checks used fictional messages at 390 and 1280 pixels. A hard reload or
+leaving the composer can discard the submission ID. Legacy sends do not gain
+a retry key. The [integration item](../lor-08go/item.md) owns the reusable
+fixture and the comparison across restored copies.
