@@ -1,5 +1,6 @@
 package com.spadaval.lor.net
 
+import com.spadaval.lor.agent.ServiceState
 import com.spadaval.lor.lor.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -17,6 +18,18 @@ class AssistantSubmissionTest {
     private val request = SubmissionRequest(SubmissionAction.SUBMIT, AssistantSubmission(id, "Paper moon", null))
     private fun accepted() = """{"version":1,"submission_id":"$id","outcome":"accepted","observation_id":"$observation"}"""
     private fun refused() = """{"version":1,"submission_id":"$id","outcome":"refused","phase":"preflight","code":"assistant-unavailable"}"""
+
+    @Test
+    fun aBadAssistantAddressGivesSetupGuidanceBeforeSending() {
+        val client = LorClient(ServerSettings("not a url")) { error("unexpected connection") }
+        val before = assertThrows(LorFailure::class.java) { client.assistantEndpoint() }
+        val onSend = assertThrows(LorFailure::class.java) { client.assistantSubmission(request, endpoint) }
+        for (error in listOf(before, onSend)) {
+            assertEquals(ServiceState.Unconfigured, LorClient.state(error))
+            assertEquals("Enter an HTTP or HTTPS server address.", LorClient.describe(error))
+        }
+        assertEquals(endpoint, LorClient(settings).assistantEndpoint())
+    }
 
     private class Conn(url: URL, val status: Int, val body: String) : HttpURLConnection(url) {
         val sent = ByteArrayOutputStream()

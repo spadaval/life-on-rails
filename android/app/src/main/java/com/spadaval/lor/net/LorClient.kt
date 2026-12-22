@@ -53,10 +53,13 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
         }
     }
 
+    /** Use the same address checks and setup guidance before the first tap and on the wire. */
+    fun assistantEndpoint(): String = deviceAddress("/device/assistant").toExternalForm()
+
     /** Parse versioned receipts even on 409; a status code alone never authorizes another send. */
     fun assistantSubmission(operation: SubmissionRequest, expectedEndpoint: String): SubmissionResult? {
         // Pending state retains only the destination URL. Use current credentials only for that URL.
-        if (settings.deviceUrl("/device/assistant").toExternalForm() != expectedEndpoint) return null
+        if (assistantEndpoint() != expectedEndpoint) return null
         val (status, text) = exchange("POST", "/device/assistant", operation.toJson(), submissionReply = true)
         // JSONObject tolerates trailing bytes. Only one complete response with
         // the expected status can confirm a send or release a pending draft.
@@ -113,16 +116,17 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
     private fun request(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 20_000): JSONObject =
         JSONObject(exchange(method, path, body?.toString(), readTimeoutMs).second)
 
+    private fun deviceAddress(path: String): URL = try {
+        settings.deviceUrl(path)
+    } catch (e: IllegalArgumentException) {
+        // The settings refuse the address or the token fields: nothing to reach LoR with.
+        throw LorFailure(ServiceState.Unconfigured, e.message ?: "bad LoR address", said = e.message)
+    }
+
     private fun exchange(
         method: String, path: String, body: String?, readTimeoutMs: Int = 20_000, submissionReply: Boolean = false,
     ): Pair<Int, String> {
-        val url = try {
-            settings.deviceUrl(path)
-        } catch (e: IllegalArgumentException) {
-            // The settings refuse the address or the token fields: nothing to reach LoR with.
-            throw LorFailure(ServiceState.Unconfigured, e.message ?: "bad LoR address", said = e.message)
-        }
-        val conn = openDevice(url)
+        val conn = openDevice(deviceAddress(path))
         try {
             conn.instanceFollowRedirects = false
             if (settings.cfAccessClientId.isNotEmpty()) {

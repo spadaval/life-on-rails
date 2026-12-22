@@ -492,6 +492,7 @@ private fun SourceLinkChip(label: String, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InboxPane(
     assistant: LorAssistant,
@@ -645,7 +646,11 @@ private fun InboxPane(
                         "Starting over keeps these words and does not cancel the earlier message. Sending again may create a duplicate. Check the original inbox first.",
                         style = SmallText.copy(color = Or), modifier = Modifier.padding(top = 6.dp),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Pill("Start over, keep words", enabled = !sendBusy, onClick = on.assistant.startOver)
                         Pill("Keep checking") { confirmStartOver = false }
                     }
