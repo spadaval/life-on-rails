@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: lor-c62r
 title: Keep a phone reply attached to its submission while the result is uncertain
-status: open
+status: building
 mission: lor-6dc7
 labels: []
 priority: medium
 blocked_by:
 - lor-3k3v
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad0e25243-590f-4c13-b6a7-5e77e52e6125%3Adelegate-task%3A5fbda03e-5b45-4f5b-8f51-0af451c2efcc
 ready: null
 trivial: null
 caused_by: null
