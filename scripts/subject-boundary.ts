@@ -2,8 +2,7 @@ import type postgres from "postgres";
 import { parseDatabaseUrl } from "../src/db/connectionOptions.js";
 import { Refused } from "../src/server/errors.js";
 
-/** Refuse unsupported raw SQL, older registrations, job dispatch and partial
- * backups, even if the installation changed on a previously open pool. */
+/** Refuse unsupported raw SQL and older application registrations, even if the installation changed on a previously open pool. */
 export async function refuseSubjectInstallation(db: postgres.TransactionSql | postgres.Sql) {
   const [trace] = await db`SELECT to_regclass('lor_topic_writer.control') IS NOT NULL AS control,
     to_regclass('lor_topic_writer.admission') IS NOT NULL AS admission,

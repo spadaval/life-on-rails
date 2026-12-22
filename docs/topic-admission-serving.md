@@ -11,11 +11,11 @@ membership evidence. Use the same release inputs for all of them.
 
 Discovery calls the publisher's `discoverTopicEvidence`, which uses
 `validateTopicEvidence`. Original installations use SQL format 2 and disk
-format 2. Expanded installations, including the first cancelled addition,
-use SQL format 3 and disk format 2. The [subject trials](subject-notes.md)
-use SQL format 4 with the same disk format. Subject admission remains
-test-only. Journal formats remain 1. Missing or altered evidence cannot
-downgrade an installation.
+format 2. Reserving unbound pages upgrades SQL to format 3. Reserving
+[linked pages](subject-notes.md) upgrades SQL to format 4 from either
+previous format. Cancellation retains the new format. Topic disk state
+stays at 2 and journal formats stay at 1. Missing or altered evidence
+cannot downgrade an installation.
 
 Take the topic advisory lock before reading any possible topic member:
 every `topics/` slug and every syntactically eligible nested addition. Check

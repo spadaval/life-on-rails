@@ -190,7 +190,8 @@ export async function changeSubjectLink(db: Sql, tx: Transaction, scope: Scope, 
   const link = checked.links.get(source.id)!;
   const evidence = checked.evidence;
   const common = { installation: evidence.installation, approvalPin: link.approvalPin,
-    pageId: source.id, from: link.current, revision: evidence.transitions.length + 1 };
+    pageId: source.id, from: link.current, revision: evidence.transitions.length + 1,
+    admissionCount: evidence.records.length };
   const successor = merge ? (await lookupSubjects(tx, [{ table: "entity", id: change.keep }]))
     .get("entity/" + change.keep)?.subject : null;
   const transition = SubjectTransition.parse(!merge ? { ...common, kind: "project-delete", to: null }

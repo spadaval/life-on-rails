@@ -356,14 +356,23 @@ Notes retains a mounted draft and clears unavailable destinations and links.
 An unverifiable inventory withholds possible members. Guidance, digest pages,
 operational bindings, generated pages and the capture inbox keep their owners.
 
+A separate [linked note review](subject-notes.md) admits an existing page
+about a person, organization or project. SQL format 4 preserves its original
+approval and the ordered changes to its subject. Git publishes text without
+owning the link. A contact merge can move the link or leave one page detached.
+Deleting a project detaches its note. Both keep its history. A reader can
+withhold an unverified note and still return the operational record. Worker
+context refuses incomplete instructions. Scheduled matched format 3 backs
+up both histories and SQL together, even after cancellation or reversal.
+
 Existing unbound, non-digest topics now have a separate installed operator beside
 an active journal in the same private checkout. Adoption freezes the complete
 reviewed inventory; file saves remain drafts until explicit reviewed import.
 The [installed topic contract](installed-topic-writer.md) covers identity,
 exclusion, recovery, guards and topic-only reversal. Application readers coordinate
 the original topics, admitted notes and journal. Reversal returns the whole topic
-group to SQL while the journal stays active. Scheduled matched format 2 backups
-preserve admission authority, receipts, sessions and unpublished copies, including
+group to SQL while the journal stays active. For unbound additions, matched format 2
+backups preserve admission authority, receipts, sessions and unpublished copies, including
 after reversal and later SQL edits. Dated format 1 and earlier matched format 1
 remain recoverable. The [release exercise](installed-page-release.md) covers the
 compiled app and offline restore; operators must still drain clients and older

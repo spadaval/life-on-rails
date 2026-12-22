@@ -3,8 +3,9 @@
 An edit has to survive a lost reply, a disk conflict and a restore with
 the old checkout out of reach. Run the exercise below on the release you
 intend to install. It uses the normal production application, a journal
-and two fictional topics in one temporary repository. No live service
-or owner settings are needed.
+and two fictional topics in one temporary repository. Later steps add
+unbound pages and four pages about people, organizations and projects.
+No live service or owner settings are needed.
 
 ## Repeat the exercise
 
@@ -22,13 +23,18 @@ bash tests/installed-release/trial.sh
 ```
 
 The [driver](../tests/installed-release/trial.sh) prints a fresh private
-directory. It starts a socket-only PostgreSQL cluster inside separate
-network, process and IPC namespaces. The application sees the selected
+directory. The [JavaScript check](../tests/installed-release/check.mjs)
+uses the project's TypeScript compiler to check each rehearsal module
+before allocating the databases. Keep running `pnpm typecheck` for the
+application. The driver starts a socket-only PostgreSQL cluster inside
+separate network, process and IPC namespaces. The application sees the selected
 release files, a fresh home and a generated test token. The test runs
 migrations on one new database. The database owner has no superuser,
 role creation, database creation or row-security bypass privileges.
 The fixture administrator provisions the empty databases and reads
-the cluster identity. Jobs are disabled. Chrome uses disposable profiles.
+the cluster identity. Background jobs are disabled. A separate worker
+exercise runs the reservation script explicitly. Chrome uses disposable
+profiles.
 
 Keep the printed directory while investigating a failure. Check the exit
 code and `evidence/status.json` together. The file is written only after
@@ -151,6 +157,53 @@ source, rehearsal and compiled file, aggregate fingerprints, and actual runtime
 versions. `evidence/status.json` records phase results and elapsed times. Neither
 file includes a page body or host configuration. Date identities are derived
 once per run and passed to the browser; fixed old dates are provenance fixtures.
+
+## A contact merge while a save is waiting for SQL
+
+Run the same command. The [linked note exercise](../tests/installed-release/subjects.mjs)
+starts on the expanded publisher. It checks the two distinct review
+commands and confirmations, kills the process after a reservation, and
+checks cancellation and backup. A new review covers a person, an
+organization and two projects. Stop after publication and recover with
+the same approval. Compare the original versions and attachments.
+
+Look at the compiled People and project screens with storage available
+and again when the marker is missing. The worker, contact reply, project
+card and duplicate create error must withhold the unavailable note.
+Keep another task, a SQL neighbor and a journal page usable. The phone
+check sends synthetic requests to the loopback capture handler and
+replays the same receipt. No device or delivery service participates.
+In the editor, make a second change during an outage. Recover that
+latest text and edit it again. The report records the save request
+durations in milliseconds for both the linked note and the journal.
+
+The [worker check](../tests/installed-release/ticket.mjs) queues a
+fictional task through the CLI and runs `runner/work.sh`. Its final
+`t3 thread start` command resolves to a [local stand-in](../tests/installed-release/worker.mjs).
+The stand-in reads the posted instructions, runs the real CLI to claim
+the work, reads the standing role and requests context. For a required
+missing note it expects an operator diagnostic and empty standard output.
+It returns the task for attention and checks that the queue is empty.
+There is no service timer, external thread, model call or outbound message.
+
+The exercise changes a label, merges an organization into one with its
+own page, archives one project and deletes another. Interrupt a text save
+after the ref update. Transfer the first contact to a new one before that
+save reaches SQL. Capture [matched format 3](topic-admission-backup.md#restore-a-contact-or-project-note)
+with the scheduled command. The [first restore](../tests/installed-release/linked-recovery.mjs)
+checks every table with the original sources unavailable. It also checks
+the waiting task, both drafts and the original link transition. Reuse of
+a subject UUID with a different creation time must fail validation.
+Replay the save, refuse a changed request with that operation ID, then
+save again and check which contact now has the note. The second restore
+checks another transfer, a newer SQL edit and a journal edit after
+reversal. The frozen topic files and the current SQL text must differ.
+
+Follow the [operator instructions](subject-notes.md#review-and-reserve-a-linked-note)
+on the actual installation. A rehearsal approval belongs only to its
+disposable checkout. Keep all rehearsal files private.
+
+## Database regressions
 
 For the accompanying database checks, use only the explicitly assigned, migrated
 source, recovery and backup test URLs, a fresh private `HOME` and disk `TMPDIR`,

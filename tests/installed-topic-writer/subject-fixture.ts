@@ -8,9 +8,7 @@ import { createPage } from "../../src/server/memory/pages.js";
 import { agent, clean, fixture } from "./fixture.js";
 
 export function subjectCore(options: TopicOptions) {
-  const core = topicCoreOptions(options);
-  core.topic!.testSubjects = true;
-  return core;
+  return topicCoreOptions(options);
 }
 export const subjectIds = {
   person: "00000000-0000-4000-8000-000000001601",

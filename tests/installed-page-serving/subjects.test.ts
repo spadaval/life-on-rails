@@ -220,6 +220,7 @@ it.each(["after-reservation", "after-journal"] as const)(
     bind();
     expect((await showEntity(db, ids.person)).page).toBe(slugs.person);
     const approval = await f.inspectSubjects();
+    const different = await f.inspectSubjects("another-operation");
     await expect(PageWriter.approveAdmission({ ...f.core, boundary: async point => {
       if (point === boundary) throw Error("reserved");
     } }, approval, SUBJECT_CONFIRMATION)).rejects.toThrow("reserved");
@@ -227,8 +228,8 @@ it.each(["after-reservation", "after-journal"] as const)(
     const original = await readFile(marker());
     expect(before.evidence?.pending).toEqual(approval);
     const app = topicCoreOptions(f.options);
-    await expect(PageWriter.resumeAdmission(app, approval)).rejects.toThrow("isolated operator");
-    await expect(PageWriter.cancelAdmission(app, approval)).rejects.toThrow("isolated operator");
+    await expect(PageWriter.resumeAdmission(app, different)).rejects.toThrow("exact approval");
+    await expect(PageWriter.cancelAdmission(app, different)).rejects.toThrow("no matching pending");
     await expect(topic(["status"], config, ["lor-topic"], true)).rejects.toThrow("pending");
     for (const cold of [false, true]) {
       if (cold) { await server!.close(); bind(); }
@@ -246,7 +247,7 @@ it.each(["after-reservation", "after-journal"] as const)(
       expect(await readFile(marker())).toEqual(original);
       expect(await PageWriter.admissionStatus(f.core)).toEqual(before);
     }
-    await PageWriter.resumeAdmission(f.core, approval);
+    await PageWriter.resumeAdmission(app, approval);
     expect(selected(await taskContextMarkdown(db, task))).toEqual(wanted);
     expect((await readPage(db, slugs.person)).version).toBe(4);
   });

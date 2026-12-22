@@ -28,7 +28,7 @@ const app = process.cwd();
 const today = new Date().toISOString().slice(0, 10);
 const thursday = new Date(today + 'T00:00:00Z');
 thursday.setUTCDate(thursday.getUTCDate() + 4 - (thursday.getUTCDay() || 7));
-const weekNumber = Math.ceil(((thursday - new Date(Date.UTC(thursday.getUTCFullYear(), 0, 1))) / 86400000 + 1) / 7);
+const weekNumber = Math.ceil(((thursday.getTime() - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
 const topic = 'topics/airship', nested = 'topics/maps/harbor', day = 'days/' + today,
   week = `weeks/${thursday.getUTCFullYear()}-w${String(weekNumber).padStart(2, '0')}`, brief = 'briefs/' + today;
 const groups = ['topic', 'journal'];
@@ -151,6 +151,11 @@ async function read(slug) {
   assert.equal(response.status, 200, 'page ' + slug);
   return response.json();
 }
+async function pageVersions(slug) {
+  const rows = await db`SELECT to_jsonb(v) AS entry FROM page_version v JOIN page p ON v.page_id = p.id
+    WHERE p.slug = ${slug} ORDER BY v.version DESC`;
+  return rows.map(r => r.entry);
+}
 async function history(slug) {
   const result = await db`SELECT version FROM page_version JOIN page ON page_id = page.id
     WHERE slug = ${slug} ORDER BY version DESC`;
@@ -241,8 +246,11 @@ async function fileConflict(step, published, draft) {
 }
 async function browserTrial(mode = 'both', missing = [], extra = {}) {
   const { browserChecks } = await import('./browser.mjs');
-  return browserChecks({ app, origin, playwright, executablePath: '/usr/bin/google-chrome',
-    outage, read, history, saveShot: image, mode, missing, fileConflict, journal: day, brief, ...extra });
+  const before = new Map(markers);
+  const result = await browserChecks({ app, origin, playwright, executablePath: '/usr/bin/google-chrome',
+    outage, read, history, pageVersions, saveShot: image, mode, missing, fileConflict, journal: day, brief, ...extra });
+  assert.deepEqual(markers, before, 'Browser changed an enclosing outage');
+  return result;
 }
 
 const bin = env.HOME + '/.local/bin';
@@ -304,7 +312,7 @@ async function occupied() {
   const listener = createServer(sock => sock.destroy());
   await new Promise((resolve, reject) => {
     listener.once('error', reject);
-    listener.listen({ host: '127.0.0.1', port: 3987 }, resolve);
+    listener.listen({ host: '127.0.0.1', port: 3987 }, () => resolve(true));
   });
   try {
     const child = spawn(process.execPath, ['scripts/serve.mjs'], { cwd: app, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -333,7 +341,7 @@ async function optionalPort() {
   const listener = createServer(socket => socket.destroy());
   await new Promise((resolve, reject) => {
     listener.once('error', reject);
-    listener.listen({ host: '127.0.0.1', port: 3988 }, resolve);
+    listener.listen({ host: '127.0.0.1', port: 3988 }, () => resolve(true));
   });
   try {
     await serving('busy-secondary', { LOR_OWNER_LOGIN: 'synthetic', LOR_TRMNL_BIND: '127.0.0.1', LOR_TRMNL_PORT: '3988' },
@@ -351,6 +359,7 @@ async function optionalPort() {
 const destinations = {
   source: repository, before: at('pre-adoption'), restored: at('restored'), reversed: at('reversed'),
   admitted: at('admitted'), returned: at('returned'),
+  linked: at('linked'), detached: at('detached'),
 };
 const names = Object.keys(destinations);
 function allowConnections(key, allow) {
@@ -392,7 +401,8 @@ async function inventory(key) {
 async function checkRestoredGuards(destination) {
   const sql = copyConnection(destination);
   const slugs = destination === 'restored' ? [day, topic]
-    : destination === 'admitted' ? [day, topic, 'projects/observatory'] : [day];
+    : destination === 'admitted' ? [day, topic, 'projects/observatory']
+    : destination === 'linked' ? [day, topic, 'projects/observatory', 'people/captain', 'projects/lanterns'] : [day];
   try {
     for (const slug of slugs) {
       const expected = { code: '55000', message: 'enrolled ' + (slug === day ? 'page' : 'topic') + ' requires the Git writer' };
@@ -428,7 +438,8 @@ async function recover(set, from, into, whileOffline) {
     assert.deepEqual(await inventory(into), before);
     assert.equal((await git(repo + '/.git', ['ls-files'])).length, 0);
     const exclude = await readFile(repo + '/.git/info/exclude', 'utf8');
-    const expanded = JSON.parse(await readFile(set + '/COMPLETE.json', 'utf8')).format === 'lor-page-backup-2';
+    const { format } = JSON.parse(await readFile(set + '/COMPLETE.json', 'utf8'));
+    const expanded = ['lor-page-backup-2', 'lor-page-backup-3'].includes(format);
     for (const rule of ['/Journal/days/', '/Journal/weeks/', ...(into === 'before' ? [] : ['/Wiki/topics/']),
       ...(expanded ? ['/Wiki/authored/'] : [])])
       assert(exclude.split('\n').includes(rule));
@@ -439,13 +450,13 @@ async function recover(set, from, into, whileOffline) {
       assert.equal(draft?.draft, weekDraft);
       assert.equal(draft.session?.id, 'fictional-week');
       const current = operate('topic', 'files-status', {}, false, target(into), repo);
-      assert.equal(current.active, !['reversed', 'returned'].includes(into));
+      assert.equal(current.active, !['reversed', 'returned', 'detached'].includes(into));
       for (const original of displaced) assert(current.recovery.some(file => file.body === original));
     }
     // Retry, reverse and test the next generation before allowing either source back.
     if (whileOffline) await whileOffline();
     return { blockedWrites, tables: Object.keys(before).length, pages: before['public.page'].length,
-      versions: before['public.page_version'].length, withoutSource: true, active: ['restored', 'admitted'].includes(into) };
+      versions: before['public.page_version'].length, withoutSource: true, active: ['restored', 'admitted', 'linked'].includes(into) };
   } finally {
     try {
       allowConnections(from, true);
@@ -621,9 +632,12 @@ try {
   const matched = await scheduled(active, 'matched');
   await measure('restoreActive', () => recover(matched, 'source', 'restored', () => measure('reverse', reverseRestored)));
   const { admissionChecks } = await import('./admission.mjs');
-  await admissionChecks({ root, app, source, repository, topic, nested, day, week, brief, env, Topic, git,
+  const { subjectChecks } = await import('./subjects.mjs');
+  const harness = { root, app, source, repository, topic, nested, day, week, brief, env, Topic, git,
     db: () => db, measure, run, operate, environment, settings, scheduled, serving, read, history, browserTrial,
-    helper, fileFor, switchSettings, recover, target, destinations, copyConnection, outage, acknowledgement, weekDraft });
+    helper, fileFor, switchSettings, recover, target, destinations, copyConnection, outage, acknowledgement, weekDraft };
+  await admissionChecks(harness);
+  await subjectChecks(harness);
   assert.deepEqual(await index(), staged);
   assert.equal(await readFile(repository + '/sketch.md', 'utf8'), 'Leave these bytes alone.\n');
   await writeFile(root + '/evidence/status.json', JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });

@@ -128,7 +128,7 @@ it.each(["uninstalled", "legacy", "neither", "source", "target", "both"])(
     const current = await proof(), evidence = current.evidence;
     if (evidence?.format !== 2) throw Error("expected subject evidence");
     expect(evidence.transitions).toEqual(sourceMember ? [{
-      kind: "merge-detach", installation: evidence.installation, revision: 1, pageId: sourcePage.id,
+      kind: "merge-detach", installation: evidence.installation, revision: 1, admissionCount: 1, pageId: sourcePage.id,
       approvalPin: evidence.records[0]!.approval.pin, from: sourcePage.subject, to: null,
       keptPage: { id: second.id, slug: second.slug }, keptSubject: second.subject,
     }] : []);
