@@ -80,6 +80,29 @@ direction, spending, credential access or possible data loss.
 
 ## Result
 
+An author can add selected existing notes to an installed topic history
+without moving a neighboring SQL note. The [operator](../../../docs/topic-admission.md)
+checks the exact prior membership, purpose, identity and retained history
+before reserving a page. [Notes and the file helper](../../../docs/lor-topic.md)
+share one publication and let an author repeat a reviewed import after a
+lost reply. [Serving](../../items/lor-quzl/item.md#report) withholds disputed
+copies and keeps the draft available during a conflict.
+
+All 25 phases of the [compiled rehearsal](../../items/lor-ylym/item.md#report)
+passed again in [independent review](../../items/lor-ylym/reviews/1-pisc.md).
+With both sources unavailable, the active restore matched 38 tables, 16
+pages and 49 versions. A second addition on the relocated copy, reversal
+and later SQL and journal edits left 51 versions on the next restore.
+The [recovery contract](../../../docs/topic-admission-backup.md) covers
+the earlier formats and the new one. An operator must still drain clients
+and keep compatible binaries after the first reservation.
+
+This result covers fictional data and the compiled application. It does
+not claim a live rollout. Bound notes, digest pages, capture, generated
+pages and assistant authority keep their existing writers. The
+[remaining read-side effect](../../items/lor-luwt/item.md) can settle a
+verified ordinary publication during a settings outage.
+
 ## Plan responses
 
 - 1-7m8d.1: fixed in f383c4a1999d71a63c7fb7fc40360130b958560c

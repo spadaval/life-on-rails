@@ -30,4 +30,17 @@ Taken from deferred finding lor-quzl/2-jjoj.3, in .atelier/items/lor-quzl/review
 
 ## Ready for review
 
+- [ ] Reproduce the interrupted ordinary publication above. A cold or warm
+  read of an unrelated SQL note with settings missing leaves both Git heads,
+  the journal, projection, files and receipts unchanged.
+- [ ] Keep conflicting Git and SQL ownership claims unavailable in exact and
+  partial reads. Keep the neighboring SQL page usable.
+- [ ] Restore the settings and reconcile the pending ordinary operation
+  exactly once. Pending admission still needs its explicit operator.
+- [ ] Run typecheck, installed serving and writer tests and the archive suite
+  on isolated fixtures. Document the behavior during a settings outage.
+
 ## Scope
+
+Reuse the verified reader and the existing lock order. No new writers,
+migration, setting changes, live installations or direct edits to Git state.
