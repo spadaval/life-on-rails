@@ -223,7 +223,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         });
         try {
           if (found.pending) await publisher!.checkPendingForServing(probe);
-          else await publisher!.inspectForCapture(probe);
+          else await publisher!.checkInventoryForServing(probe);
         }
         finally { if (!coordinator) await publisher!.close(); }
       });

@@ -362,15 +362,16 @@ export class PageWriter {
     requireThat(marker.heads.at(-1) === revision, "publication journal differs");
     await this.writeMarker({ ...marker, heads: [revision] });
   }
-  private async resumePublication(tx: postgres.TransactionSql, baseline: string | null, projected: string | null) {
+  // Verify the journal and its predecessor before deciding whether to
+  // publish. A serving inventory check can use this proof without applying it.
+  private async preparedPublication(tx: postgres.TransactionSql, baseline: string | null, projected: string | null) {
     if (!this.mode) return;
     const marker = await this.marker().catch(unavailable), current = await this.verifyRef();
     const candidate = marker.heads.at(-1);
     if (baseline === null && current === null && candidate) {
       const state = await this.load(candidate).catch(unavailable);
       requireThat(state.parent === null && candidate === marker.baseline && !state.receipts.length && !state.sessions?.length, "invalid prepared enrollment");
-      await git(this.repo, ["update-ref", "--no-deref", this.privateRef, candidate, ZERO]);
-      await this.settlePublication(candidate);
+      return { candidate, previous: ZERO };
     } else if (marker.heads.length === 2) {
       requireThat(baseline && projected && candidate, "invalid prepared publication");
       const chain = await this.chain(candidate, baseline);
@@ -387,10 +388,16 @@ export class PageWriter {
         // must still be the prepared edit's parent before we move the ref.
         const parent = chain.get(current)!;
         await this.files(parent, current, parent.snapshot, "verify");
-        await git(this.repo, ["update-ref", "--no-deref", this.privateRef, candidate, current]);
       } else requireThat(current === candidate, "private ref changed outside the publisher");
-      await this.settlePublication(candidate);
+      return { candidate, previous: current };
     }
+  }
+  private async resumePublication(tx: postgres.TransactionSql, baseline: string | null, projected: string | null) {
+    const prepared = await this.preparedPublication(tx, baseline, projected);
+    if (!prepared) return;
+    const { candidate, previous } = prepared;
+    if (previous !== candidate) await git(this.repo, ["update-ref", "--no-deref", this.privateRef, candidate, previous]);
+    await this.settlePublication(candidate);
   }
   private context(state: State, revision: string, previous: Snapshot | null): FileContext {
     return { repository: this.opts.repository, prefix: this.mode!.prefix, revision, previous: previous ? structuredClone(previous) : null,
@@ -1208,6 +1215,14 @@ export class PageWriter {
   /** Trusted matched-capture hook. Caller holds both advisory locks before any page access.
    * Verifies active or inactive ownership without completing pending file installation. */
   async inspectForCapture(tx: postgres.TransactionSql) {
+    return this.inspectTopic(tx, "capture");
+  }
+  /** Caller holds the topic lock. Prove membership even when the private
+   * ref still names the parent. Never expose a prepared snapshot for use. */
+  async checkInventoryForServing(tx: postgres.TransactionSql): Promise<void> {
+    await this.inspectTopic(tx, "inventory");
+  }
+  private async inspectTopic(tx: postgres.TransactionSql, purpose: "capture" | "inventory") {
     requireThat(this.opts.topic, "installed topic capture required");
     await checkConnection(tx, localDatabase(this.opts.databaseUrl)).catch(unavailable);
     await this.location().catch(unavailable);
@@ -1217,22 +1232,25 @@ export class PageWriter {
     requireThat((c.baseline === null) === (c.projected === null), "partial SQL installation pointers refused");
     const proof = await this.topicEvidence(tx);
     requireThat(!proof.pending, "pending admission requires the exact operator resume");
-    if (c.active) await this.resumePublication(tx, c.baseline, c.projected).catch(unavailable);
-    else {
+    let prepared: string | undefined;
+    if (c.active) {
+      if (purpose === "capture") await this.resumePublication(tx, c.baseline, c.projected).catch(unavailable);
+      else prepared = (await this.preparedPublication(tx, c.baseline, c.projected).catch(unavailable))?.candidate;
+    } else {
       const marker = await this.marker().catch(unavailable);
       requireThat(c.baseline && c.baseline === marker.baseline && marker.heads.length === 1 &&
         marker.heads[0] === c.projected && await this.ref() === c.projected, "reversed publication differs");
     }
     if (c.baseline === null) {
       requireThat(c.active, "unfinished inactive enrollment refused");
-      const revision = await this.ref(), state = await this.load(revision), group = await this.group(tx);
+      const revision = prepared ?? await this.ref(), state = await this.load(revision), group = await this.group(tx);
       requireThat(state.parent === null && !state.receipts.length && !state.sessions?.length &&
         (await this.marker()).baseline === revision && fingerprint(state.snapshot) === c.enrollment_pin &&
         isDeepStrictEqual(members(state.snapshot), group) && isDeepStrictEqual(await readGroup(tx, group), state.snapshot),
         "unfinished enrollment differs from its pinned publication");
       return { installation: this.markerId!, baseline: revision, revision, snapshot: structuredClone(state.snapshot), active: true, enrolling: true, projected: null, format: proof.format, admission: proof.evidence ?? null };
     }
-    const revision = await this.ref(), chain = await this.chain(revision, c.baseline), prior = chain.get(c.projected), state = chain.get(revision)!;
+    const revision = prepared ?? await this.ref(), chain = await this.chain(revision, c.baseline), prior = chain.get(c.projected), state = chain.get(revision)!;
     await this.checkAdmissionHistory(tx,chain);
     requireThat(prior && isDeepStrictEqual(members(prior.snapshot), await this.group(tx)), "ownership differs from history");
     requireThat(!c.active || isDeepStrictEqual(await this.textGroup(tx, members(prior.snapshot)), prior.snapshot), "projection differs from history");
