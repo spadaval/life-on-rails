@@ -154,8 +154,9 @@ and Quick Capture retain their existing paths.
 
 Only a matching accepted receipt with a valid observation UUID clears the
 current draft. A matching preflight refusal from the original submit leaves
-Send available. A refusal returned by Check is unreadable, not retry authority.
-Everything else keeps Check available with an uncertainty notice. Editing text
+Send available. A refusal during Check, a response with repeated keys or
+a missing-quote refusal on an unquoted send cannot establish the outcome.
+The composer keeps Check available with an uncertainty notice. Editing text
 or explicitly changing the quote starts a new draft, including editing away
 and back to the same value. Late outcomes cannot change that new draft.
 
@@ -172,14 +173,14 @@ device URL changes. Restore the original address to check with the current
 credentials. Redirects are never followed. An in-flight request uses its
 original settings snapshot only until that call ends.
 
-Drafts and receipts here live only in the process. After process death or a
-fresh app launch, inspect the original inbox before sending those words again.
-An accepted receipt confirms handoff, not completion of assistant work.
+Only the running app remembers which draft goes with which submission ID.
+The server retains its receipt. After process death or a fresh launch,
+inspect the original inbox before sending those words again. An accepted
+receipt confirms handoff. Check the inbox for the assistant's response.
 
 ### Focused checks and disposable trial
 
-From `android/` on the Android build host, run these tasks (the implementation
-handoff does not claim they have run):
+Run these Gradle tasks from `android/` on the Android build host.
 
 ```sh
 ./gradlew :app:testDebugUnitTest --tests '*Assistant*'
@@ -201,7 +202,7 @@ The normal app wiring already includes it. No manifest, package, build-type,
 permission or Note rehearsal changes are required by this feature.
 
 Use fictional messages and an isolated recording receiver. Count receiver
-invocations separately from inbox observations:
+invocations separately from inbox observations.
 
 1. Send “Paper moon” as a quoted reply, let the receiver accept, then discard
    the response. Close/reopen the inbox within the process and interrupt the
@@ -222,6 +223,5 @@ invocations separately from inbox observations:
    request to the new server. Restore the original URL to check. Exercise
    Mark read and a work decision while an inbox request is blocked.
 
-Android compilation, these Gradle tasks and the disposable device trial remain
-with the mission lead. The unit receiver simulation covers controller behavior;
-it does not substitute for actual handoff/observation counts in the device trial.
+The [Android report](../.atelier/items/lor-c62r/item.md#report) distinguishes
+the controller cases from the receiver counts measured on the emulator.

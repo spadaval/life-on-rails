@@ -26,19 +26,19 @@ including while the screen closes and reopens in the same process.
 
 ## Ready for review
 
-- [ ] Follow [the composer and confirmation rules](../../missions/lor-6dc7/decisions.md#decisions).
+- [x] Follow [the composer and confirmation rules](../../missions/lor-6dc7/decisions.md#decisions).
   A delayed response cannot clear later typing or a new reply target.
   Prove one handoff after losing a response and two under intentional
   repetition. No automatic submission on reopen.
-- [ ] Check the shared payload and reply contract with the server vectors,
+- [x] Check the shared payload and reply contract with the server vectors,
   the app transport and the in-process controller. Exercise failure,
   incompatible servers, ambiguous check results, and independent read
   and work actions. Run affected Android and shared UI tests. Supply
   a testable build and the steps to exercise it with fictional inputs.
-- [ ] Distinguish a typed preflight refusal from a collision or
+- [x] Distinguish a typed preflight refusal from a collision or
   ambiguous error. Warn before starting over, keeping the draft.
   Require a separate Send after that choice.
-- [ ] Check an unchanged reply after its own acceptance pushes the
+- [x] Check an unchanged reply after its own acceptance pushes the
   quoted message out of the latest 50. Preserve the original ID and
   quote on Check without enabling a fresh send to a missing target.
 
@@ -50,40 +50,48 @@ Quick Capture or web changes.
 
 ## Report
 
-The Android inbox now checks an uncertain submission instead of sending its
-words twice. `AssistantWrites` freezes the versioned app payload and original
-device endpoint URL in process memory. It keeps no credentials or draft files.
-Only a matching accepted receipt clears the current draft; only a matching
-original-submit preflight refusal permits another first attempt. Check refusals,
-conflicts, generic HTTP errors, incompatible replies and malformed receipts
-keep the draft uncertain. Edits and explicit quote changes invalidate the old
-revision, including changing away and back to identical values.
+An unchanged reply now has a Check action after a lost response. It keeps its
+ID, words, original server and quote for the process lifetime, including
+after the quoted message leaves the latest 50. A check cannot send. Editing
+a pending draft or starting over warns about duplication. An old response
+cannot confirm a replacement, even when the text matches again.
 
-Compose shows Check, acceptance/uncertainty notices and an explicit duplicate-risk
-warning before Start over. Start over keeps words and quote and requires another
-Send. Checks survive quote eviction; fresh quoted sends require a visible target.
-The production panel wires the new callback. Independent work/read actions,
-Quick Capture, manifests, permissions, build files and existing Note files are
-unchanged.
+[Reproduction steps](../../../docs/assistant-submissions.md#focused-checks-and-disposable-trial)
+cover the control and wire cases. The new assertions failed before the
+fixes for contradictory or repeated fields, a missing-quote refusal on
+an unquoted send, and edits during a pending send. Controller tests also
+cover retargeting, changing the device URL, independent work and read
+actions, and a fresh send with an unavailable quote.
 
-Added shared UUID/text/malformed-result vectors, app transport/controller tests,
-and common UI/contract tests. Numeric UTF-16 vectors cover unpaired surrogates
-without breaking the JSON importer. The focused shared suite passes 70 tests;
-`pnpm typecheck`, `git diff --check` and `atelier check` pass. Android/Gradle tests,
-builds and device control were explicitly reserved for the lead and were not run.
-No independent review, Atelier submission, merge, push or PR was performed.
-Ready-for-review boxes remain unticked until that evidence is supplied.
+At `3529e31f`, TypeScript checking and 85 tests in the shared contract and
+Assistant suites passed. The build host ran `:app:assembleDebug`,
+`:app:assembleNoteRehearsal`, `:app:testDebugUnitTest`,
+`:app:testReleaseUnitTest`, `:homecore:allTests` and
+`:app:processReleaseMainManifest`. The reports showed 209 debug, 209 release,
+362 Android host and 360 Wasm Node tests passed. Gradle skipped the Wasm
+browser task. The rehearsal variant alone used a disposable inbox activity
+and package. The production app and shared source files matched Git.
+The manifest check found one activity, Internet only, no services or
+launcher role. The release manifest kept its normal entries.
 
-The lead's synthetic rehearsal activity needs one callback alongside its existing
-Send wiring: `startOver = { writes.startOver() }`. The existing callback arguments
-remain source compatible, but confirming Start over would otherwise invoke the
-default no-op.
-No changes to the rehearsal kit, test-package build configuration or real Note
-rehearsal were made. The focused Gradle tasks and fictional-input device steps
-are in [the Android contract notes](../../../docs/assistant-submissions.md#android-inbox).
+The API 35 emulator ran the compiled inbox against an isolated server
+built from `4e5f767a`, a disposable PostgreSQL database with 22 migrations
+and a fictional recording command. The receiver recorded one call for a
+quoted reply when the server stopped after commit and the phone lost the
+response. Refresh, Queue, Inbox and Check preserved the quote and confirmed
+that one delivery. A separate Send of the same words made two calls and two
+observations in total.
 
-Assumptions and outstanding checks: endpoint equality uses the validated device
-URL; current credentials may change while that URL stays the same. Client state
-is intentionally lost on process death. Actual receiver counts, quote eviction,
-late-reply trials, installed reopen behavior and Android compilation remain for
-the lead. Controller simulations are not evidence of an installed device run.
+An interrupted observation left the third attempt uncertain. Check and
+Start over made no additional call. A fourth deliberate Send brought the
+totals to four calls, three observations and four attempt records. Editing
+away and back to the same words while that response was withheld kept both
+the draft and the warning after the acceptance arrived. Against the earlier
+server at `b6d759c6`, both actions returned HTTP 400 and the receiver
+count stayed zero. The rehearsal package and temporary port mapping were
+removed.
+
+The [integration item](../lor-08go/item.md) owns the repeatable cross-client
+fixture and the backup comparison. This check used the real composer,
+controller and transport. It did not install a launcher or contact a live
+assistant.
