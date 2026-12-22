@@ -142,6 +142,21 @@ describe("the web submission lifecycle", () => {
     expect(send.mock.calls.map(([request]) => request.submission.id)).toEqual([id, nextId]);
   });
 
+  it("accepts a missing-quote refusal only for a quoted app submission", async () => {
+    const refusal = async () => ({ ...result("refused"), code: "quote-missing" });
+    for (const context of [app, today]) {
+      const draft = new SubmissionComposer("Question");
+      await draft.attempt(context, refusal, true, () => id);
+      expect(draft.getSnapshot().phase).toBe("uncertain");
+      const check = vi.fn(async (_request: SubmissionRequest) => result("accepted"));
+      await draft.attempt(context, check);
+      expect(check.mock.calls[0]![0].action).toBe("submission-check");
+    }
+    const quoted = new SubmissionComposer("Question", quote);
+    await quoted.attempt(app, refusal, true, () => id);
+    expect(quoted.getSnapshot()).toMatchObject({ phase: "refused", replyTo: quote });
+  });
+
   it("only a submit can authorize retry after a typed preflight refusal", async () => {
     const composer = new SubmissionComposer("Question");
     await composer.attempt(app, async () => result("refused"), true, () => id);

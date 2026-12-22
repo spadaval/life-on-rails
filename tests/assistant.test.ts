@@ -207,6 +207,18 @@ describe("assistant fetch client", () => {
     );
   });
 
+  it("rejects repeated fields before a reply can acknowledge a message or authorize a retry", async () => {
+    const id = "10000000-0000-4000-8000-000000000001";
+    const request = { version: 1 as const, action: "submission-submit" as const,
+      submission: { id, origin: "app" as const, text: "Fictional question", reply_to: null } };
+    for (const [status, body] of [
+      [200, '{"version":1,"outcome":"uncertain","outcome":"accepted","observation_id":"' + id + '","submission_id":"' + id + '"}'],
+      [409, '{"version":1,"outcome":"conflict","\\u006futcome":"refused","phase":"preflight","code":"assistant-unavailable","submission_id":"' + id + '"}'],
+    ] as const) {
+      expect(await postAssistantSubmission(request, async () => new Response(body, { status }))).toBeNull();
+    }
+  });
+
   it("keeps submission HTTP results separate from legacy and work success", async () => {
     const id = "10000000-0000-4000-8000-000000000001";
     const request = { version: 1 as const, action: "submission-submit" as const,

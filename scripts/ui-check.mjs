@@ -200,7 +200,7 @@ const flows = {
     expect(await composer.inputValue() === "Can I walk there in time?" && await page.locator("[data-reply-context]").isVisible(),
       "a refused send keeps the text and reply target");
     await page.getByRole("button", {name:"Send reply"}).click();
-    await page.getByText(/^Sent to Assistant\. Acceptance confirmed/).waitFor();
+    await page.getByText(/^Sent to Assistant\. Check your inbox/).waitFor();
     expect(sends.slice(0, 2).every(send => send.submission.reply_to === message.id && send.submission.text === "Can I walk there in time?"), "reply retains its target");
     await page.setViewportSize({width:1500,height:950});
     await composer.fill("First message");
@@ -215,7 +215,7 @@ const flows = {
     await settle();
     expect(await composer.inputValue() === "Next draft", "send preserves the next draft");
     expect(await page.locator("[data-reply-context]").isVisible(), "send preserves the new reply target");
-    expect(await page.getByText(/^Sent to Assistant\. Acceptance confirmed/).count() === 0, "a late acceptance does not confirm the new draft");
+    expect(await page.getByText(/^Sent to Assistant\. Check your inbox/).count() === 0, "a late acceptance does not confirm the new draft");
   },
 
   // The test server's fixed clock (src/server/clock.ts): Today drawn at 09:00 by link stays at

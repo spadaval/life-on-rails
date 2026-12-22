@@ -314,8 +314,12 @@ export async function postAssistantSubmission(payload: SubmissionRequest, fetchI
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify(payload),
   });
-  const result = parseSubmissionResult(await res.json(), payload.submission.id);
-  const status = result?.outcome === "accepted" ? 200 : result?.outcome === "uncertain" ? 202 : 409;
+  const text = await res.text();
+  const result = parseSubmissionResult(JSON.parse(text), payload.submission.id);
+  // V1 replies are flat and contain only fixed terms, UUIDs and the version.
+  // Each colon belongs to one field. Reject repeats that JSON.parse collapsed.
+  if (!result || text.split(":").length - 1 !== Object.keys(result).length) return null;
+  const status = result.outcome === "accepted" ? 200 : result.outcome === "uncertain" ? 202 : 409;
   return res.status === status ? result : null;
 }
 

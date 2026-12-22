@@ -13,8 +13,8 @@ export interface ComposerState {
   notice: string | null;
 }
 
-export const UNCERTAIN_SUBMISSION = "Acceptance is uncertain. Check the original inbox before starting a separate message.";
-export const NEW_SUBMISSION_WARNING = "This is a separate message and may duplicate the earlier one. Starting over does not cancel it. Use the send button to send the new message.";
+export const UNCERTAIN_SUBMISSION = "Delivery is uncertain. Check the original inbox first. Sending again may duplicate this message.";
+export const NEW_SUBMISSION_WARNING = "Starting over did not cancel the earlier message. Sending again may duplicate it.";
 export const submissionBusy = (state: ComposerState) => state.phase === "sending" || state.phase === "checking";
 export const submissionNeedsCheck = (state: ComposerState) => state.phase === "uncertain" || state.phase === "conflict";
 
@@ -81,10 +81,11 @@ export class SubmissionComposer {
     if (result?.outcome === "accepted") {
       this.update({ ...this.state, phase: "accepted",
         ...(this.clearOnAccepted ? { text: "", replyTo: null } : {}),
-        notice: "Sent to Assistant. Acceptance confirmed; the reply will appear in your inbox." });
+        notice: "Sent to Assistant. Check your inbox for a reply." });
       return true;
     }
-    if (result?.outcome === "refused" && action === "submission-submit") {
+    if (result?.outcome === "refused" && action === "submission-submit" &&
+        (result.code === "assistant-unavailable" || (submission.origin === "app" && submission.reply_to !== null))) {
       this.update({ ...this.state, phase: "refused", notice: result.code === "quote-missing"
         ? "Not sent. That reply target is unavailable. Keep the draft or choose another message."
         : "Not sent. Assistant is unavailable. Keep the draft and try Send when it is available." });
