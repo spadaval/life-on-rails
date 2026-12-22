@@ -46,6 +46,7 @@ The value outweighs the complexity and risk; no smaller change achieves the requ
 ## Finding 1: Useful: Start-over confirmation buttons sit in a non-wrapping Row
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in cbb05c80. Both Start over choices wrap on narrow screens.
 
 In [AssistantView.kt](../../../../android/homecore/src/commonMain/kotlin/com/spadaval/lor/lor/AssistantView.kt#L648-L651), `"Start over, keep words"` and `"Keep checking"` are placed inside a plain `Row`. On narrow phones with enlarged accessibility font scales, the second pill can be squeezed or clipped, whereas `QueuePane` and `WorkCard` in the same file use `FlowRow` for side-by-side action pills.
 
