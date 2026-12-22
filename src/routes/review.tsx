@@ -460,15 +460,14 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
   const latestBody = useRef(body);
   latestBody.current = body;
   const editor = useRef<HTMLTextAreaElement>(null);
-  const attempt = useRef<{ base: number | null; body: string; id: string } | null>(null);
+  const attempt = useRef<{ base: number | null; body: string } | null>(null);
   const dirty = body !== saved.current;
-  // Refresh a clean view only. An unavailable loader never substitutes empty
-  // text for either a browser draft or its published base.
+  // Refresh a clean view only; a draft keeps the version it started from.
   useEffect(() => {
-    if (!r.note.unavailable && !saving && !dirty && !attempt.current) {
+    if (!saving && !dirty && !attempt.current) {
       saved.current = r.note.body; setBody(r.note.body); setBase(r.note.version);
     }
-  }, [r.note.body, r.note.version, r.note.unavailable]);
+  }, [r.note.body, r.note.version]);
   useBlocker({ enableBeforeUnload: dirty || saving || !!attempt.current, shouldBlockFn: () => dirty || saving || !!attempt.current });
   useEffect(() => {
     const refresh = () => { void router.invalidate(); };
@@ -485,7 +484,6 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
         ref={editor}
         aria-label="Week note"
       />
-      {r.note.unavailable ? <p role="status">Week note unavailable. {r.note.unavailable} Your text stays here.</p> : null}
       {error ? <p className="mt-1 text-small text-bad">{error}</p> : null}
       {error && !attempt.current ? <button className="btn btn-secondary btn-sm" onClick={async () => {
         try { setComparison(await pageHeadFn({ data: { slug: r.note.slug } })); }
@@ -499,23 +497,21 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
       <div className="mt-2 flex items-center gap-2">
         <button
           className="btn btn-primary btn-sm"
-          disabled={saving || !!r.note.unavailable || (!dirty && !attempt.current) || (!attempt.current && base === null && !body.trim())}
+          disabled={saving || (!dirty && !attempt.current) || (!attempt.current && base === null && !body.trim())}
           onClick={async () => {
             setSaving(true);
             setError(null);
             try {
-              // Retry the original bytes and ID after a lost reply, even if the
-              // user typed more meanwhile. The next save carries that later draft.
-              const request = attempt.current ?? { base, body, id: crypto.randomUUID() };
+              // After a lost reply, try the original text again even if more was typed
+              // meanwhile. The next save carries that later draft.
+              const request = attempt.current ?? { base, body };
               attempt.current = request;
-              const res = await saveWeekNoteFn({ data: { week: r.week.from, base: request.base, body: request.body, operation_id: request.id } });
+              const res = await saveWeekNoteFn({ data: { week: r.week.from, base: request.base, body: request.body } });
               if (res.status !== "saved") {
-                if (res.status === "refused") attempt.current = null;
-                setError(["file-session", "file-draft", "file-unverified"].includes(res.code)
-                  ? `This note has a file edit to review. Keep your text here and run lor-journal review ${r.note.slug} locally.`
-                  : ["stale-base", "page-exists"].includes(res.code)
-                    ? "The note changed elsewhere since this page opened. Your text is still here. Compare the current note before saving again."
-                    : res.message);
+                attempt.current = null;
+                setError(["stale-base", "page-exists"].includes(res.code)
+                  ? "The note changed elsewhere since this page opened. Your text is still here. Compare the current note before saving again."
+                  : res.message);
                 return;
               }
               saved.current = request.body;
@@ -524,8 +520,7 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
               onSaved(latestBody.current === request.body ? "Saved the week's note." : "Earlier draft saved. Your newer text is still unsaved; save it next.");
               await router.invalidate();
             } catch (e) {
-              // No structured server outcome arrived. Publication may have
-              // happened, so retry exactly the attempted bytes and operation ID.
+              // The reply was lost, so the save may have happened: the next try sends the same text.
               setError(e instanceof Error ? e.message : String(e));
             } finally {
               setSaving(false);
@@ -534,7 +529,7 @@ function WeekNote({ r, onSaved }: { r: Data; onSaved: (text: string) => void }) 
         >
           Save note
         </button>
-        <span className="text-small text-dim">Kept as the page {r.note.slug}.{r.note.destination ? ` Markdown original: ${r.note.destination}.` : ""}</span>
+        <span className="text-small text-dim">Kept as the page {r.note.slug}.{r.note.file ? ` Its file is ${r.note.file}.` : ""}</span>
       </div>
     </Section>
   );

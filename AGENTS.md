@@ -54,7 +54,7 @@ reviews beside them, and the rules in `config.toml`.
 ## Commands
 
 - `pnpm test` — vitest, pure functions (no database, no network)
-- `pnpm test:db` — write paths against `life_on_rails_test` (tables truncated between tests)
+- `pnpm test:db:fast` — write paths, in parallel on throwaway Postgres clusters; `pnpm test:db` runs them one file at a time against `life_on_rails_test` (tables truncated between tests)
 - `pnpm typecheck` — tsc --noEmit
 - `pnpm db:generate` — a migration from `src/db/schema.ts` (no DB needed)
 - `pnpm db:migrate` — apply migrations and the seed
@@ -74,7 +74,7 @@ Use the verify skill, `.claude/skills/verify-lor/SKILL.md`. Its CLI (`node .clau
 
 ## Talking to the running service
 
-`lor` (symlinked from `cli/lor.mjs`) is the agent's CLI; `skill/SKILL.md` teaches it. Only that symlink reaches the real LoR: `node cli/lor.mjs` needs `LOR_PORT=3857` (the test server) and refuses lor-web. `lor status` shows every job. Logs: `journalctl --user -u lor-web -f`; the unattended runs: `journalctl --user -u assistant-mail -u assistant-nightly -u assistant-brief`. A run reaches the owner with `lor message` (LoR inbox, explicit `--whatsapp` for backup), or by flagging a task (`lor task flag`, or `--flag` on create), which the inbox receives. The channel's code is `src/server/channel/`. The `agent` page (who the agent is, and what the nightly and the brief do) is seeded from `src/db/pages/agent.md` once and never overwritten, so a change to that file reaches the running service only when someone writes it there: `diff <(lor page read agent --md | tail -n +2) src/db/pages/agent.md`, fold any edit made on the live page back into the file, then `lor page update agent --base <version> --file src/db/pages/agent.md --note "<item id>"` from a thread Sumeet is in (an unattended run never edits `agent`).
+`lor` (symlinked from `cli/lor.mjs`) is the agent's CLI; `skill/SKILL.md` teaches it. Only that symlink reaches the real LoR: `node cli/lor.mjs` needs `LOR_PORT=3857` (the test server) and refuses lor-web. `lor status` shows every job. Logs: `journalctl --user -u lor-web -f`; the unattended runs: `journalctl --user -u assistant-mail -u assistant-nightly -u assistant-brief`. A run reaches the owner with `lor message` (LoR inbox, explicit `--whatsapp` for backup), or by flagging a task (`lor task flag`, or `--flag` on create), which the inbox receives. The channel's code is `src/server/channel/`. The `agent` page (who the agent is, and what the nightly and the brief do) is seeded from `src/db/pages/agent.md` once and never overwritten, so a change to that file reaches the running service only when someone makes it in the live page's file, `Wiki/agent.md` in the vault: `diff <(lor page read agent --md | tail -n +2) src/db/pages/agent.md`, and fold any edit made on the live page back into the file.
 
 ## The wall display
 

@@ -525,6 +525,7 @@ export const page = pgTable(
       .references(() => intent.id, { onDelete: "set null" }),
     headVersion: integer("head_version").notNull(),
     body: text("body").notNull(), // copy of the head version, kept here for search
+    file: text("file").unique(), // the Markdown original, under LOR_VAULT_DIR; null for a page kept only here
     inDigest: boolean("in_digest").notNull().default(false), // included in every `lor context`
     search: tsvector("search").generatedAlwaysAs(
       sql`setweight(to_tsvector('english', title), 'A') || to_tsvector('english', body)`,
@@ -550,7 +551,7 @@ export const pageVersion = pgTable(
     version: integer("version").notNull(),
     title: text("title").notNull(),
     body: text("body").notNull(),
-    via: text("via").notNull(), // ui | agent | seed
+    via: text("via").notNull(), // ui | agent | seed | file
     sourceRef: text("source_ref"), // T3 thread id
     note: text("note"), // one-line edit summary
     createdAt: ts("created_at").notNull().defaultNow(),

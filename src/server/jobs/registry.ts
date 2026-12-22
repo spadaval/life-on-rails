@@ -13,6 +13,8 @@ import { syncContacts } from "../google/contactsSync.js";
 import { googleMail } from "../google/mailClient.js";
 import { wakeSnoozed } from "../intents.js";
 import { mailCheck } from "../mail/check.js";
+import { vaultJob, vaultRoot } from "../memory/vault.js";
+import { saveNotesToGit } from "../memory/vaultGit.js";
 import { phoneWatch } from "../phoneWatch.js";
 import { importWhatsapp, whatsappPending } from "../whatsapp/import.js";
 import type { Job } from "./scheduler.js";
@@ -37,7 +39,14 @@ const WHATSAPP_JOBS: Job[] = [
   },
 ];
 
+/** The notes folder. Two jobs, so a push that fails does not hide a note that cannot be read. */
+const VAULT_JOBS: Job[] = [
+  { name: "notes_files", everyS: 60, run: async () => vaultJob(sql) },
+  { name: "notes_git", everyS: 60, run: async () => saveNotesToGit() },
+];
+
 export const JOBS: Job[] = [
+  ...(vaultRoot() ? VAULT_JOBS : []),
   ...(channelConfigured() ? WHATSAPP_JOBS : []),
   {
     // Flagged tasks go to the in-app inbox independent of WhatsApp config.

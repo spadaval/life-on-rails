@@ -24,15 +24,9 @@ const Env = z.object({
   LOR_PORT: z.coerce.number().int().default(3847),
   LOR_SERVE_PORT: z.coerce.number().int().default(3848),
   LOR_OWNER_LOGIN: z.string().default(""),
-  // Opens an already activated installation only. All three values are explicit.
-  LOR_DATED_MODE: z.string().default(""),
-  LOR_DATED_REPOSITORY: z.string().default(""),
-  LOR_DATED_PREFIX: z.string().default(""),
-  LOR_TOPIC_MODE: z.string().default(""),
-  LOR_TOPIC_REPOSITORY: z.string().default(""),
-  LOR_TOPIC_PREFIX: z.string().default(""),
+  // The Git folder of Markdown files that are the originals of LoR's notes. Empty keeps notes in Postgres.
+  LOR_VAULT_DIR: z.string().default(""),
   LOR_NOTEBOOK_DIR: z.string().default(""),
-  LOR_NOTEBOOK_GIT_ROOT: z.string().default(""),
   LOR_NOTEBOOK_DRAFT_SECRET: z.string().default(""),
   // cloudflared's listener (scripts/serve.mjs, src/server/access.ts), on when the team and the audience are both set:
   // the Zero Trust team name, the Access application's audience tag, and the client id of the phone's Service Token (empty: none accepted).

@@ -49,17 +49,17 @@ const WikiLinks: MarkdownConfig = {
 };
 
 class LinkWidget extends WidgetType {
-  constructor(readonly slug: string, readonly text: string, readonly missing: boolean, readonly unavailable = false) {
+  constructor(readonly slug: string, readonly text: string, readonly missing: boolean) {
     super();
   }
   eq(o: LinkWidget) {
-    return o.slug === this.slug && o.text === this.text && o.missing === this.missing && o.unavailable === this.unavailable;
+    return o.slug === this.slug && o.text === this.text && o.missing === this.missing;
   }
   toDOM() {
     const a = document.createElement("span");
     a.className = `cm-wikilink${this.missing ? " cm-wikilink-missing" : ""}`;
     a.dataset.slug = this.slug;
-    a.title = this.unavailable ? `${this.slug}: unavailable` : this.missing ? `${this.slug}: not written yet. Click to start it.` : this.slug;
+    a.title = this.missing ? `${this.slug}: not written yet. Click to start it.` : this.slug;
     a.textContent = this.text;
     return a;
   }
@@ -141,7 +141,7 @@ function activeLines(view: EditorView): Set<number> {
   return out;
 }
 
-function livePreview(pages: () => Map<string, string>, unavailable: (slug: string) => boolean) {
+function livePreview(pages: () => Map<string, string>) {
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
@@ -260,11 +260,10 @@ function livePreview(pages: () => Map<string, string>, unavailable: (slug: strin
                   const slug = (bar >= 0 ? inner.slice(0, bar) : inner).trim();
                   const label = bar >= 0 ? inner.slice(bar + 1).trim() : null;
                   const title = known.get(slug);
-                  const offline = unavailable(slug), missing = title === undefined && !offline;
                   if (live) {
-                    out.push(Decoration.replace({ widget: new LinkWidget(slug, label ?? title ?? slug, missing, offline) }).range(node.from, node.to));
+                    out.push(Decoration.replace({ widget: new LinkWidget(slug, label ?? title ?? slug, title === undefined) }).range(node.from, node.to));
                   } else {
-                    out.push(Decoration.mark({ class: `cm-wikilink-raw${missing ? " cm-wikilink-missing" : ""}`, attributes: { "data-slug": slug, ...(offline ? { title: `${slug}: unavailable` } : {}) } }).range(node.from, node.to));
+                    out.push(Decoration.mark({ class: `cm-wikilink-raw${title === undefined ? " cm-wikilink-missing" : ""}`, attributes: { "data-slug": slug } }).range(node.from, node.to));
                   }
                   return false;
                 }
@@ -334,7 +333,7 @@ const theme = EditorView.theme(
   { dark: true },
 );
 
-export function NoteEditor({ labelledBy, initial, authors, external, readOnly = false, pages, unavailable, hideAuthors = false, onChange, onFollow, onSave }: {
+export function NoteEditor({ labelledBy, initial, authors, external, readOnly = false, pages, onChange, onFollow, onSave }: {
   labelledBy: string;
   /** The text the editor opens with. */
   initial: string;
@@ -345,8 +344,6 @@ export function NoteEditor({ labelledBy, initial, authors, external, readOnly = 
   /** While a clash is being settled. */
   readOnly?: boolean;
   pages: LinkTarget[];
-  unavailable?: (slug: string) => boolean;
-  hideAuthors?: boolean;
   onChange: (text: string) => void;
   /** A link was followed: an existing page, or one to start. `label` is what the link said. */
   onFollow: (slug: string, label: string | null) => void;
@@ -357,8 +354,8 @@ export function NoteEditor({ labelledBy, initial, authors, external, readOnly = 
   const view = useRef<EditorView | null>(null);
   const pagesRef = useRef(new Map<string, string>());
   const listRef = useRef<LinkTarget[]>([]);
-  const cb = useRef({ onChange, onFollow, onSave, unavailable });
-  cb.current = { onChange, onFollow, onSave, unavailable };
+  const cb = useRef({ onChange, onFollow, onSave });
+  cb.current = { onChange, onFollow, onSave };
 
   useEffect(() => {
     const complete = (ctx: CompletionContext) => {
@@ -372,7 +369,7 @@ export function NoteEditor({ labelledBy, initial, authors, external, readOnly = 
       };
       const options: Completion[] = linkChoices(q, listRef.current).map((p) => ({ label: p.title, detail: p.slug, apply: insert(p.slug) }));
       const slug = slugFromText(q);
-      if (slug && !cb.current.unavailable?.(slug) && !pagesRef.current.has(slug) && !listRef.current.some((p) => p.title.toLowerCase() === q.trim().toLowerCase())) {
+      if (slug && !pagesRef.current.has(slug) && !listRef.current.some((p) => p.title.toLowerCase() === q.trim().toLowerCase())) {
         // The words typed stay as the link's text, and become the new page's title.
         const words = q.trim();
         options.push({ label: `New page “${words}”`, detail: slug, apply: insert(words === slug ? slug : `${slug}|${words}`) });
@@ -390,7 +387,7 @@ export function NoteEditor({ labelledBy, initial, authors, external, readOnly = 
           EditorView.lineWrapping,
           markdown({ base: markdownLanguage, extensions: [WikiLinks] }),
           syntaxHighlighting(highlight),
-          livePreview(() => pagesRef.current, slug => cb.current.unavailable?.(slug) ?? false),
+          livePreview(() => pagesRef.current),
           authorField,
           editable.of(lockedTo(readOnly)),
           autocompletion({ override: [complete], icons: false }),
@@ -442,11 +439,7 @@ export function NoteEditor({ labelledBy, initial, authors, external, readOnly = 
     pagesRef.current = new Map(pages.map((p) => [p.slug, p.title]));
     listRef.current = pages;
     view.current?.dispatch({ effects: refresh.of(null) });
-  }, [pages, unavailable]);
-
-  useEffect(() => {
-    if (hideAuthors) view.current?.dispatch({ effects: setAuthors.of([]) });
-  }, [hideAuthors]);
+  }, [pages]);
 
   const seen = useRef(external.n);
   useEffect(() => {

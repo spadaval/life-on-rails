@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Sql } from "../../src/db/client.js";
 
 const mockEnv = {
+  LOR_VAULT_DIR: "",
   DATABASE_URL: "postgres:///test?host=/var/run/postgresql",
   LOR_CHANNEL_KEY: "",
   LOR_CHANNEL_THREAD: "",

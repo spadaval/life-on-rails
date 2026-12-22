@@ -2,8 +2,6 @@ import { randomUUID } from "node:crypto";
 import { ZodError } from "zod";
 import type { Sql, Tx } from "../db/client.js";
 import { appendInbox } from "./memory/pages.js";
-import { throwPageWriteError } from "./memory/pageWriteError.js";
-import { Refused } from "./errors.js";
 import { NoteRequest, NoteRefusal, noteDigest, noteError, noteJson, type NoteReceipt } from "./noteProtocol.js";
 
 // One serving process, including jobs-off servers. Never persisted or derived from settings.
@@ -20,7 +18,7 @@ async function receipt(tx: Tx, operation: string): Promise<NoteReceipt | null> {
 export async function captureNote(db: Sql, body: unknown) {
   const d = NoteRequest.parse(body);
   if (d.action === "check") {
-    // A read-only snapshot, even when the inbox no longer exists. Never opens a page writer.
+    // A read-only snapshot, even when the inbox no longer exists.
     return db.begin("isolation level repeatable read read only", async tx => {
       const prior = await receipt(tx, d.operation_id);
       const [page] = await tx<{ id: string }[]>`SELECT id FROM page WHERE slug = 'inbox'`;
@@ -40,18 +38,12 @@ export async function captureNote(db: Sql, body: unknown) {
     if (d.instance_id !== instanceId) throw new NoteRefusal("instance-changed");
     const [page] = await tx<{ id: string }[]>`SELECT id FROM page WHERE slug = 'inbox' FOR UPDATE`;
     if (page?.id !== d.inbox_id) throw new NoteRefusal("inbox-changed");
-    // The receipt has its own identity. Do not pass it to the selected-writer operation API.
-    const result = await appendInbox(db, tx, d.text, d.device);
+    const result = await appendInbox(tx, d.text, d.device);
     const [row] = await tx<ReceiptRow[]>`INSERT INTO note_receipt
       (operation_id, inbox_id, request_digest, accepted_version)
       VALUES (${d.operation_id}, ${d.inbox_id}, ${digest}, ${result.page.head_version})
       RETURNING operation_id, inbox_id, request_digest, accepted_version, accepted_at`;
     return { protocol: 1 as const, receipt: receiptView(row!) };
-  }).catch((err: unknown) => {
-    try { throwPageWriteError(err); } catch (translated) {
-      if (translated instanceof Refused) throw new NoteRefusal("writer-unavailable");
-      throw translated;
-    }
   });
 }
 

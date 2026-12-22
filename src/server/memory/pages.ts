@@ -1,7 +1,6 @@
 // The wiki. One page per subject, plain markdown. Every write stores the whole
 // body as a new version; links and citations are text in the body that the
 // server does not parse. The UI and the agent both write through here.
-import { requireOrdinaryPages, requireTextMutation } from "../../../scripts/subject-boundary.js";
 import type { Sql, Tx } from "../../db/client.js";
 import type { Ymd } from "../../shared/localTime.js";
 import { BRIEF_LEAD_MAX, briefSentence } from "../../components/format.js";
@@ -9,15 +8,13 @@ import { diffLines, renderDiff } from "../../shared/diff.js";
 import { type Author, blame, takeBack } from "../../shared/merge.js";
 import { uuidv7 } from "../../shared/ids.js";
 import { BadInput, NotFound, Refused } from "../errors.js";
-import { canAmendPage } from "./pageAmendment.js";
-import { throwPageWriteError } from "./pageWriteError.js";
 import { clockNow } from "../clock.js";
-import { pageUnavailable, pageOmitted, pageOmissionGroups, pageDestination, withPageWrite, pageWriter, selectedPageWriter, requireOperationWriter, withPageRead } from "./client.js";
-import { datedCandidate, validDatedSlug } from "../../../scripts/dated-contract.js";
+import { beginVaultWrite, finishVaultWrite } from "./vault.js";
+import { type Via, writeVersion } from "./versions.js";
 
 const SLUG = /^[a-z0-9][a-z0-9/-]*$/;
 
-export type Via = "ui" | "agent" | "seed" | "file";
+export type { Via };
 
 const BRIEF_SLUG = /^briefs\/\d{4}-\d\d-\d\d$/;
 
@@ -53,6 +50,8 @@ export interface PageView {
   version: number;
   head_version: number;
   in_digest: boolean;
+  /** Its Markdown original in the vault; null for a page kept in Postgres. */
+  file: string | null;
   body: string;
   /** Who wrote the shown version, and from which thread. */
   via: string;
@@ -79,6 +78,7 @@ interface PageRow {
   intent_id: string | null;
   head_version: number;
   body: string;
+  file: string | null;
   in_digest: boolean;
 }
 
@@ -101,6 +101,7 @@ function view(page: PageRow, v: VersionRow): PageView {
     version: v.version,
     head_version: page.head_version,
     in_digest: page.in_digest,
+    file: page.file,
     body: v.body,
     via: v.via,
     source_ref: v.source_ref,
@@ -135,45 +136,33 @@ export interface CreatePageInput extends WriteMeta {
   intentId?: string | null;
 }
 
-export async function createPage(db: Sql, input: CreatePageInput, operationId?: string): Promise<PageView & { warnings: string[] }> {
-  validateDatedSlug(input.slug);
-  return withPageWrite(db, input.slug, "create", async tx => {
-    requireOperationWriter(operationId);
-    validateCreateInput(input);
-    const page = await createInTx(tx, input);
-    return { ...page, warnings: footnoteWarnings(page.body) };
-  }, writer => writer.create!(input, operationId), !!(input.entityId || input.intentId)).catch((err: unknown) => {
-    // The index can still decide a race with another SQL caller. Never
-    // disclose an unverified target from a database error.
-    if ((err as { code?: string }).code === "23505") {
-      throw new Refused("page-exists", "A page for that slug or subject was just created. Search, then update it.");
-    }
-    throwPageWriteError(err);
-  });
+export async function createPage(db: Sql, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
+  const page = await createPageRow(db, input);
+  return { ...page, warnings: footnoteWarnings(page.body) };
 }
 
-function validateDatedSlug(slug: string): void {
-  if (datedCandidate(slug) && !validDatedSlug(slug)) {
-    throw new BadInput("dated pages require a real days/YYYY-MM-DD or weeks/YYYY-wWW date");
-  }
-}
-
-function validateCreateInput(input: CreatePageInput): void {
-  validateDatedSlug(input.slug);
+async function createPageRow(db: Sql, input: CreatePageInput): Promise<PageView> {
   if (!SLUG.test(input.slug)) {
     throw new BadInput(`bad slug ${JSON.stringify(input.slug)}: lowercase letters, digits, "-" and "/" only`);
   }
   if (!input.title.trim()) throw new BadInput("a page needs a title");
   if (input.entityId && input.intentId) throw new BadInput("a page is about an entity or an intent, not both");
   checkBriefLead(input.slug, input.body, input.via);
-}
 
-/** Same validation and mutation inside a Git publisher's transaction. */
-export async function createPageInTransaction(tx: Tx, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
-  await requireTextMutation(tx, validDatedSlug(input.slug), input.entityId || input.intentId ? undefined : input.slug);
-  validateCreateInput(input);
-  const page = await createInTx(tx, input);
-  return { ...page, warnings: footnoteWarnings(page.body) };
+  return db
+    .begin(async (tx) => {
+      const write = await beginVaultWrite(tx, [input.slug]);
+      const page = await createInTx(tx, input);
+      await finishVaultWrite(tx, write, [input.slug]);
+      return write ? { ...page, file: (await loadPage(tx, input.slug)).file } : page;
+    })
+    .catch((err: unknown) => {
+      // Two creates racing past the check: the unique index decides.
+      if ((err as { code?: string }).code === "23505") {
+        throw new Refused("page-exists", `a page for that slug or subject was just created: search, then update it`);
+      }
+      throw err;
+    }) as Promise<PageView>;
 }
 
 async function createInTx(tx: Tx, input: CreatePageInput): Promise<PageView> {
@@ -185,18 +174,12 @@ async function createInTx(tx: Tx, input: CreatePageInput): Promise<PageView> {
       WHERE slug = ${input.slug}
          OR (${input.entityId ?? null}::uuid IS NOT NULL AND entity_id = ${input.entityId ?? null})
          OR (${input.intentId ?? null}::uuid IS NOT NULL AND intent_id = ${input.intentId ?? null})
-      ORDER BY slug COLLATE "C" FOR SHARE`;
-    // Even a reserved new slug can collide with an unavailable subject.
-    // Inspect every matching row before giving the caller an update target.
-    if (taken.some(p => pageOmitted(tx, p.slug)) || taken.length > 1) {
-      throw pageUnavailable();
-    }
+      LIMIT 1`;
     if (taken[0]) {
       const reason =
         taken[0].why === "slug" ? "that slug is taken" : `that ${taken[0].why} already has a page`;
       throw new Refused("page-exists", `${reason}: update ${taken[0].slug} instead`, { existing: taken[0].slug });
     }
-    if (pageDestination(tx, input.slug)) throw pageUnavailable();
     const id = uuidv7();
     const at = clockNow();
     await tx`INSERT INTO page (id, slug, title, entity_id, intent_id, head_version, body, created_at, updated_at)
@@ -266,32 +249,17 @@ function appendTo(head: string, fragment: string): string {
   return `${base}${continues ? "\n" : "\n\n"}${add}\n`;
 }
 
-export async function updatePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
-  return dispatchUpdate(db, input, operationId, false);
+export async function updatePage(db: Sql, input: UpdatePageInput): Promise<UpdateResult> {
+  return db.begin(async (tx) => {
+    const write = await beginVaultWrite(tx, [input.slug]);
+    const result = await updateInTx(tx, input);
+    if (result.changed && !result.dry_run) await finishVaultWrite(tx, write, [input.slug]);
+    return result;
+  }) as Promise<UpdateResult>;
 }
 
-/** Notes identifies every attempt; ordinary SQL still has no operation receipts. */
-export function updateNotePage(db: Sql, input: UpdatePageInput, operationId?: string): Promise<UpdateResult> {
-  return dispatchUpdate(db, input, operationId, true);
-}
-
-async function dispatchUpdate(db: Sql, input: UpdatePageInput, operationId: string | undefined, ordinaryNote: boolean): Promise<UpdateResult> {
-  return withPageWrite(db, input.slug, "update", tx => {
-    if (!ordinaryNote) requireOperationWriter(operationId);
-    return updateInTx(tx, input);
-  }, writer => writer.update(input, operationId)).catch(throwPageWriteError);
-}
-
-/** The trial writer owns the transaction so Git can publish before the SQL view commits. */
-export async function updatePageInTransaction(tx: Tx, input: UpdatePageInput): Promise<UpdateResult> {
-  await requireTextMutation(tx, validDatedSlug(input.slug), input.slug);
-  return updateInTx(tx, input);
-}
-
-/** The phone's receipt, inbox lock and append share one connection. Never
- * borrow a publisher connection or dispatch an arbitrary slug on this path. */
-export async function appendInbox(db: Sql, tx: Tx, text: string, device: string) {
-  if (await selectedPageWriter(db, "inbox", tx)) throw new Refused("topic-writer-unavailable", "inbox unavailable");
+/** The phone's receipt and its append commit together. The inbox has no file. */
+export function appendInbox(tx: Tx, text: string, device: string): Promise<UpdateResult> {
   return updateInTx(tx, { slug: "inbox", append: text, via: "ui", sourceRef: device });
 }
 
@@ -340,38 +308,17 @@ async function updateInTx(tx: Tx, input: UpdatePageInput): Promise<UpdateResult>
     return { page: view(page, input.dryRun ? shown : head), changed, dry_run: Boolean(input.dryRun), diff, warnings };
   }
 
-  const next = page.head_version + 1;
-  // The owner's editor saves as they type. A run of that typing is one version: the head is
-  // rewritten and renumbered, so a reader holding the old number is still refused as stale.
-  const writtenAt = clockNow();
-  const amend = input.body !== undefined && canAmendPage(head, input, writtenAt.getTime() - head.created_at.getTime());
-  if (amend) {
-    await tx`UPDATE page_version SET version = ${next}, title = ${title}, body = ${body}, created_at = ${writtenAt}
-      WHERE page_id = ${page.id} AND version = ${page.head_version}`;
-  } else {
-    await tx`INSERT INTO page_version (page_id, version, title, body, via, source_ref, note, created_at)
-      VALUES (${page.id}, ${next}, ${title}, ${body}, ${input.via}, ${input.sourceRef ?? null}, ${input.note ?? null}, ${writtenAt})`;
-  }
-  await tx`UPDATE page SET title = ${title}, body = ${body}, head_version = ${next}, updated_at = ${writtenAt}
-    WHERE id = ${page.id}`;
+  const next = await writeVersion(tx, page.id, { title, body, via: input.via, sourceRef: input.sourceRef, note: input.note }, input.body !== undefined);
   const fresh = await loadPage(tx, page.slug);
   return { page: view(fresh, await loadVersion(tx, page.id, next)), changed: true, dry_run: false, diff, warnings };
 }
 
 export async function readPage(db: Tx, slug: string, version?: number): Promise<PageView> {
-  return withPageRead(db, (tx) => readPageRows(tx, slug, version), slug);
-}
-
-async function readPageRows(db: Tx, slug: string, version?: number): Promise<PageView> {
   const page = await loadPage(db, slug);
   return view(page, await loadVersion(db, page.id, version ?? page.head_version));
 }
 
 export async function pageHistory(db: Tx, slug: string): Promise<VersionMeta[]> {
-  return withPageRead(db, (tx) => pageHistoryRows(tx, slug), slug);
-}
-
-async function pageHistoryRows(db: Tx, slug: string): Promise<VersionMeta[]> {
   const page = await loadPage(db, slug);
   const rows = await db<(Omit<VersionRow, "body"> & { chars: number })[]>`
     SELECT version, title, via, source_ref, note, created_at, char_length(body)::int AS chars
@@ -389,41 +336,31 @@ async function pageHistoryRows(db: Tx, slug: string): Promise<VersionMeta[]> {
 
 /** A new version carrying an old version's title and body. */
 export async function revertPage(db: Sql, slug: string, toVersion: number, meta: WriteMeta): Promise<UpdateResult> {
-  const input = await withPageRead(db, async (tx) => {
-    const page = await loadPage(tx, slug);
-    const old = await loadVersion(tx, page.id, toVersion);
-    return { slug, base: page.head_version, body: old.body, title: old.title,
-      ...meta, note: meta.note ?? `revert to version ${toVersion}` };
-  }, slug);
-  return updatePage(db, input);
+  const page = await loadPage(db, slug);
+  const old = await loadVersion(db, page.id, toVersion);
+  return updatePage(db, {
+    slug,
+    base: page.head_version,
+    body: old.body,
+    title: old.title,
+    via: meta.via,
+    sourceRef: meta.sourceRef,
+    note: meta.note ?? `revert to version ${toVersion}`,
+  });
 }
 
-export async function setInDigest(db: Tx, slug: string, value: boolean): Promise<void> {
-  const enrolled = (): never => {
-    throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
-  };
-  if ("begin" in db) return withPageWrite(db, slug, "digest", tx => changeDigest(tx, slug, value), enrolled);
-  await requireOrdinaryPages(db, slug);
-  if (pageWriter(db, slug)) enrolled();
-  return changeDigest(db, slug, value);
+export async function setInDigest(db: Sql, slug: string, value: boolean): Promise<void> {
+  await db.begin(async (tx) => {
+    const write = await beginVaultWrite(tx, [slug]);
+    const rows = await tx`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`;
+    if (rows.length === 0) throw new NotFound(`no page with slug ${slug}`);
+    await finishVaultWrite(tx, write, [slug]);
+  });
 }
 
-async function changeDigest(db: Tx, slug: string, value: boolean) {
-  const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`.catch(throwPageWriteError);
-  if (rows.length === 0) throw new NotFound(`no page with slug ${slug}`);
-}
-
-/** Today, the phone and the wall share the same exact read. A generated
- * brief stays in SQL. A displaced publisher ID cannot supply its text. */
+/** Today, the phone and the wall show the same brief. */
 export async function briefBody(db: Tx, date: Ymd): Promise<string | null> {
-  const slug = `briefs/${date}`;
-  try {
-    return await withPageRead(db, async tx =>
-      (await tx<{ body: string }[]>`SELECT body FROM page WHERE slug = ${slug}`)[0]?.body ?? null, slug);
-  } catch (err) {
-    if (err instanceof Refused && err.code === "topic-writer-unavailable") return null;
-    throw err;
-  }
+  return (await db<{ body: string }[]>`SELECT body FROM page WHERE slug = ${`briefs/${date}`}`)[0]?.body ?? null;
 }
 
 export interface PageListItem {
@@ -437,30 +374,11 @@ export interface PageListItem {
 }
 
 export async function listPages(db: Tx, prefix = ""): Promise<PageListItem[]> {
-  return withPageRead(db, (tx) => listPagesRows(tx, prefix));
-}
-
-/** Partial Notes alone can enumerate the rows allowed by the current
- * omission predicate. A nested general search or digest still refuses. */
-export async function listVisiblePages(db: Tx): Promise<PageListItem[]> {
-  const scope = pageOmissionGroups(db);
-  if (!scope || scope.exact !== undefined) throw new Refused("topic-writer-unavailable", "page inventory unavailable");
-  return (await listPagesRows(db, "")).filter(p => !pageOmitted(db, p.slug));
-}
-
-/** An outage view may expose only ordinary rows, never the stale dated projection. */
-export async function listOrdinaryPages(db: Tx): Promise<PageListItem[]> {
-  await requireOrdinaryPages(db);
-  return listPagesRows(db, "", true);
-}
-
-async function listPagesRows(db: Tx, prefix = "", ordinaryOnly = false): Promise<PageListItem[]> {
   const rows = await db<(Omit<PageListItem, "updated_at"> & { updated_at: Date })[]>`
     SELECT p.slug, p.title, p.in_digest, p.head_version, p.updated_at,
            v.via AS last_via, v.source_ref AS last_source_ref
     FROM page p JOIN page_version v ON v.page_id = p.id AND v.version = p.head_version
     WHERE p.slug LIKE ${prefix.replace(/[%_\\]/g, "\\$&") + "%"}
-    AND (NOT ${ordinaryOnly} OR (p.slug NOT LIKE 'days/%' AND p.slug NOT LIKE 'weeks/%'))
     ORDER BY p.slug`;
   return rows.map((r) => ({ ...r, updated_at: r.updated_at.toISOString() }));
 }
@@ -475,10 +393,6 @@ export interface PageHit {
 
 /** Find the page for a subject: title first, then body. */
 export async function searchPages(db: Tx, query: string, limit = 10): Promise<PageHit[]> {
-  return withPageRead(db, (tx) => searchPagesRows(tx, query, limit));
-}
-
-async function searchPagesRows(db: Tx, query: string, limit = 10): Promise<PageHit[]> {
   const q = query.trim();
   if (!q) return [];
   const rows = await db<{ slug: string; title: string; snippet: string; score: number; updated_at: Date }[]>`
@@ -496,10 +410,6 @@ async function searchPagesRows(db: Tx, query: string, limit = 10): Promise<PageH
 
 /** Who last wrote each line of the page as it is now. */
 export async function pageAuthors(db: Tx, slug: string): Promise<Author[]> {
-  return withPageRead(db, (tx) => pageAuthorsRows(tx, slug), slug);
-}
-
-async function pageAuthorsRows(db: Tx, slug: string): Promise<Author[]> {
   const page = await loadPage(db, slug);
   const versions = await db<{ version: number; via: string; body: string }[]>`
     SELECT version, via, body FROM page_version WHERE page_id = ${page.id} ORDER BY version`;
@@ -511,18 +421,15 @@ async function pageAuthorsRows(db: Tx, slug: string): Promise<Author[]> {
  * later edit touched the same lines; then the way back is a whole revert.
  */
 export async function takeBackVersion(db: Sql, slug: string, version: number, meta: WriteMeta): Promise<UpdateResult> {
-  const input = await withPageRead(db, async (tx) => {
-    const page = await loadPage(tx, slug);
-    const versions = await tx<{ version: number }[]>`
-      SELECT version FROM page_version WHERE page_id = ${page.id} AND version < ${version} ORDER BY version DESC LIMIT 1`;
-    if (!versions[0]) throw new BadInput(`version ${version} is where the page began; there is nothing before it to go back to`);
-    const before = await loadVersion(tx, page.id, versions[0].version);
-    const after = await loadVersion(tx, page.id, version);
-    const body = takeBack(before.body, after.body, page.body);
-    if (body === null) {
-      throw new Refused("overlapping-edits", `later edits changed the same lines as version ${version}; revert to an older version instead, or edit by hand`);
-    }
-    return { slug, base: page.head_version, body, via: meta.via, sourceRef: meta.sourceRef, note: meta.note ?? `took back version ${version}` };
-  }, slug);
-  return updatePage(db, input);
+  const page = await loadPage(db, slug);
+  const versions = await db<{ version: number }[]>`
+    SELECT version FROM page_version WHERE page_id = ${page.id} AND version < ${version} ORDER BY version DESC LIMIT 1`;
+  if (!versions[0]) throw new BadInput(`version ${version} is where the page began; there is nothing before it to go back to`);
+  const before = await loadVersion(db, page.id, versions[0].version);
+  const after = await loadVersion(db, page.id, version);
+  const body = takeBack(before.body, after.body, page.body);
+  if (body === null) {
+    throw new Refused("overlapping-edits", `later edits changed the same lines as version ${version}; revert to an older version instead, or edit by hand`);
+  }
+  return updatePage(db, { slug, base: page.head_version, body, via: meta.via, sourceRef: meta.sourceRef, note: meta.note ?? `took back version ${version}` });
 }

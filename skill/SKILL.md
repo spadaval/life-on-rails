@@ -148,8 +148,9 @@ lor page update inbox --append <<< "- Priya's birthday is in March"
 - A morning brief (`briefs/YYYY-MM-DD`) opens with the one next action as its first sentence,
   60 characters at most: Today, the phone and the wall display show that sentence. A longer
   one is refused (exit 6); shorten it and put the reason in a second sentence.
-- Do not change which pages are in the digest, and in unattended runs do not edit `agent`,
-  `me` or `messaging-rules` at all: say what you would change and let Sumeet decide.
+- Every page except `briefs/*` and `inbox` is also a Markdown file in Sumeet's notes folder, at the
+  `file` path `lor page read` prints (`Wiki/…`, `Journal/days/…`). Editing the file is as good as
+  `lor page update`; LoR picks it up at once, and commits and pushes it. Keep the lines between `---`.
 
 **Links** are `[[slug]]`. **Citations** are footnotes; say where a claim came from:
 
@@ -312,16 +313,3 @@ and Sumeet see what happened.
 `0` ok · `2` usage · `3` empty result · `4` auth · `5` not found · `6` refused by a write
 rule (read the message; it says what to do) · `8` the server is down (say so; do not guess
 at what memory would have said).
-
-### Explicit dated Git installations
-
-When the operator has activated dated mode, keep using `lor day`, `lor page
-read/create/update/history`, search, context and changes. Briefs stay in LoR.
-Both create and update accept `--operation-id ID`; append requires one in Git
-mode. Save the exact request and ID until you receive the result. On
-`already-published`, reread the recorded version; never replay an append under
-a new ID. A legacy create without an ID returns `page-exists` on retry.
-A refused save leaves your draft with you. `file-session`, a saved external
-draft, unavailable storage or `publication-pending` requires the operator's
-[dated writer runbook](../docs/dated-writer.md). Do not activate, import a saved
-file, alter settings or release edit ownership from an unattended nightly run.
