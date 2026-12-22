@@ -46,6 +46,9 @@ export function subjectLinks(e: SubjectEvidence): SubjectMap {
   const links = new Map<string, SubjectLink>();
   const occupied = new Map<string, string>();
   const removed = new Set<string>();
+  // A retained page can be an ordinary SQL sibling or a subject member.
+  // A page already enrolled for text alone cannot have held a contact.
+  let knownMembers = e.initial;
   let revision = 0;
   function attach(link: SubjectLink) {
     const target = link.current;
@@ -69,9 +72,12 @@ export function subjectLinks(e: SubjectEvidence): SubjectMap {
         need(kept.kind === t.from.kind && kept.id !== t.from.id && !removed.has(incarnation(kept)));
         if (t.kind === "merge-detach") {
           const other = links.get(t.keptPage.id);
-          need(t.keptPage.id !== link.id && t.keptPage.slug !== link.slug &&
-            (!other || other.slug === t.keptPage.slug && equal(other.current, kept)) &&
-            (!occupied.has(key(kept)) || occupied.get(key(kept)) === t.keptPage.id));
+          if (other) {
+            need(other.id !== link.id && other.slug === t.keptPage.slug && equal(other.current, kept));
+          } else {
+            need(!knownMembers.some(p => p.id === t.keptPage.id || p.slug === t.keptPage.slug));
+          }
+          need(!occupied.has(key(kept)) || occupied.get(key(kept)) === t.keptPage.id);
         }
       }
       attach({ ...link, current: t.to });
@@ -80,6 +86,9 @@ export function subjectLinks(e: SubjectEvidence): SubjectMap {
   function review(approval: SubjectAdmission, settled: boolean) {
     need(approval.originDatabase === e.originDatabase);
     advance(approval.subjectRevision);
+    // Only the membership known at this revision applies to later merges.
+    // A subsequent approval cannot change an earlier SQL sibling's status.
+    knownMembers = settled ? [...approval.priorMembers, ...approval.additions] : approval.priorMembers;
     for (const link of reviewedLinks(approval).values()) {
       need(!links.has(link.id) && link.current && !occupied.has(key(link.current)) &&
         !removed.has(incarnation(link.current)));
@@ -119,11 +128,13 @@ export function subjectTextSnapshot(input: Snapshot, links: SubjectMap): Snapsho
 type Row = { id: string; kind: string; label: string; created: string };
 export async function lookupSubjects(tx: postgres.TransactionSql, targets: Pick<Subject, "id" | "table">[], lock = false) {
   const found = new Map<string, { subject: Subject; label: string }>();
+  // Return stable text for the label's kind. A restore recreates the enum
+  // with a different type OID even when its name and values are identical.
   // A JS Date would drop the last three decimal places of the incarnation.
   for (const table of ["entity", "intent"] as const) {
     const ids = targets.filter(s => s.table === table).map(s => s.id);
     if (!ids.length) continue;
-    const rows = await tx<Row[]>`SELECT id, ${tx(table === "entity" ? "kind" : "type")} AS kind,
+    const rows = await tx<Row[]>`SELECT id, ${tx(table === "entity" ? "kind" : "type")}::text AS kind,
       ${tx(table === "entity" ? "name" : "title")} AS label,
       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created
       FROM ${tx("public." + table)} WHERE id IN ${tx(ids)}

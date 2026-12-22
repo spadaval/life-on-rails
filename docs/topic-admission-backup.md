@@ -47,9 +47,12 @@ remains disabled.
 `verify` checks both histories without opening a database. It compares
 each completed addition with its original linked approval after
 [removing the attachment on a copy](../scripts/subject-links.ts) and
-replays the ordered transfers and detachments. That comparison establishes
-the historical text. A person may have changed names since approval. A
-deleted project's former row need no longer exist.
+replays the ordered transfers and detachments. The retained contact can
+have an ordinary SQL page or a linked note. An already enrolled text-only
+page could not have held that contact. A later admission does not change
+which page belonged to the contact at the time of the merge. A contact
+may have changed names since approval. A deleted project's former row
+need no longer exist.
 
 `restore` loads the dump into the empty destination. Before changing either
 location, it checks the full SQL inventory, including phone receipts, the

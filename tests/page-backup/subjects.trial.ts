@@ -8,10 +8,10 @@ import path from "node:path";
 import type postgres from "postgres";
 import { it, expect, beforeEach, afterEach } from "vitest";
 import { clean, topicSlug, daySlug, agent } from "../installed-topic-writer/fixture.js";
-import { seedSubjectNotes, subjectCore, subjectIds as ids, subjectSlugs as slugs } from "../installed-topic-writer/subject-fixture.js";
+import { seedSubjectNotes, secondContactPage, subjectCore, subjectIds as ids, subjectSlugs as slugs } from "../installed-topic-writer/subject-fixture.js";
 import { TOPIC_CONFIRMATION, captureTopicVault } from "../../scripts/installed-topic-writer.js";
 import { PageWriter } from "../../scripts/page-writer-core.js";
-import { admissionDigest, discoverTopicEvidence, SUBJECT_CONFIRMATION, type SubjectSelection } from "../../scripts/topic-admission.js";
+import { admissionDigest, discoverTopicEvidence, SUBJECT_CONFIRMATION, type SubjectEvidence, type SubjectSelection } from "../../scripts/topic-admission.js";
 import { reviewedLinks, subjectTextSnapshot } from "../../scripts/subject-links.js";
 import { verifyHistory, type GroupControl } from "../../scripts/page-backup-history.js";
 import { dumpSnapshot } from "../../scripts/dated-backup.js";
@@ -183,12 +183,24 @@ it("restores a cancelled first reservation without attaching a page", async () =
   expect((await evidence(target)).links.size).toBe(additions.length);
 });
 
+async function storeEvidence(e: SubjectEvidence) {
+  const digest = admissionDigest(e);
+  await db.begin(async tx => {
+    await tx`UPDATE lor_topic_writer.admission SET evidence=${tx.json(e)}`;
+    await tx`UPDATE lor_topic_writer.control SET admission_digest=${digest}`;
+  });
+  const [stored] = await db`SELECT evidence, admission_digest
+    FROM lor_topic_writer.admission CROSS JOIN lor_topic_writer.control`;
+  expect(stored).toEqual({ evidence: e, admission_digest: digest });
+  return digest;
+}
+
 async function priorSet() {
   const set = await capture();
   const complete = await readFile(path.join(set, "COMPLETE.json"));
   for (let n = 0; n < 8; n++) await writeFile(path.join(output(), `lor-20260101T00000${n}.dump`), "prior dump");
   const old = await readdir(output());
-  return async () => {
+  async function unchanged() {
     const before = await inventory(db);
     await expect(run()).rejects.toThrow("backup refused");
     expect(await inventory(db)).toEqual(before);
@@ -197,12 +209,13 @@ async function priorSet() {
     expect(after).toEqual(expect.arrayContaining(old));
     for (const name of after.filter(name => !old.includes(name)))
       await expect(stat(path.join(output(), name, "COMPLETE.json"))).rejects.toMatchObject({ code: "ENOENT" });
-  };
+  }
+  return { set, unchanged };
 }
 
 it.each(["after-reservation", "after-journal", "after-ref", "after-files", "after-projection"])(
   "refuses the scheduled command at %s without completing the admission or rotating sets", async point => {
-    const unchanged = await priorSet(), approval = await review("pending");
+    const { unchanged } = await priorSet(), approval = await review("pending");
     const core = subjectCore(f.options);
     await expect(PageWriter.approveAdmission({ ...core, boundary: async p => {
       if (p === point) throw Error("Interrupted admission");
@@ -217,7 +230,7 @@ it.each(["incarnation", "kind", "guard", "missing transition", "missing page con
   "withholds a new set after damage to the %s", async fault => {
     await approve("installed");
     await merge();
-    const unchanged = await priorSet();
+    const { unchanged } = await priorSet();
     if (fault === "incarnation") await db`UPDATE entity SET created_at=created_at+interval '1 microsecond' WHERE id=${ids.other}`;
     if (fault === "kind") await db`UPDATE entity SET kind='org' WHERE id=${ids.other}`;
     if (fault === "guard") await db`ALTER TABLE page DISABLE TRIGGER lor_topic_guard`;
@@ -225,8 +238,7 @@ it.each(["incarnation", "kind", "guard", "missing transition", "missing page con
       const e = (await evidence(db)).evidence!;
       if (e.format !== 2) throw Error("Expected subject links");
       expect(e.transitions.splice(0)).toHaveLength(1);
-      await db`UPDATE lor_topic_writer.admission SET evidence=${JSON.stringify(e)}::jsonb`;
-      await db`UPDATE lor_topic_writer.control SET admission_digest=${admissionDigest(e)}`;
+      await storeEvidence(e);
     }
     if (fault === "missing page constraint") await db`ALTER TABLE page DROP CONSTRAINT page_one_subject`;
     if (fault === "phone receipt table") await db`ALTER TABLE note_receipt RENAME TO missing_receipt`;
@@ -353,4 +365,39 @@ it("restores earlier text-only approvals alongside subject additions and detachm
   expect(await inventory(target)).toEqual(expected);
   expect(current.links.size).toBe(additions.length);
   expect(current.links.has(older.additions[0]!.id)).toBe(false);
+});
+
+it.each(["original", "earlier addition"])("rejects a merge onto an unbound %s page", async kind => {
+  await secondContactPage(db);
+  const earlier = await admit();
+  await approve("linked");
+  await merge();
+  const e = (await evidence(db)).evidence!;
+  if (e.format !== 2) throw Error("Expected subject links");
+  const change = e.transitions[0]!;
+  if (change.kind !== "merge-detach") throw Error("Expected both pages");
+  expect(change.keptPage.slug).toBe("people/keeper");
+  const { set, unchanged } = await priorSet();
+  await verifyPageBackup(set);
+  const { id, slug } = (kind === "original" ? e.initial : earlier.additions)[0]!;
+  change.keptPage = { id, slug };
+  const digest = await storeEvidence(e);
+  await unchanged();
+  await mutate(set, m => { m.admission = e; m.topic.admission_digest = digest; });
+  await refused(set);
+});
+
+it("allows the ordinary retained page to join after the merge", async () => {
+  const keeper = await secondContactPage(db);
+  await approve("source");
+  await merge();
+  const later = await approve("keeper", [keeper]);
+  expect(later.approval.subjectRevision).toBe(1);
+  const set = await capture();
+  await deny(f.options.repository, source);
+  await restorePageBackup(set, options(), RESTORE_CONFIRMATION);
+  const restored = await evidence(target);
+  expect(restored.links.get(keeper.id)?.current).toEqual(keeper.subject);
+  const sourcePage = additions.find(p => p.slug === slugs.person)!;
+  expect(restored.links.get(sourcePage.id)?.current).toBeNull();
 });
