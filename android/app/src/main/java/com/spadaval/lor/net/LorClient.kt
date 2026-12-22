@@ -3,6 +3,8 @@ package com.spadaval.lor.net
 import com.spadaval.lor.agent.ServiceState
 import com.spadaval.lor.lor.AssistantAction
 import com.spadaval.lor.lor.LorAssistant
+import com.spadaval.lor.lor.SubmissionRequest
+import com.spadaval.lor.lor.SubmissionResult
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -51,6 +53,14 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
         }
     }
 
+    /** Parse versioned receipts even on 409; a status code alone never authorizes another send. */
+    fun assistantSubmission(operation: SubmissionRequest, expectedEndpoint: String): SubmissionResult? {
+        // Pending state retains only the destination URL. Use current credentials only for that URL.
+        if (settings.deviceUrl("/device/assistant").toExternalForm() != expectedEndpoint) return null
+        val raw = request("POST", "/device/assistant", JSONObject(operation.toJson()), submissionReply = true)
+        return SubmissionResult.parse(raw.toString(), operation.submission.id, operation.action)
+    }
+
     /** Log a habit today, or on [date]; with [remove], take back that day's latest log. */
     fun habit(id: String, date: String? = null, remove: Boolean = false) {
         val body = JSONObject().put("id", id)
@@ -92,7 +102,7 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
     fun uploadWhatsappBackup(device: String, file: File, wifi: BackupWifi): JSONObject =
         uploadBackup(settings, device, file, wifi)
 
-    private fun request(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 20_000): JSONObject {
+    private fun request(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 20_000, submissionReply: Boolean = false): JSONObject {
         val url = try {
             settings.deviceUrl(path)
         } catch (e: IllegalArgumentException) {
@@ -123,7 +133,7 @@ class LorClient(private val settings: ServerSettings, private val openDevice: (U
                 throw LorFailure(ServiceState.Unconfigured, "The LoR server redirected the request. Check its address.")
             }
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw failure(code, text)
+            if (code !in 200..299 && !(submissionReply && code == 409)) throw failure(code, text)
             return JSONObject(text)
         } finally {
             conn.disconnect()

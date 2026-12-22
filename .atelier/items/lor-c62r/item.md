@@ -46,3 +46,43 @@ including while the screen closes and reopens in the same process.
 Use [lor-3k3v](../lor-3k3v/item.md). Keep the existing Android composer
 lifetime. No on-disk queue, extra permissions, work answer changes,
 Quick Capture or web changes.
+
+## Report
+
+The Android inbox now checks an uncertain submission instead of sending its
+words twice. `AssistantWrites` freezes the versioned app payload and original
+device endpoint URL in process memory. It keeps no credentials or draft files.
+Only a matching accepted receipt clears the current draft; only a matching
+original-submit preflight refusal permits another first attempt. Check refusals,
+conflicts, generic HTTP errors, incompatible replies and malformed receipts
+keep the draft uncertain. Edits and explicit quote changes invalidate the old
+revision, including changing away and back to identical values.
+
+Compose shows Check, acceptance/uncertainty notices and an explicit duplicate-risk
+warning before Start over. Start over keeps words and quote and requires another
+Send. Checks survive quote eviction; fresh quoted sends require a visible target.
+The production panel wires the new callback. Independent work/read actions,
+Quick Capture, manifests, permissions, build files and existing Note files are
+unchanged.
+
+Added shared UUID/text/malformed-result vectors, app transport/controller tests,
+and common UI/contract tests. Numeric UTF-16 vectors cover unpaired surrogates
+without breaking the JSON importer. The focused shared suite passes 70 tests;
+`pnpm typecheck`, `git diff --check` and `atelier check` pass. Android/Gradle tests,
+builds and device control were explicitly reserved for the lead and were not run.
+No independent review, Atelier submission, merge, push or PR was performed.
+Ready-for-review boxes remain unticked until that evidence is supplied.
+
+The lead's synthetic rehearsal activity needs one callback alongside its existing
+Send wiring: `startOver = { writes.startOver() }`. The existing callback arguments
+remain source compatible, but confirming Start over would otherwise invoke the
+default no-op.
+No changes to the rehearsal kit, test-package build configuration or real Note
+rehearsal were made. The focused Gradle tasks and fictional-input device steps
+are in [the Android contract notes](../../../docs/assistant-submissions.md#android-inbox).
+
+Assumptions and outstanding checks: endpoint equality uses the validated device
+URL; current credentials may change while that URL stays the same. Client state
+is intentionally lost on process death. Actual receiver counts, quote eviction,
+late-reply trials, installed reopen behavior and Android compilation remain for
+the lead. Controller simulations are not evidence of an installed device run.

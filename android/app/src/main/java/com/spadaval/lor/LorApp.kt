@@ -74,6 +74,12 @@ class LorApp : Application() {
             send = { action -> withContext(Dispatchers.IO) { LorClient(prefs.serverSettings).assistantAction(action) } },
             describe = { LorClient.describe(it) },
             log = { Log.i("AssistantWrites", it) },
+            deviceEndpoint = { prefs.serverSettings.deviceUrl("/device/assistant").toExternalForm() },
+            submission = { request, endpoint ->
+                // Read a fresh settings snapshot per explicit tap; never retain credentials in a draft.
+                val settings = prefs.serverSettings
+                withContext(Dispatchers.IO) { LorClient(settings).assistantSubmission(request, endpoint) }
+            },
             onMarkedRead = { latestId -> AssistantNotifier.markRead(this, latestId) },
         )
     }

@@ -25,4 +25,11 @@ describe("assistant submission v1 shared web/Kotlin vectors", () => {
       expect(submissionRequestSchema.safeParse({ ...request, submission: { ...request.submission, text } }).success).toBe(valid);
     }
   });
+  it.each(vectors.utf16_boundaries)("checks UTF-16 storage characters: $name", ({ units, valid }) => {
+    // Numeric code units let the JSON tooling read deliberately unpaired surrogates.
+    const text = String.fromCharCode(...units);
+    for (const request of [vectors.valid_requests[0]!.request, vectors.valid_requests[2]!.request]) {
+      expect(submissionRequestSchema.safeParse({ ...request, submission: { ...request.submission, text } }).success).toBe(valid);
+    }
+  });
 });

@@ -130,6 +130,9 @@ These cases include astral characters to distinguish UTF-16 units from code
 points. Kotlin tests can read it relative to the Android project root
 or add `android/fixtures` to test resources. The web suite reads the same file
 in `tests/shared/assistantSubmission.test.ts`, with additional UTF-16 bounds.
+`utf16_boundaries` encodes `units` as numeric UTF-16 code units, including
+unpaired surrogates that JSON build tooling cannot import as literal strings.
+Join those units without normalization before validating the resulting text.
 
 `tests/db/assistantSubmission.test.ts` exercises actual SQL holds, races on
 separate pools, payload conflicts, quote loss, changed settings, malformed and
@@ -139,3 +142,85 @@ and a separate synthetic recording executable. It counts receiver invocations
 independently of observations, races processes, checks a blocked handoff, kills
 the server before/after acceptance and restarts against the original SQL.
 No real assistant, account or production configuration is needed.
+
+## Android inbox
+
+The inbox uses `LorClient.assistantSubmission` and the process-scoped
+`AssistantWrites` controller. Its first explicit Send freezes a random UUID,
+trimmed app text, explicit quote/null and the validated device endpoint URL.
+A subsequent unchanged tap is Check. Nothing submits on reads, connectivity
+recovery, refresh, folding or reopening. Work decisions, inbox read markers
+and Quick Capture retain their existing paths.
+
+Only a matching accepted receipt with a valid observation UUID clears the
+current draft. A matching preflight refusal from the original submit leaves
+Send available. A refusal returned by Check is unreadable, not retry authority.
+Everything else keeps Check available with an uncertainty notice. Editing text
+or explicitly changing the quote starts a new draft, including editing away
+and back to the same value. Late outcomes cannot change that new draft.
+
+A quote disappearing from the latest 50 does not unbind Check. Its composer
+still identifies it as a reply to an earlier message. Fresh sends require a
+visible quote or an explicit Clear. Start over has a duplicate-risk warning;
+confirming it keeps the words and quote, discards the pending identity and
+sends nothing. The next Send is a separate submission.
+
+A pending submission retains its original endpoint URL, without retaining a
+settings snapshot or credentials. Checks stop before HTTP if the configured
+device URL changes. Restore the original address to check with the current
+credentials. Redirects are never followed. An in-flight request uses its
+original settings snapshot only until that call ends.
+
+Drafts and receipts here live only in the process. After process death or a
+fresh app launch, inspect the original inbox before sending those words again.
+An accepted receipt confirms handoff, not completion of assistant work.
+
+### Focused checks and disposable trial
+
+From `android/` on the Android build host, run these tasks (the implementation
+handoff does not claim they have run):
+
+```sh
+./gradlew :app:testDebugUnitTest --tests '*Assistant*'
+./gradlew :app:testReleaseUnitTest --tests '*Assistant*'
+./gradlew :homecore:testAndroidHostTest --tests '*Assistant*'
+./gradlew :homecore:wasmJsNodeTest
+./gradlew :app:assembleDebug
+```
+
+The app tests read the shared fixture relative to the app project directory;
+no generated test resources or extra build configuration are needed. Common
+controller-facing UI rules and wire parsing also run in homecore's tests.
+Run `pnpm test tests/shared/assistantSubmission.test.ts` and `pnpm typecheck`
+for the shared vectors and TypeScript boundary.
+
+An isolated rehearsal activity that constructs its own `AssistantActions`
+needs `startOver = { writes.startOver() }` beside its existing Send callback.
+The normal app wiring already includes it. No manifest, package, build-type,
+permission or Note rehearsal changes are required by this feature.
+
+Use fictional messages and an isolated recording receiver. Count receiver
+invocations separately from inbox observations:
+
+1. Send “Paper moon” as a quoted reply, let the receiver accept, then discard
+   the response. Close/reopen the inbox within the process and interrupt the
+   next refresh. The draft returns with Check and no second receiver call.
+2. Refresh a 50-message inbox so that acceptance evicts its original quote.
+   Check must use the original submission and quote and confirm acceptance
+   with one receiver call. A successful check clears only that draft.
+3. Delay a submit/check response. Edit away and back to the same words, and
+   separately change the quote away and back. Releasing the old response
+   must preserve the newer draft and quote.
+4. Keep acceptance uncertain. Start over must warn, keep words/quote and
+   produce no receiver call. A separate Send produces a new submission;
+   a vanished quote still blocks that fresh send until changed or cleared.
+5. Send two intentional identical messages after success; count two receiver
+   calls. Check uncertain submissions against unavailable and older servers;
+   unreadable results must keep the draft and never become legacy sends.
+6. Change the configured server URL during uncertainty. Check must make no
+   request to the new server. Restore the original URL to check. Exercise
+   Mark read and a work decision while an inbox request is blocked.
+
+Android compilation, these Gradle tasks and the disposable device trial remain
+with the mission lead. The unit receiver simulation covers controller behavior;
+it does not substitute for actual handoff/observation counts in the device trial.
