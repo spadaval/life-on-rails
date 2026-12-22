@@ -53,7 +53,7 @@ export class SubmissionComposer {
     this.startNew(text, replyTo);
   }
   startNew(text = this.state.text, replyTo = this.state.replyTo) {
-    const risk = submissionNeedsCheck(this.state) || this.state.phase === "checking" ||
+    const risk = submissionNeedsCheck(this.state) || submissionBusy(this.state) ||
       this.state.notice === NEW_SUBMISSION_WARNING;
     this.update({ text, replyTo, phase: "draft", submission: null, notice: risk ? NEW_SUBMISSION_WARNING : null });
   }

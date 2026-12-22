@@ -63,9 +63,11 @@ describe("the web submission lifecycle", () => {
     const sending = composer.attempt(app, () => response.promise, true, () => id);
     composer.edit("");
     composer.edit("Same words");
+    expect(composer.getSnapshot().notice).toBe(NEW_SUBMISSION_WARNING);
     response.resolve(result("accepted"));
     await sending;
-    expect(composer.getSnapshot()).toMatchObject({ text: "Same words", replyTo: quote, phase: "draft", submission: null });
+    expect(composer.getSnapshot()).toMatchObject({ text: "Same words", replyTo: quote, phase: "draft", submission: null,
+      notice: NEW_SUBMISSION_WARNING });
   });
 
   it("applies out-of-order results only to their original draft", async () => {
@@ -125,6 +127,7 @@ describe("the web submission lifecycle", () => {
     const response = deferred();
     const sending = composer.attempt(app, () => response.promise, true, () => id);
     composer.edit("Reply", nextId);
+    expect(composer.getSnapshot().notice).toBe(NEW_SUBMISSION_WARNING);
     response.resolve(result("accepted"));
     await sending;
     expect(composer.getSnapshot()).toMatchObject({ text: "Reply", replyTo: nextId, phase: "draft" });
