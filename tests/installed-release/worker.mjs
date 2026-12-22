@@ -13,7 +13,7 @@ const { task, blocked } = JSON.parse(readFileSync('expected.json', 'utf8'));
 const prompt = readFileSync(0, 'utf8');
 const first = prompt.match(/^First call `lor work begin ([0-9a-f-]{36}) --version ([1-9][0-9]*)`\./);
 assert(first && first[1] === task);
-const options = { encoding: 'utf8', timeout: 12000 };
+const options = /** @type {const} */ ({ encoding: 'utf8', timeout: 12000 });
 const lor = (...args) => execFileSync('./lor', args, options);
 const work = JSON.parse(lor('work', 'begin', task, '--version', first[2]));
 assert.equal(work.task_id, task);

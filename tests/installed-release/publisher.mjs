@@ -29,7 +29,9 @@ export function fixtureCommands({ root, app, source, repository, env, run, opera
     let deadline;
     try {
       await Promise.race([
-        new Promise(resolve => child.once('message', message => { assert.equal(message.point, point); resolve(); })),
+        new Promise(resolve => child.once('message', resolve)).then(message => {
+          assert.deepEqual(message, { point });
+        }),
         exit.then(result => { throw Error('Publisher stopped before checkpoint: ' + JSON.stringify(result) + Buffer.concat(logs)); }),
         new Promise((_, reject) => { deadline = setTimeout(() => reject(Error('Publisher checkpoint deadline')), 20_000); }),
       ]);

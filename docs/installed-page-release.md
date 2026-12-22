@@ -23,8 +23,11 @@ bash tests/installed-release/trial.sh
 ```
 
 The [driver](../tests/installed-release/trial.sh) prints a fresh private
-directory. It starts a socket-only PostgreSQL cluster inside separate
-network, process and IPC namespaces. The application sees the selected
+directory. The [JavaScript check](../tests/installed-release/check.mjs)
+uses the project's TypeScript compiler to check each rehearsal module
+before allocating the databases. Keep running `pnpm typecheck` for the
+application. The driver starts a socket-only PostgreSQL cluster inside
+separate network, process and IPC namespaces. The application sees the selected
 release files, a fresh home and a generated test token. The test runs
 migrations on one new database. The database owner has no superuser,
 role creation, database creation or row-security bypass privileges.

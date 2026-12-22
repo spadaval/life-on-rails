@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export async function browserChecks({ app, origin, playwright, executablePath, outage: changeMarker, read, history, saveShot, mode, missing = [], fileConflict,
-  topic = 'topics/airship', journal, ordinary = 'notes/control', brief, surfaces = [], visit }) {
+  topic = 'topics/airship', journal, ordinary = 'notes/control', brief, surfaces = [], visit = null }) {
   const loaded = await import(pathToFileURL(playwright).href);
   const chromium = loaded.chromium ?? loaded.default?.chromium;
   assert(chromium, 'Provide the installed Playwright entry module');
@@ -31,7 +31,8 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
     const response = await page.goto(origin + '/notes?slug=' + encodeURIComponent(slug) + suffix, { waitUntil: 'domcontentloaded' });
     assert.equal(response?.status(), 200);
   };
-  const current = page => page.evaluate(() => document.querySelector('.cm-content')?.cmTile?.root?.view?.state.doc.toString());
+  const firstEditor = new WeakMap();
+  const current = page => editor(page).evaluate(node => node.cmTile?.root?.view?.state.doc.toString());
   const painted = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const editor = page => page.locator('.cm-content').first();
   const nav = (page, name) => page.locator('nav[aria-label="Show"]').getByText(name, { exact: true }).click();
@@ -70,12 +71,12 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
   async function mounted(page, slug) {
     await go(page, slug);
     await editor(page).waitFor();
-    await page.waitForFunction(() => !!document.querySelector('.cm-content')?.cmTile?.root?.view);
-    assert.equal(await current(page), (await read(slug)).body.replace(/\r\n?/g, '\n'));
-    await page.evaluate(() => {
-      const node = document.querySelector('.cm-content');
-      window.originalEditor = { node, view: node.cmTile.root.view };
+    await page.waitForFunction(() => {
+      const node = /** @type {Element & { cmTile?: { root?: { view?: unknown } } }} */ (document.querySelector('.cm-content'));
+      return !!node?.cmTile?.root?.view;
     });
+    assert.equal(await current(page), (await read(slug)).body.replace(/\r\n?/g, '\n'));
+    firstEditor.set(page, await editor(page).evaluateHandle(node => ({ node, view: node.cmTile.root.view })));
   }
   async function edit(page, body) {
     await editor(page).click();
@@ -84,10 +85,9 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
     await unchanged(page, body);
   }
   async function unchanged(page, body) {
-    assert.equal(await page.evaluate(() => {
-      const node = document.querySelector('.cm-content');
-      return !!node && window.originalEditor.node === node && node.cmTile.root.view === window.originalEditor.view;
-    }), true, 'The mounted editor was replaced');
+    const same = await editor(page).evaluate((node, first) =>
+      node === first.node && node.cmTile.root.view === first.view, firstEditor.get(page));
+    assert.equal(same, true, 'The mounted editor was replaced');
     assert.equal(await current(page), body);
   }
   async function focus(page, body, absent = []) {
@@ -436,9 +436,8 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
         await mounted(page, slug);
         const before = await history(slug);
         const original = await current(page);
-        let accepted, release;
-        const pending = new Promise((resolve, reject) => { accepted = { resolve, reject }; });
-        const hold = new Promise(resolve => { release = resolve; });
+        const accepted = Promise.withResolvers();
+        const hold = Promise.withResolvers();
         const calls = [];
         await page.route('**/_serverFn/**', async route => {
           const req = route.request();
@@ -449,8 +448,8 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
             const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
             assert.equal(response.status(), 200);
             await response.body();
-            accepted.resolve();
-            await hold;
+            accepted.resolve(true);
+            await hold.promise;
           } catch (error) { accepted.reject(error); }
           return route.abort('failed');
         });
@@ -460,7 +459,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
           await edit(page, body);
           let deadline;
           try {
-            await Promise.race([pending, new Promise((_, reject) => {
+            await Promise.race([accepted.promise, new Promise((_, reject) => {
               deadline = setTimeout(() => reject(Error('The real save never arrived')), 20_000);
             })]);
           } finally { clearTimeout(deadline); }
@@ -470,7 +469,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
             await page.keyboard.press('Control+z');
             await unchanged(page, original);
           } else if (scenario === 'continue') await edit(page, finalBody);
-        } finally { release(); }
+        } finally { hold.resolve(true); }
         await refused(page);
         assert.equal(calls.length, 1);
         if (recoverBy === 'focus') {

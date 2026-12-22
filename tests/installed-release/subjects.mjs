@@ -15,7 +15,7 @@ export async function subjectChecks(h) {
   const { root, app, env, day, repository, run, measure, serving, environment, settings, switchSettings,
     read, history, fileFor, helper, outage, browserTrial, scheduled } = h;
   const { operator, json, killAt, cli, api, origin } = fixtureCommands(h);
-  const { capture, repeat } = phoneClient(origin);
+  const { capture, repeat } = phoneClient(origin, read);
   const db = h.db();
   const active = await switchSettings(await environment('subjects', settings()));
   const crew = await seedSubjects(db);

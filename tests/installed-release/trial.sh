@@ -40,6 +40,8 @@ export LOR_AGENT_TOKEN="$(node -p 'require("node:crypto").randomBytes(32).toStri
 [[ $root == /* && ${root##*/} =~ ^lor-two-histories\.[a-zA-Z0-9]{8}$ ]]
 [[ $(realpath "$root") == "$root" && $(stat -c %a "$root") == 700 ]]
 [[ $(id -u) -ne 0 && $(id -un) != fixture_admin ]]
+# Catch broken module bindings before allocating the eight fixture databases.
+node tests/installed-release/check.mjs
 initdb -D "$root/data" -U fixture_admin --auth-local=trust --auth-host=reject --no-locale --encoding=UTF8 >"$root/init.log"
 pg_ctl -D "$root/data" -o "-k $PGHOST -h '' -p 5432 -c shared_buffers=32MB -c max_connections=46" -l "$root/pg.log" -w start
 trap 'pg_ctl -D "$root/data" -m fast -w stop' EXIT

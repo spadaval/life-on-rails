@@ -28,7 +28,7 @@ const app = process.cwd();
 const today = new Date().toISOString().slice(0, 10);
 const thursday = new Date(today + 'T00:00:00Z');
 thursday.setUTCDate(thursday.getUTCDate() + 4 - (thursday.getUTCDay() || 7));
-const weekNumber = Math.ceil(((thursday - new Date(Date.UTC(thursday.getUTCFullYear(), 0, 1))) / 86400000 + 1) / 7);
+const weekNumber = Math.ceil(((thursday.getTime() - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
 const topic = 'topics/airship', nested = 'topics/maps/harbor', day = 'days/' + today,
   week = `weeks/${thursday.getUTCFullYear()}-w${String(weekNumber).padStart(2, '0')}`, brief = 'briefs/' + today;
 const groups = ['topic', 'journal'];
@@ -307,7 +307,7 @@ async function occupied() {
   const listener = createServer(sock => sock.destroy());
   await new Promise((resolve, reject) => {
     listener.once('error', reject);
-    listener.listen({ host: '127.0.0.1', port: 3987 }, resolve);
+    listener.listen({ host: '127.0.0.1', port: 3987 }, () => resolve(true));
   });
   try {
     const child = spawn(process.execPath, ['scripts/serve.mjs'], { cwd: app, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -336,7 +336,7 @@ async function optionalPort() {
   const listener = createServer(socket => socket.destroy());
   await new Promise((resolve, reject) => {
     listener.once('error', reject);
-    listener.listen({ host: '127.0.0.1', port: 3988 }, resolve);
+    listener.listen({ host: '127.0.0.1', port: 3988 }, () => resolve(true));
   });
   try {
     await serving('busy-secondary', { LOR_OWNER_LOGIN: 'synthetic', LOR_TRMNL_BIND: '127.0.0.1', LOR_TRMNL_PORT: '3988' },

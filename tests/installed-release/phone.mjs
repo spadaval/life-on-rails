@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 // The production loopback listener handles the phone's real request shape.
-export function phoneClient(origin) {
+export function phoneClient(origin, read) {
   async function note(body, status = 200) {
     const response = await fetch(origin + '/device/notes/v1', { method: 'POST', redirect: 'error',
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
