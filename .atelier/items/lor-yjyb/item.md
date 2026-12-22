@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-yjyb
 title: Restore the latest subject links with the text and reject a reused UUID
-status: in_review
+status: approved
 mission: lor-lg93
 labels: []
 priority: medium
