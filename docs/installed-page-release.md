@@ -158,11 +158,14 @@ Node 22 and PostgreSQL 18. Export `LOR_ENV_FILE=/dev/null`, `LOR_NO_JOBS=1` and
 `LOR_TEST_SKIP_BOOT=1`. Set the `DATABASE_URL`, `LOR_TEST_DATABASE_URL`, topic,
 dated and archive source/target variables to their distinct disposable databases,
 with `LOR_BACKUP_TARGET_URL` and `LOR_DATED_BACKUP_URL` on the spare. Run serially
-inside a network namespace with only the assigned Unix socket available:
+inside a network namespace with only the assigned Unix socket available.
 
 The release driver mounts a fresh private `/dev`. A filesystem sandbox for these
-separate suites must do the same (`bwrap --dev /dev`); Git opens `/dev/null` for
-reading and writing even when application inputs are read-only.
+separate suites must do the same (`bwrap --dev /dev`). Git opens `/dev/null` for
+reading and writing even when application inputs are read-only. Bind a new
+mode-0700 disk directory at `/tmp` inside that namespace. The mixed recovery
+fixture accepts only its own `/tmp/lor-mixed-trial-*` roots. Give Vite its own
+writable cache directories if the dependency tree is read-only.
 
 ```bash
 node node_modules/typescript/bin/tsc --noEmit
@@ -172,7 +175,7 @@ node node_modules/vitest/vitest.mjs run --config vitest.installed-page-serving.c
 node node_modules/vitest/vitest.mjs run --config vitest.topic-writer.config.ts
 node node_modules/vitest/vitest.mjs run --config vitest.dated-writer.config.ts
 node node_modules/vitest/vitest.mjs run --config vitest.mixed-page-writer.config.ts
-node node_modules/vitest/vitest.mjs run --config vitest.mixed-page-recovery.config.ts
+TMPDIR=/tmp node node_modules/vitest/vitest.mjs run --config vitest.mixed-page-recovery.config.ts
 node node_modules/vitest/vitest.mjs run --config vitest.page-backup.config.ts
 node node_modules/vitest/vitest.mjs run --config vitest.page-archive.config.ts
 node node_modules/vitest/vitest.mjs run --config vitest.topic-memory.config.ts
