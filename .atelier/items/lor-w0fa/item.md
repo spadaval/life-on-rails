@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-w0fa
 title: Keep both notes when two contacts merge and preserve the page when a project disappears
-status: in_review
+status: approved
 mission: lor-lg93
 labels: []
 priority: medium
