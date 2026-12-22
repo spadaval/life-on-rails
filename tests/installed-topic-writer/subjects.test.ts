@@ -1,4 +1,5 @@
 import { topic } from "../../scripts/lor-topic.js";
+import { backupDatedVault } from "../../scripts/dated-backup.js";
 import { backupPostgres } from "../../scripts/backup-postgres.js";
 import { deleteIntent } from "../../src/server/intents.js";
 import { getIntentDetail, getProjectCards, taskContextMarkdown } from "../../src/server/graph.js";
@@ -192,21 +193,34 @@ it("rejects a mismatched current link and a replaced row even when the Git text 
   await expect(PageWriter.restoreGuards(f.core, TOPIC_CONFIRMATION)).rejects.toThrow();
 });
 
-it("keeps a session, an earlier edit receipt and both bindings through an interrupted ordinary projection", async () => {
+it.each(["ordinary", "subject"])("requires a matched backup when a dated command sees %s topics", async kind => {
+  if (kind === "subject") await approve(await f.inspectSubjects());
+  const before = await status(), destination = path.join(f.root, "incomplete");
+  await expect(backupDatedVault({ ...f.options, prefix: "Journal" }, destination))
+    .rejects.toThrow(/matched backup/);
+  await expect(readFile(path.join(destination, "COMPLETE.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await status()).toEqual(before);
+});
+
+it.each(["after-journal", "after-ref"])("keeps a session, an earlier edit receipt and both bindings at %s", async stop => {
   const [p] = await db`SELECT head_version FROM page WHERE slug = ${topicSlug}`;
   const edit = { slug: topicSlug, body: "Before admission", base: p!.head_version, ...agent };
   await f.legacy.update(edit, "earlier");
   await f.legacy.beginSession(topicSlug, edit.base + 1, "local-session");
   const approval = await f.inspectSubjects(), added = await approve(approval);
   const interrupted = await PageWriter.open({ ...f.core, boundary: async point => {
-    if (point === "after-ref") throw Error("interrupted");
+    if (point === stop) throw Error("interrupted");
   } });
   const change = { slug: slugs.project, body: "New words", base: 4, ...agent };
   try {
     await expect(interrupted.update(edit, "earlier")).rejects.toMatchObject({ code: "already-published" });
     await expect(interrupted.update(change, "second")).rejects.toMatchObject({ code: "publication-pending" });
   } finally { await interrupted.close(); }
+  const pending = await status();
+  expect(pending.heads).toHaveLength(stop === "after-journal" ? 2 : 1);
+  expect(pending.projected).toBe(added.revision);
   expect(await approve(approval)).toEqual(added);
+  expect(await status()).toEqual(pending);
   expect((await record()).pages.find(p => p.slug === slugs.project)).toMatchObject({ intent_id: ids.project, body: "Second" });
   const writer = await PageWriter.open(f.core);
   try {
@@ -364,6 +378,14 @@ it("requires enforceable keys and strict checks even if the stored links still a
     "ALTER TABLE lor_topic_writer.member DROP CONSTRAINT member_slug_key",
     "ALTER TABLE public.page DROP CONSTRAINT page_entity_id_unique",
     "ALTER TABLE public.page DROP CONSTRAINT page_intent_id_unique",
+    "ALTER TABLE public.page DROP CONSTRAINT page_slug_unique",
+    "ALTER TABLE public.page DROP CONSTRAINT page_one_subject",
+    "ALTER TABLE public.page DROP CONSTRAINT page_entity_id_entity_id_fk",
+    "ALTER TABLE public.page DROP CONSTRAINT page_intent_id_intent_id_fk",
+    "ALTER TABLE public.page DROP CONSTRAINT page_entity_id_entity_id_fk, " +
+      "ADD FOREIGN KEY (entity_id) REFERENCES public.entity(id) ON DELETE CASCADE",
+    "ALTER TABLE public.page DROP CONSTRAINT page_one_subject, " +
+      "ADD CHECK (num_nonnulls(entity_id, intent_id) <= 1) NOT VALID",
   ];
   for (const ddl of tests) {
     await db.begin(async tx => {

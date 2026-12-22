@@ -255,17 +255,33 @@ async function checkSubjectConstraints(tx: postgres.TransactionSql) {
         (control, 'singleton', 'p'), (control, 'format', NULL), (control, 'active', NULL),
         (control, 'admission_digest', NULL), (control, 'origin_database', NULL),
         (member, 'id', 'p'), (member, 'slug', 'u'), (admission, 'format', NULL), (admission, 'evidence', NULL),
-        (page, 'entity_id', 'u'), (page, 'intent_id', 'u')
+        (page, 'id', 'p'), (page, 'slug', 'u'), (page, 'entity_id', 'u'), (page, 'intent_id', 'u')
       ) keys
     ) SELECT NOT EXISTS (
       SELECT 1 FROM required r LEFT JOIN pg_attribute a ON a.attrelid = r.relation
         AND a.attname = r.column_name AND NOT a.attisdropped
-      WHERE a.attnum IS NULL OR (r.relation <> 'public.page'::regclass AND NOT a.attnotnull)
+      WHERE a.attnum IS NULL OR (NOT a.attnotnull AND
+        (r.relation <> 'public.page'::regclass OR r.column_name NOT IN ('entity_id', 'intent_id')))
         OR (key_kind IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM pg_constraint c JOIN pg_index i ON i.indexrelid = c.conindid
           WHERE c.conrelid = r.relation AND c.conkey = ARRAY[a.attnum] AND c.contype::text = key_kind
             AND NOT c.condeferrable AND c.convalidated AND i.indisvalid AND i.indisready AND i.indimmediate
         ))
+    ) AND EXISTS (
+      SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'public.page'::regclass AND c.contype = 'c'
+        AND c.convalidated AND pg_get_constraintdef(c.oid) = 'CHECK ((num_nonnulls(entity_id, intent_id) <= 1))'
+    ) AND NOT EXISTS (
+      SELECT 1 FROM (VALUES ('entity_id', 'public.entity'::regclass), ('intent_id', 'public.intent'::regclass)) AS link(col, target)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+          JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attname = link.col AND NOT a.attisdropped
+          JOIN pg_attribute b ON b.attrelid = c.confrelid AND b.attname = 'id' AND NOT b.attisdropped
+        WHERE c.conrelid = 'public.page'::regclass AND c.confrelid = link.target
+          AND c.contype = 'f' AND c.convalidated AND NOT c.condeferrable
+          AND c.conkey = ARRAY[a.attnum] AND c.confkey = ARRAY[b.attnum]
+          AND c.confdeltype = 'n' AND c.confupdtype = 'a'
+          AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgconstraint = c.oid AND t.tgenabled <> 'O')
+      )
     ) AS intact`;
   need(schema?.intact, "subject identity constraint missing or altered");
 }

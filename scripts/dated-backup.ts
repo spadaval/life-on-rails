@@ -59,6 +59,10 @@ export async function backupDatedVault(options: BackupOptions, destination: stri
 export async function captureDatedBackup(db: postgres.TransactionSql, options: BackupOptions, destination: string, boundary?: () => Promise<void>, snapshotId?: string) {
   check(path.isAbsolute(destination) && path.normalize(destination) === destination &&
     !destination.startsWith(options.repository + "/") && destination !== options.repository, "new absolute backup outside vault required");
+  // Only the matched capture passes its exported snapshot here. A dated
+  // dump containing topic ownership cannot be restored on its own.
+  const [ownership] = await db`SELECT to_regnamespace('lor_topic_writer') AS topic`;
+  check(!ownership?.topic || snapshotId, "topic ownership requires a matched backup");
   await mkdir(destination, { mode: 0o700 });
   const root = await open(destination, "r");
   const base = `/proc/${process.pid}/fd/${root.fd}`;
@@ -78,7 +82,6 @@ export async function captureDatedBackup(db: postgres.TransactionSql, options: B
       beforeSql.control[0]?.baseline && beforeSql.control[0]?.projected, "backup installation differs");
     check(!beforeSql.control[0]?.active || await datedGuardsEnabled(db), "active backup guards differ");
     // A published topic ref is ownership evidence; never emit an incomplete dated-only set.
-    const [ownership] = await db`SELECT to_regnamespace('lor_topic_writer') AS topic`;
     if (!ownership?.topic) {
       const refs = await git(path.join(options.repository, ".git"), ["for-each-ref", "--format=%(refname)", "refs/lor/topic-pages"]);
       check(!refs.toString().trim(), "published topic ref has no ownership");

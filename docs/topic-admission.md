@@ -6,6 +6,9 @@ enrollment pin, topic sessions, unpublished drafts and the independent journal.
 This is an operator action. File helpers, startup, jobs and ordinary open cannot
 approve or finish an admission.
 
+[Notes linked to a contact or project](subject-notes.md) have a separate,
+test-only contract. This command cannot admit them.
+
 The application, installed `lor-topic` helper and scheduled backup support settled
 SQL format 3, including cancellation. [Serving](topic-admission-serving.md),
 [reviewed file import](lor-topic.md) and [matched recovery](topic-admission-backup.md)
@@ -183,10 +186,10 @@ Matched format 2 backups preserve that inventory, unrecognized files and
 cancellations. Original matched format 1 and dated format 1 sets remain readable;
 see [the supported formats and offline steps](topic-admission-backup.md).
 
-Explicit Git-only rebuild reconstructs completed admissions and all expanded
-members. It cannot recover cancelled approvals, which require a matched SQL set.
+Git-only rebuild can reconstruct completed unbound admissions. It refuses a
+history with a subject addition. Cancelled approvals require a matched SQL set.
 Rebinding verifies the old history identities, requires every working file, checks
 both private trees, and changes only the target marker and directory identities.
 Never rebuild over an existing control or pending reservation. Guard repair checks
-independent evidence; removal requires a verified inactive control. Reversal
+independent evidence. Removal requires a verified inactive control. Reversal
 releases the whole group and never projects frozen Git onto later SQL edits.

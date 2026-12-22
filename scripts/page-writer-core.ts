@@ -752,15 +752,12 @@ export class PageWriter {
         const prior = e.records.find(r => r.approval.operationId === approval.operationId);
         if (prior) {
           requireThat(prior.child && isDeepStrictEqual(prior.approval, approval), "changed or cancelled admission retry");
-          // The SQL authority covers the settled prefix. A subsequent, pending
-          // admission can already have a child in Git, but has no receipt yet.
-          const chain = await writer.chain(e.pending?.parent ?? await writer.ref(), e.baseline);
-          await writer.checkAdmissionHistory(tx, chain);
-          if (e.pending) {
-            requireThat(proof.control.active && proof.control.projected === e.pending.parent, "reservation parent differs");
-            await writer.admissionCandidate(e.pending, chain.get(e.pending.parent)!);
-          }
-          return { operationId: approval.operationId, revision: prior.child, members: members(chain.get(prior.child)!.snapshot) };
+          // Prove the entire history without settling a later admission or
+          // ordinary edit. At the journal boundary the ref is still its parent.
+          if (e.pending) await writer.checkPendingForServing(tx);
+          else await writer.checkInventoryForServing(tx);
+          return { operationId: approval.operationId, revision: prior.child,
+            members: sortTopicMembers([...prior.approval.priorMembers, ...members(prior.approval.snapshot)]) };
         }
         requireThat(e.pending && isDeepStrictEqual(e.pending,approval) && proof.control.active && proof.control.projected === approval.parent,
           "pending reservation differs from exact approval");
@@ -921,10 +918,12 @@ export class PageWriter {
     }
     throw new Refused("topic-writer-unavailable", "topic ref is not descended from the pinned snapshot");
   }
-  private async project(tx: postgres.TransactionSql, snapshot: Snapshot, previous?: Snapshot) {
-    const subjectPages = this.opts.topic ? (await this.topicEvidence(tx)).links : new Map();
+  private async project(tx: postgres.TransactionSql, snapshot: Snapshot, previous: Snapshot | "rebuild") {
+    // Only an empty Git-only rebuild starts without page rows. It has
+    // already rejected any subject child and verifies the rows it inserts.
+    const subjectPages = this.opts.topic && previous !== "rebuild" ? (await this.topicEvidence(tx)).links : new Map();
     await this.authorize(tx);
-    const changed = snapshot.pages.filter(p => !previous || !isDeepStrictEqual(p, previous.pages.find(q => q.id === p.id)) ||
+    const changed = snapshot.pages.filter(p => previous === "rebuild" || !isDeepStrictEqual(p, previous.pages.find(q => q.id === p.id)) ||
       !isDeepStrictEqual(snapshot.versions.filter(v => v.page_id === p.id), previous.versions.filter(v => v.page_id === p.id)));
     for (const p of changed) {
       await tx`DELETE FROM public.page_version WHERE page_id = ${p.id}`;
@@ -1167,7 +1166,7 @@ export class PageWriter {
           if (records.length) await saveAdmission(tx,{format:1,installation:writer.markerId!,baseline,
             enrollmentPin:fingerprint(chain.get(baseline)!.snapshot),initial:members(chain.get(baseline)!.snapshot),settled:members(state.snapshot),records,pending:null},2);
         }
-        await writer.project(tx, state.snapshot);
+        await writer.project(tx, state.snapshot, "rebuild");
         if (opts.topic) await writer.checkAdmissionHistory(tx,chain);
         requireThat(isDeepStrictEqual(await readGroup(tx, members(state.snapshot)), state.snapshot), "rebuilt topic view differs");
         requireThat(await writer.ref() === head, "topic ref raced rebuild");
