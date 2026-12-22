@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-181w
 title: Check an uncertain send from Today, Search and the Assistant inbox
-status: approved
+status: in_review
 mission: lor-6dc7
 labels: []
 priority: medium
@@ -63,12 +63,12 @@ still pending or uncertain, the draft warns about possible duplication.
 Only the matching acceptance confirms the message. See the
 [contract](../../../docs/assistant-submissions.md).
 
-At `4e5f767a`, TypeScript checking, 573 pure tests and 125 affected
+At `fac251f2`, TypeScript checking, 574 pure tests and 125 affected
 PostgreSQL tests passed. The compiled production archive had SHA-256
-`20b12af72204265d7f2c4c3b4bc87ccc049361ac31c088ca8f82de0b1fc2b691`.
+`d3dc0300b2793c9380743d6fd2ffe087138294942f972f0187873f816eabb04a`.
 Six isolated Chrome runs used a fictional recording command, 22 migrations
-and fresh databases. The screen and order checks passed for Today (116),
-Search (12), Assistant (21) and Assistant refresh ordering (25). The console
+and fresh databases. The screen and order checks passed for Today (117),
+Search (12), Assistant (22) and Assistant refresh ordering (25). The console
 recorded the intended 409 and simulated 503 responses. There were no
 missing assets.
 
@@ -76,7 +76,9 @@ missing assets.
   forced stop and dropped response. Reads failed in the same tab. Each
   recovery confirmed that ID with one Check and zero new calls. A deliberate
   repeat of the same words brought the total to six receiver calls, six
-  observations and six receipts across three surfaces. Today checked the
+  observations and six receipts across three surfaces. After each
+  acceptance only the fixed Search query offered a separate repeat action.
+  Today and Assistant released both the words and the submission ID. Today checked the
   previous day's context and used the new date on the repeat. Assistant
   checked after its quote fell out of the 50-message window.
 - A second run verified dismiss, Today opened through a time block at
