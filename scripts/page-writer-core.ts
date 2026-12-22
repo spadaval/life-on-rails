@@ -14,7 +14,14 @@ import { ArchiveRefusal, ArchivePage, ArchiveVersion, archiveGit as git, checkCo
   readSnapshot, validateSnapshot, type Snapshot } from "./page-archive.js";
 
 import { TOPIC_CONFIRMATION, validTopicSlug, verifyTopicProtection } from "./topic-contract.js";
-import { admissionDigest, TopicAdmission, validateTopicTransition, discoverTopicEvidence, readWriterControls, topicPath, validInstalledTopicSlug, validateSelection, makeAdmission, ADMISSION_CONFIRMATION, sortTopicMembers, type AdmissionSelection, type TopicAdmissionEvidence } from "./topic-admission.js";
+import {
+  admissionDigest, admissionText, TopicAdmission, SubjectAdmission, PublisherAdmission, validateTopicTransition,
+  discoverTopicEvidence, readWriterControls, topicPath, validInstalledTopicSlug, validateSelection, validateSubjectSelection,
+  makeAdmission, makeSubjectAdmission, ADMISSION_CONFIRMATION, SUBJECT_CONFIRMATION, sortTopicMembers,
+  reserveAdmission, finishAdmission, saveAdmission, subjectTextSnapshot,
+  type AdmissionSelection, type SubjectSelection, type AdmissionEvidence,
+} from "./topic-admission.js";
+import { checkReviewedSubjects } from "./subject-links.js";
 import { WriterGit } from "./writer-git.js";
 import { DATED_REF, DATED_CONFIRMATION, validDatedSlug, fingerprint, type DatedMode, type FileSession, type FileContext } from "./dated-contract.js";
 
@@ -36,10 +43,10 @@ export const Manifest = z.object({
   installation: z.string().uuid().optional(), database: z.string().optional(),
   prefix: z.string().optional(), sessions: z.array(Session).optional(),
   pages: z.array(ArchivePage.omit({ body: true })), versions: z.array(ArchiveVersion.omit({ body: true })),
-  receipts: z.array(Receipt), admission: TopicAdmission.optional(),
+  receipts: z.array(Receipt), admission: PublisherAdmission.optional(),
 }).strict();
 type Receipt = z.infer<typeof Receipt>;
-interface State { snapshot: Snapshot; receipts: Receipt[]; parent: string | null; sessions?: FileSession[]; admission?: TopicAdmission }
+interface State { snapshot: Snapshot; receipts: Receipt[]; parent: string | null; sessions?: FileSession[]; admission?: PublisherAdmission }
 export interface Member { id: string; slug: string }
 export interface TrialOptions {
   databaseUrl: string;
@@ -50,7 +57,7 @@ export interface TrialOptions {
 }
 export type CoreOptions = Omit<TrialOptions, "boundary"> & {
   dated?: DatedMode;
-  topic?: DatedMode & { restore?: { databaseUrl: string; repository: string } };
+  topic?: DatedMode & { testSubjects?: true; restore?: { databaseUrl: string; repository: string } };
   boundary?: (point: "before-ref" | "after-ref" | "after-projection" | "after-commit" | "after-files" | "after-journal" | "after-control" | "before-control-commit" | "before-reservation" | "after-reservation", tx?: postgres.TransactionSql) => Promise<void>;
 };
 function requireThat(ok: unknown, message: string): asserts ok {
@@ -408,7 +415,7 @@ export class PageWriter {
     if (this.mode) {
       const rows = await readWriterControls(tx, this.schema);
       const c = rows[0];
-      requireThat(rows.length === 1 && c && (this.opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === this.markerId && c.prefix === this.mode.prefix &&
+      requireThat(rows.length === 1 && c && (this.opts.topic ? [2, 3, 4].includes(c.format) : c?.format === 1) && c.marker === this.markerId && c.prefix === this.mode.prefix &&
         (!this.opts.topic || c.database_identity === this.databaseIdentity), "guard format or installation differs");
       if (this.opts.topic) await this.topicEvidence(tx);
       // A reversed installation keeps its history for backup even after the
@@ -420,6 +427,9 @@ export class PageWriter {
   private static async connect(opts: CoreOptions): Promise<PageWriter> {
     if (!(opts.dated || opts.topic) || (opts.dated ?? opts.topic)?.files?.kind === "disposable") requireThat(process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1", "the trial requires LOR_ENV_FILE=/dev/null and LOR_NO_JOBS=1");
     const target = localDatabase(opts.databaseUrl);
+    if (opts.topic?.testSubjects) requireThat(target.database.endsWith("_test") &&
+      process.env.LOR_ENV_FILE === "/dev/null" && process.env.LOR_NO_JOBS === "1",
+      "subject admission requires an isolated test installation");
     requireThat(opts.dated || opts.topic || target.database.endsWith("_test"), "a dedicated local *_test database is required");
     requireThat(process.platform === "linux", "the rehearsal requires Linux directory anchoring");
     requireThat(path.isAbsolute(opts.repository) && path.normalize(opts.repository) === opts.repository &&
@@ -548,6 +558,8 @@ export class PageWriter {
   }
   private async topicEvidence(tx: postgres.TransactionSql) {
     const proof = await discoverTopicEvidence(tx);
+    if (proof.format === 4) requireThat(this.opts.topic?.testSubjects && proof.control.origin_database === this.historyDatabase,
+      "subject history requires the matching publisher");
     requireThat(proof.control.marker === this.markerId && proof.control.repository === this.opts.repository &&
       proof.control.prefix === this.mode!.prefix && proof.control.database_identity === this.databaseIdentity, "topic evidence identifies another installation");
     // Operator paths (resume, cancel and file resolution) also need the same
@@ -555,8 +567,8 @@ export class PageWriter {
     if (proof.control.baseline) requireThat((await this.marker()).baseline === proof.control.baseline, "pinned enrollment differs");
     // A queued mutation can have been selected before the first admission.
     // Upgrade the same adapter under the lock, retaining its directory identities.
-    if (proof.format === 3) this.mode!.files.requireAuthoredProtection?.();
-    await verifyTopicProtection(this.opts.repository, this.mode!.prefix, [], proof.format === 3);
+    if (proof.format >= 3) this.mode!.files.requireAuthoredProtection?.();
+    await verifyTopicProtection(this.opts.repository, this.mode!.prefix, [], proof.format >= 3);
     if (proof.control.active) {
       const expected = sortTopicMembers([...proof.settled, ...(proof.pending?.additions.map(({id,slug}) => ({id,slug})) ?? [])]);
       const actual = await tx<Member[]>`SELECT id, slug FROM public.page WHERE id IN ${tx(expected.map(p => p.id))} OR slug IN ${tx(expected.map(p => p.slug))} ORDER BY slug COLLATE "C", id`;
@@ -580,27 +592,21 @@ export class PageWriter {
       isDeepStrictEqual(members(chain.get(r.approval.parent)!.snapshot),r.approval.priorMembers)),"approval parent evidence differs from history");
     requireThat(isDeepStrictEqual(actual, expected), "Git admissions differ from independent SQL authority");
   }
-  private async saveAdmission(tx: postgres.TransactionSql, evidence: TopicAdmissionEvidence, first = false) {
-    if (first) {
-      const checks = await tx`SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint
-        WHERE conrelid = 'lor_topic_writer.control'::regclass AND contype = 'c'`;
-      const format = checks.filter(c => c.definition === 'CHECK ((format = 2))');
-      requireThat(format.length === 1, "original format constraint differs");
-      await tx`ALTER TABLE lor_topic_writer.control DROP CONSTRAINT ${tx(format[0]!.conname)}`;
-      await tx`ALTER TABLE lor_topic_writer.control ADD COLUMN admission_digest text`;
-      await tx`CREATE TABLE lor_topic_writer.admission (singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
-        format integer NOT NULL CHECK(format = 1), evidence jsonb NOT NULL)`;
-
-    }
-    await tx`INSERT INTO lor_topic_writer.admission (singleton, format, evidence) VALUES (true,1,${tx.json(evidence)})
-      ON CONFLICT(singleton) DO UPDATE SET evidence = excluded.evidence`;
-    await tx`UPDATE lor_topic_writer.control SET format = 3, admission_digest = ${admissionDigest(evidence)}`;
-    if (first) { await tx`ALTER TABLE lor_topic_writer.control ALTER COLUMN admission_digest SET NOT NULL`;
-      await tx`ALTER TABLE lor_topic_writer.control ADD CONSTRAINT control_format_check CHECK(format = 3)`; }
+  private async textGroup(tx: postgres.TransactionSql, group: Member[]) {
+    // Never compare an old Git projection with independently edited post-reversal rows.
+    const proof = this.opts.topic && await this.topicEvidence(tx);
+    const snapshot = await readGroup(tx, group);
+    if (!proof || proof.format !== 4) return snapshot;
+    requireThat(proof.control.active, "subject history was handed back to SQL");
+    return subjectTextSnapshot(snapshot, proof.links);
   }
-  private async admissionPlan(tx: postgres.TransactionSql, selection: AdmissionSelection[], operationId: string) {
+  private async admissionPlan(tx: postgres.TransactionSql, selection: AdmissionSelection[] | SubjectSelection[],
+    operationId: string) {
     requireThat(this.opts.topic, "installed topic admission required");
-    validateSelection(selection); WriterOperation.parse(operationId);
+    const linked = selection[0]?.purpose === "subject-note" ? validateSubjectSelection(selection) : null;
+    if (linked) requireThat(this.opts.topic.testSubjects, "subject admission requires the isolated operator");
+    else validateSelection(selection);
+    WriterOperation.parse(operationId);
     await this.adoptionJournal(tx);
     const c = await this.control(tx), head = await this.ref(), marker = await this.marker();
     requireThat(c.baseline && c.projected === head && isDeepStrictEqual(marker.heads,[head]), "finish ordinary publication before inspection");
@@ -612,45 +618,60 @@ export class PageWriter {
     requireThat(!proof.evidence?.records.some(r => r.approval.operationId === operationId), "admission operation ID was already used");
     const snapshot = await readGroup(tx,selection);
     requireThat(isDeepStrictEqual(members(snapshot), selection.map(({id,slug}) => ({id,slug}))) &&
-      snapshot.pages.every(p => !p.entity_id && !p.intent_id && !p.in_digest), "selected identity, binding or digest changed");
+      snapshot.pages.every(p => (linked || !p.entity_id && !p.intent_id) && !p.in_digest), "selected identity, binding or digest changed");
     await verifyTopicProtection(this.opts.repository,this.mode!.prefix,selection.map(p => p.slug),true);
     for (const p of selection) {
       try { await lstat(path.join(this.opts.repository,topicPath(this.mode!.prefix,p.slug))); requireThat(false,"admission destination is occupied"); }
       catch(e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
     }
-    return makeAdmission({ kind: "lor-note-admission-1", installation: this.markerId!, operationId, parent: head,
-      prefix: this.mode!.prefix, additions: selection, snapshot, additionDigest: admissionDigest(snapshot), priorMembers,
-      priorInventoryDigest: admissionDigest(priorMembers), destinations: selection.map(p => ({slug:p.slug,path:topicPath(this.mode!.prefix,p.slug),state:"absent" as const})) });
+    const common = { installation: this.markerId!, operationId, parent: head, prefix: this.mode!.prefix, snapshot,
+      additionDigest: admissionDigest(snapshot), priorMembers, priorInventoryDigest: admissionDigest(priorMembers),
+      destinations: selection.map(p => ({ slug: p.slug, path: topicPath(this.mode!.prefix, p.slug), state: "absent" as const })) };
+    return linked ? makeSubjectAdmission({ ...common, kind: "lor-subject-admission-1", additions: linked,
+      originDatabase: this.historyDatabase!, subjectRevision: proof.evidence?.format === 2 ? proof.evidence.transitions.length : 0 })
+      : makeAdmission({ ...common, kind: "lor-note-admission-1", additions: validateSelection(selection) });
+  }
+  static async inspectSubjectAdmission(opts: CoreOptions, selection: SubjectSelection[], operationId: string) {
+    const writer = await this.connect(opts).catch(unavailable);
+    try { return await writer.lock(async tx => {
+      await tx`SELECT pg_advisory_xact_lock(190027,2)`;
+      const selected = validateSubjectSelection(selection);
+      await checkReviewedSubjects(tx, selected);
+      await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
+      return SubjectAdmission.parse(await writer.admissionPlan(tx, selected, operationId));
+    }); } finally { await writer.close(); }
   }
   static async inspectAdmission(opts: CoreOptions, selection: AdmissionSelection[], operationId: string) {
     const writer = await this.connect(opts).catch(unavailable);
-    try { return await writer.lock(async tx => { await tx`SELECT pg_advisory_xact_lock(190027,2)`; return writer.admissionPlan(tx,selection,operationId); }); }
+    try { return await writer.lock(async tx => { await tx`SELECT pg_advisory_xact_lock(190027,2)`; validateSelection(selection); return TopicAdmission.parse(await writer.admissionPlan(tx,selection,operationId)); }); }
     finally { await writer.close(); }
   }
-  static async approveAdmission(opts: CoreOptions, approval: TopicAdmission, confirmation: string) {
-    requireThat(confirmation === ADMISSION_CONFIRMATION, "explicit admission confirmation required");
+  static async approveAdmission(opts: CoreOptions, approval: PublisherAdmission, confirmation: string) {
+    requireThat(approval.kind === "lor-subject-admission-1" ? opts.topic?.testSubjects &&
+      confirmation === SUBJECT_CONFIRMATION : confirmation === ADMISSION_CONFIRMATION, "explicit admission confirmation required");
     const writer = await this.connect(opts).catch(unavailable);
     try {
       const { validateAdmission } = await import("./topic-admission.js"); approval = validateAdmission(approval);
       await writer.lock(async tx => {
         await tx`SELECT pg_advisory_xact_lock(190027,2)`;
-        await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
-        const [old] = await tx`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
-          AND pid <> pg_backend_pid() AND backend_type = 'client backend' AND xact_start IS NOT NULL) AS present`;
-        requireThat(!old?.present,"drain all older transactions before reserving admission; keep clients stopped through completion");
+        // Retry is read-only, even after a rename, merge, or deletion.
         const proof = await writer.topicEvidence(tx);
         const prior = proof.evidence?.records.find(r => r.approval.operationId === approval.operationId);
         if (prior || proof.pending) {
           requireThat(isDeepStrictEqual(prior?.approval ?? proof.pending,approval) && (!prior || prior.child), "changed or cancelled admission retry"); return;
         }
+        if (approval.kind === "lor-subject-admission-1") await checkReviewedSubjects(tx, approval.additions);
+        await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
+        const [old] = await tx`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+          AND pid <> pg_backend_pid() AND backend_type = 'client backend' AND xact_start IS NOT NULL) AS present`;
+        requireThat(!old?.present,"drain all older transactions before reserving admission; keep clients stopped through completion");
         const plan = await writer.admissionPlan(tx,approval.additions,approval.operationId);
         requireThat(isDeepStrictEqual(plan,approval), "admission review changed; inspect again");
         const [c] = await readWriterControls(tx, "lor_topic_writer");
-        const evidence: TopicAdmissionEvidence = proof.evidence ?? {format:1,installation:writer.markerId!,baseline:c!.baseline,
-          enrollmentPin:c!.enrollment_pin,initial:proof.settled,settled:proof.settled,records:[],pending:null};
-        evidence.pending = approval;
+        const evidence = reserveAdmission(proof.evidence ?? {format:1,installation:writer.markerId!,baseline:c!.baseline,
+          enrollmentPin:c!.enrollment_pin,initial:proof.settled,settled:proof.settled,records:[],pending:null}, approval);
         await writer.opts.boundary?.("before-reservation",tx);
-        await writer.saveAdmission(tx,evidence,proof.format === 2);
+        await saveAdmission(tx, evidence, proof.format);
         await writer.register(tx,approval.additions);
         await writer.guards(tx);
       });
@@ -668,7 +689,7 @@ export class PageWriter {
     }); } finally { await writer.close(); }
   }
   /** Inspect the pending suffix without settling its marker or moving its ref. */
-  private async admissionCandidate(approval: TopicAdmission, parent: State) {
+  private async admissionCandidate(approval: PublisherAdmission, parent: State) {
     const marker = await this.marker(), ref = await this.verifyRef();
     if (isDeepStrictEqual(marker.heads, [approval.parent]) && ref === approval.parent) return null;
     const candidate = marker.heads.at(-1);
@@ -680,7 +701,7 @@ export class PageWriter {
     requireThat(state.parent === approval.parent && isDeepStrictEqual(state.admission, approval), "prepared admission differs from reservation");
     return { revision: candidate, published: ref === candidate };
   }
-  static async admissionFiles<T>(opts: CoreOptions, approval: TopicAdmission, fn: () => Promise<T>): Promise<T> {
+  static async admissionFiles<T>(opts: CoreOptions, approval: PublisherAdmission, fn: () => Promise<T>): Promise<T> {
     const writer = await this.connect(opts).catch(unavailable);
     try { return await writer.lock(async tx => {
       await writer.guards(tx);
@@ -692,7 +713,7 @@ export class PageWriter {
       return fn();
     }); } finally { await writer.close(); }
   }
-  static async cancelAdmission(opts: CoreOptions, approval: TopicAdmission) {
+  static async cancelAdmission(opts: CoreOptions, approval: PublisherAdmission) {
     const writer = await this.connect(opts).catch(unavailable);
     try { await writer.lock(async tx => {
       await writer.guards(tx);
@@ -705,10 +726,12 @@ export class PageWriter {
       await writer.files(state,ref!,state.snapshot,"verify");
       requireThat(isDeepStrictEqual(await readGroup(tx,approval.additions),approval.snapshot), "reserved SQL changed");
       for (const p of approval.additions) await tx`DELETE FROM lor_topic_writer.member WHERE id = ${p.id} AND slug = ${p.slug}`;
-      e.pending = null; e.records.push({approval,child:null}); await writer.saveAdmission(tx,e);
+      finishAdmission(e, null);
+      await saveAdmission(tx, e, proof.format);
+      await writer.topicEvidence(tx);
     }); } finally { await writer.close(); }
   }
-  static async resumeAdmission(opts: CoreOptions, approval: TopicAdmission) {
+  static async resumeAdmission(opts: CoreOptions, approval: PublisherAdmission) {
     const writer = await this.connect(opts).catch(unavailable);
     try {
       const result = await writer.lock(async tx => {
@@ -733,8 +756,9 @@ export class PageWriter {
         requireThat(isDeepStrictEqual(await readGroup(tx,approval.additions),approval.snapshot), "reserved SQL diverged; preserve and investigate");
         const chain = await writer.chain(approval.parent,e.baseline), parent = chain.get(approval.parent)!;
         await writer.checkAdmissionHistory(tx,chain);
-        requireThat(isDeepStrictEqual(await readGroup(tx,e.settled),parent.snapshot), "settled SQL diverged");
-        const next: State = { snapshot: validateSnapshot({pages:[...parent.snapshot.pages,...approval.snapshot.pages],versions:[...parent.snapshot.versions,...approval.snapshot.versions]}),
+        requireThat(isDeepStrictEqual(await writer.textGroup(tx,e.settled),parent.snapshot), "settled SQL diverged");
+        const addition = admissionText(approval);
+        const next: State = { snapshot: validateSnapshot({pages:[...parent.snapshot.pages,...addition.pages],versions:[...parent.snapshot.versions,...addition.versions]}),
           parent:approval.parent, receipts:parent.receipts, sessions:parent.sessions ?? [], admission:approval };
         const candidate = await writer.admissionCandidate(approval, parent);
         let revision: string;
@@ -752,11 +776,11 @@ export class PageWriter {
         }
         await writer.files(next,revision,parent.snapshot);
         requireThat(await writer.ref() === revision,"admission ref changed");
-        e.settled = sortTopicMembers([...e.settled,...approval.additions.map(({id,slug}) => ({id,slug}))]);
-        e.records.push({approval,child:revision}); e.pending = null;
+        finishAdmission(e, revision);
         await writer.opts.boundary?.("after-projection",tx);
         await tx`UPDATE lor_topic_writer.control SET projected = ${revision}`;
-        await writer.saveAdmission(tx,e);
+        await saveAdmission(tx, e, proof.format);
+        requireThat(isDeepStrictEqual(await writer.textGroup(tx, e.settled), next.snapshot), "published view differs");
         return {operationId:approval.operationId,revision,members:e.settled};
       });
       await opts.boundary?.("after-commit"); return result;
@@ -887,11 +911,19 @@ export class PageWriter {
     throw new Refused("topic-writer-unavailable", "topic ref is not descended from the pinned snapshot");
   }
   private async project(tx: postgres.TransactionSql, snapshot: Snapshot, previous?: Snapshot) {
+    const subjectPages = this.opts.topic ? (await this.topicEvidence(tx)).links : new Map();
     await this.authorize(tx);
     const changed = snapshot.pages.filter(p => !previous || !isDeepStrictEqual(p, previous.pages.find(q => q.id === p.id)) ||
       !isDeepStrictEqual(snapshot.versions.filter(v => v.page_id === p.id), previous.versions.filter(v => v.page_id === p.id)));
     for (const p of changed) {
       await tx`DELETE FROM public.page_version WHERE page_id = ${p.id}`;
+      if (subjectPages.has(p.id)) {
+        const rows = await tx`UPDATE public.page SET title = ${p.title}, body = ${p.body},
+          head_version = ${p.head_version}, updated_at = ${tx.typed(p.updated_at, 25)}::timestamptz
+          WHERE id = ${p.id} AND slug = ${p.slug} RETURNING id`;
+        requireThat(rows.length === 1, "cannot recreate a missing subject page");
+        continue;
+      }
       await tx`INSERT INTO public.page (id, slug, title, entity_id, intent_id, head_version, body, in_digest, created_at, updated_at)
         VALUES (${p.id}, ${p.slug}, ${p.title}, ${p.entity_id}, ${p.intent_id}, ${p.head_version}, ${p.body}, ${p.in_digest},
           ${tx.typed(p.created_at, 25)}::timestamptz, ${tx.typed(p.updated_at, 25)}::timestamptz)
@@ -909,7 +941,7 @@ export class PageWriter {
     requireThat(prior, "projected revision is not in topic ancestry");
     const group = await this.group(tx);
     requireThat(isDeepStrictEqual(members(prior.snapshot), group), "topic membership differs from ownership");
-    const current = await readGroup(tx, group);
+    const current = await this.textGroup(tx, group);
     requireThat(isDeepStrictEqual(current, prior.snapshot), "topic view diverged from its recorded projection");
     // Each publication starts with its parent installed on disk. SQL may still be
     // several revisions behind after repeated interruptions on the same handle.
@@ -928,7 +960,7 @@ export class PageWriter {
       await this.project(tx, state.snapshot, prior.snapshot);
       await this.register(tx, members(state.snapshot));
       await this.opts.boundary?.("after-projection", tx);
-      requireThat(isDeepStrictEqual(await readGroup(tx, members(state.snapshot)), state.snapshot), "topic projection differs");
+      requireThat(isDeepStrictEqual(await this.textGroup(tx, members(state.snapshot)), state.snapshot), "topic projection differs");
       await tx`UPDATE ${tx.unsafe(this.schema + ".control")} SET projected = ${head}`;
     }
     requireThat(await this.ref() === head, "topic ref raced reconciliation");
@@ -1078,6 +1110,8 @@ export class PageWriter {
         await writer.requireNoOwner(tx);
         await writer.adoptionJournal(tx);
         const head = await writer.ref(), chain = await writer.chain(head, baseline), state = chain.get(head)!;
+        requireThat(![...chain.values()].some(s => s.admission?.kind === "lor-subject-admission-1"),
+          "subject history needs a matched backup, not a Git-only rebuild");
         const [collision] = await tx`SELECT 1 FROM public.page
           WHERE ${state.snapshot.pages.length ? tx`id IN ${tx(state.snapshot.pages.map(p => p.id))}
              OR slug IN ${tx(state.snapshot.pages.map(p => p.slug))}` : tx`false`}
@@ -1118,9 +1152,9 @@ export class PageWriter {
         else await tx`INSERT INTO lor_topic_trial.control (repository, baseline, projected) VALUES (${opts.repository}, ${baseline}, ${head})`;
         for (const p of state.snapshot.pages) await tx`INSERT INTO ${tx.unsafe(writer.schema + ".member")} (id, slug) VALUES (${p.id}, ${p.slug})`;
         if (opts.topic) {
-          const records = [...chain].reverse().filter(([,s]) => s.admission).map(([child,s]) => ({approval:s.admission!,child}));
-          if (records.length) await writer.saveAdmission(tx,{format:1,installation:writer.markerId!,baseline,
-            enrollmentPin:fingerprint(chain.get(baseline)!.snapshot),initial:members(chain.get(baseline)!.snapshot),settled:members(state.snapshot),records,pending:null},true);
+          const records = [...chain].reverse().filter(([,s]) => s.admission).map(([child,s]) => ({approval:TopicAdmission.parse(s.admission),child}));
+          if (records.length) await saveAdmission(tx,{format:1,installation:writer.markerId!,baseline,
+            enrollmentPin:fingerprint(chain.get(baseline)!.snapshot),initial:members(chain.get(baseline)!.snapshot),settled:members(state.snapshot),records,pending:null},2);
         }
         await writer.project(tx, state.snapshot);
         if (opts.topic) await writer.checkAdmissionHistory(tx,chain);
@@ -1138,7 +1172,7 @@ export class PageWriter {
       await writer.lock(async tx => {
         await tx`LOCK TABLE public.page, public.page_version IN EXCLUSIVE MODE`;
         const [c] = await readWriterControls(tx, writer.schema, true);
-        requireThat(c && (opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === writer.markerId && c.repository === opts.repository && c.prefix === writer.mode!.prefix && (!opts.topic || c.database_identity === writer.databaseIdentity),
+        requireThat(c && (opts.topic ? [2, 3, 4].includes(c.format) : c?.format === 1) && c.marker === writer.markerId && c.repository === opts.repository && c.prefix === writer.mode!.prefix && (!opts.topic || c.database_identity === writer.databaseIdentity),
           "restored control does not identify this installation");
         requireThat((await writer.marker()).baseline === c.baseline && c.baseline, "restore needs the matching pinned Git baseline");
         const head = await writer.ref(), chain = await writer.chain(head, c.baseline), prior = chain.get(c.projected);
@@ -1146,7 +1180,7 @@ export class PageWriter {
         if (opts.topic) { requireThat(!(await writer.topicEvidence(tx)).pending,"cannot repair guards during admission"); await writer.checkAdmissionHistory(tx,chain); }
         const group = await writer.group(tx);
         requireThat(prior && isDeepStrictEqual(members(prior.snapshot), group), "restored membership differs from the published projection");
-        requireThat(!c.active || isDeepStrictEqual(await readGroup(tx, group), prior.snapshot), "restored SQL differs from its recorded Git projection");
+        requireThat(!c.active || isDeepStrictEqual(await writer.textGroup(tx, group), prior.snapshot), "restored SQL differs from its recorded Git projection");
         const trigger = opts.topic ? "lor_topic" : "lor_dated";
         for (const table of ["page", "page_version"]) for (const kind of ["guard", "truncate"])
           await tx.unsafe(`DROP TRIGGER IF EXISTS ${trigger}_${kind} ON public.${table}`);
@@ -1165,7 +1199,7 @@ export class PageWriter {
   }
   /** Operator hook which verifies identity/history/projection but does not complete pending files.
    * Caller runs under the topic advisory lock; callbacks are trusted code, never vault data. */
-  static async observe<T>(opts: CoreOptions, fn: (verified: { installation: string; baseline: string; revision: string; snapshot: Snapshot; active: boolean; enrolling: boolean; projected: string | null; format: number; admission: TopicAdmissionEvidence | null }, tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
+  static async observe<T>(opts: CoreOptions, fn: (verified: { installation: string; baseline: string; revision: string; snapshot: Snapshot; active: boolean; enrolling: boolean; projected: string | null; format: number; admission: AdmissionEvidence | null }, tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
     requireThat(opts.topic, "installed topic observation required");
     const writer = await this.connect(opts).catch(unavailable);
     try { return await writer.lock(async tx => fn(await writer.inspectForCapture(tx), tx)); }
@@ -1201,7 +1235,7 @@ export class PageWriter {
     const revision = await this.ref(), chain = await this.chain(revision, c.baseline), prior = chain.get(c.projected), state = chain.get(revision)!;
     await this.checkAdmissionHistory(tx,chain);
     requireThat(prior && isDeepStrictEqual(members(prior.snapshot), await this.group(tx)), "ownership differs from history");
-    requireThat(!c.active || isDeepStrictEqual(await readGroup(tx, members(prior.snapshot)), prior.snapshot), "projection differs from history");
+    requireThat(!c.active || isDeepStrictEqual(await this.textGroup(tx, members(prior.snapshot)), prior.snapshot), "projection differs from history");
     return { installation: this.markerId!, baseline: c.baseline as string, revision, snapshot: structuredClone(state.snapshot), active: c.active as boolean, enrolling: false, projected: c.projected as string, format: proof.format, admission: proof.evidence ?? null };
   }
   /** Holds ownership while the caller reads; use this for every trial read, including direct handlers. */
@@ -1269,7 +1303,7 @@ export class PageWriter {
           }
           return result;
         }
-        const snapshot = await readGroup(tx, members(state.snapshot));
+        const snapshot = await this.textGroup(tx, members(state.snapshot));
         const receipts = [...state.receipts, ...(operationId ? [{ id: operationId, request, page_id: page.id, version: result.page.version }] : [])];
         const next = { snapshot, receipts, parent: head, sessions: (state.sessions ?? []).filter(s => draftDigest === undefined || s.slug !== input.slug) };
         const revision = await this.publish(next, head, (revision) => {
@@ -1394,7 +1428,7 @@ export class PageWriter {
   async teardown(): Promise<void> {
     await this.lock(async (tx) => {
       const [c] = await readWriterControls(tx, this.schema, true);
-      if (this.mode) requireThat(c && (this.opts.topic ? c?.format === 2 || c?.format === 3 : c?.format === 1) && c.marker === this.markerId && c.prefix === this.mode.prefix && (!this.opts.topic || c.database_identity === this.databaseIdentity), "dated installation differs");
+      if (this.mode) requireThat(c && (this.opts.topic ? [2, 3, 4].includes(c.format) : c?.format === 1) && c.marker === this.markerId && c.prefix === this.mode.prefix && (!this.opts.topic || c.database_identity === this.databaseIdentity), "dated installation differs");
       requireThat(c && !c.active && c.repository === this.opts.repository, "reverse before removing trial guards");
       if (this.opts.topic) {
         requireThat(c.baseline && (await this.marker()).baseline === c.baseline, "inactive pinned installation differs");

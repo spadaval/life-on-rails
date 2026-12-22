@@ -1,6 +1,7 @@
 // The wiki. One page per subject, plain markdown. Every write stores the whole
 // body as a new version; links and citations are text in the body that the
 // server does not parse. The UI and the agent both write through here.
+import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
 import type { Sql, Tx } from "../../db/client.js";
 import { BRIEF_LEAD_MAX, briefSentence } from "../../components/format.js";
 import { diffLines, renderDiff } from "../../shared/diff.js";
@@ -173,6 +174,7 @@ function validateCreateInput(input: CreatePageInput): void {
 
 /** Same validation and mutation inside a Git publisher's transaction. */
 export async function createPageInTransaction(tx: Tx, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
+  if (input.entityId || input.intentId) await refuseSubjectInstallation(tx);
   validateCreateInput(input);
   const page = await createInTx(tx, input);
   return { ...page, warnings: footnoteWarnings(page.body) };
@@ -385,6 +387,7 @@ export async function revertPage(db: Sql, slug: string, toVersion: number, meta:
 }
 
 export async function setInDigest(db: Tx, slug: string, value: boolean): Promise<void> {
+  await refuseSubjectInstallation(db);
   const selected = "begin" in db ? await selectedPageWriter(db as Sql, slug, db, "digest") : pageWriter(db, slug);
   if (selected) throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
   const rows = await db`UPDATE page SET in_digest = ${value} WHERE slug = ${slug} RETURNING id`.catch(throwPageWriteError);

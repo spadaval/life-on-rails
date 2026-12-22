@@ -3,6 +3,7 @@
 // cadence the owner set, and whose birthday is coming. Everything is matched by
 // identifiers at read time, so mail that arrived before a contact was imported
 // still counts.
+import { refuseSubjectInstallation } from "../../scripts/subject-boundary.js";
 import type { Tx } from "../db/client.js";
 import { type Ymd, addDays, localDaysBetween, localYmd, parseYmd } from "../shared/localTime.js";
 import { env } from "./env.js";
@@ -123,6 +124,7 @@ function important(p: Person): boolean {
 }
 
 export async function listPeople(db: Tx, query: PeopleQuery = {}): Promise<{ people: Person[]; total: number; shown: number }> {
+  await refuseSubjectInstallation(db);
   const now = query.now ?? clockNow();
   const tz = env.LOR_TZ;
   const today = localYmd(tz, now);

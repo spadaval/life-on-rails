@@ -7,7 +7,7 @@ import { WriterGit } from "./writer-git.js";
 import { fingerprint, fileDigest, validDatedSlug } from "./dated-contract.js";
 import { validTopicSlug } from "./topic-contract.js";
 import { Manifest, Marker, verifyTopicHistory } from "./page-writer-core.js";
-import { topicPath, validInstalledTopicSlug, validateTopicTransition, validateTopicEvidence } from "./topic-admission.js";
+import { discoverTopicEvidence, subjectTextSnapshot, topicPath, validInstalledTopicSlug, validateTopicTransition, validateTopicEvidence } from "./topic-admission.js";
 import { parseDatedFileState } from "./dated-files.js";
 
 export function requireBackup(ok: unknown, message = "page backup differs"): asserts ok {
@@ -18,7 +18,7 @@ const manifestSchema = Manifest;
 export type BackupManifest = z.infer<typeof manifestSchema>;
 export type GroupCapture = { revision: string; files: Map<string, Buffer> };
 export type GroupControl = { repository: string; prefix: string; marker: string; format: number; baseline: string; projected: string; active: boolean;
-  database_identity?: string; enrollment_pin?: string; admission_digest?: string };
+  database_identity?: string; origin_database?: string; enrollment_pin?: string; admission_digest?: string };
 const members = (s: Snapshot) => s.pages.map(({ id, slug }) => ({ id, slug }));
 
 /** Scheduled capture and offline decoding must accept the same relative paths. */
@@ -38,11 +38,12 @@ export async function verifyHistory(repository: string, prefix: string, capture:
   for (const name of capture.files.keys()) checkBackupPath(name, prefix, topic);
   const repo = repository + "/.git", store = new WriterGit(repo);
   const marker = Marker.parse(JSON.parse(capture.files.get(`.git/lor-${topic ? "topic" : "dated"}-writer.json`)!.toString()));
-  requireBackup((topic ? [2,3].includes(control.format) : control.format === 1) && marker.format === (topic ? 2 : 1) && marker.id === control.marker && marker.prefix === prefix &&
+  requireBackup((topic ? [2,3,4].includes(control.format) : control.format === 1) && marker.format === (topic ? 2 : 1) && marker.id === control.marker && marker.prefix === prefix &&
     marker.baseline === control.baseline && oid.safeParse(control.baseline).success && oid.safeParse(control.projected).success &&
     Array.isArray(marker.heads) && marker.heads.length >= 1 && marker.heads.length <= 2 && marker.heads.every((h: unknown) => oid.safeParse(h).success) &&
     marker.heads.includes(capture.revision), "installation, marker or candidate inventory differs");
-  requireBackup(!topic || marker.database === control.database_identity && marker.repository === control.repository && marker.originDatabase, "topic origin differs");
+  requireBackup(!topic || marker.database === control.database_identity && marker.repository === control.repository && marker.originDatabase &&
+    (control.format !== 4 || control.origin_database === marker.originDatabase), "topic origin differs");
   if (!control.active) requireBackup(marker.heads.length === 1 && marker.heads[0] === control.projected && capture.revision === control.projected, "inactive history differs");
   const states = new Map<string, { snapshot: Snapshot; manifest: BackupManifest }>();
   async function load(revision: string) {
@@ -120,7 +121,15 @@ export async function verifySqlGroup(tx: postgres.TransactionSql, control: Group
     const snapshot = await readSnapshot(tx, undefined, topic ? rows.map(p => p.id) : undefined);
     const selected = topic ? snapshot : { pages: snapshot.pages.filter(p => /^(days|weeks)\//.test(p.slug)),
       versions: snapshot.versions.filter(v => snapshot.pages.some(p => /^(days|weeks)\//.test(p.slug) && p.id === v.page_id)) };
-    requireBackup(fingerprint(selected) === fingerprint(history.prior.snapshot), "SQL projection differs");
+    let text = selected;
+    if (topic && control.format === 4) {
+      const proof = await discoverTopicEvidence(tx);
+      requireBackup(proof.format === 4 && proof.control.active && !proof.pending &&
+        proof.control.admission_digest === control.admission_digest && proof.control.marker === control.marker,
+        "subject controls differ");
+      text = subjectTextSnapshot(selected, proof.links);
+    }
+    requireBackup(fingerprint(text) === fingerprint(history.prior.snapshot), "SQL projection differs");
   }
 }
 

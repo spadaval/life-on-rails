@@ -1,10 +1,12 @@
 // Resume installed ownership only. Operators alone create controls, guards or membership.
+import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import type { Sql, Tx } from "../../db/client.js";
 import { sql } from "../../db/client.js";
 import { env } from "../env.js";
 import { Refused } from "../errors.js";
+import { registerSubjectLocation } from "./subjectControl.js";
 import { registerPageWriter, requirePageWriterUnselected, withEditingDestinations, withPageOmissions, type PageWriter as ClientWriter } from "./client.js";
 import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } from "../../../scripts/page-writer-core.js";
 import { createDatedFiles } from "../../../scripts/dated-files.js";
@@ -299,6 +301,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       retiring.add(done);
     }
     const transaction = db.begin(async tx => {
+      await refuseSubjectInstallation(tx);
       if (!scope.topics && exact !== undefined) await checkExcludedId(tx, exact);
       // Partial Notes reads also hold both locks before discovery and all rows.
       if (scope.topics || exact === undefined) await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
@@ -380,6 +383,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     async select(slug, operation = "read", probe = db) {
       open();
       if (!possibleTopicMember(slug) && !dateNamespace(slug)) {
+        await refuseSubjectInstallation(probe);
         await checkExcludedId(probe, slug);
         return false;
       }
@@ -391,6 +395,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       }, scopeFor(slug), slug, operation);
     },
     async update(input, operationId) {
+      await refuseSubjectInstallation(db);
       const group = dateNamespace(input.slug) ? "dated" : "topics";
       // Selection routes the public request. The publisher then rechecks
       // current ownership, guards and evidence under its mutation lock.
@@ -403,7 +408,15 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
       return selectedHandle("dated").create(input, operationId);
     },
   };
-  const detach = registerPageWriter(db, writer, owns);
+  const unregister = registerPageWriter(db, writer, owns);
+  const forget = registerSubjectLocation(db, config.DATABASE_URL);
+  let detached = false;
+  function detach() {
+    if (detached) return;
+    detached = true;
+    unregister();
+    forget();
+  }
   return { writer, detach, async close() {
     if (closed) return;
     closed = true; detach();
@@ -412,6 +425,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
 }
 let current: ReturnType<typeof installPageServing> | undefined;
 export async function initializePageServing(probe: Tx = sql) {
+  await refuseSubjectInstallation(probe);
   if (current) return current.writer;
   const configured = env.LOR_TOPIC_MODE || env.LOR_TOPIC_REPOSITORY || env.LOR_TOPIC_PREFIX ||
     env.LOR_DATED_MODE || env.LOR_DATED_REPOSITORY || env.LOR_DATED_PREFIX;

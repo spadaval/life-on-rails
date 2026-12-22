@@ -1,6 +1,7 @@
 // People, organisations, places, things: the subjects that raw data mentions.
 // Identifiers (an email address, a domain) are how a sender or attendee is
 // recognised as an entity.
+import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
 import type { Sql, Tx } from "../../db/client.js";
 import { uuidv7 } from "../../shared/ids.js";
 import { normalizePhone } from "../../shared/phone.js";
@@ -131,6 +132,7 @@ export async function groupsOf(tx: Tx, entityId: string): Promise<EntityView["gr
 }
 
 export async function viewOf(tx: Tx, e: EntityRow): Promise<EntityView> {
+  await refuseSubjectInstallation(tx);
   const identifiers = await tx<Identifier[]>`
     SELECT kind, value FROM entity_identifier WHERE entity_id = ${e.id} ORDER BY kind, value`;
   const page = await tx<{ slug: string }[]>`SELECT slug FROM page WHERE entity_id = ${e.id}`;
@@ -169,6 +171,7 @@ export interface UpsertEntityInput {
  * old name becomes an alias.
  */
 export async function upsertEntity(db: Sql, input: UpsertEntityInput): Promise<EntityView & { created: boolean }> {
+  await refuseSubjectInstallation(db);
   const name = input.name.trim();
   if (!name) throw new BadInput("an entity needs a name");
   if (!ENTITY_KINDS.includes(input.kind)) throw new BadInput(`kind must be one of ${ENTITY_KINDS.join(", ")}`);
@@ -285,6 +288,7 @@ export function parseBirthday(value: string): { month: number; day: number; year
 }
 
 export async function updateEntity(db: Tx, id: string, patch: EntityPatch): Promise<EntityView> {
+  await refuseSubjectInstallation(db);
   const rows = await db<EntityRow[]>`SELECT * FROM entity WHERE id = ${id}`;
   const e = rows[0];
   if (!e) throw new NotFound(`no entity ${id}`);
@@ -331,6 +335,7 @@ export interface MergeResult {
  * as an agent observation, so the merge can be undone by hand.
  */
 export async function mergeEntities(db: Sql, keepId: string, fromId: string, thread: string): Promise<MergeResult> {
+  await refuseSubjectInstallation(db);
   if (keepId === fromId) throw new BadInput("an entity cannot be merged into itself");
   return db.begin(async (tx) => {
     const rows = await tx<EntityRow[]>`SELECT * FROM entity WHERE id IN (${keepId}, ${fromId}) FOR UPDATE`;

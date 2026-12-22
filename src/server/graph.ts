@@ -1,5 +1,6 @@
 // Read side of the world model: every intent with its committed hours this
 // week, its parents, and the flags Today and the agent care about.
+import { refuseSubjectInstallation } from "../../scripts/subject-boundary.js";
 import type { Tx } from "../db/client.js";
 import { type Ymd, localDayBounds, localYmd } from "../shared/localTime.js";
 import { env } from "./env.js";
@@ -134,6 +135,7 @@ const spent = (ms: number) => {
 
 /** A card for every project in the graph, by id. */
 export async function getProjectCards(db: Tx, graph: Graph, now = clockNow()): Promise<Record<string, ProjectCard>> {
+  await refuseSubjectInstallation(db);
   const projects = graph.nodes.filter((n) => n.type === "project");
   if (projects.length === 0) return {};
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
@@ -295,6 +297,7 @@ export interface IntentDetail {
 }
 
 export async function getIntentDetail(db: Tx, id: string): Promise<IntentDetail> {
+  await refuseSubjectInstallation(db);
   const intent = await getIntent(db, id);
   const parents = await db<{ id: string; title: string; type: string; kind: string }[]>`
     SELECT i.id, i.title, i.type, l.kind FROM intent_link l JOIN intent i ON i.id = l.to_id WHERE l.from_id = ${id}`;
@@ -316,6 +319,7 @@ export async function getIntentDetail(db: Tx, id: string): Promise<IntentDetail>
  * pages for the projects and people it touches. Nothing about the rest of the day.
  */
 export async function taskContextMarkdown(db: Tx, id: string): Promise<string> {
+  await refuseSubjectInstallation(db);
   const d = await getIntentDetail(db, id);
   if (d.intent.type !== "task") throw new NotFound(`${id} is a ${d.intent.type}, not a task`);
   const now = clockNow();
