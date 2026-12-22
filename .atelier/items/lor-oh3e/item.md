@@ -60,3 +60,7 @@ Verified: typecheck, `pnpm test` (504), `pnpm test:db:fast` (360) and the Androi
 and drops the reply: Today, Search and the inbox each sent twice and delivered once. The packaged
 T3 `0.1.17-nightly.20261217.6373` on a throwaway home gave the same command the same sequence
 twice and stored one message. The Android screen was not looked at on a device.
+
+### Responses
+
+- 1-78d9.1: fixed in 9eb2cc5a8fa718986b2882c623711e49eea35a4d
