@@ -60,5 +60,6 @@ Line 14 of [assistant-submissions.md](../../../../docs/assistant-submissions.md#
 ## Finding 3: Useful: Raw endpoint validation errors on a fresh send fall through as offline
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Fixed in cbb05c80. An invalid address before the first send now gives the same setup guidance as the network client.
 
 In [LorApp.kt](../../../../android/app/src/main/java/com/spadaval/lor/LorApp.kt#L77), `deviceEndpoint` calls `prefs.serverSettings.deviceUrl("/device/assistant").toExternalForm()` directly without wrapping `IllegalArgumentException` in `LorFailure(ServiceState.Unconfigured, ...)`. If `existing == null` in [AssistantWrites.kt](../../../../android/app/src/main/java/com/spadaval/lor/lor/AssistantWrites.kt#L141-L143), `LorClient.describe(e)` maps a raw `IllegalArgumentException` to `"LoR didn't answer..."` instead of the address problem. `SettingsScreen` validates settings before saving so this is not hit in normal use, and no request is sent.
