@@ -349,15 +349,25 @@ Explicitly reviewed existing notes can join that same topic history through a
 binds settled and reserved identities, approvals and cancellations; disk formats
 remain 2. Additions preserve all SQL history and use `authored/<original-slug>.md`
 under the existing topic prefix. Only the exact operator resumes a reservation.
-Intermediate revisions refuse serving, author-helper and backup access for format 3.
+The production editor, API, CLI and installed `lor-topic` helper use that same
+settled ownership. Missing membership cannot turn an admitted note into a new
+SQL page. Verified SQL neighbors stay editable during a marker or settings outage;
+Notes retains a mounted draft and clears unavailable destinations and links.
+An unverifiable inventory withholds possible members. Guidance, digest pages,
+operational bindings, generated pages and the capture inbox keep their owners.
 
 Existing unbound, non-digest topics now have a separate installed operator beside
 an active journal in the same private checkout. Adoption freezes the complete
 reviewed inventory; file saves remain drafts until explicit reviewed import.
 The [installed topic contract](installed-topic-writer.md) covers identity,
 exclusion, recovery, guards and topic-only reversal. Application readers coordinate
-the original topics and journal, and matched backups preserve both groups. The
-format 3 admission gate above remains until its dependent items are integrated.
+the original topics, admitted notes and journal. Reversal returns the whole topic
+group to SQL while the journal stays active. Scheduled matched format 2 backups
+preserve admission authority, receipts, sessions and unpublished copies, including
+after reversal and later SQL edits. Dated format 1 and earlier matched format 1
+remain recoverable. The [release exercise](installed-page-release.md) covers the
+compiled app and offline restore; operators must still drain clients and older
+transactions before admission, reversal or relocation.
 
 Daily and weekly notes may explicitly use one Git original plus ordinary Markdown
 files in an operator-selected private vault. `LOR_DATED_MODE=git`,

@@ -20,8 +20,11 @@ Explicit reviewed additions use the [admission operator](topic-admission.md). It
 reserves existing unbound non-digest notes, preserves the original enrollment and
 history, and maps additions to `<prefix>/authored/<slug>.md`. A first reservation
 or cancellation upgrades SQL control to 3 while marker and file state remain 2.
-This intermediate revision refuses application, author-helper and scheduled backup
-access to format 3 until the dependent integrations are installed.
+The application and installed author helper serve settled additions; the scheduled
+command captures them in [matched format 2](topic-admission-backup.md). Pending
+admission still refuses group access and backup. The
+[admission release report](../.atelier/items/lor-ylym/item.md#report) records the
+integrated rehearsal; it does not authorize live admission.
 
 ## Installation contract
 

@@ -16,6 +16,7 @@ import { updatePage, readPage, pageHistory } from "../../src/server/memory/pages
 import { saveNote } from "../../src/server/memory/notes.js";
 import { installPageServing } from "../../src/server/memory/pageServing.js";
 import { restorePageBackup, validatePageBackup, verifyPageBackup, RESTORE_CONFIRMATION } from "../../scripts/page-backup.js";
+import { provisioningSchema, requireRecoveryTargets } from "./targets.js";
 const offlineSource = vi.hoisted(() => ({ denied: false, connections: 0 }));
 vi.mock("postgres", async original => {
   const actual = await original<{ default: typeof import("postgres") }>();
@@ -30,6 +31,7 @@ vi.mock("postgres", async original => {
   }, actual.default) };
 });
 const exec = promisify(execFile), source = process.env.LOR_TOPIC_SOURCE_URL!, targetUrl = process.env.LOR_TOPIC_TARGET_URL!;
+requireRecoveryTargets(source, targetUrl, process.env.PGHOST);
 const node = process.execPath, entry = path.resolve("scripts/backup-postgres.sh"), cli = path.resolve("scripts/page-backup.mjs");
 let db: postgres.Sql, target: postgres.Sql, f: Awaited<ReturnType<typeof fixture>>, home: string, out: string;
 let handles: DatedWriter[] = [];
@@ -39,7 +41,7 @@ async function targetSchema() {
   const t = localDatabase(targetUrl);
   const result = await exec("pg_dump", ["--host", t.host, "--port", String(t.port), "--dbname", t.database, "--no-password",
     "--schema-only", "--no-owner", "--no-acl", "--schema=public", "--schema=drizzle"]);
-  return result.stdout.replace(/^\\(?:un)?restrict .*\n/gm, "");
+  return provisioningSchema(result.stdout);
 }
 const snap = (sql: postgres.Sql) => sql.begin(tx => readSnapshot(tx));
 const settings = () => ({ LOR_DATED_MODE: "git", LOR_DATED_REPOSITORY: f.options.repository, LOR_DATED_PREFIX: "Journal",

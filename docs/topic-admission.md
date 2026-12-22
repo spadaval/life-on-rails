@@ -6,11 +6,13 @@ enrollment pin, topic sessions, unpublished drafts and the independent journal.
 This is an operator action. File helpers, startup, jobs and ordinary open cannot
 approve or finish an admission.
 
-**Intermediate revision:** application serving, `lor-topic` and the scheduled
-backup refuse any format 3 traces, including cancellation. The serving, backup
-and author-helper items replace their own temporary gates. Do not deploy this
-intermediate revision. Keep the last verified matched backup until all of those
-items are integrated and the release exercise passes.
+The application, installed `lor-topic` helper and scheduled backup support settled
+SQL format 3, including cancellation. [Serving](topic-admission-serving.md),
+[reviewed file import](lor-topic.md) and [matched recovery](topic-admission-backup.md)
+share the admission evidence and path contract. Run the
+[compiled release exercise](installed-page-release.md) against the exact inputs
+you intend to install. Keep the last verified matched backup while admission is
+pending. A successful rehearsal does not admit any live page or change settings.
 
 Stop all application readers and writers before the operator window. End every
 older transaction and keep clients stopped until completion or cancellation.
@@ -177,8 +179,9 @@ returns a relative `directories` inventory, including unrecognized empty directo
 Pass `expanded: true` after verifying format 3, including a first cancelled admission.
 An existing admitted file state also selects the authored tree. Legacy captures
 stay inside the original topic tree.
-The backup integration must preserve that inventory and unrecognized files. A future matched backup
-must capture cancellations too.
+Matched format 2 backups preserve that inventory, unrecognized files and
+cancellations. Original matched format 1 and dated format 1 sets remain readable;
+see [the supported formats and offline steps](topic-admission-backup.md).
 
 Explicit Git-only rebuild reconstructs completed admissions and all expanded
 members. It cannot recover cancelled approvals, which require a matched SQL set.

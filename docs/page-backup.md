@@ -239,7 +239,11 @@ LOR_TEST_SKIP_BOOT=1`, an explicit `PGHOST`, and `DATABASE_URL`,
 homes and reset only those checked databases. The restore fixture preserves
 the target migration journal and sequence, verifies unchanged public/Drizzle
 schema at cleanup, and restores the original journal whether populated or
-empty. It does not infer migration evidence from existing tables. These tests
+empty. PostgreSQL 18 reparses migration 0005's first `BETWEEN` as two
+comparisons when restoring a dump. The fixture accepts exactly those two
+renderings of the birthday constraint and rejects other schema differences
+before putting back the migration journal. It does not infer migration
+evidence from existing tables. These tests
 do not run a build or contact a network service. `locale.trial.ts` additionally
 creates its own disposable PG18 cluster in a fresh owner-only temporary
 directory, with Unix sockets and no TCP listener. It provisions ordinary
