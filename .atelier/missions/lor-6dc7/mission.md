@@ -78,3 +78,7 @@ spending or deletion of user data. Changes of product direction and
 irreversible operations remain with the owner.
 
 ## Result
+
+## Plan responses
+
+- 1-4nu5.1: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
