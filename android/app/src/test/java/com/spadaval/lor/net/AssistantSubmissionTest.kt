@@ -109,6 +109,17 @@ class AssistantSubmissionTest {
         }
     }
 
+    @Test fun repeatedFieldsCannotGrantPermissionToRetryOrAcknowledge() {
+        for ((status, body) in listOf(
+            200 to accepted().replace("\"outcome\"", "\"outcome\":\"uncertain\",\"outcome\""),
+            409 to refused().replace("\"outcome\"", "\"outcome\":\"conflict\",\"outcome\""),
+            409 to refused().replace("\"outcome\"", "\"outcome\":\"conflict\",\"\\u006futcome\""),
+        )) {
+            val result = LorClient(settings) { Conn(it, status, body) }.assistantSubmission(request, endpoint)
+            assertNull(result)
+        }
+    }
+
     @Test fun statusAndResultMustAgreeBeforeAcceptanceOrAnotherSend() {
         for ((status, body) in listOf(
             200 to refused(), 202 to refused(), 202 to accepted(), 409 to accepted(),

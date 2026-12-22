@@ -168,7 +168,8 @@ class AssistantWrites(
                             sendNotice = "Message accepted. Assistant work may still be in progress."
                         }
                         result is SubmissionResult.Refused && action == SubmissionAction.SUBMIT &&
-                            result.code in setOf("assistant-unavailable", "quote-missing") -> {
+                            (result.code == "assistant-unavailable" ||
+                                (result.code == "quote-missing" && operation.value.replyTo != null)) -> {
                             pending = null
                             sendNotice = if (result.code == "quote-missing")
                                 "This reply was not sent because the quoted message is unavailable. Choose a visible message or clear the quote."

@@ -59,6 +59,9 @@ sealed interface SubmissionResult {
         /** Only a strict, matching result is evidence. A Check cannot grant preflight retry authority. */
         fun parse(raw: String, expectedId: String, action: SubmissionAction): SubmissionResult? = runCatching {
             val o = Json.parseToJsonElement(raw).jsonObject
+            // V1 replies are flat. Every string is a fixed term or a UUID.
+            // Each colon belongs to one field, including ones the map would overwrite.
+            require(raw.count { it == ':' } == o.size)
             require(o.versionOne() && o.string("submission_id") == expectedId && submissionUuid(expectedId))
             val base = setOf("version", "submission_id", "outcome")
             when (o.string("outcome")) {

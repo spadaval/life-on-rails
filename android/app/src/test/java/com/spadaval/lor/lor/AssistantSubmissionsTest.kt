@@ -124,6 +124,29 @@ class AssistantSubmissionsTest {
         assertEquals(SubmissionAction.SUBMIT, f.requests.last().action)
     }
 
+    @Test fun aMissingQuoteCanOnlyRefuseAQuotedSubmission() = runTest {
+        for (target in listOf(null, quote)) {
+            val f = Fixture(this)
+            runCurrent()
+            f.writes.editDraft("Paper moon")
+            f.writes.selectReplyTo(target)
+            f.respond = { SubmissionResult.Refused(it.submission.id, "quote-missing") }
+            f.writes.sendMessage()
+            runCurrent()
+            val original = f.requests.single().submission
+            assertEquals(if (target == null) "Check" else "Send", f.writes.ui().sendLabel)
+            f.writes.sendMessage()
+            runCurrent()
+            if (target == null) {
+                assertEquals(SubmissionAction.CHECK, f.requests.last().action)
+                assertEquals(original, f.requests.last().submission)
+            } else {
+                assertEquals(SubmissionAction.SUBMIT, f.requests.last().action)
+                assertNotEquals(original.id, f.requests.last().submission.id)
+            }
+        }
+    }
+
     @Test fun onlyMatchingOriginalSubmitRefusalPermitsAnotherFirstAttempt() = runTest {
         val f = Fixture(this)
         runCurrent()
