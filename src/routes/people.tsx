@@ -347,7 +347,7 @@ function PersonHub({ hub, act }: { hub: Hub; act: Act }) {
           >
             {page ? (
               <>
-                <Markdown source={page.body} />
+                <Markdown source={page.body} unavailable={slug => !page.links.includes(slug)} />
                 <p className="mt-4 text-small text-dim">
                   last written by {page.via} · <Ago iso={page.written_at} />
                 </p>

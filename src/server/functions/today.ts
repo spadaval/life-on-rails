@@ -13,7 +13,8 @@ import { BadInput, Refused } from "../errors.js";
 import { NON_GOAL_CATEGORIES } from "../../db/seed.js";
 import { activeGoals, doneTodayTasks, getGraph, lastTouched, openTasks } from "../graph.js";
 import { needsOwner, pickableIntents, recentIntents } from "../intents.js";
-import { withPageRead } from "../memory/client.js";
+import { pageOmitted, pageUnavailable, withSubjectRead } from "../memory/client.js";
+import { wikiLinks } from "../../shared/wiki.js";
 import { briefBody } from "../memory/pages.js";
 import { resolveDate } from "../memory/day.js";
 import { dayTimeline } from "../memory/timeline.js";
@@ -27,10 +28,15 @@ const Hm = z.string().regex(/^\d{2}:\d{2}$/);
 const DateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 async function dayRecord(date: Ymd) {
-  let page: { slug: string; body: string } | null = null;
+  let page: { slug: string; body: string; links: string[] } | null = null;
   let unavailable: string | null = null;
   try {
-    page = await withPageRead(sql, async (tx) => (await tx<{ slug: string; body: string }[]>`SELECT slug, body FROM page WHERE slug = ${`days/${date}`}`)[0] ?? null, `days/${date}`);
+    const slug = `days/${date}`;
+    page = await withSubjectRead(sql, async tx => {
+      if (pageOmitted(tx, slug)) throw pageUnavailable();
+      const [entry] = await tx<{ body: string }[]>`SELECT body FROM page WHERE slug = ${slug}`;
+      return entry ? { slug, body: entry.body, links: wikiLinks(entry.body).filter(link => !pageOmitted(tx, link)) } : null;
+    }, "wiki-links");
   } catch (err) {
     if (!(err instanceof Refused)) throw err;
     unavailable = err.message;

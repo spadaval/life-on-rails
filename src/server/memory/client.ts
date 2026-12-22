@@ -1,6 +1,6 @@
 // One publisher per pool. Serving configuration opens only an explicitly activated writer.
 // Keep this independent of a writer implementation so dated files can use it too.
-import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
+import { publishedPage, refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
 import { sql, type Sql, type Tx } from "../../db/client.js";
 import { possibleTopicMember } from "../../../scripts/topic-admission.js";
 import { Refused } from "../errors.js";
@@ -59,7 +59,7 @@ function currentRegistration(db: Tx, expected: Registration | undefined) {
 }
 
 /** Hold freshness through the complete read, including raw SQL in composite readers.
- * Transaction handles aren't registered: inner helpers use the already-held gate.
+ * A bare transaction cannot prove ownership from the SQL rows alone.
  */
 export async function withPageRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>, slug?: string): Promise<T> {
   const groups = omissionGroups.get(db);
@@ -68,42 +68,62 @@ export async function withPageRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>, sl
       (slug === undefined ? groups.topics || groups.dated : pageOmitted(db, slug))) throw pageUnavailable();
     return reader(db);
   }
+  if (!("begin" in db)) {
+    if (publishedPage(db, slug)) return reader(db);
+    await refuseSubjectInstallation(db);
+    throw pageUnavailable();
+  }
   const entry = await initializePageWriter(db, slug);
   const registered = currentRegistration(db, entry);
   const writer = slug === undefined || registered?.managesAllReads ? registered : pageWriter(db, slug);
-  return writer ? writer.read(reader, slug) : reader(db);
+  if (!writer) return reader(db);
+  return writer.read(writer.managesAllReads ? reader : tx => withSqlRead(tx, reader, slug), slug);
 }
 
-/** People and project screens need operational facts even when a publisher
- * is down. Enter the reader once, after selection, under the same locks.
- * Nested lookups (notably the person hub) share the exact same transaction. */
-export async function withSubjectRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>): Promise<T> {
+/** Keep operational facts available if a publisher is offline. Only
+ * Markdown screens need to resolve links into both groups. A transaction
+ * from outside this reader cannot establish which publishers were checked. */
+export async function withSubjectRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>, mode: "subjects" | "wiki-links" = "subjects"): Promise<T> {
   const groups = omissionGroups.get(db);
   if (groups) {
     if (groups.exact !== undefined) throw pageUnavailable();
     return reader(db);
   }
   const registered = currentRegistration(db, await initializePageWriter(db));
+  if (!("begin" in db)) throw pageUnavailable();
+  const links = mode === "wiki-links";
   const scope = registered?.notesScope;
   if (scope?.verifiedOmissions) {
+    const choices = links ? [
+      { topics: true, dated: true }, { topics: true, dated: false }, { topics: false, dated: true },
+    ] : [{ topics: true, dated: false }];
     let entered = false;
-    try {
-      return await scope.read(tx => {
-        entered = true;
-        return reader(tx);
-      }, { topics: true, dated: false });
-    } catch (err) {
-      // Never replay a reader's own refusal or any work after its entry.
-      if (entered || !(err instanceof Refused) || err.code !== "topic-writer-unavailable") throw err;
-      return scope.read(reader, { topics: false, dated: false });
+    for (const choice of choices) {
+      try {
+        return await scope.read(tx => {
+          entered = true;
+          return reader(tx);
+        }, choice);
+      } catch (err) {
+        // A callback can write. Never repeat one, even if it refused.
+        if (entered || !(err instanceof Refused) || err.code !== "topic-writer-unavailable") throw err;
+      }
     }
+    return scope.read(reader, { topics: false, dated: false });
   }
-  if (!("begin" in db)) return reader(db);
+  if (links && registered) return withPageRead(db, reader);
   return db.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
     await refuseSubjectInstallation(tx);
-    return reader(tx);
+    return withSqlRead(tx, reader);
   }) as Promise<T>;
+}
+
+/** Preserve the verified caller's scope for nested lookups. Only use
+ * after excluding subject installations on a SQL or legacy registration. */
+export function withSqlRead<T>(tx: Tx, reader: (tx: Tx) => Promise<T>, exact?: string) {
+  return withPageOmissions(tx, () => false,
+    { topics: false, dated: false, topicCandidates: false, uncertainSubjects: false, exact }, () => reader(tx));
 }
 
 export const pageUnavailable = () => new Refused("topic-writer-unavailable",

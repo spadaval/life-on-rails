@@ -337,7 +337,9 @@ async function taskContext(db: Tx, id: string) {
   const now = clockNow();
   const out: string[] = [`# Context for one task: ${localYmd(env.LOR_TZ, now)} (${env.LOR_TZ})`, ""];
   const agent = await db<{ body: string }[]>`SELECT body FROM page WHERE slug = 'agent'`;
-  if (agent[0]) out.push("## Page: agent", "", agent[0].body.trim(), "");
+  if (!agent[0]?.body.trim()) throw new Refused("topic-writer-unavailable",
+    "Task context needs the agent page. Ask the operator to restore the standing role before retrying.");
+  out.push("## Page: agent", "", agent[0].body.trim(), "");
   out.push(`## Your task: ${d.intent.title}`, "", `- id: ${d.intent.id}`, `- status: ${d.intent.status}, assigned to: ${d.intent.assignee}`);
   if (d.intent.due_at) out.push(`- due: ${d.intent.due_at}`);
   if (d.intent.waiting_on) out.push(`- waiting on: ${d.intent.waiting_on}`);

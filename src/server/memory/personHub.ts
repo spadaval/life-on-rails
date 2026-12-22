@@ -1,9 +1,10 @@
 import type { Tx } from "../../db/client.js";
 import { localYmd } from "../../shared/localTime.js";
+import { wikiLinks } from "../../shared/wiki.js";
 import { clockNow } from "../clock.js";
 import { env } from "../env.js";
 import { listPeople } from "../people.js";
-import { pageOmissionGroups, withSubjectRead } from "./client.js";
+import { pageOmissionGroups, pageOmitted, withSubjectRead } from "./client.js";
 import { showEntity } from "./entities.js";
 import { readPage } from "./pages.js";
 
@@ -23,10 +24,11 @@ export function personHub(db: Tx, id: string) {
       person: person ?? null,
       // A missing reference during an outage does not establish an empty page.
       notesUnavailable: !page && !!pageOmissionGroups(tx)?.topics,
-      page: page ? { slug: page.slug, title: page.title, body: page.body, via: page.via, written_at: page.written_at } : null,
+      page: page ? { slug: page.slug, title: page.title, body: page.body, via: page.via, written_at: page.written_at,
+        links: wikiLinks(page.body).filter(slug => !pageOmitted(tx, slug)) } : null,
       waiting: waiting.map((w) => ({ id: w.id, title: w.title, status: w.status, due: w.due_at ? localYmd(timezone, w.due_at) : null })),
       today: localYmd(timezone, clockNow()),
       timezone,
     };
-  });
+  }, "wiki-links");
 }

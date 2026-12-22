@@ -30,10 +30,16 @@ export async function admissionBrowserFixture(linked = false) {
       }
       const person = links.get(members[0]!)?.subject.id;
       const project = links.get(members[1]!)?.subject.id;
+      const friend = linked ? (await db`INSERT INTO entity (id,kind,name)
+        VALUES (gen_random_uuid(),'person','Fictional navigator') RETURNING id`)[0]!.id as string : undefined;
+      const recordDate = "2020-02-15";
+      const reference = `[[${members[1]}|Ferry plan]] and [[notes/control|Harbor facts]]`;
+      if (linked) await f.dated.create({ slug: "days/" + recordDate, title: "Previous day",
+        body: "Remember the crossing. " + reference, ...agent }, "earlier-linked-day");
       for (const slug of [...members, neighbor]) {
         const body = `# Fictional ${slug}\n\nLeft open\n\nRight open 雪\n`;
-        await createPage(db, { slug, title: slug, body, ...agent,
-          entityId: slug === members[0] ? person : undefined, intentId: slug === members[1] ? project : undefined });
+        await createPage(db, { slug, title: slug, body: slug === neighbor && linked ? body + reference + "\n" : body, ...agent,
+          entityId: slug === members[0] ? person : slug === neighbor ? friend : undefined, intentId: slug === members[1] ? project : undefined });
         await updatePage(db, { slug, base: 1, append: `[[${members[1]}]] [[${topicSlug}]] [[${daySlug}]] [[projects/not-written]]\n`, ...agent });
       }
       await appendFile(path.join(f.options.repository, ".git/info/exclude"), "/Wiki/authored/\n");
@@ -50,7 +56,7 @@ export async function admissionBrowserFixture(linked = false) {
       return { root:f.root, environment: { DATABASE_URL:url,LOR_ENV_FILE:"/dev/null",LOR_NO_JOBS:"1",LOR_TEST_SKIP_BOOT:"1",
         LOR_DATED_MODE:"git",LOR_DATED_REPOSITORY:f.options.repository,LOR_DATED_PREFIX:"Journal",
         LOR_TOPIC_MODE:"git",LOR_TOPIC_REPOSITORY:f.options.repository,LOR_TOPIC_PREFIX:"Wiki" },
-        members, neighbor, ...(linked ? { person, project } : {}), day:daySlug, topic:topicSlug, versions:{ added:2, original:4 }, close:f.close };
+        members, neighbor, ...(linked ? { person, project, friend, recordDate } : {}), day:daySlug, topic:topicSlug, versions:{ added:2, original:4 }, close:f.close };
     } finally { await topic.close(); await f.dated.close(); }
   } finally { await db.end(); }
 }

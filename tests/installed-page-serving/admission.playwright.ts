@@ -109,6 +109,21 @@ try {
       for (const slug of f.members) assert(!(await page.locator("body").innerText()).includes(slug));
     }
     await record(phase + "-graph");
+    // Text from a healthy note stays visible. Its links depend on
+    // the destination, including when the page belongs to the journal.
+    for (const [name, route] of [["sibling", "/people?id=" + f.friend], ["day", "/?date=" + f.recordDate]]) {
+      await page.goto(origin + route);
+      const safe = page.getByRole("link", { name: "Harbor facts", exact: true });
+      await safe.waitFor();
+      assert.equal(new URL(await safe.getAttribute("href") ?? "", origin).searchParams.get("slug"), "notes/control");
+      const plan = page.getByRole("link", { name: "Ferry plan", exact: true });
+      assert((await page.locator(".prose-lor").innerText()).includes("Ferry plan"));
+      assert.equal(await plan.count(), Number(online), "wiki link availability on " + name);
+      if (online) assert.equal(new URL(await plan.getAttribute("href") ?? "", origin).searchParams.get("slug"), f.members[1]);
+      else assert.equal(await page.locator(".prose-lor a").evaluateAll((anchors, slug) =>
+        anchors.filter(a => new URL(a.getAttribute("href") ?? "", location.href).searchParams.get("slug") === slug).length, f.members[1]), 0);
+      await record(phase + "-" + name);
+    }
   }
   if (linked) await subjectScreens("initial");
   // The History link to the head mounts the same live editor.

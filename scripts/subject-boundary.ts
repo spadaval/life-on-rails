@@ -16,6 +16,20 @@ export async function refuseSubjectInstallation(db: postgres.TransactionSql | po
   }
 }
 
+// A transaction supplied by a standalone publisher has verified one
+// group. Its callback can read those pages by slug, never the whole
+// database or other subjects. The application coordinator supplies
+// its own, possibly partial, read scope instead.
+const verifiedPages = new WeakMap<postgres.TransactionSql, ReadonlySet<string>>();
+export async function readPublishedPages<T>(tx: postgres.TransactionSql, pages: readonly { slug: string }[],
+  read: (tx: postgres.TransactionSql) => Promise<T>) {
+  verifiedPages.set(tx, new Set(pages.map(p => p.slug)));
+  try { return await read(tx); } finally { verifiedPages.delete(tx); }
+}
+export function publishedPage(tx: postgres.TransactionSql, slug?: string) {
+  return slug !== undefined && verifiedPages.get(tx)?.has(slug) === true;
+}
+
 /** A linked publisher sets the existing transaction-local writing flag only
  * after verifying the active projection. Bare callers must refuse before a
  * stale-base error, duplicate result or dry run can include private content. */

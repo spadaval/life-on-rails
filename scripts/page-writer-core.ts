@@ -22,6 +22,7 @@ import {
   type AdmissionSelection, type SubjectSelection, type AdmissionEvidence,
 } from "./topic-admission.js";
 import { checkReviewedSubjects } from "./subject-links.js";
+import { readPublishedPages } from "./subject-boundary.js";
 import { WriterGit } from "./writer-git.js";
 import { DATED_REF, DATED_CONFIRMATION, validDatedSlug, fingerprint, type DatedMode, type FileSession, type FileContext } from "./dated-contract.js";
 
@@ -295,11 +296,16 @@ export class PageWriter {
   /** Read only the IDs and slugs that can veto a conflicting SQL row.
    * A prepared admission lives in the marker before its ref is advanced.
    * Neither source can grant ownership or authorize a recovery here. */
-  static async topicRefClaims(repository: string) {
+  static async topicRefClaims(repository: string, journal?: { marker: string; prefix: string; baseline: string }) {
     requireThat(path.isAbsolute(repository) && await realpath(repository) === repository, "canonical vault required");
     const dir = await open(path.join(repository, ".git"), constants.O_DIRECTORY | constants.O_NOFOLLOW);
     try {
       const repo = `/proc/${process.pid}/fd/${dir.fd}`;
+      if (journal) {
+        const marker = await PageWriter.readMarkerFile(repo, "lor-dated-writer.json");
+        requireThat(marker.format === 1 && marker.id === journal.marker && marker.prefix === journal.prefix &&
+          marker.baseline === journal.baseline, "journal location differs from its marker");
+      }
       const read = async (revision: string) => {
         const manifest = Manifest.parse(JSON.parse((await git(repo, ["cat-file", "blob", revision + ":.lor/manifest.json"])).toString("utf8")));
         requireThat(manifest.format === "lor-installed-topic-writer-1", "unexpected topic ref");
@@ -1279,9 +1285,9 @@ export class PageWriter {
   /** Holds ownership while the caller reads; use this for every trial read, including direct handlers. */
   async read<T>(read: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
     return this.lock(async (tx) => {
-      await this.reconcile(tx);
+      const { state } = await this.reconcile(tx);
       await tx`SELECT set_config(${this.schema + '.writing'}, '', true)`;
-      return read(tx);
+      return readPublishedPages(tx, state.snapshot.pages, read);
     });
   }
   async ensureFresh(): Promise<void> { await this.read(async () => {}); }

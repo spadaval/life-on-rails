@@ -6,7 +6,7 @@ import type { Sql, Tx } from "../../db/client.js";
 import { sql } from "../../db/client.js";
 import { env } from "../env.js";
 import { Refused } from "../errors.js";
-import { claimRepository, registerSubjectLocation } from "./subjectControl.js";
+import { claimRepository, journalTopicClaims, registerSubjectLocation } from "./subjectControl.js";
 import { pageUnavailable as unavailable, registerPageWriter, requirePageWriterUnselected, withEditingDestinations, withPageOmissions, type PageWriter as ClientWriter } from "./client.js";
 import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } from "../../../scripts/page-writer-core.js";
 import { createDatedFiles } from "../../../scripts/dated-files.js";
@@ -110,6 +110,15 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         legacy: group !== "topics" || proof.format === 2, pending: !!proof.pending, pendingStart: proof.settled.length, inventory: true };
       return found;
     }).catch(() => ({ ...found, invalid: true, inventory: false }));
+    if (group === "topics" && !result.control) {
+      const shared = await journalTopicClaims(db, tx, config);
+      if (shared.length) {
+        result.members.push(...shared);
+        result.invalid = true;
+        result.inventory = false;
+        result.legacy = false;
+      }
+    }
     active.set(group, result.active && !result.invalid);
     if (group === "topics") rememberTopics(result);
     return result;
@@ -263,10 +272,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     // ID. Missing storage cannot make an unrelated root unavailable.
     const repositories = new Set<string>();
     if (config.LOR_TOPIC_REPOSITORY) repositories.add(config.LOR_TOPIC_REPOSITORY);
-    if (trace.installed) {
-      const location = await claimRepository(db, probe);
-      if (location) repositories.add(location);
-    }
+    const location = trace.installed && await claimRepository(db, probe);
+    if (location) repositories.add(location);
+    else if ((await journalTopicClaims(db, probe, config)).some(p => p.id === trace.id)) throw unavailable();
     for (const repository of repositories) {
       const tip = await PageWriter.topicRefClaims(repository).catch(() => null);
       if (tip?.members.some(p => p.id === trace.id)) throw unavailable();

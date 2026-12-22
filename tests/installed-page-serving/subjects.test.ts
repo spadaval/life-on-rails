@@ -401,6 +401,65 @@ it("reads one person, their waiting task and their note in one transaction befor
   }
 });
 
+it.each(["settings", "control"])("uses the journal vault (%s) only to withhold conflicting notes when topic SQL and settings are absent", async locator => {
+  await admit();
+  bind();
+  await mergeEntities(db, ids.other, ids.person, task);
+  expect((await personHub(db, ids.other)).page?.slug).toBe(slugs.person);
+  const day = "2026-03-21";
+  await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  config.LOR_TOPIC_MODE = config.LOR_TOPIC_PREFIX = config.LOR_TOPIC_REPOSITORY = "";
+  if (locator === "control") config.LOR_DATED_MODE = config.LOR_DATED_PREFIX = config.LOR_DATED_REPOSITORY = "";
+  // Keep one displaced ID under an independent root as well as two
+  // intact slugs. Only the journal configuration still locates the ref.
+  await db`UPDATE page SET slug=${"briefs/" + day} WHERE slug=${slugs.org}`;
+  for (const cold of [false, true]) {
+    if (cold) { await server!.close(); bind(); }
+    expect((await personHub(db, ids.other)).page).toBeNull();
+    expect(await graphCard()).toMatchObject({ page: null, outcome: null });
+    await expect(taskContextMarkdown(db, task)).rejects.toMatchObject(hidden);
+    await expect(readPage(db, slugs.person)).rejects.toMatchObject(hidden);
+    expect((await getNotes(db, { slug: slugs.person })).page).toBeNull();
+    expect(await briefLine(db, day)).toBeNull();
+    const renamed = await updateEntity(db, ids.other, { name: cold ? "Keeper" : "New keeper" });
+    expect(renamed.page).toBeNull();
+    await expect(updatePage(db, { slug: slugs.person, base: 4, body: "Stale", ...agent }))
+      .rejects.toMatchObject(hidden);
+    if (locator === "settings") expect((await readPage(db, daySlug)).slug).toBe(daySlug);
+    else await expect(readPage(db, daySlug)).rejects.toMatchObject(hidden);
+    expect((await readPage(db, "agent")).body).toBe(initial);
+  }
+});
+
+it("does not mistake an unscoped SQL transaction for a verified reader when topic SQL is gone", async () => {
+  await admit();
+  bind();
+  await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  await expect(taskContextMarkdown(db, task)).rejects.toMatchObject(hidden);
+  await expect(db.begin(tx => taskContextMarkdown(tx, task))).rejects.toMatchObject(hidden);
+  await expect(db.begin(tx => personHub(tx, ids.person))).rejects.toMatchObject(hidden);
+  await expect(db.begin(tx => readPage(tx, slugs.person))).rejects.toMatchObject(hidden);
+  await expect(db.begin(tx => pageHistory(tx, slugs.project))).rejects.toMatchObject(hidden);
+  // A standalone journal reader verifies the day, not all the other
+  // SQL rows in that transaction.
+  await f.dated.read(async tx => {
+    expect((await readPage(tx, daySlug)).slug).toBe(daySlug);
+    await expect(readPage(tx, slugs.person)).rejects.toMatchObject(hidden);
+    await expect(pageHistory(tx, slugs.project)).rejects.toMatchObject(hidden);
+    await expect(taskContextMarkdown(tx, task)).rejects.toMatchObject(hidden);
+  });
+});
+
+it("refuses a task context without the standing role even when the topic is readable", async () => {
+  await admit();
+  bind();
+  await db`UPDATE page SET body='  ' WHERE slug='agent'`;
+  await expect(taskContextMarkdown(db, task)).rejects.toMatchObject(hidden);
+  await db`DELETE FROM page WHERE slug='agent'`;
+  await expect(taskContextMarkdown(db, other)).rejects.toMatchObject(hidden);
+  expect((await personHub(db, ids.person)).page?.slug).toBe(slugs.person);
+});
+
 it("keeps the real morning brief and hides a displaced note from Today, phone and wall", async () => {
   const date = "2026-03-18", changed = "2026-03-19";
   const body = "Meet at the harbor.\nBring a radio.\n";
@@ -533,6 +592,10 @@ it("answers the worker CLI and withholds duplicate subject references across the
       }
     } finally { await rename(marker() + ".offline", marker()); }
     expect(selected((await worker(task)).stdout)).toEqual(wanted);
+    await db`DELETE FROM page WHERE slug='agent'`;
+    await expect(worker(other)).rejects.toMatchObject({
+      code: 6, stdout: "", stderr: expect.stringMatching(/agent.*operator/i),
+    });
   } finally {
     http.closeAllConnections();
     await new Promise<void>(resolve => http.close(() => resolve()));

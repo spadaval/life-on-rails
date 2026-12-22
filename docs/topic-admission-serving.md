@@ -23,7 +23,21 @@ control identity, strict format constraint, canonical member rows, independent
 evidence and its digest, active guards, and current page IDs and slugs. Lock
 page identities through the read. If the configured disk marker is present,
 also verify its installation and history with the publisher. An ID or slug
-claim protects both identities; a mismatched pair refuses.
+claim protects both identities. A mismatched pair refuses.
+
+If the topic settings and SQL control are lost together, the journal
+settings or the matching local journal control can still locate a
+checkout with the topic ref or prepared marker.
+Surviving identities there can rule out an ordinary SQL read or save,
+including for a page moved under a generated slug. This lookup cannot
+select a topic publisher, move a ref or block unrelated phone captures
+on the topic lock.
+
+Call application readers on their registered pool. Nested calls can
+reuse the coordinator's verified transaction and its omissions. A
+standalone publisher's read callback can read exact slugs in its verified
+snapshot. A bare SQL transaction establishes neither scope, so page,
+person and task readers refuse it.
 
 | Evidence and operation | Result |
 | --- | --- |

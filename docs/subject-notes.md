@@ -124,7 +124,15 @@ The [API](../src/server/api/v1.ts) and CLI use those same readers. Run the
 after restoring storage. A refusal gives the operator a reason to check
 the installation. It supplies no partial instructions. A grandparent,
 a name match or a digest flag cannot add a page. An unrelated task still
-loads if membership and its own selection are provable.
+loads if membership and its own selection are provable. If the `agent`
+row is absent or blank, the worker needs the standing role restored first.
+The CLI writes the diagnostic to standard error and no Markdown to
+standard output.
+
+Person detail and the day archive on Today check the targets of wiki
+links while reading the source note. When the other publisher is offline,
+the label stays readable as plain text. Available destinations stay
+clickable. No reader edits the saved Markdown to do this.
 
 The [file helper](lor-topic.md) checks the saved bytes, base, approval and
 current projection. A contact transfer changes where the next published
@@ -149,8 +157,8 @@ journal resumes independently using its own group.
 The [reader tests](../tests/installed-page-serving/subjects.test.ts) run
 with fictional contacts and one-slot pools. The
 [browser exercise](topic-admission-serving.md#reproduce-the-checks)
-also checks the contact and project screens, graph and editor after a
-cold navigation and recovery.
+also checks the contact and project screens, a past journal day, the
+graph and the editor after a cold navigation and recovery.
 
 ## Publisher and recovery interfaces
 
