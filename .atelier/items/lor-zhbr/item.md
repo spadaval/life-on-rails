@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: lor-zhbr
 title: Show only verified note text on task, project, people and Notes screens
-status: open
+status: building
 mission: lor-lg93
 labels: []
 priority: medium
 blocked_by:
 - lor-6t5f
 - lor-w0fa
-implementers: []
+implementers:
+- mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready: null
 trivial: null
 caused_by: null
