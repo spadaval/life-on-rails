@@ -158,7 +158,7 @@ export function validateTopicEvidence(input: TopicEvidenceInput): TopicEvidence 
   need(!fileState || fileState.format === diskFormat && (c.prefix === undefined || fileState.prefix === c.prefix), "disk state format differs from publisher group");
   if (dated) {
     need(c.format === 1 && input.admission === undefined && c.admission_digest === undefined &&
-      (recoveryFormat === undefined || [1,"lor-page-backup-1","lor-page-backup-2"].includes(recoveryFormat)),"dated storage formats differ");
+      (recoveryFormat === undefined || [1,"lor-page-backup-1","lor-page-backup-2","lor-page-backup-3"].includes(recoveryFormat)),"dated storage formats differ");
     return {format:1,settled:members,pending:null,evidence:undefined};
   }
   if (c.format === 2) {

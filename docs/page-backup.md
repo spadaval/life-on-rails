@@ -6,6 +6,12 @@ import an editor draft, or change any service. Stop readers and writers,
 including external editors, before a guaranteed capture or relocation.
 Unsaved editor buffers are outside the backup.
 
+For a [contact or project note](topic-admission-backup.md#restore-a-contact-or-project-note),
+use a matched `lor-page-backup-3` set. The current subject links,
+the admission record and all retained versions are checked in the same
+snapshot used for the dump. A pending admission blocks capture. An
+interrupted ordinary edit remains recoverable.
+
 The existing systemd service and timer keep invoking the same shell command.
 It reads the selected `LOR_ENV_FILE` (the normal env file by default), with
 process values taking precedence, for `DATABASE_URL` and each group's
@@ -236,7 +242,10 @@ with one worker. It requires `LOR_ENV_FILE=/dev/null LOR_NO_JOBS=1
 LOR_TEST_SKIP_BOOT=1`, an explicit `PGHOST`, and `DATABASE_URL`,
 `LOR_TEST_DATABASE_URL`, `LOR_TOPIC_SOURCE_URL` set to
 `wiki_catalog_source_test` on that socket. `LOR_TOPIC_TARGET_URL` must name
-`wiki_catalog_recovery_test` on the same socket. Fixtures use private synthetic
+`wiki_catalog_recovery_test`. Set `LOR_BACKUP_TARGET_URL` to
+`wiki_catalog_backup_test` on that socket as well. Set `LOR_ARCHIVE_SOURCE_URL`
+and `LOR_ARCHIVE_TARGET_URL` to the same source and recovery URLs before the
+archive regression. Fixtures use private synthetic
 homes and reset only those checked databases. The restore fixture preserves
 the target migration journal and sequence, verifies unchanged public/Drizzle
 schema at cleanup, and restores the original journal whether populated or

@@ -1,5 +1,4 @@
 // Offline matched backup and relocation. Vault text and saved paths are data, never commands.
-import { refuseSubjectInstallation } from "./subject-boundary.js";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
@@ -16,7 +15,7 @@ import { fingerprint } from "./dated-contract.js";
 import { topicGuardsEnabled, datedGuardsEnabled } from "./page-writer-core.js";
 import { verifyTopicProtection } from "./topic-contract.js";
 import { checkBackupPath, verifyHistory, verifySqlGroup, requireBackup as check, type GroupControl, type GroupCapture } from "./page-backup-history.js";
-import { discoverTopicEvidence, validateTopicEvidence, TopicAdmissionEvidence } from "./topic-admission.js";
+import { discoverTopicEvidence, validateTopicEvidence, TopicAdmissionEvidence, SubjectEvidence } from "./topic-admission.js";
 import { captureTopicVault } from "./installed-topic-writer.js";
 import { checkRestoreLocale } from "./page-backup-locale.js";
 const exec = promisify(execFile);
@@ -66,22 +65,21 @@ async function sqlInventory(tx: postgres.TransactionSql) {
   return inventory;
 }
 async function control(tx: postgres.TransactionSql, topic: boolean) {
-  await refuseSubjectInstallation(tx);
   const schema = topic ? "lor_topic_writer" : "lor_dated_writer";
   await tx`LOCK TABLE ${tx.unsafe(schema + ".control")}, ${tx.unsafe(schema + ".member")} IN SHARE MODE`;
   const rows = await tx`SELECT * FROM ${tx.unsafe(schema + ".control")}`;
-  check(rows.length === 1 && (topic ? [2, 3].includes(rows[0]?.format) : rows[0]?.format === 1), "invalid writer control");
-  if (topic && rows[0]!.format === 3) await tx`LOCK TABLE lor_topic_writer.admission IN SHARE MODE`;
+  check(rows.length === 1 && (topic ? [2, 3, 4].includes(rows[0]?.format) : rows[0]?.format === 1), "invalid writer control");
+  if (topic && rows[0]!.format >= 3) await tx`LOCK TABLE lor_topic_writer.admission IN SHARE MODE`;
   const proof = topic ? await discoverTopicEvidence(tx) : undefined;
   check(!proof?.pending, "pending admission cannot be captured");
-  controlSchema.parse(rows[0]);
+  (proof?.format === 4 ? subjectControlSchema : controlSchema).parse(rows[0]);
   return { row: rows[0] as GroupControl, admission: proof?.evidence };
 }
 async function verified(tx: postgres.TransactionSql, options: BackupOptions, topic: boolean) {
   const { row: c, admission } = await control(tx, topic);
   check(c.repository === options.repository && c.prefix === options.prefix, "writer settings differ");
   check(!c.active || await (topic ? topicGuardsEnabled : datedGuardsEnabled)(tx), "active guards differ");
-  const capture = topic ? await captureTopicVault({ ...options, expanded: c.format === 3 }) : await captureDatedVault(options);
+  const capture = topic ? await captureTopicVault({ ...options, expanded: c.format >= 3 }) : await captureDatedVault(options);
   const history = await verifyHistory(options.repository, options.prefix, capture, c, topic, admission);
   if (topic) {
     try { await lstat(path.join(options.repository, ".git/lor-topic-rehearsal")); check(false, "trial repository refused"); }
@@ -99,6 +97,15 @@ function verifyDirectoryInventory(names: string[], files: Map<string, Buffer>, p
   parseDatedFileState(Buffer.from(JSON.stringify({ ...state, directories: Object.fromEntries(names.map(n => [n, "1:2"])) })), prefix, true);
   check(Object.keys(state.directories!).every(n => names.includes(n)) && [...files.keys()].every(n => names.includes(path.posix.dirname(n))), "incomplete captured directory inventory");
 }
+/** Capture and offline verification must agree before declaring a set complete. */
+function checkInventoryTables(inventory: Record<string, string>, format: string) {
+  const has = (name: string) => Object.hasOwn(inventory, name);
+  check(["public.page", "public.page_version", "lor_dated_writer.control", "lor_dated_writer.member",
+    "lor_topic_writer.control", "lor_topic_writer.member"].every(has), "SQL inventory metadata differs");
+  check(has("lor_topic_writer.admission") === includesAdmissions(format), "SQL admission schema differs");
+  if (format === "lor-page-backup-3") check(["public.entity", "public.intent", "public.note_receipt"].every(has),
+    "missing subject or phone receipt table");
+}
 /** Caller holds both publisher locks, then page SHARE locks. Never reconciles either writer. */
 export async function capturePageBackup(tx: postgres.TransactionSql, dated: BackupOptions, topic: BackupOptions, destination: string) {
   check(dated.databaseUrl === topic.databaseUrl && dated.repository === topic.repository && dated.prefix !== topic.prefix &&
@@ -107,13 +114,26 @@ export async function capturePageBackup(tx: postgres.TransactionSql, dated: Back
   const [trace] = await tx`SELECT to_regnamespace('lor_topic_trial') AS trial`; check(!trace?.trial, "trial backup refused");
   await mkdir(destination, { mode: 0o700 });
   const beforeD = await verified(tx, dated, false), beforeT = await verified(tx, topic, true);
-  if (beforeT.control.format === 3) verifyDirectoryInventory(beforeT.capture.directories, beforeT.capture.files, topic.prefix);
+  if (beforeT.control.format >= 3) verifyDirectoryInventory(beforeT.capture.directories, beforeT.capture.files, topic.prefix);
   const [snapshot] = await tx`SELECT pg_export_snapshot() AS id`;
   // The inventory and pg_dump import the SAME snapshot. Other SQL tables may keep changing.
   const inventory = await connection(dated.databaseUrl, db => db.begin("isolation level repeatable read", async copy => {
     await copy.unsafe("SET TRANSACTION SNAPSHOT '" + snapshot!.id.replaceAll("'", "''") + "'");
+    if (beforeT.control.format === 4) {
+      // Recheck current subjects and all retained versions in the same
+      // snapshot pg_dump will use. The Git approval describes the original
+      // attachment, even when the link has subsequently moved or vanished.
+      const proof = await discoverTopicEvidence(copy);
+      check(isDeepStrictEqual(proof.control, beforeT.control) &&
+        isDeepStrictEqual(proof.evidence, beforeT.admission), "snapshot subject authority differs");
+      await verifySqlGroup(copy, beforeT.control, beforeT.history, true);
+      await verifySqlGroup(copy, beforeD.control, beforeD.history, false);
+    }
     return sqlInventory(copy);
   }));
+  const format = beforeT.control.format === 4 ? "lor-page-backup-3"
+    : beforeT.control.format === 3 ? "lor-page-backup-2" : "lor-page-backup-1";
+  checkInventoryTables(inventory, format);
   await captureDatedBackup(tx, dated, path.join(destination, "dated"), undefined, snapshot!.id);
   const topicBundle = path.join(destination, "topic.bundle");
   await git(topic.repository + "/.git", ["bundle", "create", topicBundle, ref(true), ...beforeT.history.marker.heads]);
@@ -126,8 +146,9 @@ export async function capturePageBackup(tx: postgres.TransactionSql, dated: Back
   const artifacts: Record<string, string> = {};
   for (const n of ["dated/COMPLETE.json", "dated/database.dump", "dated/dated.bundle", "dated/files.json", "topic.bundle", "topic-files.json"])
     artifacts[n] = await artifactDigest(path.join(destination, n));
-  await privateWrite(path.join(destination, "COMPLETE.json"), JSON.stringify({ format: beforeT.control.format === 3 ? "lor-page-backup-2" : "lor-page-backup-1",
-    ...(beforeT.control.format === 3 ? { admission: beforeT.admission, topicDirectories: beforeT.capture.directories } : {}), database: localDatabase(dated.databaseUrl),
+  await privateWrite(path.join(destination, "COMPLETE.json"), JSON.stringify({
+    format, database: localDatabase(dated.databaseUrl),
+    ...(includesAdmissions(format) ? { admission: beforeT.admission, topicDirectories: beforeT.capture.directories } : {}),
     repository: dated.repository, dated: beforeD.control, topic: beforeT.control, topicRevision: beforeT.capture.revision, inventory, artifacts }));
   await syncDir(destination);
 }
@@ -137,7 +158,7 @@ type SetInfo = { matched: boolean; source: string; dated: { prefix: string; revi
 async function restoredProtection(info: SetInfo, repository: string, files = false) {
   const rules = (await privateRead(path.join(repository, ".git/info/exclude"))).toString().split(/\r?\n/);
   const subtrees = [`${info.dated.prefix}/days/`, `${info.dated.prefix}/weeks/`, ...(info.matched ? [`${info.metadata.topic.prefix}/topics/`,
-    ...(info.metadata.format === "lor-page-backup-2" ? [`${info.metadata.topic.prefix}/authored/`] : [])] : [])];
+    ...(includesAdmissions(info.metadata.format) ? [`${info.metadata.topic.prefix}/authored/`] : [])] : [])];
   const args = ["--work-tree=" + repository, "-c", "core.excludesFile=/dev/null", "-c", "core.ignoreCase=false"];
   check((await git(repository + "/.git", [...args, "ls-files", "-z"])).length === 0, "restored index is not empty");
   for (const subtree of subtrees) {
@@ -167,6 +188,8 @@ const prefixSchema = z.string().regex(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/);
 const controlSchema = z.object({ singleton: z.literal(true), repository: z.string(), prefix: prefixSchema, marker: z.string().uuid(),
   format: z.number().int(), baseline: oidSchema, projected: oidSchema, active: z.boolean(),
   database_identity: hashSchema.optional(), enrollment_pin: hashSchema.optional(), admission_digest: hashSchema.optional() }).strict();
+const subjectControlSchema = controlSchema.extend({ format: z.literal(4), origin_database: hashSchema,
+  database_identity: hashSchema, enrollment_pin: hashSchema, admission_digest: hashSchema });
 const datedMetadata = z.object({ format: z.literal(1), prefix: prefixSchema, revision: oidSchema, baseline: oidSchema, projected: oidSchema,
   artifacts: z.record(z.string(), hashSchema), capture: hashSchema }).strict();
 const legacyMatchedMetadata = z.object({ format: z.literal("lor-page-backup-1"),
@@ -174,14 +197,21 @@ const legacyMatchedMetadata = z.object({ format: z.literal("lor-page-backup-1"),
   repository: z.string(), dated: controlSchema, topic: controlSchema, topicRevision: oidSchema,
   inventory: z.record(z.string(), hashSchema), artifacts: z.record(z.string(), hashSchema) }).strict();
 
-const matchedMetadata = z.discriminatedUnion("format", [legacyMatchedMetadata, legacyMatchedMetadata.extend({
+const expandedMetadata = legacyMatchedMetadata.extend({
   format: z.literal("lor-page-backup-2"), admission: TopicAdmissionEvidence, topicDirectories: z.array(z.string()).min(1),
-})]);
+});
+const subjectMetadata = expandedMetadata.extend({
+  format: z.literal("lor-page-backup-3"), topic: subjectControlSchema, admission: SubjectEvidence,
+});
+const matchedMetadata = z.discriminatedUnion("format", [legacyMatchedMetadata, expandedMetadata, subjectMetadata]);
+function includesAdmissions(format: unknown) {
+  return format === "lor-page-backup-2" || format === "lor-page-backup-3";
+}
 
 async function readSet(source: string): Promise<SetInfo> {
   check(path.isAbsolute(source) && await realpath(source) === source, "canonical backup required");
   const dir = await lstat(source); check(dir.isDirectory() && (dir.mode & 0o077) === 0, "private backup required");
-  const m = JSON.parse((await privateRead(path.join(source, "COMPLETE.json"))).toString()), matched = ["lor-page-backup-1", "lor-page-backup-2"].includes(m.format);
+  const m = JSON.parse((await privateRead(path.join(source, "COMPLETE.json"))).toString()), matched = m.format === "lor-page-backup-1" || includesAdmissions(m.format);
   check(matched || m.format === 1, "unknown backup format");
   if (matched) matchedMetadata.parse(m); else datedMetadata.parse(m);
   const names = matched ? ["dated/COMPLETE.json", "dated/database.dump", "dated/dated.bundle", "dated/files.json", "topic.bundle", "topic-files.json"] : ["database.dump", "dated.bundle", "files.json"];
@@ -208,15 +238,14 @@ async function readSet(source: string): Promise<SetInfo> {
   if (matched) {
     topicFiles = decodeFiles(await privateRead(path.join(source, "topic-files.json")), m.topic.prefix, true);
     const marker = JSON.parse(topicFiles.get(markerName(true))!.toString()), state = parseDatedFileState(topicFiles.get(stateName(true))!, m.topic.prefix, true);
-    if (m.format === "lor-page-backup-2") validateTopicEvidence({ control: m.topic, members: m.admission.settled, admission: m.admission,
+    if (includesAdmissions(m.format)) validateTopicEvidence({ control: m.topic, members: m.admission.settled, admission: m.admission,
       marker, fileState: state, recoveryFormat: m.format });
     else check(m.topic.format === 2 && m.topic.admission_digest === undefined, "legacy topic control differs");
-    if (m.format === "lor-page-backup-2") verifyDirectoryInventory(m.topicDirectories, topicFiles, m.topic.prefix);
+    if (includesAdmissions(m.format)) verifyDirectoryInventory(m.topicDirectories, topicFiles, m.topic.prefix);
     check(marker.database === fingerprint(m.database) && marker.repository === m.repository && marker.gitIdentity === state.directories?.[".git"], "source database or vault identity differs");
     const tables = [...listing.stdout.matchAll(/^\d+; \d+ \d+ TABLE (?!DATA |ATTACH )(\S+) (\S+) /gm)].map(r => r[1] + "." + r[2]).sort();
-    check(isDeepStrictEqual(Object.keys(m.inventory).sort(), tables) &&
-      ["public.page", "public.page_version", "lor_dated_writer.control", "lor_dated_writer.member", "lor_topic_writer.control", "lor_topic_writer.member"].every(n => Object.hasOwn(m.inventory, n)), "SQL inventory metadata differs");
-    check(tables.includes("lor_topic_writer.admission") === (m.format === "lor-page-backup-2"), "SQL admission schema differs");
+    check(isDeepStrictEqual(Object.keys(m.inventory).sort(), tables), "SQL inventory metadata differs");
+    checkInventoryTables(m.inventory, m.format);
   }
   return { matched, source, dated: d, metadata: m, datedFiles,
     ...(topicFiles ? { topicFiles } : {}) };
@@ -225,11 +254,11 @@ async function populate(info: SetInfo, repository: string) {
   await mkdir(repository, { mode: 0o700 }); check(await realpath(repository) === repository, "canonical fresh vault required");
   await git(null, ["init", "--template=", "--initial-branch=recovered", repository]);
   await mkdir(path.join(repository, ".git/info"), { mode: 0o700 });
-  const exclude = `/${info.dated.prefix}/days/\n/${info.dated.prefix}/weeks/\n` + (info.matched ? `/${info.metadata.topic.prefix}/topics/\n` + (info.metadata.format === "lor-page-backup-2" ? `/${info.metadata.topic.prefix}/authored/\n` : "") : "");
+  const exclude = `/${info.dated.prefix}/days/\n/${info.dated.prefix}/weeks/\n` + (info.matched ? `/${info.metadata.topic.prefix}/topics/\n` + (includesAdmissions(info.metadata.format) ? `/${info.metadata.topic.prefix}/authored/\n` : "") : "");
   // Install local protection before any private working bytes.
   await privateWrite(path.join(repository, ".git/info/exclude"), exclude);
   await restoredProtection(info, repository);
-  if (info.matched) await verifyTopicProtection(repository, info.metadata.topic.prefix, [], info.metadata.format === "lor-page-backup-2");
+  if (info.matched) await verifyTopicProtection(repository, info.metadata.topic.prefix, [], includesAdmissions(info.metadata.format));
   for (const topic of info.matched ? [false, true] : [false]) {
     const bundle = path.join(info.source, topic ? "topic.bundle" : info.matched ? "dated/dated.bundle" : "dated.bundle");
     await git(repository + "/.git", ["bundle", "verify", bundle]); await git(repository + "/.git", ["bundle", "unbundle", bundle]);
@@ -290,7 +319,7 @@ export async function restorePageBackup(source: string, options: RestoreOptions,
   if (info.matched) check(fingerprint(target) !== fingerprint(info.metadata.database) && options.repository !== info.metadata.repository, "independent restore required");
   check(path.isAbsolute(options.repository) && path.resolve(options.repository) === options.repository &&
     await realpath(path.dirname(options.repository)) === path.dirname(options.repository), "new canonical absolute vault required");
-  const directories = info.metadata.format === "lor-page-backup-2" ? info.metadata.topicDirectories : [];
+  const directories = includesAdmissions(info.metadata.format) ? info.metadata.topicDirectories : [];
   for (const name of [...info.datedFiles.keys(), ...(info.topicFiles?.keys() ?? []), ...directories])
     check(Buffer.byteLength(path.join(options.repository, name)) < 4096, "restored file path exceeds the destination limit");
   try { await lstat(options.repository); check(false, "fresh absent vault required"); }
@@ -315,7 +344,8 @@ export async function restorePageBackup(source: string, options: RestoreOptions,
       const { row: d } = await control(tx, false);
       check(d.prefix === info.dated.prefix && d.baseline === info.dated.baseline && d.projected === info.dated.projected, "restored dated control differs");
       if (info.matched) {
-        const { row: t } = await control(tx, true);
+        const { row: t, admission } = await control(tx, true);
+        check(isDeepStrictEqual(admission, info.metadata.admission), "restored approval or link history differs");
         check(isDeepStrictEqual(d, info.metadata.dated) && isDeepStrictEqual(t, info.metadata.topic) &&
           isDeepStrictEqual(await sqlInventory(tx), info.metadata.inventory), "restored SQL inventory differs");
       }
@@ -343,8 +373,9 @@ export async function validatePageBackup(source: string, options: RestoreOptions
     check(d.capture.revision === info.dated.revision && signature(d.capture) === signature({ revision: info.dated.revision, files: info.datedFiles }), "restored dated files differ");
     if (info.matched) {
       const t = await verified(tx, { ...options, prefix: info.metadata.topic.prefix }, true);
+      check(isDeepStrictEqual(t.admission, info.metadata.admission), "relocated approval or link history differs");
       check(t.capture.revision === info.metadata.topicRevision, "restored topic ref differs");
-      if (info.metadata.format === "lor-page-backup-2") check(isDeepStrictEqual(t.capture.directories, info.metadata.topicDirectories), "restored directory inventory differs");
+      if (includesAdmissions(info.metadata.format)) check(isDeepStrictEqual(t.capture.directories, info.metadata.topicDirectories), "restored directory inventory differs");
       for (const [n, b] of await relocatedTopicFiles(info, options)) {
         check(t.capture.files.get(n)?.equals(b), "restored topic file differs");
       }

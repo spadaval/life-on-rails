@@ -1,6 +1,5 @@
 import { topic } from "../../scripts/lor-topic.js";
 import { backupDatedVault } from "../../scripts/dated-backup.js";
-import { backupPostgres } from "../../scripts/backup-postgres.js";
 import { getIntentDetail, getProjectCards, taskContextMarkdown } from "../../src/server/graph.js";
 import { listPeople } from "../../src/server/people.js";
 import { beginWork, reserveWork } from "../../src/server/work.js";
@@ -331,7 +330,7 @@ it("refuses ordinary, partial, helper and operational access before a stale bind
       () => showEntity(db, ids.person),
       () => createPage(db, outside), () => db.begin(tx => createPageInTransaction(tx, outside)),
       () => updatePage(db, change), () => setInDigest(db, slug, true), () => pageHistory(db, slug),
-      () => reserveWork(db), () => beginWork(db, {}), () => backupPostgres(config),
+      () => reserveWork(db), () => beginWork(db, {}),
       () => db.begin(tx => updatePageInTransaction(tx, change)), () => listOrdinaryPages(db),
     ]) await expect(request()).rejects.toMatchObject(unsupported);
     await expect(topic(["status"], config, ["lor-topic"], true)).rejects.toThrow();
