@@ -95,8 +95,12 @@ it.each(["uninstalled", "legacy", "neither", "source", "target", "both"])(
     const sourceMember = mode === "source" || mode === "both";
     const targetMember = mode === "target" || mode === "both";
     const sourcePage = f.additions.find(p => p.slug === slugs.person)!;
-    if (mode === "uninstalled") await db`DROP SCHEMA lor_topic_writer CASCADE`;
-    else {
+    if (mode === "uninstalled") {
+      // Neither publisher is installed. A surviving journal control
+      // would still identify the topic checkout on this database.
+      await db`DROP SCHEMA lor_topic_writer CASCADE`;
+      await db`DROP SCHEMA lor_dated_writer CASCADE`;
+    } else {
       if (mode !== "legacy") await admit([
         f.additions.find(p => p.slug === slugs.project)!, ...sourceMember ? [sourcePage] : [], ...targetMember ? [second] : [],
       ]);
@@ -206,6 +210,19 @@ it.each(["missing-url", "other-db", "origin", "missing-member", "missing-approva
     expect(await intact()).toEqual(before);
     expect(await db`SELECT id FROM intent WHERE id=${ids.project}`).toHaveLength(1);
   });
+
+it("refuses to change attachments when only the journal still locates the topic history", async () => {
+  await secondContactPage(db);
+  await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  const before = await snapshot(), refs = await revisions(), people = await directory();
+  await expect(merge()).rejects.toMatchObject(unavailable);
+  await expect(deleteIntent(db, ids.project)).rejects.toMatchObject(unavailable);
+  expect(await snapshot()).toEqual(before);
+  expect(await revisions()).toEqual(refs);
+  expect(await directory()).toEqual(people);
+  expect(await observations()).toHaveLength(0);
+  expect(await db`SELECT id FROM intent WHERE id=${ids.project}`).toHaveLength(1);
+});
 
 it("merges without storage or a marker and withholds only the unavailable page in the response", async () => {
   const other = await secondContactPage(db);
