@@ -8,6 +8,8 @@ import {
 } from "../attribution/blocks.js";
 import { releaseExclusion } from "../attribution/reconstruct.js";
 import { askFromDashboard, assistantConfigured, t3Handoff } from "../channel/channel.js";
+import { submitAssistant } from "../channel/submission.js";
+import { dashboardSubmissionRequestSchema } from "../../shared/assistantSubmission.js";
 import { env } from "../env.js";
 import { BadInput, Refused } from "../errors.js";
 import { NON_GOAL_CATEGORIES } from "../../db/seed.js";
@@ -208,3 +210,8 @@ export const askAgentFn = createServerFn({ method: "POST" })
     await askFromDashboard(sql, t3Handoff, data.text, data.about);
     return { ok: true };
   });
+
+/** Versioned Today submissions stay on the server-function boundary. */
+export const submitAskAgentFn = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) => dashboardSubmissionRequestSchema.parse(data))
+  .handler(({ data }) => submitAssistant(sql, data));
