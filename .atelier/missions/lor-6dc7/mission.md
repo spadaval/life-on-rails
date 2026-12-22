@@ -79,6 +79,36 @@ irreversible operations remain with the owner.
 
 ## Result
 
+Today, Search and the web and Android Assistant inboxes now let someone
+check a lost reply without sending again. In the [compiled trial](../../items/lor-08go/item.md#report),
+each web composer recovered an accepted message after a failed refresh.
+Three Sends and three Checks made three calls. Three deliberate repeats
+made three more. Today checked the original date across midnight. The
+inbox kept its original quote after the message left the visible list.
+
+On the [Android emulator](../../items/lor-c62r/item.md#report), four Sends
+and two Checks made four calls, three observations and one unresolved
+attempt. A late response left the retyped draft and warning in place.
+Neither client needed a pasted ID. Malformed confirmations kept Check
+available. New clients made zero calls on the older server. Older clients
+still send without the new protection.
+
+In [the database tests](../../items/lor-3k3v/item.md#report), racing
+requests and interrupted processes could not take over an existing
+attempt. The receiver counted calls independently of the inbox. After
+restart, a matching observation and receipt confirmed acceptance.
+An unresolved attempt stayed uncertain.
+
+Both source-unavailable restores preserved the journal, topics, phone
+Note receipt and stale work refusal. The earlier backup confirmed neither
+attempt. The later one confirmed the first. Checking both attempts on
+both copies made zero new calls and changed none of the 38 tables.
+
+Keep the [recovery limits](../../../docs/assistant-delivery-trial.md#recovery-and-rollback)
+in mind. Losing the draft ID or the original SQL evidence can make a
+new submission a duplicate. The receiver was fictional. The trial
+changed no live service or personal device.
+
 ## Plan responses
 
 - 1-4nu5.1: fixed in 13da51affa06b4d2037b9e2be06adc09fa64be17
