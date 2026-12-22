@@ -53,6 +53,7 @@ In [AssistantView.kt](../../../../android/homecore/src/commonMain/kotlin/com/spa
 ## Finding 2: Useful: Overview still says no client UI switches to version 1
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: The web client change in 0ecc3449 removed the obsolete sentence. The combined overview now names both clients.
 
 Line 14 of [assistant-submissions.md](../../../../docs/assistant-submissions.md#L11-L14) still states `"No client UI switches to it in this item."`, which now conflicts with the `## Android inbox` section added later in the same document. Updating that line when `lor-181w` or `lor-08go` touches the doc will keep the overview accurate for the next reader.
 
