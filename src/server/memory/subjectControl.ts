@@ -12,6 +12,7 @@ import {
   admissionDigest, discoverTopicEvidence, saveAdmission, topicOmissions, SubjectTransition, type TopicMember,
 } from "../../../scripts/topic-admission.js";
 import { lookupSubjects, subjectLinks } from "../../../scripts/subject-links.js";
+import { otherTopicClaims, extraClaims } from "../../../scripts/subject-boundary.js";
 import { PageWriter, topicGuardsEnabled } from "../../../scripts/page-writer-core.js";
 import { Refused } from "../errors.js";
 
@@ -59,29 +60,6 @@ export async function claimRepository(db: Sql, probe: Tx) {
   const row = controls[0];
   if (controls.length !== 1 || !row || typeof row.path !== "string" || !path.isAbsolute(row.path)) return;
   if (row.identity === fingerprint({ host, database, port: row.port })) return row.path;
-}
-
-// The journal can share the topic checkout. A configured path is
-// sufficient for a veto. For a path found only in the local journal
-// control, first match its marker, prefix and enrollment on disk.
-export async function journalTopicClaims(db: Sql, probe: Tx, cfg: Location | undefined) {
-  const settings = cfg?.LOR_DATED_REPOSITORY;
-  const tip = settings && settings !== cfg?.LOR_TOPIC_REPOSITORY
-    ? await PageWriter.topicRefClaims(settings).catch(() => null) : null;
-  const members = tip?.members ?? [];
-  const { host: hosts, database } = db.options;
-  if (hosts.length !== 1 || !hosts[0] || !path.isAbsolute(hosts[0])) return members;
-  const [journal] = await probe`SELECT to_regclass('lor_dated_writer.control') IS NOT NULL AS installed`;
-  if (!journal?.installed) return members;
-  const controls = await probe`SELECT to_jsonb(c) AS control FROM lor_dated_writer.control c
-    WHERE inet_server_addr() IS NULL AND current_database()=${database}`;
-  const c = controls[0]?.control;
-  if (controls.length === 1 && c?.format === 1 && typeof c.repository === "string" &&
-    c.repository !== settings && c.repository !== cfg?.LOR_TOPIC_REPOSITORY && typeof c.baseline === "string") {
-    const shared = await PageWriter.topicRefClaims(c.repository, c).catch(() => null);
-    if (shared) members.push(...shared.members);
-  }
-  return members;
 }
 
 // The guard and SQL approval can still identify a conflicting page even if a
@@ -146,24 +124,23 @@ export async function lockSubjectPages(db: Sql, tx: Transaction): Promise<Scope>
   const [trace] = await tx`SELECT to_regnamespace('lor_topic_writer') IS NOT NULL AS installed,
     to_regclass('lor_topic_writer.control') IS NOT NULL AS control,
     to_regnamespace('lor_topic_trial') IS NOT NULL AS trial`;
-  const shared = trace?.control ? [] : await journalTopicClaims(db, tx, cfg);
+  const locationOnDisk = trace?.control ? await tx.savepoint(q => claimRepository(db, q)).catch(() => undefined) : undefined;
+  const shared = await otherTopicClaims(tx, cfg, new Set(locationOnDisk ? [locationOnDisk] : []));
   if (!trace?.installed && !shared.length && !cfg?.LOR_TOPIC_REPOSITORY && !cfg?.LOR_TOPIC_PREFIX && !cfg?.LOR_TOPIC_MODE) return ordinary;
   const proof = trace?.control && !trace.trial
     ? await tx.savepoint(discoverTopicEvidence).catch(() => undefined) : undefined;
   const uncertain = new Set<string>();
   const claims = proof ? [...proof.settled, ...(proof.pending?.additions ?? [])] : await survivingClaims(tx, uncertain);
-  claims.push(...shared);
-  const repositories = new Set([cfg?.LOR_TOPIC_REPOSITORY]);
-  if (trace?.control) repositories.add(await tx.savepoint(q => claimRepository(db, q)).catch(() => undefined));
-  let coherent = proof !== undefined && typeof proof.control.active === "boolean";
-  for (const path of repositories) {
-    if (!path) continue;
-    const disk = await PageWriter.topicRefClaims(path).catch(() => null);
-    if (!disk) continue;
-    if (disk.installation !== proof?.control.marker || disk.prefix !== proof?.control.prefix ||
-      disk.members.some(p => !claims.some(s => s.id === p.id && s.slug === p.slug))) coherent = false;
-    claims.push(...disk.members);
+  let coherent = proof !== undefined && typeof proof.control.active === "boolean" && !extraClaims(shared, claims);
+  if (locationOnDisk) {
+    const disk = await PageWriter.topicRefClaims(locationOnDisk).catch(() => null);
+    if (disk) {
+      if (disk.installation !== proof?.control.marker || disk.prefix !== proof?.control.prefix ||
+        extraClaims(disk.members, claims)) coherent = false;
+      claims.push(...disk.members);
+    }
   }
+  claims.push(...shared);
   if (proof && !proof.control.active && coherent) return ordinary;
   const omit = topicOmissions(claims, coherent ? "complete" : "subject-possible");
   const claimed = (p: SubjectPage) => omit(p.slug, p);

@@ -1,12 +1,12 @@
 // Resume installed ownership only. Operators alone create controls, guards or membership.
-import { refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
+import { refuseSubjectInstallation, otherTopicClaims, extraClaims } from "../../../scripts/subject-boundary.js";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import type { Sql, Tx } from "../../db/client.js";
 import { sql } from "../../db/client.js";
 import { env } from "../env.js";
 import { Refused } from "../errors.js";
-import { claimRepository, journalTopicClaims, registerSubjectLocation } from "./subjectControl.js";
+import { claimRepository, registerSubjectLocation } from "./subjectControl.js";
 import { pageUnavailable as unavailable, registerPageWriter, requirePageWriterUnselected, withEditingDestinations, withPageOmissions, type PageWriter as ClientWriter } from "./client.js";
 import { PageWriter, topicGuardsEnabled, datedGuardsEnabled, type CoreOptions } from "../../../scripts/page-writer-core.js";
 import { createDatedFiles } from "../../../scripts/dated-files.js";
@@ -18,7 +18,7 @@ type Group = "topics" | "dated";
 type Scope = { topics: boolean; dated: boolean };
 export type ServingSettings = Pick<typeof env, "DATABASE_URL" | "LOR_TOPIC_MODE" | "LOR_TOPIC_REPOSITORY" | "LOR_TOPIC_PREFIX" | "LOR_DATED_MODE" | "LOR_DATED_REPOSITORY" | "LOR_DATED_PREFIX">;
 type Control = { repository: string; prefix: string; marker: string; format: number; active: boolean; baseline: string; projected: string; database_identity?: string };
-type Discovery = { active: boolean; control?: Control; members: TopicMember[]; signature: string; invalid: boolean; legacy: boolean; textOnly?: boolean; pending: boolean; pendingStart?: number; inventory: boolean };
+type Discovery = { active: boolean; control?: Control; members: TopicMember[]; signature: string; invalid: boolean; legacy: boolean; textOnly?: boolean; conflicting?: boolean; pending: boolean; pendingStart?: number; inventory: boolean };
 type Identity = TopicMember & { entity_id: string | null; intent_id: string | null; in_digest: boolean };
 const dateNamespace = (slug: string) => /^(days|weeks)\//.test(slug);
 const empty = (): Discovery => ({ active: false, members: [], signature: "", invalid: false, legacy: true, pending: false, inventory: true });
@@ -110,10 +110,12 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         legacy: group !== "topics" || proof.format === 2, pending: !!proof.pending, pendingStart: proof.settled.length, inventory: true };
       return found;
     }).catch(() => ({ ...found, invalid: true, inventory: false }));
-    if (group === "topics" && !result.control) {
-      const shared = await journalTopicClaims(db, tx, config);
-      if (shared.length) {
+    if (group === "topics") {
+      const checked = result.control ? new Set([result.control.repository]) : new Set<string>();
+      const shared = await otherTopicClaims(tx, config, checked);
+      if (extraClaims(shared, result.members)) {
         result.members.push(...shared);
+        result.conflicting = true;
         result.invalid = true;
         result.inventory = false;
         result.legacy = false;
@@ -182,6 +184,7 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
         if (repository && repository !== config.LOR_TOPIC_REPOSITORY) await retainClaims(found, repository);
       }
       found.legacy = await originalScope(tx, found);
+      if (found.conflicting) found.legacy = found.textOnly = false;
       rememberTopics(found);
       return;
     }
@@ -271,10 +274,9 @@ export function installPageServing(db: Sql, settings: ServingSettings) {
     // the slug change. The remaining private ref can only veto a claimed
     // ID. Missing storage cannot make an unrelated root unavailable.
     const repositories = new Set<string>();
-    if (config.LOR_TOPIC_REPOSITORY) repositories.add(config.LOR_TOPIC_REPOSITORY);
     const location = trace.installed && await claimRepository(db, probe);
     if (location) repositories.add(location);
-    else if ((await journalTopicClaims(db, probe, config)).some(p => p.id === trace.id)) throw unavailable();
+    if ((await otherTopicClaims(probe, config, repositories)).some(p => p.id === trace.id)) throw unavailable();
     for (const repository of repositories) {
       const tip = await PageWriter.topicRefClaims(repository).catch(() => null);
       if (tip?.members.some(p => p.id === trace.id)) throw unavailable();

@@ -1,7 +1,7 @@
 // The wiki. One page per subject, plain markdown. Every write stores the whole
 // body as a new version; links and citations are text in the body that the
 // server does not parse. The UI and the agent both write through here.
-import { refuseSubjectInstallation, requireTextMutation } from "../../../scripts/subject-boundary.js";
+import { requireOrdinaryPages, requireTextMutation } from "../../../scripts/subject-boundary.js";
 import type { Sql, Tx } from "../../db/client.js";
 import type { Ymd } from "../../shared/localTime.js";
 import { BRIEF_LEAD_MAX, briefSentence } from "../../components/format.js";
@@ -170,7 +170,7 @@ function validateCreateInput(input: CreatePageInput): void {
 
 /** Same validation and mutation inside a Git publisher's transaction. */
 export async function createPageInTransaction(tx: Tx, input: CreatePageInput): Promise<PageView & { warnings: string[] }> {
-  await requireTextMutation(tx, validDatedSlug(input.slug));
+  await requireTextMutation(tx, validDatedSlug(input.slug), input.entityId || input.intentId ? undefined : input.slug);
   validateCreateInput(input);
   const page = await createInTx(tx, input);
   return { ...page, warnings: footnoteWarnings(page.body) };
@@ -284,7 +284,7 @@ async function dispatchUpdate(db: Sql, input: UpdatePageInput, operationId: stri
 
 /** The trial writer owns the transaction so Git can publish before the SQL view commits. */
 export async function updatePageInTransaction(tx: Tx, input: UpdatePageInput): Promise<UpdateResult> {
-  await requireTextMutation(tx, validDatedSlug(input.slug));
+  await requireTextMutation(tx, validDatedSlug(input.slug), input.slug);
   return updateInTx(tx, input);
 }
 
@@ -403,7 +403,7 @@ export async function setInDigest(db: Tx, slug: string, value: boolean): Promise
     throw new Refused("topic-writer-unavailable", "enrolled pages cannot change digest membership");
   };
   if ("begin" in db) return withPageWrite(db, slug, "digest", tx => changeDigest(tx, slug, value), enrolled);
-  await refuseSubjectInstallation(db);
+  await requireOrdinaryPages(db, slug);
   if (pageWriter(db, slug)) enrolled();
   return changeDigest(db, slug, value);
 }
@@ -450,7 +450,7 @@ export async function listVisiblePages(db: Tx): Promise<PageListItem[]> {
 
 /** An outage view may expose only ordinary rows, never the stale dated projection. */
 export async function listOrdinaryPages(db: Tx): Promise<PageListItem[]> {
-  await refuseSubjectInstallation(db);
+  await requireOrdinaryPages(db);
   return listPagesRows(db, "", true);
 }
 

@@ -23,11 +23,13 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import type postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { PageWriter } from "../../scripts/page-writer-core.js";
+import { validDatedSlug } from "../../scripts/dated-contract.js";
+import { registerPageWriter } from "../../src/server/memory/client.js";
 import { sortTopicMembers, SUBJECT_CONFIRMATION } from "../../scripts/topic-admission.js";
 import { getGraph, getIntentDetail, getProjectCards, taskContextMarkdown } from "../../src/server/graph.js";
 import { listPeople } from "../../src/server/people.js";
 import { showEntity, updateEntity, mergeEntities } from "../../src/server/memory/entities.js";
-import { briefBody, createPage, pageHistory, readPage, searchPages, setInDigest, updatePage } from "../../src/server/memory/pages.js";
+import { briefBody, listOrdinaryPages, updatePageInTransaction, createPage, pageHistory, readPage, searchPages, setInDigest, updatePage } from "../../src/server/memory/pages.js";
 import { getNotes, saveNote } from "../../src/server/memory/notes.js";
 import { installPageServing, type ServingSettings } from "../../src/server/memory/pageServing.js";
 import { agent, checkedDatabase, daySlug, topicSlug } from "../installed-topic-writer/fixture.js";
@@ -399,6 +401,68 @@ it("reads one person, their waiting task and their note in one transaction befor
     await move.close();
     await barrier.end();
   }
+});
+
+// Model a SQL copy taken before the subject addition. Its old topic
+// directory disappeared but the local journal still locates the new one.
+async function earlierTopicControl() {
+  const [prior] = await db`SELECT projected FROM lor_topic_writer.control`;
+  await admit();
+  await db.begin(async tx => {
+    await tx`DELETE FROM lor_topic_writer.member WHERE slug IN ${tx(Object.values(slugs))}`;
+    await tx`DROP TABLE lor_topic_writer.admission`;
+    await tx`ALTER TABLE lor_topic_writer.control DROP COLUMN admission_digest, DROP COLUMN origin_database,
+      DROP CONSTRAINT control_format_check`;
+    await tx`UPDATE lor_topic_writer.control SET format=2, projected=${prior!.projected}, repository=${f.root + "/former"}`;
+    await tx`ALTER TABLE lor_topic_writer.control ADD CONSTRAINT control_format_check CHECK(format=2)`;
+  });
+  config.LOR_TOPIC_MODE = config.LOR_TOPIC_PREFIX = config.LOR_TOPIC_REPOSITORY = "";
+  config.LOR_DATED_MODE = config.LOR_DATED_PREFIX = config.LOR_DATED_REPOSITORY = "";
+}
+
+it("withholds an older topic control when the journal still has the addition", async () => {
+  await earlierTopicControl();
+  bind();
+  await expect(readPage(db, slugs.person)).rejects.toMatchObject(hidden);
+  await expect(taskContextMarkdown(db, task)).rejects.toMatchObject(hidden);
+  expect((await personHub(db, ids.person)).page).toBeNull();
+  expect((await updateEntity(db, ids.person, { name: "New pilot" })).page).toBeNull();
+  expect((await getNotes(db, { slug: slugs.person })).page).toBeNull();
+  const day = "2026-03-21";
+  await db`UPDATE page SET slug=${"briefs/" + day} WHERE slug=${slugs.org}`;
+  expect(await briefLine(db, day)).toBeNull();
+});
+
+it("checks the local topic control before an unscoped write even without a journal locator", async () => {
+  await earlierTopicControl();
+  await db`UPDATE lor_topic_writer.control SET repository = ${f.options.repository}`;
+  await db`DROP SCHEMA lor_dated_writer CASCADE`;
+  await expect(db.begin(tx => listOrdinaryPages(tx))).rejects.toMatchObject(hidden);
+  await expect(db.begin(tx => updatePageInTransaction(tx, {
+    slug: slugs.person, base: 1, body: "Never sent", via: "ui",
+  }))).rejects.toMatchObject(hidden);
+  await expect(taskContextMarkdown(peer, task)).rejects.toMatchObject(hidden);
+});
+
+it.each(["bare", "dated", "peer"])("respects surviving journal evidence in a %s caller", async caller => {
+  await admit();
+  await db`DROP SCHEMA lor_topic_writer CASCADE`;
+  if (caller === "bare") {
+    await expect(db.begin(tx => updatePageInTransaction(tx, {
+      slug: slugs.person, base: 1, body: "Never sent", via: "ui",
+    }))).rejects.toMatchObject(hidden);
+    await expect(db.begin(tx => listOrdinaryPages(tx))).rejects.toMatchObject(hidden);
+    await expect(db.begin(tx => setInDigest(tx, slugs.person, true))).rejects.toMatchObject(hidden);
+    return;
+  }
+  const unregister = caller === "dated" ? registerPageWriter(peer, f.dated, validDatedSlug) : undefined;
+  try {
+    await expect(taskContextMarkdown(peer, task)).rejects.toMatchObject(hidden);
+    await expect(personHub(peer, ids.person)).rejects.toMatchObject(hidden);
+    await expect(readPage(peer, slugs.project)).rejects.toMatchObject(hidden);
+    await expect(updatePage(peer, { slug: slugs.person, base: 4, body: "Never sent", ...agent })).rejects.toMatchObject(hidden);
+    expect((await db`SELECT body FROM page WHERE slug=${slugs.person}`)[0]?.body).toBe("Second");
+  } finally { unregister?.(); }
 });
 
 it.each(["settings", "control"])("uses the journal vault (%s) only to withhold conflicting notes when topic SQL and settings are absent", async locator => {

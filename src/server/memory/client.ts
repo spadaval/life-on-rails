@@ -1,6 +1,6 @@
 // One publisher per pool. Serving configuration opens only an explicitly activated writer.
 // Keep this independent of a writer implementation so dated files can use it too.
-import { publishedPage, refuseSubjectInstallation } from "../../../scripts/subject-boundary.js";
+import { publishedPage, refuseSubjectInstallation, requireOrdinaryPages } from "../../../scripts/subject-boundary.js";
 import { sql, type Sql, type Tx } from "../../db/client.js";
 import { possibleTopicMember } from "../../../scripts/topic-admission.js";
 import { Refused } from "../errors.js";
@@ -114,7 +114,7 @@ export async function withSubjectRead<T>(db: Tx, reader: (tx: Tx) => Promise<T>,
   if (links && registered) return withPageRead(db, reader);
   return db.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(190027, 1)`;
-    await refuseSubjectInstallation(tx);
+    await requireOrdinaryPages(tx);
     return withSqlRead(tx, reader);
   }) as Promise<T>;
 }
@@ -173,11 +173,11 @@ export function requireOperationWriter(operationId: string | undefined): void {
 /** Direct handlers and jobs-off processes discover ownership through the same registration. */
 export async function initializePageWriter(db: Tx, slug?: string, probe: Tx = db): Promise<Registration | undefined> {
   if (!("begin" in db)) {
-    await refuseSubjectInstallation(probe);
+    await requireOrdinaryPages(probe, slug);
     return;
   }
   const existing = clients.get(db);
-  if (!existing?.writer.managesAllReads && (existing || db !== sql)) await refuseSubjectInstallation(probe);
+  if (!existing?.writer.managesAllReads && (existing || db !== sql)) await requireOrdinaryPages(probe, slug);
   // Old registrations have no independently verified admission inventory. Never
   // let one bypass discovery, including on caller-owned pools or with jobs off.
   if (!existing?.writer.managesAllReads && (slug === undefined || possibleTopicMember(slug))) {

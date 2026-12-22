@@ -68,8 +68,11 @@ it("publishes the exact linked review and no live binding, preserving the journa
   expect(history.head.snapshot.versions).toHaveLength(10);
   expect((await git(f.options.repository + "/.git", ["rev-parse", first.revision + "^"])).toString().trim()).toBe(approval.parent);
   expect(await readFile(file(slugs.project), "utf8")).toBe("Second");
-  await expect(f.legacy.ensureFresh()).rejects.toThrow();
-  await expect(Topic.filesStatus(f.options)).rejects.toThrow();
+  await f.legacy.ensureFresh();
+  const filesAfter = await Topic.filesStatus(f.options);
+  expect(filesAfter).toMatchObject({ settled: true, revision: first.revision });
+  expect(filesAfter.notes.find(n => n.slug === slugs.project)).toMatchObject({ published: "Second" });
+  expect(await record()).toEqual(prior);
   await db`UPDATE entity SET name = 'Renamed' WHERE id = ${ids.person}`;
   expect(await approve(approval)).toEqual(first);
   expect(await PageWriter.resumeAdmission(f.core, approval)).toEqual(first);
