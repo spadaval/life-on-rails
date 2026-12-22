@@ -351,6 +351,7 @@ async function optionalPort() {
 const destinations = {
   source: repository, before: at('pre-adoption'), restored: at('restored'), reversed: at('reversed'),
   admitted: at('admitted'), returned: at('returned'),
+  linked: at('linked'), detached: at('detached'),
 };
 const names = Object.keys(destinations);
 function allowConnections(key, allow) {
@@ -392,7 +393,8 @@ async function inventory(key) {
 async function checkRestoredGuards(destination) {
   const sql = copyConnection(destination);
   const slugs = destination === 'restored' ? [day, topic]
-    : destination === 'admitted' ? [day, topic, 'projects/observatory'] : [day];
+    : destination === 'admitted' ? [day, topic, 'projects/observatory']
+    : destination === 'linked' ? [day, topic, 'projects/observatory', 'people/captain', 'projects/lanterns'] : [day];
   try {
     for (const slug of slugs) {
       const expected = { code: '55000', message: 'enrolled ' + (slug === day ? 'page' : 'topic') + ' requires the Git writer' };
@@ -428,7 +430,8 @@ async function recover(set, from, into, whileOffline) {
     assert.deepEqual(await inventory(into), before);
     assert.equal((await git(repo + '/.git', ['ls-files'])).length, 0);
     const exclude = await readFile(repo + '/.git/info/exclude', 'utf8');
-    const expanded = JSON.parse(await readFile(set + '/COMPLETE.json', 'utf8')).format === 'lor-page-backup-2';
+    const { format } = JSON.parse(await readFile(set + '/COMPLETE.json', 'utf8'));
+    const expanded = ['lor-page-backup-2', 'lor-page-backup-3'].includes(format);
     for (const rule of ['/Journal/days/', '/Journal/weeks/', ...(into === 'before' ? [] : ['/Wiki/topics/']),
       ...(expanded ? ['/Wiki/authored/'] : [])])
       assert(exclude.split('\n').includes(rule));
@@ -439,13 +442,13 @@ async function recover(set, from, into, whileOffline) {
       assert.equal(draft?.draft, weekDraft);
       assert.equal(draft.session?.id, 'fictional-week');
       const current = operate('topic', 'files-status', {}, false, target(into), repo);
-      assert.equal(current.active, !['reversed', 'returned'].includes(into));
+      assert.equal(current.active, !['reversed', 'returned', 'detached'].includes(into));
       for (const original of displaced) assert(current.recovery.some(file => file.body === original));
     }
     // Retry, reverse and test the next generation before allowing either source back.
     if (whileOffline) await whileOffline();
     return { blockedWrites, tables: Object.keys(before).length, pages: before['public.page'].length,
-      versions: before['public.page_version'].length, withoutSource: true, active: ['restored', 'admitted'].includes(into) };
+      versions: before['public.page_version'].length, withoutSource: true, active: ['restored', 'admitted', 'linked'].includes(into) };
   } finally {
     try {
       allowConnections(from, true);
@@ -621,9 +624,12 @@ try {
   const matched = await scheduled(active, 'matched');
   await measure('restoreActive', () => recover(matched, 'source', 'restored', () => measure('reverse', reverseRestored)));
   const { admissionChecks } = await import('./admission.mjs');
-  await admissionChecks({ root, app, source, repository, topic, nested, day, week, brief, env, Topic, git,
+  const { subjectChecks } = await import('./subjects.mjs');
+  const harness = { root, app, source, repository, topic, nested, day, week, brief, env, Topic, git,
     db: () => db, measure, run, operate, environment, settings, scheduled, serving, read, history, browserTrial,
-    helper, fileFor, switchSettings, recover, target, destinations, copyConnection, outage, acknowledgement, weekDraft });
+    helper, fileFor, switchSettings, recover, target, destinations, copyConnection, outage, acknowledgement, weekDraft };
+  await admissionChecks(harness);
+  await subjectChecks(harness);
   assert.deepEqual(await index(), staged);
   assert.equal(await readFile(repository + '/sketch.md', 'utf8'), 'Leave these bytes alone.\n');
   await writeFile(root + '/evidence/status.json', JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });

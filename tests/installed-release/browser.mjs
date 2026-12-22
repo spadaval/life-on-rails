@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export async function browserChecks({ app, origin, playwright, executablePath, outage, read, history, saveShot, mode, missing = [], fileConflict,
-  topic = 'topics/airship', journal, ordinary = 'notes/control', brief, surfaces = [] }) {
+  topic = 'topics/airship', journal, ordinary = 'notes/control', brief, surfaces = [], visit }) {
   const loaded = await import(pathToFileURL(playwright).href);
   const chromium = loaded.chromium ?? loaded.default?.chromium;
   assert(chromium, 'Provide the installed Playwright entry module');
@@ -22,7 +22,8 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
   assert.equal(site.hostname, '127.0.0.1');
   assert.equal(site.protocol, 'http:');
   assert.equal(site.origin, origin);
-  const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
+  // A deep TMPDIR breaks Chromium's profile socket. /tmp is private to this fixture.
+  const browser = await chromium.launch({ executablePath, env: { ...process.env, TMPDIR: '/tmp' }, headless: true, args: ['--disable-background-networking'] });
   assert(journal && brief, 'Pass the release fixture date identities');
   const cases = [['topic', topic, journal], ['journal', journal, topic]];
   const notice = which => which === 'topic' ? 'Topic pages unavailable' : 'Dated pages unavailable';
@@ -132,6 +133,91 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
     };
     const controlLinks = ` [[${topic}]] and [[${journal}]] and [[notes/unwritten]]`;
     const publishedLinks = ` [[${ordinary}]] and [[notes/unwritten]]`;
+    if (mode === 'subjects') {
+    assert(['settled', 'warm', 'cold'].includes(visit));
+      const online = !missing.includes('topic');
+      for (const { route, title, action, slug, phrase, waiting } of surfaces) {
+        const page = await create();
+        const response = await page.goto(origin + route, { waitUntil: 'domcontentloaded' });
+        assert.equal(response?.status(), 200);
+        await page.getByText(title, { exact: true }).first().waitFor();
+        const link = page.getByRole('link', { name: action, exact: true });
+        if (online) await link.waitFor();
+        else if (action === 'Open in Notes') await page.getByText('Notes unavailable', { exact: true }).waitFor();
+        await settle(page);
+        const rendered = await page.locator('body').innerText();
+        assert.equal(await link.count(), Number(online));
+        if (waiting) assert(rendered.includes(waiting));
+        if (online) {
+          assert.equal(new URL(await link.getAttribute('href'), origin).searchParams.get('slug'), slug);
+          assert(rendered.includes(phrase), 'missing text on ' + route.split('?')[0]);
+        } else {
+          assert(!rendered.includes(slug) && !rendered.includes(phrase));
+          assert(!await page.locator('a').evaluateAll((links, name) =>
+            links.some(a => new URL(a.href).searchParams.get('slug') === name), slug));
+        }
+        await saveShot(page, 'subject-' + visit + '-' + slug.replaceAll('/', '-'));
+        await page.close();
+        checks.push({ slug, online });
+      }
+      assert.deepEqual(failures, []);
+      return checks;
+    }
+    if (mode === 'retain-latest') {
+      for (const [group, slug] of [['topic', topic], ['journal', journal]]) {
+        const page = await create();
+        const posts = [];
+        page.on('requestfinished', req => {
+          if (handler(req.url()) === 'savePageFn') posts.push(Math.round(req.timing().responseEnd));
+        });
+        await mounted(page, slug);
+        await destination(page, slug, true);
+        const head = await read(slug);
+        const before = await history(slug);
+        const original = head.body.replace(/\r\n?/g, '\n');
+        const latest = original + '\nLatest offline decision ☁';
+        await settle(page);
+        await outage(group, true);
+        try {
+          for (const text of [original + '\nSuperseded offline idea', latest]) {
+            const response = page.waitForResponse(res => handler(res.url()) === 'savePageFn');
+            await edit(page, text);
+            await (await response).finished();
+            await refused(page);
+            await settle(page);
+            await unchanged(page, text);
+          }
+          assert.equal(posts.length, 2);
+          assert.deepEqual(await history(slug), before);
+          await saveShot(page, 'latest-' + group + '-retained');
+        } finally { await outage(group, false); }
+        await retry(page);
+        await saved(page);
+        await settle(page);
+        await unchanged(page, latest);
+        const result = await read(slug);
+        assert.equal(result.body, latest);
+        assert.equal(result.version, head.version + 1);
+        assert.deepEqual(await history(slug), [result.version, ...before]);
+        assert.equal(posts.length, 3);
+        const next = latest + '\nBack online';
+        const response = page.waitForResponse(res => handler(res.url()) === 'savePageFn');
+        await edit(page, next);
+        await (await response).finished();
+        await saved(page);
+        await settle(page);
+        await unchanged(page, next);
+        const healthy = await read(slug);
+        assert.equal(healthy.version, result.version + 1);
+        assert.equal(healthy.body, next);
+        assert.equal(posts.length, 4);
+        await saveShot(page, 'latest-' + group + '-saved');
+        await page.close();
+        checks.push({ group, slug, version: healthy.version, lastDraft: true, saveHttpMs: posts });
+      }
+      assert.deepEqual(failures, []);
+      return checks;
+    }
     if (mode === 'ownership') {
       for (const { slug, path, command } of surfaces) {
         const page = await create();

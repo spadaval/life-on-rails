@@ -1,6 +1,6 @@
 // Expanded ownership on the same compiled application and scheduled backup command.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { fixtureCommands } from './publisher.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { ADMISSION_CONFIRMATION } from '../../scripts/installed-topic-writer.ts';
@@ -11,23 +11,7 @@ export async function admissionChecks(h) {
     helper, fileFor, switchSettings, recover, target, destinations, copyConnection, outage, acknowledgement, weekDraft } = h;
   const db = h.db();
   const member = 'projects/observatory', neighbor = 'projects/neighbor', second = 'drafts/walks/coast', bound = 'projects/bound';
-  const origin = 'http://127.0.0.1:3987';
-  const headers = { authorization: 'Bearer ' + env.LOR_AGENT_TOKEN, 'content-type': 'application/json' };
-  const operator = (command, flags = {}, refused = false, url = source, repo = repository) => operate('topic', command, flags, refused, url, repo);
-  const options = (databaseUrl = source, repo = repository) => ({ databaseUrl, repository: repo, prefix: 'Wiki' });
-  const json = async (name, value) => {
-    const file = root + '/' + name + '.json';
-    await writeFile(file, JSON.stringify(value), { flag: 'wx' });
-    return file;
-  };
-  async function api(path, method = 'GET', body, status = 200) {
-    const response = await fetch(origin + '/api/v1/' + path, { method, headers, redirect: 'error',
-      ...(body === undefined ? {} : { body: JSON.stringify({ ...body, thread: env.LOR_THREAD }) }) });
-    const data = await response.json();
-    assert.equal(response.status, status, JSON.stringify(data));
-    return data;
-  }
-  const cli = args => JSON.parse(run(process.execPath, ['cli/lor.mjs', ...args]));
+  const { api, cli, operator, options, json, killAt } = fixtureCommands(h);
   const selection = async (slug, purpose = 'authored-note') => {
     const [row] = await db`SELECT id,slug FROM page WHERE slug=${slug}`;
     return [{ id: row.id, slug, purpose }];
@@ -36,26 +20,6 @@ export async function admissionChecks(h) {
   async function inspect(slug, purpose = 'authored-note') {
     const file = await json('selection-' + serial, await selection(slug, purpose));
     return operator('inspect-admission', { selection: file, 'operation-id': 'release-addition-' + serial++ });
-  }
-  async function killAt(approvalFile, point, action) {
-    const child = spawn(process.execPath, ['--import', 'tsx', 'tests/installed-release/admission-worker.mjs',
-      repository, approvalFile, point, action], { cwd: app, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-    const logs = [];
-    child.stdout.on('data', b => logs.push(b)); child.stderr.on('data', b => logs.push(b));
-    const exit = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
-    let deadline;
-    try {
-      await Promise.race([
-        new Promise(resolve => child.once('message', message => { assert.equal(message.point, point); resolve(); })),
-        exit.then(result => { throw Error('Admission stopped before checkpoint: ' + JSON.stringify(result) + Buffer.concat(logs)); }),
-        new Promise((_, reject) => { deadline = setTimeout(() => reject(Error('Admission checkpoint deadline')), 20_000); }),
-      ]);
-      child.kill('SIGKILL');
-      assert.equal((await exit).signal, 'SIGKILL');
-    } finally {
-      clearTimeout(deadline);
-      if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await exit; }
-    }
   }
   const active = await switchSettings(await environment('expanded', settings()));
   const [baseline] = await db`SELECT marker,baseline,enrollment_pin,repository,prefix,database_identity FROM lor_topic_writer.control`;
