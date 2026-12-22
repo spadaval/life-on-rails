@@ -151,6 +151,11 @@ async function read(slug) {
   assert.equal(response.status, 200, 'page ' + slug);
   return response.json();
 }
+async function pageVersions(slug) {
+  const rows = await db`SELECT to_jsonb(v) AS entry FROM page_version v JOIN page p ON v.page_id = p.id
+    WHERE p.slug = ${slug} ORDER BY v.version DESC`;
+  return rows.map(r => r.entry);
+}
 async function history(slug) {
   const result = await db`SELECT version FROM page_version JOIN page ON page_id = page.id
     WHERE slug = ${slug} ORDER BY version DESC`;
@@ -243,7 +248,7 @@ async function browserTrial(mode = 'both', missing = [], extra = {}) {
   const { browserChecks } = await import('./browser.mjs');
   const before = new Map(markers);
   const result = await browserChecks({ app, origin, playwright, executablePath: '/usr/bin/google-chrome',
-    outage, read, history, saveShot: image, mode, missing, fileConflict, journal: day, brief, ...extra });
+    outage, read, history, pageVersions, saveShot: image, mode, missing, fileConflict, journal: day, brief, ...extra });
   assert.deepEqual(markers, before, 'Browser changed an enclosing outage');
   return result;
 }

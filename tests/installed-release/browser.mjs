@@ -4,7 +4,23 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export async function browserChecks({ app, origin, playwright, executablePath, outage: changeMarker, read, history, saveShot, mode, missing = [], fileConflict,
+// The earlier journal exercise may have left an unannotated editor head.
+// Compare the actual two write times, independent of how long the suite took.
+function savedHistory(prior, rows, expected) {
+  const [last, ...retained] = rows;
+  assert.equal(last.via, 'ui');
+  assert(!last.note);
+  assert.equal(last.body, expected.body);
+  assert.equal(last.version, expected.version);
+  assert.equal(last.version, prior[0].version + 1);
+  const elapsed = Date.parse(last.created_at) - Date.parse(prior[0].created_at);
+  assert(Number.isFinite(elapsed));
+  const amended = prior[0].via === 'ui' && !prior[0].note && elapsed >= 0 && elapsed < 600_000;
+  assert.deepEqual(retained, amended ? prior.slice(1) : prior);
+  return amended;
+}
+
+export async function browserChecks({ app, origin, playwright, executablePath, outage: changeMarker, read, history, pageVersions, saveShot, mode, missing = [], fileConflict,
   topic = 'topics/airship', journal, ordinary = 'notes/control', brief, surfaces = [], visit = null }) {
   const loaded = await import(pathToFileURL(playwright).href);
   const chromium = loaded.chromium ?? loaded.default?.chromium;
@@ -182,7 +198,9 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
         await mounted(page, slug);
         await destination(page, slug, true);
         const head = await read(slug);
-        const before = await history(slug);
+        const before = await pageVersions(slug);
+        assert.equal(before[0].version, head.version);
+        assert.equal(before[0].body, head.body);
         const original = head.body.replace(/\r\n?/g, '\n');
         const latest = original + '\nLatest offline decision ☁';
         await settle(page);
@@ -197,7 +215,7 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
             await unchanged(page, text);
           }
           assert.equal(posts.length, 2);
-          assert.deepEqual(await history(slug), before);
+          assert.deepEqual(await pageVersions(slug), before);
           await saveShot(page, 'latest-' + group + '-retained');
         } finally { await outage(group, false); }
         await retry(page);
@@ -207,7 +225,8 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
         const result = await read(slug);
         assert.equal(result.body, latest);
         assert.equal(result.version, head.version + 1);
-        assert.deepEqual(await history(slug), [result.version, ...before]);
+        const retried = await pageVersions(slug);
+        const retryAmended = savedHistory(before, retried, result);
         assert.equal(posts.length, 3);
         const next = latest + '\nBack online';
         const response = page.waitForResponse(res => handler(res.url()) === 'savePageFn');
@@ -219,10 +238,11 @@ export async function browserChecks({ app, origin, playwright, executablePath, o
         const healthy = await read(slug);
         assert.equal(healthy.version, result.version + 1);
         assert.equal(healthy.body, next);
+        const nextAmended = savedHistory(retried, await pageVersions(slug), healthy);
         assert.equal(posts.length, 4);
         await saveShot(page, 'latest-' + group + '-saved');
         await page.close();
-        checks.push({ group, slug, version: healthy.version, lastDraft: true, saveHttpMs: posts });
+        checks.push({ group, slug, version: healthy.version, lastDraft: true, retryAmended, nextAmended, saveHttpMs: posts });
       }
       assert.deepEqual(failures, []);
       return checks;
