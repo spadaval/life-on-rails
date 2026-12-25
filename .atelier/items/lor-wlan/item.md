@@ -45,3 +45,7 @@ It runs on Saturday because the three old sweeps first run on Sunday 27 December
 It captures under the fixed source `weekly` instead of its thread id. The queue identifies an entry by source and key, so a new thread id each week would queue the same item again, even after Sumeet had dismissed it.
 
 Checks: `vitest run tests/runner.test.ts` 33 passed; `tsc --noEmit` clean; `systemd-analyze` puts the next run at Saturday 26 December 04:00 EST, and its only complaint is that the script is not on `main` yet. Not tested: a real run. The first one is on Saturday, and this thread checks it afterwards.
+
+### Responses
+
+- 1-vb0t.1: fixed in 5f80b1f0d72d3b81ef34d6cf8292b5dd089ab5ba
