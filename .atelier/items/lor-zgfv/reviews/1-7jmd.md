@@ -29,6 +29,7 @@ What I checked and how:
 ## Finding 1: Useful: Scope failed.sh journal lookup to the failed invocation and skip blank lines
 
 Recommendation: defer
+Taken: lor-lc32 by ee14cbbd-8631-4c19-9315-bbfc61598fbf
 
 In `runner/failed.sh`, `journalctl --user -u "$1" -n 40 -o json --no-pager` spans several prior invocations (each nightly run emits ~6 lines, so 40 lines covers multiple days). If a run fails without writing to stdout/stderr (for example, signal/OOM termination, `ExecStart` spawn failure, or a silent non-zero exit), the `// "no output"` fallback will never trigger once an earlier run has logged anything; instead `jq` will pick up the last line from the previous invocation (such as yesterday's completion summary) and report it as the failure reason. Similarly, a trailing empty or whitespace-only line printed before exit would be selected over the preceding error line.
 
