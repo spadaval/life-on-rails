@@ -191,6 +191,8 @@ describe("lor card", () => {
     expect(send(ADD, { cwd: worktree, env }).sent.body).toMatchObject({
       project: { name: "astromech", root: realpathSync(repo), t3_environment_id: "env-1", t3_project_id: "p-1" }, thread: { t3_environment_id: "env-1" },
     });
+    expect(send([...ADD, "--root", realpathSync(repo)], { cwd: worktree, env }).sent.body.project).toMatchObject({ t3_project_id: "p-1" });
+    expect(send([...ADD, "--root", "/srv/other"], { env }).sent.body.project).toEqual({ name: "other", root: "/srv/other", t3_environment_id: "env-1" });
     expect(send(ADD, { cwd: dir })).toMatchObject({ code: 2, err: expect.stringMatching(/--project/) });
     expect(send([...ADD, "--project", "Errands"], { cwd: dir }).sent.body.project).toEqual({ name: "Errands" });
   });

@@ -227,7 +227,8 @@ function newCard(rest, flags, thread) {
   const kind = need(flags.kind, "--kind decide|look|warning");
   const subject = need(flags.subject, "--subject").trim();
   const body = cardBody(rest, flags);
-  const root = flags.root === undefined ? projectRoot() : path.resolve(flags.root);
+  const checkout = projectRoot();
+  const root = flags.root === undefined ? checkout : path.resolve(flags.root);
   const environment = process.env.T3CODE_ENVIRONMENT_ID || undefined;
   const hash = createHash("sha256").update(JSON.stringify([kind, subject, body])).digest("hex").slice(0, 16);
   return {
@@ -243,7 +244,8 @@ function newCard(rest, flags, thread) {
       name: flags.project ?? (root ? path.basename(root) : need(undefined, "--project <name> (this directory is not in a Git checkout)")),
       root: root ?? undefined,
       t3_environment_id: environment,
-      t3_project_id: process.env.T3CODE_PROJECT_ID || undefined,
+      // T3 sets this for the thread's own project, so it does not go with another checkout.
+      t3_project_id: (root === checkout && process.env.T3CODE_PROJECT_ID) || undefined,
     },
     thread: flags["no-thread"] ? undefined : { id: thread, t3_environment_id: environment },
     origin_key: flags.key ?? `agent:${thread}:${hash}`,
