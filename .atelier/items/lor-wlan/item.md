@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-wlan
 title: One weekly run reviews every project, instead of three sweeps that each see one
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
