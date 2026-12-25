@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-zgfv
 title: Run the assistant on Claude, and say so when a run fails
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
