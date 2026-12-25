@@ -8,7 +8,7 @@ source "$here/model.sh"
 assistant_dir=$(node "$here/launch.mjs" directory)
 assistant_role=$(node "$here/launch.mjs" role)
 cd "$assistant_dir"
-exec node "$here/launch.mjs" exec t3 thread start . --provider codex --model "$assistant_model" --title "Nightly $(date +%F)" --wait - <<PROMPT
+exec node "$here/launch.mjs" exec t3 thread start . --provider "$assistant_provider" --model "$assistant_model" --title "Nightly $(date +%F)" --wait - <<PROMPT
 $assistant_role
 
 Do your nightly run as described on your \`agent\` page. You are unattended: nobody reads this thread, so anything for Sumeet goes where that page says.

@@ -8,7 +8,7 @@ source "$here/model.sh"
 assistant_dir=$(node "$here/launch.mjs" directory)
 assistant_role=$(node "$here/launch.mjs" role)
 cd "$assistant_dir"
-exec node "$here/launch.mjs" exec t3 thread start . --provider codex --model "$assistant_model" --title "Brief $(date +%F)" --wait - <<PROMPT
+exec node "$here/launch.mjs" exec t3 thread start . --provider "$assistant_provider" --model "$assistant_model" --title "Brief $(date +%F)" --wait - <<PROMPT
 $assistant_role
 
 Give the morning brief as described on your \`agent\` page. You are unattended: nobody reads this thread. Write \`briefs/YYYY-MM-DD\` first, then send the same text with \`lor message\`. If \`lor message\` refuses, the page still stands: \`lor log\` the refusal and finish.

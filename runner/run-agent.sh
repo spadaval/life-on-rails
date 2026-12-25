@@ -20,7 +20,7 @@ trap 'rm -f "$reply"' EXIT
 
 # Only the final answer may acknowledge messages. Progress and tool output
 # can also contain "handled:" lines. Keep both out of the reply and journal.
-node "$here/launch.mjs" exec codex exec --model "$assistant_model" --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox \
+node "$here/launch.mjs" exec codex exec --model "$mail_model" --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox \
   --json --output-last-message "$reply" - <<PROMPT | jq -ner --arg run "$LOR_THREAD" '
   reduce inputs as $event ({};
     if $event.type == "thread.started" then

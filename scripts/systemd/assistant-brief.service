@@ -1,5 +1,6 @@
 [Unit]
 Description=Assistant: morning brief (T3 thread)
+OnFailure=assistant-failed@%n.service
 
 [Service]
 Type=oneshot

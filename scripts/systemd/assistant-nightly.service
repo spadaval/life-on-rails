@@ -1,5 +1,6 @@
 [Unit]
 Description=Assistant: unattended nightly run (T3 thread)
+OnFailure=assistant-failed@%n.service
 
 [Service]
 Type=oneshot
