@@ -14,7 +14,7 @@ id=$(jq -r '.work.id // empty' <<<"$next")
 version=$(jq -er .work.version <<<"$next")
 title=$(jq -er .work.title <<<"$next")
 status=0
-node "$here/launch.mjs" exec t3 thread start . --provider codex --model "$assistant_model" --title "Work: $title" --wait - <<PROMPT >/dev/null || status=$?
+node "$here/launch.mjs" exec t3 thread start . --provider "$assistant_provider" --model "$assistant_model" --title "Work: $title" --wait - <<PROMPT >/dev/null || status=$?
 First call \`lor work begin $id --version $version\`. Stop immediately if refused. The returned record is the entire assignment.
 $assistant_role
 Read \`lor page read agent --md\`, and \`lor context --task $id --md\` only if task_id is present. Inspect history for owner answers.
