@@ -698,3 +698,40 @@ export const assistantWork = pgTable("assistant_work", {
   check("work_priority", sql`${t.priority} in ('high','normal','low')`),
   index("work_dispatch").on(t.state, t.priority, t.createdAt),
 ]);
+
+// What still needs the owner after a conversation is finished: a decision, something to look at,
+// a warning. T3's sidebar shows these and delivers the replies (src/server/cards.ts). Separate from
+// `assistant_work`, which is work for the agent. A card points at its thread and copies no state from it.
+export const followUpCard = pgTable("follow_up_card", {
+  id: uuid("id").primaryKey(),
+  originKey: text("origin_key").unique(),
+  kind: text("kind").notNull(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  // [{ label, url }]
+  links: jsonb("links").notNull().default([]),
+  projectName: text("project_name").notNull(),
+  projectRoot: text("project_root"),
+  // The one T3 environment holding both the project and the original thread.
+  t3EnvironmentId: text("t3_environment_id"),
+  t3ProjectId: text("t3_project_id"),
+  t3ThreadId: text("t3_thread_id"),
+  threadTitle: text("thread_title"),
+  // `agent`, or `settle` for T3's "Settle and keep follow-up".
+  source: text("source").notNull(),
+  state: text("state").notNull().default("open"),
+  snoozedUntil: ts("snoozed_until"),
+  // The owner's last reply. The client makes reply_id, so a retry is recognised.
+  replyId: uuid("reply_id"),
+  replyText: text("reply_text"),
+  repliedAt: ts("replied_at"),
+  replyDeliveredAt: ts("reply_delivered_at"),
+  replyThreadId: text("reply_thread_id"),
+  createdBy: text("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  settledAt: ts("settled_at"),
+}, (t) => [
+  check("follow_up_card_kind", sql`${t.kind} in ('decide','look','warning')`),
+  check("follow_up_card_state", sql`${t.state} in ('open','settled')`),
+]);

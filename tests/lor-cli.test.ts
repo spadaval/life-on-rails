@@ -3,7 +3,7 @@
 // Nothing here reaches a server: each child runs with fetch replaced by one that reports where the
 // call would have gone and answers it. scripts/ui-check.mjs is only run where it refuses.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -147,6 +147,82 @@ describe("output longer than a pipe holds", () => {
     expect(r.stdout).toMatch(/^<!-- topics\/big/);
     expect(r.stdout.length).toBeLessThanOrEqual(100);
     expect(r.stderr).toBe("lor exited 0\n");
+  });
+});
+
+describe("lor card", () => {
+  // A server that reports what it was sent, and has no cards.
+  const echo = path.join(dir, "echo.mjs");
+  writeFileSync(echo, `globalThis.fetch = async (url, init) => {
+    process.stderr.write(JSON.stringify({ method: init.method, path: new URL(url).pathname + new URL(url).search, body: init.body && JSON.parse(init.body) }) + "\\n");
+    return new Response(JSON.stringify({ cards: [] }));
+  };\n`);
+  // T3 threads run in linked worktrees, so the repository gets one.
+  const repo = path.join(dir, "astromech");
+  const worktree = path.join(dir, "t3-worktree");
+  const git = (...args: string[]) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+  spawnSync("git", ["init", "-q", repo]);
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "x");
+  git("worktree", "add", "-q", "--detach", worktree);
+
+  const send = (args: string[], o: { env?: Record<string, string>; cwd?: string; input?: string } = {}) => {
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(LOR_|T3CODE_|GIT_)/.test(k)));
+    const r = spawnSync(process.execPath, ["--import", echo, cli, "card", ...args], {
+      encoding: "utf8", cwd: o.cwd ?? repo, input: o.input ?? "", env: { ...clean, LOR_ENV_FILE: envFile, LOR_PORT: "3857", T3CODE_THREAD_ID: "mcp:launch:a85a", ...o.env },
+    });
+    return { code: r.status, sent: r.stderr.startsWith("{") ? JSON.parse(r.stderr) : null, err: r.stderr };
+  };
+  const ADD = ["add", "--kind", "decide", "--subject", "Ship it?"];
+
+  it("add sends the same origin key when run twice, so one card is made, and another for other words", () => {
+    const first = send([...ADD, "--body", "Two options."]);
+    expect(first.sent).toEqual({ method: "POST", path: "/api/v1/cards", body: {
+      kind: "decide", subject: "Ship it?", body: "Two options.", links: [], source: "agent", created_by: "mcp:launch:a85a",
+      project: { name: "astromech", root: realpathSync(repo) }, thread: { id: "mcp:launch:a85a" },
+      origin_key: expect.stringMatching(/^agent:mcp:launch:a85a:[0-9a-f]{16}$/),
+    } });
+    expect(send([...ADD, "--body", "Two options."]).sent).toEqual(first.sent);
+    expect(send([...ADD, "--body", "Three."]).sent.body.origin_key).not.toBe(first.sent.body.origin_key);
+    expect(send([...ADD, "--key", "mine"]).sent.body).toMatchObject({ origin_key: "mine", body: "" });
+  });
+
+  it("add names the project by its main checkout from a worktree, and takes T3's ids when they are set", () => {
+    const env = { T3CODE_ENVIRONMENT_ID: "env-1", T3CODE_PROJECT_ID: "p-1" };
+    expect(send(ADD, { cwd: worktree, env }).sent.body).toMatchObject({
+      project: { name: "astromech", root: realpathSync(repo), t3_environment_id: "env-1", t3_project_id: "p-1" }, thread: { t3_environment_id: "env-1" },
+    });
+    expect(send(ADD, { cwd: dir })).toMatchObject({ code: 2, err: expect.stringMatching(/--project/) });
+    expect(send([...ADD, "--project", "Errands"], { cwd: dir }).sent.body.project).toEqual({ name: "Errands" });
+  });
+
+  it("add reads the body from stdin or a file, keeps every link, and leaves the thread off when told", () => {
+    const file = path.join(dir, "body.md");
+    writeFileSync(file, "From a file\n");
+    expect(send([...ADD, "-"], { input: "From stdin\n" }).sent.body.body).toBe("From stdin");
+    expect(send([...ADD, "--body-file", file]).sent.body.body).toBe("From a file\n");
+    expect(send([...ADD, "--link", "Draft=https://e.com/?a=b", "--link", "Item=atelier:lor/lor-1"]).sent.body.links)
+      .toEqual([{ label: "Draft", url: "https://e.com/?a=b" }, { label: "Item", url: "atelier:lor/lor-1" }]);
+    const loose = send([...ADD, "--no-thread"]).sent.body;
+    expect(loose).toMatchObject({ created_by: "mcp:launch:a85a" });
+    expect(loose.thread).toBeUndefined();
+  });
+
+  it("add refuses, before any request, what would lose words or has no writer", () => {
+    for (const args of [[...ADD, "stray"], [...ADD, "--body", "x", "-"], [...ADD, "--link", "no-url"], ["add", "--subject", "x"]]) expect([args, send(args)]).toMatchObject([args, { code: 2, sent: null }]);
+    expect(send(ADD, { env: { T3CODE_THREAD_ID: "" } })).toMatchObject({ code: 2, err: expect.stringMatching(/--thread/) });
+  });
+
+  it("list, show, settle and reopen reach their routes; --replied includes the settled cards replies end up on", () => {
+    expect(send(["list"])).toMatchObject({ code: 3, sent: { method: "GET", path: "/api/v1/cards" } });
+    expect(send(["list", "--replied"]).sent.path).toBe("/api/v1/cards?state=all&replied=1");
+    expect(send(["show", "c1"]).sent.path).toBe("/api/v1/cards/c1");
+    expect(send(["settle", "c1"]).sent).toMatchObject({ method: "POST", path: "/api/v1/cards/c1/state", body: { state: "settled" } });
+    expect(send(["reopen", "c1"]).sent.body.state).toBe("open");
+  });
+
+  it("leaves work capture's --link a single address", () => {
+    const r = spawnSync(process.execPath, ["--import", echo, cli, "work", "capture", "--link", "t3-thread://v2/x", "--thread", "t"], { encoding: "utf8", env: { ...process.env, LOR_ENV_FILE: envFile, LOR_PORT: "3857" } });
+    expect(JSON.parse(r.stderr).body.source_link).toBe("t3-thread://v2/x");
   });
 });
 
