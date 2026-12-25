@@ -26,9 +26,9 @@ Sumeet settled this in T3 thread 132a4f1a-a489-4887-a311-ce4eb0a30cc1 on 25 Dece
 
 - [x] `runner/weekly.sh` starts a T3 thread titled `Weekly <date>` on the assistant's provider and model, and `assistant-weekly.timer` runs it on Saturdays at 04:00, separately from the nightly. A failure sends Sumeet the reason, as for the brief and nightly.
 - [x] The agent page describes the run: last week's answers, the projects overview, closing stale tracker items with proof, choosing at most ten jobs across projects, at most three substantial, and one short report with at most five things for Sumeet and a link to everything left out.
-- [x] The run hands work to the existing queue and fixes nothing itself. The same tracker item cannot be queued twice in different weeks.
+- [x] The run hands work to the existing queue and fixes nothing itself. The same tracker item cannot be queued twice in different weeks, and work Sumeet dismissed or put off under any source is left alone.
 - [x] `ready` without asking is allowed only for small, easily reverted fixes to defects already filed, and for up to three substantial jobs a week whose new features stay on a branch. External messages, spending, irreversible acts and new commitments still need Sumeet.
-- [x] The nightly leaves the weekly report and "For Sumeet to look at" threads open until they answer.
+- [x] The nightly leaves the weekly report open, and any `Work: For Sumeet: …` thread, until they answer.
 
 ## Scope
 
