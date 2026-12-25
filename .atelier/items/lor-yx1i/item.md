@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-yx1i
 title: "Follow-up cards: a table, /api/v1/cards and lor card, for the T3 sidebar"
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
