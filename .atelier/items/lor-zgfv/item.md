@@ -24,9 +24,10 @@ Sumeet asked for the move on 25 December ("Also yes, do the other two things"), 
 
 ## Ready for review
 
-- `runner/model.sh` is the one place to change the model.
-- Mail stays on Codex on purpose: its queue is empty, its success check reads Codex's output, and a failed run leaves mail queued, so it recovers on 27 December.
-- The new unit has to be linked once with `systemctl --user link`.
+- [x] The brief, nightly and work runners start on `claudeAgent` with `claude-opus-5-6`, set only in `runner/model.sh`.
+- [x] Mail still runs on GPT-6.3 Astra. Its queue is empty, its success check reads Codex's output, and a failed run leaves mail queued, so it recovers when Codex does on 27 December.
+- [x] When the brief or nightly fails, Sumeet gets a message naming the unit and the last line the run printed.
+- [x] `scripts/install-units.sh` links the new unit. On this host it needs one `systemctl --user link` after the merge.
 
 ## Scope
 
