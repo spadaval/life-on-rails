@@ -6,12 +6,12 @@ The `/api/v1` surface is the backend of the `lor` CLI (`cli/lor.mjs`): one endpo
 
 - Router: `src/server/api/v1.ts` (`route(...)` table and `handleApi`), mounted by `src/routes/api/v1/$.ts` for GET, POST, PUT and DELETE.
 - Client: `plan()` in `cli/lor.mjs` turns a command line into one METHOD and path; `main()` sends it to `${LOR_URL or http://127.0.0.1:${LOR_PORT}}/api/v1<path>`. `LOR_PORT` defaults to 3847, the real server.
-- Auth: every request needs `Authorization: Bearer <LOR_AGENT_TOKEN>`. `lor` reads the token from the environment, then from `~/.config/life-on-rails/env`. The test server loads the same env file, so the same token works there. If the server has no token set, every call is 401.
+- Auth: every request needs `Authorization: Bearer <LOR_AGENT_TOKEN>`. `lor` reads the token from the environment, then from `~/.config/life-on-rails/env`. The test server loads the same env file, so the same token works there. If the server has no token set, every call is 401. `/cards` and what is under it also take the cards token, which T3's sidebar uses; the test server keeps its own in `/tmp/lor-ui-cards-token`.
 - `GET /health` (outside `/api/v1`, no token) returns the same body as `GET /api/v1/status`: `ok`, `db`, `now`, `jobs`, `sources`, `google`, `mail`. It is 200 whenever the process is listening; stale sensors show in the body. `scripts/ui-server.sh` polls it to know the test server is up.
 
 ## What it does
 
-Paths are relative to `/api/v1`. Every write must carry a non-empty `thread` string in the JSON body; `lor` fills it from `--thread`, `LOR_THREAD` or `T3CODE_THREAD_ID` and refuses with exit 2 before sending if none is set. Writes are stamped `via=agent` with the thread as the source.
+Paths are relative to `/api/v1`. Every write but the `/cards` ones must carry a non-empty `thread` string in the JSON body; `lor` fills it from `--thread`, `LOR_THREAD` or `T3CODE_THREAD_ID` and refuses with exit 2 before sending if none is set. Writes are stamped `via=agent` with the thread as the source.
 
 | lor verb | METHOD path | Returns or changes |
 |---|---|---|
@@ -31,6 +31,7 @@ Paths are relative to `/api/v1`. Every write must carry a non-empty `thread` str
 | `day [date]` | GET `/day?date=` | That day plus its `days/<date>` page and `markdown` |
 | `graph` | GET `/graph[?waiting=1]` | `{results, markdown}` of intents |
 | `intent show id` | GET `/intents/<uuid>` | Intent detail |
+| `card list` / `card show id` | GET `/cards[?state=all][&replied=1]` / `/cards/<uuid>` | `{cards}`, open ones oldest first, then settled ones newest first; `{card}`. `lor card list --replied` also asks for `state=all` |
 | `places`, `apps`, `rules` | GET `/places`, `/apps?days=`, `/rules` | Named places, app time (default 14 days), rules |
 | `message history` | GET `/messages?since=&q=&around=&limit=` | `{results}` of channel messages |
 | **Write** | | |
@@ -42,6 +43,9 @@ Paths are relative to `/api/v1`. Every write must carry a non-empty `thread` str
 | `task assign\|queue\|flag\|unflag`, `work claim`, `done` | POST `/intents/<uuid>/assign\|queue\|flag\|unflag\|claim\|done` | Task state |
 | `link` / `unlink` | POST `/links` / `/links/remove` | Adds or removes a measures, blocks or derived_from link |
 | `place add`, `rule add`, `rule delete` | POST `/places`, POST `/rules`, DELETE `/rules/<uuid>` | Places and rules |
+| `card add` | POST `/cards` | `{card, created}`; the same `origin_key` returns the first card. The body's `thread` is the card's own, not the writer's, which is `created_by` |
+| `card settle` / `card reopen` | POST `/cards/<uuid>/state` | `{card}` |
+| (T3's sidebar) | POST `/cards/<uuid>/snooze`, `/reply`, `/delivered` | `{card}`; snoozing a settled card is 409 `card-settled`, a wrong `reply_id` 409 `reply-mismatch`, a second answer 409 `already-replied` |
 | `mail done ids` | POST `/mail/done` | Takes mail off the queue |
 | `message "text"` | POST `/messages` | Sends to Sumeet on WhatsApp |
 | `wall pin` / `wall unpin` | POST `/wall/pin` / `/wall/unpin` | The wall display pin |

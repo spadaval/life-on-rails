@@ -96,6 +96,21 @@ sensitive unless he explicitly asks. When he says "don't tell me about things li
 the opposite, change that page right away and confirm in one line. If a message refers to
 something you don't remember, look it up before you answer.
 
+## Leaving a card when you finish
+
+A finished thread should not stay open just because its last message holds something for Sumeet.
+If a decision, something to look at or a warning is left, write a card, then settle your thread.
+The card shows in the T3 sidebar and his reply comes back to your thread.
+
+```bash
+lor card add --kind decide --subject "Keep the old importer or delete it?" --body "Nothing has used it since October. I would delete it." --link "Diff=https://github.com/example/app/pull/12"
+lor card list --replied                       # his replies, settled cards included
+lor card settle <id>                          # it no longer needs him
+```
+
+`--kind` is `decide`, `look` or `warning`. One card per thing he has to do, written so it makes sense
+without the thread. "Finished, all good" never gets a card. Running the same command again makes no second card.
+
 ## Assistant work
 
 Read `lor work list --all` before recording follow-ups. The nightly sweep follows the live agent page.

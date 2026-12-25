@@ -5,6 +5,8 @@
 // they would poll WhatsApp, Google and mail with the real keys in the env file.
 import { sql } from "../db/client.js";
 import { freshVault } from "./memory/vault.js";
+import { loadCardsToken } from "./cardsToken.js";
+import { env } from "./env.js";
 import { ensureSeed } from "../db/seed.js";
 import { channelConfigured, runChannelLoop } from "./channel/channel.js";
 import { JOBS } from "./jobs/registry.js";
@@ -26,6 +28,7 @@ async function start(): Promise<void> {
     log("error", "database unavailable at boot", { err: errorMessage(err) });
     process.exit(1);
   }
+  loadCardsToken(env.LOR_CARDS_TOKEN_FILE);
   if (process.env.LOR_NO_JOBS === "1") return;
   registerJobs(JOBS);
   await startScheduler();

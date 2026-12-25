@@ -1,7 +1,8 @@
 // /api/v1: the `lor` CLI's backend. One endpoint per verb; each handler calls
 // the same function the UI calls, so every write has one implementation.
-// Auth is a bearer token; the production entry also requires a loopback
-// source address for /api/. Everything written here is stamped via=agent.
+// Auth is a bearer token: LOR_AGENT_TOKEN for everything, or the cards token
+// for /cards alone. The production entry also requires a loopback source
+// address for /api/. Everything written here is stamped via=agent.
 import { timingSafeEqual } from "node:crypto";
 import { z, ZodError } from "zod";
 import { sql } from "../../db/client.js";
@@ -35,6 +36,8 @@ import { beginMailRun, mailEffect, notifyHeldMail, releaseMail } from "../mail/e
 import { beginWork, captureWork, reportWork, reserveWork, workList } from "../work.js";
 import { messageHistory, postInbox, sendMessage } from "../channel/channel.js";
 import { whatsappChannel } from "../channel/client.js";
+import { createCard, getCard, listCards, markReplyDelivered, replyToCard, setCardState, snoozeCard } from "../cards.js";
+import { cardsToken } from "../cardsToken.js";
 import { addPlace, addRule, deleteRule, listApps, listPlaces, listRules } from "../places.js";
 import { getStatus } from "../status.js";
 import { getToday, renderToday } from "../today.js";
@@ -362,6 +365,22 @@ route("POST", /^\/work\/reserve$/, async ({ body }) => {
 route("POST", /^\/work\/begin$/, async ({ body }) => beginWork(sql, body));
 route("POST", /^\/work\/report$/, async ({ body }) => reportWork(sql, body));
 
+// ---- follow-up cards ----
+// `lor card` and T3's sidebar both use these. T3 has no thread of its own, so a writer is named by
+// `created_by` on the create alone, and `thread` there is the card's original thread, not the writer.
+
+route("GET", /^\/cards$/, async ({ query }) => {
+  const state = query.get("state") ?? "open";
+  if (state !== "open" && state !== "all") throw new BadInput("state is open or all");
+  return { cards: await listCards(sql, { all: state === "all", replied: query.get("replied") === "1" }) };
+});
+route("POST", /^\/cards$/, async ({ body }) => createCard(sql, body));
+route("GET", /^\/cards\/([^/]+)$/, async ({ params }) => ({ card: await getCard(sql, params[0]!) }));
+route("POST", /^\/cards\/([^/]+)\/state$/, async ({ params, body }) => ({ card: await setCardState(sql, params[0]!, body) }));
+route("POST", /^\/cards\/([^/]+)\/snooze$/, async ({ params, body }) => ({ card: await snoozeCard(sql, params[0]!, body) }));
+route("POST", /^\/cards\/([^/]+)\/reply$/, async ({ params, body }) => ({ card: await replyToCard(sql, params[0]!, body) }));
+route("POST", /^\/cards\/([^/]+)\/delivered$/, async ({ params, body }) => ({ card: await markReplyDelivered(sql, params[0]!, body) }));
+
 // ---- the agent's own work ----
 
 route("GET", /^\/work\/next$/, async () => ({ task: await nextQueuedTask(sql) }));
@@ -608,26 +627,30 @@ route("DELETE", /^\/exclusions\/([0-9a-f-]{36})$/, async ({ params, body }) => {
 
 // ---- dispatch ----
 
+/** Content-Length is set here because nothing below adds it, and T3's preview tunnel (HTTP/1.0) needs it to know a reply is whole. */
 function json(status: number, body: Json): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const bytes = Buffer.from(JSON.stringify(body));
+  return new Response(bytes, { status, headers: { "content-type": "application/json", "content-length": String(bytes.length) } });
 }
 
-function authorized(request: Request): boolean {
-  const token = env.LOR_AGENT_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") ?? "";
-  const given = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const a = Buffer.from(given);
+const sameToken = (given: Buffer, token: string): boolean => {
   const b = Buffer.from(token);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return b.length > 0 && given.length === b.length && timingSafeEqual(given, b);
+};
+
+/** `path` must be the very string the routes are matched on, so that no spelling is a card here and something else there. */
+function authorized(request: Request, path: string): boolean {
+  const header = request.headers.get("authorization") ?? "";
+  const given = Buffer.from(header.startsWith("Bearer ") ? header.slice(7) : "");
+  return sameToken(given, env.LOR_AGENT_TOKEN) || (/^\/cards(\/|$)/.test(path) && sameToken(given, cardsToken()));
 }
 
 export async function handleApi(request: Request): Promise<Response> {
-  if (!authorized(request)) {
-    return json(401, { error: { code: "unauthorized", message: "missing or wrong bearer token" } });
-  }
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/v1/, "") || "/";
+  if (!authorized(request, path)) {
+    return json(401, { error: { code: "unauthorized", message: "missing or wrong bearer token" } });
+  }
   let body: unknown = undefined;
   if (request.method !== "GET" && request.method !== "HEAD") {
     const text = await request.text();

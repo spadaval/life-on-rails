@@ -162,6 +162,13 @@
       "when": 1797964805989,
       "tag": "0022_page_file",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798187677817,
+      "tag": "0023_silent_luke_cage",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,8 @@
 // stdout is data only (JSON, or markdown with --md); diagnostics go to stderr.
 // Exit codes: 0 ok, 2 usage, 3 empty result, 4 auth, 5 not found,
 //             6 refused by a write rule, 8 server unavailable, 1 anything else.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -46,6 +48,13 @@ read
   lor work begin ID --version N             worker accepts one reservation
   lor work finish ID "result" | lor work ask ID "question"
   lor work interrupted ID "reason" --version N   confirmed stopped run only
+  lor card add --kind decide|look|warning --subject "..." [--body "..." | --body-file <path> | -] [--link "Label=url"]...
+    [--project <name>] [--root <path>] [--no-thread] [--key <key>]
+                                          leave Sumeet a card in the T3 sidebar, so this thread can be settled; the same
+                                          command run twice makes one card; --no-thread: replies start a new thread
+  lor card list [--all] [--replied]       open cards; --all adds settled ones, --replied shows every card he answered
+  lor card show <id>
+  lor card settle|reopen <id>
   lor message "text" [--whatsapp]           deliver to LoR, or explicitly to WhatsApp
   lor task flag <id> "<why it needs Sumeet>" [--quiet]   Needs you on Today, and one LoR inbox message
                                           --quiet: no message (the brief already says it); also with intent create --flag
@@ -79,8 +88,8 @@ A body comes from stdin, or from --file <path>.
 In a mail run, message, task flag and intent create require --mail <gmail_id>.
 `;
 
-const BOOLEAN_FLAGS = new Set(["whatsapp", "md", "history", "append", "dry-run", "all", "waiting", "help", "overdue", "birthdays", "groups", "quiet"]);
-const REPEATABLE_FLAGS = new Set(["email", "alias", "unalias", "id"]);
+const BOOLEAN_FLAGS = new Set(["whatsapp", "md", "history", "append", "dry-run", "all", "waiting", "help", "overdue", "birthdays", "groups", "quiet", "replied", "no-thread"]);
+const REPEATABLE_FLAGS = new Set(["email", "alias", "unalias", "id", "link"]);
 
 class Usage extends Error {}
 
@@ -189,6 +198,70 @@ const need = (value, what) => {
   return value;
 };
 
+/**
+ * The project's checkout: the Git top level of the working directory, or null outside Git. In a linked
+ * worktree, where most T3 threads run, it is the main checkout, which is the path T3 knows the project by.
+ */
+function projectRoot() {
+  try {
+    const out = execFileSync("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const [top, gitDir, common] = out.trimEnd().split("\n");
+    return gitDir !== common && path.basename(common) === ".git" ? path.dirname(common) : top;
+  } catch {
+    return null;
+  }
+}
+
+/** The body of `lor card add`: --body, --body-file, stdin for a lone "-" (as in lor message), or empty. */
+function cardBody(rest, flags) {
+  const stdin = flags.body === "-" || (rest.length === 1 && rest[0] === "-");
+  if (rest.length > 0 && !(rest.length === 1 && rest[0] === "-")) throw new Usage(`card add takes no text of its own (got "${rest.join(" ")}"); use --body "..."`);
+  const given = [stdin, flags.body !== undefined && flags.body !== "-", flags["body-file"] !== undefined].filter(Boolean).length;
+  if (given > 1) throw new Usage("give one of --body, --body-file or -");
+  if (stdin) return readText(["-"], {});
+  if (flags["body-file"] !== undefined) return readFileSync(flags["body-file"], "utf8");
+  return flags.body ?? "";
+}
+
+function newCard(rest, flags, thread) {
+  const kind = need(flags.kind, "--kind decide|look|warning");
+  const subject = need(flags.subject, "--subject").trim();
+  const body = cardBody(rest, flags);
+  const checkout = projectRoot();
+  const root = flags.root === undefined ? checkout : path.resolve(flags.root);
+  const environment = process.env.T3CODE_ENVIRONMENT_ID || undefined;
+  const hash = createHash("sha256").update(JSON.stringify([kind, subject, body])).digest("hex").slice(0, 16);
+  return {
+    kind,
+    subject,
+    body,
+    links: (flags.link ?? []).map((pair) => {
+      const i = pair.indexOf("=");
+      if (i < 1 || i === pair.length - 1) throw new Usage('--link takes "Label=url", for example "Draft=https://example.com/draft"');
+      return { label: pair.slice(0, i), url: pair.slice(i + 1) };
+    }),
+    project: {
+      name: flags.project ?? (root ? path.basename(root) : need(undefined, "--project <name> (this directory is not in a Git checkout)")),
+      root: root ?? undefined,
+      t3_environment_id: environment,
+      // T3 sets this for the thread's own project, so it does not go with another checkout.
+      t3_project_id: (root === checkout && process.env.T3CODE_PROJECT_ID) || undefined,
+    },
+    thread: flags["no-thread"] ? undefined : { id: thread, t3_environment_id: environment },
+    origin_key: flags.key ?? `agent:${thread}:${hash}`,
+    source: "agent",
+    created_by: thread,
+  };
+}
+
+const cardLine = (c) => {
+  const snoozed = c.snoozed_until && new Date(c.snoozed_until) > new Date() ? `, snoozed until ${c.snoozed_until}` : "";
+  const reply = c.reply ? `\n  - Reply (${c.reply.delivered_at ? "delivered" : "not delivered"}): ${c.reply.text.trim().replace(/\n/g, "\n    ")}` : "";
+  return `- **${c.kind}** ${c.subject} (${c.project.name}, ${c.state}${snoozed}; ${c.id})${reply}`;
+};
+const cardListMarkdown = ({ cards }) => (cards.length ? `${cards.map(cardLine).join("\n")}\n` : "No cards.\n");
+const cardMarkdown = ({ card }) =>
+  [`# ${card.subject}`, cardLine(card), card.body.trim(), card.links.map((l) => `- ${l.label}: ${l.url}`).join("\n")].filter(Boolean).join("\n\n") + "\n";
 
 /** Turn a command line into one HTTP call. */
 function plan(positionals, flags) {
@@ -425,7 +498,7 @@ function plan(positionals, flags) {
       if (b === "list") return { method:"GET", path: `/work${q({all:flags.all})}` };
       if (b === "capture") return {method:"POST",path:"/work/capture",body:write({
         title: flags.title, why: flags.why, key:flags.key, source_thread:flags.source,
-        source_link:flags.link, project:flags.project, state:flags.state, priority:flags.priority, basis:flags.basis,
+        source_link:flags.link?.at(-1), project:flags.project, state:flags.state, priority:flags.priority, basis:flags.basis,
       })};
       if (b === "reserve") return {method:"POST",path:"/work/reserve",body:write({})};
       if (b === "begin") return {method:"POST",path:"/work/begin",body:write({id:c, version:int(flags.version,"version")})};
@@ -433,6 +506,20 @@ function plan(positionals, flags) {
         body:write({id:c,action:b,text:readText(positionals.slice(3),flags),version:int(flags.version,"version")})};
       if (b === "next") return { method: "GET", path: "/work/next" };
       if (b === "claim") return { method: "POST", path: `/intents/${need(c, "<id>")}/claim`, body: write({}) };
+      break;
+    case "card":
+      switch (b) {
+        case "add":
+          return { method: "POST", path: "/cards", writer: thread, body: thread && newCard(positionals.slice(2), flags, thread) };
+        case "list":
+          // A delivered reply settles its card, so asking for replies has to include settled cards.
+          return { method: "GET", path: `/cards${q({ state: flags.all || flags.replied ? "all" : undefined, replied: flags.replied })}`, md: cardListMarkdown };
+        case "show":
+          return { method: "GET", path: `/cards/${encodeURIComponent(need(c, "<id>"))}`, md: cardMarkdown };
+        case "settle":
+        case "reopen":
+          return { method: "POST", path: `/cards/${encodeURIComponent(need(c, "<id>"))}/state`, body: write({ state: b === "settle" ? "settled" : "open" }) };
+      }
       break;
     case "task":
       if (b === "unflag") return { method: "POST", path: `/intents/${need(c, "<id>")}/unflag`, body: write({}) };
@@ -490,7 +577,8 @@ async function main() {
     return positionals.length === 0 && !flags.help ? 2 : 0;
   }
   const call = plan(positionals, flags);
-  if (call.method !== "GET" && !call.body?.thread) {
+  // A card's `thread` is its original thread, which it may lack, so card add names its writer apart.
+  if (call.method !== "GET" && !(call.writer ?? call.body?.thread)) {
     throw new Usage("writes need --thread <your T3 thread id> (or LOR_THREAD / T3CODE_THREAD_ID)");
   }
   const config = loadConfig();
@@ -540,13 +628,15 @@ async function main() {
   else if (call.method !== "GET" && data && typeof data === "object" && !Array.isArray(data)) {
     data = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== null));
   }
-  if (flags.md && call.md) printMarkdown(data);
+  if (flags.md && typeof call.md === "function") process.stdout.write(call.md(data));
+  else if (flags.md && call.md) printMarkdown(data);
   else {
     // The digest's markdown is the same content again; leave it out of JSON.
     if (call.md && typeof data.markdown === "string") delete data.markdown;
     process.stdout.write(JSON.stringify(data, null, 2) + "\n");
   }
-  return Array.isArray(data.results) && data.results.length === 0 ? 3 : 0;
+  const list = data.results ?? data.cards;
+  return Array.isArray(list) && list.length === 0 ? 3 : 0;
 }
 
 /**
