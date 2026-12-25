@@ -1,0 +1,8 @@
+[Unit]
+Description=Assistant: weekly review of every project (T3 thread)
+OnFailure=assistant-failed@%n.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/opt/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/projects/life-on-rails/runner/weekly.sh

@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 
 const homes: string[] = [];
-const jobs = ["brief", "nightly", "work", "mail"];
+const jobs = ["brief", "nightly", "weekly", "work", "mail"];
 afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
@@ -95,6 +95,12 @@ it.each(jobs)("%s pins its model, explicitly selects the role and keeps the defa
   if (job !== "mail") {
     expect(run.calls).toContain("thread start . --provider claudeAgent --model claude-opus-5-6 ");
     expect(run.calls).toContain("--wait");
+  }
+  if (job === "weekly") {
+    // The report is the last message, so the thread must stay open for Sumeet.
+    expect(run.calls).toMatch(/--title Weekly \d{4}-\d\d-\d\d /);
+    expect(run.prompt).toContain("leave this thread unsettled");
+    expect(run.prompt).not.toContain("nobody reads this thread");
   }
   if (job === "work") {
     expect(run.calls).toContain("work interrupted t1");
