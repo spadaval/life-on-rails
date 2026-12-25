@@ -87,7 +87,8 @@ See "Where things are" in the spec.
 ### Assistant queue and inbox
 
 Open **Assistant** in the app or `/assistant` on the dashboard. The nightly run
-finds unfinished T3 requests. Review proposals, answer blockers, adjust priority
+finds unfinished T3 requests. The Saturday review goes through every project's
+tracker, queues the few jobs most worth doing and reports in its own T3 thread. Review proposals, answer blockers, adjust priority
 or leave something for later. Ready work runs in priority order. Unattended
 follow-ups can start three times per local day. An explicit handoff or approval
 uses no automatic allowance.
