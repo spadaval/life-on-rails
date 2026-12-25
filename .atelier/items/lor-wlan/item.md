@@ -52,3 +52,4 @@ Checks: `vitest run tests/runner.test.ts` 33 passed; `tsc --noEmit` clean; `syst
 - 1-vb0t.2: fixed in 5f80b1f0d72d3b81ef34d6cf8292b5dd089ab5ba
 - 1-vb0t.3: fixed in 5f80b1f0d72d3b81ef34d6cf8292b5dd089ab5ba
 - 1-vb0t.4: fixed in 5f80b1f0d72d3b81ef34d6cf8292b5dd089ab5ba
+- 2-24yt.5: fixed in dcc8f2ff8710463344897f9d12ed1680b6ca236c
