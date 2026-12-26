@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-nc5h
 title: Export every follow-up card from Postgres as JSON Lines
-status: building
+status: in_review
 mission: lor-a2s1
 labels: []
 priority: high
