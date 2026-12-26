@@ -49,6 +49,9 @@ const Env = z.object({
   LOR_AGENT_TOKEN: z.string().default(""),
   // The token for /api/v1/cards alone, which T3's sidebar reads. LoR makes the file at boot (cardsToken.ts).
   LOR_CARDS_TOKEN_FILE: z.string().default(path.join(path.dirname(ENV_FILE), "cards-token")),
+  // "1" refuses every card write, for when the cards have moved to Atelier; reading them still works. "0" or unset is off, and
+  // anything else, an empty value included, stops the boot, so a typo cannot leave writes open.
+  LOR_CARDS_READ_ONLY: z.enum(["0", "1"]).default("0").transform((v) => v === "1"),
   LOR_WAKE_QUIET_S: z.coerce.number().int().min(0).default(180),
   LOR_WAKE_MAX_S: z.coerce.number().int().min(0).default(900),
   // WhatsApp: the phone uploads its encrypted nightly backup here; the key is the 64-digit backup key, alone in its file (0600).

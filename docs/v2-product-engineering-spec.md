@@ -139,6 +139,7 @@ LOR_CONTACTS_POLL_S=21600
 LOR_MAIL_POLL_S=60
 LOR_PHONE_COUNTRY_CODE=1      # for numbers written without one
 LOR_AGENT_TOKEN=              # bearer for /api/v1; the lor CLI reads it from this file
+LOR_CARDS_READ_ONLY=0         # 1: card writes get 409 cards-moved, naming atelier card; reads still work. Only 0 or 1, or LoR does not start
 LOR_WAKE_QUIET_S=180
 LOR_WAKE_MAX_S=900
 GOOGLE_ACCOUNT=sumeet.padavala@gmail.com

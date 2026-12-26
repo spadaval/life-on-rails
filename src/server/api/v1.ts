@@ -633,16 +633,23 @@ function json(status: number, body: Json): Response {
   return new Response(bytes, { status, headers: { "content-type": "application/json", "content-length": String(bytes.length) } });
 }
 
+const refusal = (err: Refused): Response => json(409, { error: { code: err.code, message: err.message, detail: err.detail } });
+
+const CARDS = /^\/cards(\/|$)/;
+
 const sameToken = (given: Buffer, token: string): boolean => {
   const b = Buffer.from(token);
   return b.length > 0 && given.length === b.length && timingSafeEqual(given, b);
 };
 
+/** With LOR_CARDS_READ_ONLY on, every card write is refused here, before its body is read or its card looked up. */
+const cardsMoved = (request: Request, path: string): boolean => env.LOR_CARDS_READ_ONLY && request.method === "POST" && CARDS.test(path);
+
 /** `path` must be the very string the routes are matched on, so that no spelling is a card here and something else there. */
 function authorized(request: Request, path: string): boolean {
   const header = request.headers.get("authorization") ?? "";
   const given = Buffer.from(header.startsWith("Bearer ") ? header.slice(7) : "");
-  return sameToken(given, env.LOR_AGENT_TOKEN) || (/^\/cards(\/|$)/.test(path) && sameToken(given, cardsToken()));
+  return sameToken(given, env.LOR_AGENT_TOKEN) || (CARDS.test(path) && sameToken(given, cardsToken()));
 }
 
 export async function handleApi(request: Request): Promise<Response> {
@@ -650,6 +657,9 @@ export async function handleApi(request: Request): Promise<Response> {
   const path = url.pathname.replace(/^\/api\/v1/, "") || "/";
   if (!authorized(request, path)) {
     return json(401, { error: { code: "unauthorized", message: "missing or wrong bearer token" } });
+  }
+  if (cardsMoved(request, path)) {
+    return refusal(new Refused("cards-moved", "follow-up cards have moved from LoR to Atelier, and LoR no longer changes them; use `atelier card` instead"));
   }
   let body: unknown = undefined;
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -670,7 +680,7 @@ export async function handleApi(request: Request): Promise<Response> {
       const data = await r.handler({ query: url.searchParams, params: m.slice(1), body: body ?? {} });
       return json(200, (data ?? {}) as Json);
     } catch (err) {
-      if (err instanceof Refused) return json(409, { error: { code: err.code, message: err.message, detail: err.detail } });
+      if (err instanceof Refused) return refusal(err);
       if (err instanceof NotFound) return json(404, { error: { code: "not-found", message: err.message } });
       if (err instanceof BadInput) return json(400, { error: { code: "bad-input", message: err.message } });
       if (err instanceof ZodError) {
