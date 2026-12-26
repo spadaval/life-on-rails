@@ -46,6 +46,7 @@ Paths are relative to `/api/v1`. Every write but the `/cards` ones must carry a 
 | `card add` | POST `/cards` | `{card, created}`; the same `origin_key` returns the first card. The body's `thread` is the card's own, not the writer's, which is `created_by` |
 | `card settle` / `card reopen` | POST `/cards/<uuid>/state` | `{card}` |
 | (T3's sidebar) | POST `/cards/<uuid>/snooze`, `/reply`, `/delivered` | `{card}`; snoozing a settled card is 409 `card-settled`, a wrong `reply_id` 409 `reply-mismatch`, a second answer 409 `already-replied` |
+| (every card write above) | with `LOR_CARDS_READ_ONLY=1` | 409 `cards-moved`, naming `atelier card`, before the body is read or the card looked up; the two card GETs still answer |
 | `mail done ids` | POST `/mail/done` | Takes mail off the queue |
 | `message "text"` | POST `/messages` | Sends to Sumeet on WhatsApp |
 | `wall pin` / `wall unpin` | POST `/wall/pin` / `/wall/unpin` | The wall display pin |
@@ -84,5 +85,6 @@ It prints `{method, path, status, body}` JSON; the `--out` file adds `at`, `comm
 - `lor` exits 3 on an empty `results` list (search, page search, people, graph, message history). That is not a failure.
 - `POST /messages` goes to WhatsApp. The test server starts with `LOR_CHANNEL_KEY` and `LOR_CHANNEL_THREAD` empty, so it answers 409 `channel-off`. The WhatsApp message for a flagged task is sent by the channel loop, which the test server does not run.
 - The test server runs with `LOR_NO_JOBS=1`, so no scheduler runs there and job states in `status` say nothing about your change.
+- The test server loads the owner's env file, so it refuses card writes whenever that file has `LOR_CARDS_READ_ONLY=1`. Choose for yourself with `LOR_CARDS_READ_ONLY=0 scripts/ui-server.sh` (or `=1`): a variable already set wins over the file.
 - `DELETE /rules/<uuid>` does not check `thread` on the server; `lor` still sends one.
 - Owner-evidence verbs (timer, recategorize, habit, metric) and `intent status` / `intent due` are for when Sumeet asks; on the test database they are fine to exercise.
