@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-pvb8
 title: The lor skill teaches agents to leave a card with atelier card
-status: open
+status: building
 mission: lor-a2s1
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad2510eb2-480c-4d95-b572-8e4a837bde9d%3Adelegate-task%3Ae1697a8b-ccb6-4039-be3b-6dead488fbc6
 ready: null
 trivial: null
 caused_by: null
