@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-rdbu
 title: Keep concurrent UI checks from replacing each other's server and test data
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -31,3 +31,7 @@ lor-3ydk covers refusing evidence from the wrong checkout's server. This item co
 ## Scope
 
 The shared verification resources and their callers: `.claude/skills/verify-lor/verify.mjs`, `scripts/ui-server.sh`, fixture-loading screen and screenshot commands, and database-test setup. Choose the smallest coordination or isolation change that covers the writers; do not change production service behavior.
+
+## Report
+
+Dropped: Duplicate of lor-j0qy, which now holds this item's cases and Done when lines: every command that changes verification data takes part, refusals name the owner, ownership is released on failure, and the skill explains recovery.
