@@ -103,13 +103,18 @@ If a decision, something to look at or a warning is left, write a card, then set
 The card shows in the T3 sidebar and his reply comes back to your thread.
 
 ```bash
-lor card add --kind decide --subject "Keep the old importer or delete it?" --body "Nothing has used it since October. I would delete it." --link "Diff=https://github.com/example/app/pull/12"
-lor card list --replied                       # his replies, settled cards included
-lor card settle <id>                          # it no longer needs him
+atelier card add --kind decide --subject "Keep the old importer or delete it?" --body "Nothing has used it since October. I would delete it." --link "Diff=https://github.com/example/app/pull/12"
+atelier card list --replied                   # the cards he answered, from any thread, settled ones included
+atelier card settle <id>                      # it no longer needs him; a delivered reply does this by itself
 ```
 
 `--kind` is `decide`, `look` or `warning`. One card per thing he has to do, written so it makes sense
-without the thread. "Finished, all good" never gets a card. Running the same command again makes no second card.
+without the thread. "Finished, all good" never gets a card. Running the same `add` again from your thread
+makes no second card, but a changed subject or body does: settle the old one. Outside a Git checkout, `add`
+needs `--project <name>`.
+
+These print text, with each card's id at the end of its first line and his reply on the line below. Add
+`--json` to parse the output.
 
 ## Assistant work
 
