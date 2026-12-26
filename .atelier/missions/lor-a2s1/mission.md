@@ -5,7 +5,7 @@ id: lor-a2s1
 title: Follow-up cards leave LoR, and six retired tables go with them
 status: open
 labels: []
-lead: null
+lead: thread:delegated-task:command%3Amcp%3Af754bb37-cda0-455a-90d2-6e350af23493%3Adelegate-task%3A8b2ebf21-02b8-4471-b7c0-46044869a0f8
 planners:
 - thread:delegated-task:command%3Amcp%3Af754bb37-cda0-455a-90d2-6e350af23493%3Adelegate-task%3A8b2ebf21-02b8-4471-b7c0-46044869a0f8
 ready: null
