@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ujhg
 title: Concurrent test runs keep each other's fixtures intact
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -46,3 +46,7 @@ and explicitly excludes coordination of shared database users.
 The shared test database's callers in verify-lor, `scripts/ui-check.mjs`,
 the demo loader, and the database test harness. Keep this separate from
 the serving checkout identity check in lor-3ydk.
+
+## Report
+
+Dropped: Duplicate of lor-j0qy, which now holds this item's cases and Done when lines: every command that changes verification data takes part, refusals name the owner, ownership is released on failure, and the skill explains recovery.
