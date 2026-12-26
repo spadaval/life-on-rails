@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-8spr
 title: A setting makes LoR refuse card writes and name atelier card
-status: in_review
+status: approved
 mission: lor-a2s1
 labels: []
 priority: high
