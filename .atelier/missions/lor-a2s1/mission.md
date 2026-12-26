@@ -164,3 +164,4 @@ table, or start items 3 to 7.
 
 - 1-113z.1: fixed in c7f5b062b7deeebf1fc62be22eb703c9a46db400
 - 1-b8er.1: fixed in c7f5b062b7deeebf1fc62be22eb703c9a46db400
+- 1-b8er.2: fixed in c7f5b062b7deeebf1fc62be22eb703c9a46db400
