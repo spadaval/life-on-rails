@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-u0h7
 title: Edit home on the web and save it to the phone
-status: draft
+status: dropped
 mission: lor-ncpw
 labels:
 - launcher
@@ -33,3 +33,7 @@ Provisional:
 
 - Whether a placed widget can be resized on the web or only moved and removed.
 - Waits for the real-size view.
+
+## Report
+
+Dropped: Retired with mission lor-ncpw by the settled reset (docs/shaping/lor-reset.md, no-go 5: no web layout editor). The agreed plan of lor-5soc (architecture.md, 'drop lor-ncpw + its items') and lor-xs1y name this item; aafd330a dropped the mission and missed its items.

@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-nkm8
 title: 'The phone sends LoR what home looks like: icons, wallpaper, screens, widgets'
-status: draft
+status: dropped
 mission: lor-ncpw
 labels:
 - launcher
@@ -34,3 +34,7 @@ Provisional:
 - Reading the wallpaper needs All files access. The app already asks for it on its Sensors screen (`ui/SensorsScreen.kt`, for WhatsApp backups), and it is granted on the phone: `adb shell appops get com.spadaval.lor MANAGE_EXTERNAL_STORAGE` gave `allow` on 2026-11-08. Where it isn't granted, the upload skips the wallpaper and the web draws a plain ground; nothing waits on it.
 - A widget that has never been on screen has no snapshot; whether to draw it off screen once or use its preview.
 - Waits for the split (lor-xdoi), so the icons and widget snapshots come from the platform interface it defines.
+
+## Report
+
+Dropped: Retired with mission lor-ncpw by the settled reset (docs/shaping/lor-reset.md, no-go 5: no web layout editor). The agreed plan of lor-5soc (architecture.md, 'drop lor-ncpw + its items') and lor-xs1y name this item; aafd330a dropped the mission and missed its items. Its uploads served only the web drawing.

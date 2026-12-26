@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-kaq8
 title: Home at real size on the web
-status: draft
+status: dropped
 mission: lor-ncpw
 labels:
 - launcher
@@ -35,3 +35,7 @@ Provisional:
 ## Unknowns
 
 - Waits for the split and the uploads.
+
+## Report
+
+Dropped: Retired with mission lor-ncpw by the settled reset (docs/shaping/lor-reset.md, no-go 5: no web layout editor). The agreed plan of lor-5soc (architecture.md, 'drop lor-ncpw + its items') and lor-xs1y name this item; aafd330a dropped the mission and missed its items.

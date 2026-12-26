@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-99eq
 title: 'The morning''s action fits the wall: a pinned line of 60 characters, drawn large, with quiet flags'
-status: ready
+status: dropped
 mission: lor-l9a7
 labels:
 - chain
@@ -40,3 +40,7 @@ The one sentence LoR puts on the fridge is readable whole from across the room, 
 - `wall_pin` and `lor wall pin` exist and already override the automatic choice on the wall and on `/device/home`'s `one` (`src/server/trmnl/pin.ts`, `device.ts`). Nothing new stores the short line.
 - The frame's clamp is `-webkit-line-clamp: 4` in `frame.ts` (about line 392).
 - Sumeet agreed the brief's new shape on 2026-11-10; the `agent` page is at version 10.
+
+## Report
+
+Dropped: Superseded by lor-i6wd (d839d6eb), as the plan review of lor-5soc noted: the brief's first sentence is refused above 60 characters, the wall draws it whole in its largest size (tests/trmnl/frame.test.ts), and --quiet flags a task under Needs you with no message (tests/db/channel.test.ts). The one thing not built is the limit of two lines.

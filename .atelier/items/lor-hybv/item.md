@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-hybv
 title: The LoR and T3 panels get a design pass
-status: draft
+status: dropped
 mission: null
 labels:
 - launcher
@@ -39,3 +39,7 @@ The LoR panel and the T3 panel are pleasant to use on the Fold. Sumeet (2026-11-
 Relationships of the old record that the new format has no field for.
 
 - discovered_from: lor-l2zj (Real Fold: LoR and T3 panels)
+
+## Report
+
+Dropped: Built by lor-r36x, whose Done when names this item: Agent and My Day have separate content in spaced cards and use the full inner screen. Whether it now reads well on the Fold is a line of lor-fbn7.

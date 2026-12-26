@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-2fkr
 title: Unfolding puts what was on the cover screen on the right half
-status: draft
+status: dropped
 mission: null
 labels:
 - launcher
@@ -39,3 +39,7 @@ When the Fold opens, the panel that was on the cover screen is on the right half
 Relationships of the old record that the new format has no field for.
 
 - discovered_from: lor-znfb (Real Fold: the inner screen, and folding that keeps your place)
+
+## Report
+
+Dropped: The half panels it is about are gone: 8d0d00c0 removed the grid and Inner.kt that paired two panels on the inner screen. Each page now fills the inner screen, and an unfold keeps the page and its scroll (lor-3lm3). How folding feels on the Fold is part of lor-fbn7.

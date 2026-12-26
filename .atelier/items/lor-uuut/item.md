@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-uuut
 title: Keep database checks from corrupting concurrent screen verification
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -32,3 +32,7 @@ This is separate from lor-3ydk, which checks which checkout serves port 3857 and
 ## Scope
 
 The database test entry point and `.claude/skills/verify-lor/verify.mjs`, with their test-server and fixture helpers as needed. Keep coordination local to test tooling. Do not add production locks or change application behavior to hide test interference.
+
+## Report
+
+Dropped: Duplicate of lor-j0qy, which now holds this item's cases and Done when lines: every command that changes verification data takes part, refusals name the owner, ownership is released on failure, and the skill explains recovery.

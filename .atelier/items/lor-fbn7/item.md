@@ -25,10 +25,13 @@ Install the redesigned unified Android APK on Sumeet's real Samsung Fold (only w
 
 ## Done when
 
-- [ ] Final APK is built via `android/mac-build.sh` and installed on Sumeet's Fold via wireless `adb` once he asks.
+- [x] Final APK is built via `android/mac-build.sh` and installed on Sumeet's Fold via wireless `adb` once he asks.
 - [ ] Sumeet confirms on his Fold that all 13 complaints (permissions, full-page auth/error gates, icon dragging, drawer categories, pure Settings, Sensors folded in, Timer widget + tile, disjoint Agent & My Day, horizontal swipes in drawer & Agent/My Day, zoomed-out overview with Widgets, clean Quick Capture, modernized rounded visual kit, and light gesture weights) feel right.
+
+- [ ] He confirms the two checks left from the earlier cutover (lor-ancv): a swipe down on Home opens the notification shade, and a T3 Live Update that waits for approval offers Review in T3 and Deny, and both work.
+- [ ] He confirms the Agent and My Day pages are easy to read on the inner screen, which settles his 2026-11-10 complaint (lor-hybv) that the panels were walls of text drawn as two halves.
 
 ## Scope
 
-In: Real-Fold APK install and human sign-off.
+In: Real-Fold APK install and Sumeet's walkthrough. The redesign went onto the Fold on 2026-12-10, with newer builds on 2026-12-12 and 2026-12-18.
 Out: Code changes (covered by `lor-dpil` through `lor-q5rj`).

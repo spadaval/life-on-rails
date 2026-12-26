@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-pmzz
 title: Layout versions in LoR at schema version 2, with a history page
-status: ready
+status: dropped
 mission: lor-ncpw
 labels:
 - launcher
@@ -42,3 +42,7 @@ LoR keeps every version of the phone's `layout.json` again, now at schema versio
 - The author list grows to `agent | phone | web`. What the phone shows for a web version is the next item's choice.
 - An agent's or a hand edit isn't stopped by the layout lock (`layout-v2.md`, `locked`); neither is a web edit, since it is the owner's.
 - The page's look follows `DESIGN.md`; the notes page's CodeMirror (`src/components/NoteEditor.tsx`) shows how CodeMirror is set up here.
+
+## Report
+
+Dropped: Retired with mission lor-ncpw by the settled reset (docs/shaping/lor-reset.md, no-go 5: no web layout editor). The agreed plan of lor-5soc (architecture.md, 'drop lor-ncpw + its items') and lor-xs1y name this item; aafd330a dropped the mission and missed its items. The unmerged work from 2026-11-11 on t3/home-layout-history-dashboard predates that decision.

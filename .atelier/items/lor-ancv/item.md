@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-ancv
 title: 'Live cutover (Phase 3): install unified Android app and 3-surface launcher on Sumeet''s Fold'
-status: open
+status: dropped
 mission: lor-5soc
 labels:
 - reset
@@ -33,3 +33,7 @@ Install the final unified Android app and 3-surface launcher build on Sumeet's r
 
 In: Real Fold APK install and owner walkthrough.
 Out: Code changes (covered by `lor-0mxp`, `lor-b16x`, `lor-kd3j`).
+
+## Report
+
+Dropped: The app and launcher are on the Fold (installed 2026-12-10, updated 2026-12-12 and 2026-12-18). lor-fbn7 asks for the same walkthrough on the newer build, and now holds the two checks only this item had: the swipe-down shade and the Live Update's actions.

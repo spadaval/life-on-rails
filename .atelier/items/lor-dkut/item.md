@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-dkut
 title: The phone syncs layout.json with LoR's versions again
-status: ready
+status: dropped
 mission: lor-ncpw
 labels:
 - launcher
@@ -49,3 +49,7 @@ The phone's `home/` and `net/LorClient.kt` as listed in the Goal. Not the server
 Relationships of the old record that the new format has no field for.
 
 - related: lor-0xhc (A LoR write's Undo bar shows again after home is rebuilt)
+
+## Report
+
+Dropped: Retired with mission lor-ncpw by the settled reset (docs/shaping/lor-reset.md, no-go 5: no web layout editor). The agreed plan of lor-5soc (architecture.md, 'drop lor-ncpw + its items') and lor-xs1y name this item; aafd330a dropped the mission and missed its items.
