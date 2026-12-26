@@ -38,7 +38,7 @@ At the cutover, the lead running it can stop LoR from taking card writes, so a c
 
 ## Report
 
-The last line under Ready for review does not hold and is left unticked: `pnpm test:db:fast` fails on one test that already fails on `main`. `tests/db/voice.test.ts`, "finds notes in any folder by remembered words", failed 5 of 5 runs alone on this change and 5 of 5 on `main` at `57b86b4e` without it. LoRA's search puts `Wiki/agent.md` above the note the question is about, since `0ef713f8` made that page longer and gave it more of the question's common words. That may be a real weakness of the ranking (a long note gains from common words), so neither the test nor the search was changed here.
+The last line under Ready for review does not hold and is left unticked: `pnpm test:db:fast` fails on one test that already fails on `main`. `tests/db/voice.test.ts`, "finds notes in any folder by remembered words", failed 5 of 5 runs alone on this change and 5 of 5 on `main` at `57b86b4e` without it. LoRA's search puts `Wiki/agent.md` above the note the question is about, since `0ef713f8` made that page longer and gave it more of the question's common words. That may be a real weakness of the ranking (a long note gains from common words), so neither the test nor the search was changed here. lor-1rwj, filed on `main` meanwhile, covers it.
 
 `LOR_CARDS_READ_ONLY=1` makes LoR refuse every card write. One check in `handleApi` (`src/server/api/v1.ts`) does it, after the token check and before the body is read, so an unparseable body is 409 too. It covers any POST at or under `/cards`, so an address there that is no route also answers 409 instead of 404 while it is on.
 
