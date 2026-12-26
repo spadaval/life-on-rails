@@ -54,3 +54,18 @@ and 0 in `money_item`, `money_account`, `money_txn`, `tag` and `intent_tag`.
 **Not done, on purpose.** The setting was not turned on in the live service.
 No table was altered. Items 3 to 7 were not started. No test card was added to
 the live table.
+
+## 26 December 2026: the skill's card instructions became an item of their own (lor-pvb8)
+
+The plan left `skill/SKILL.md` to lor-scul, after the cutover. That was too
+late. The installed `lor` skill is a link to this repository's `skill/`
+directory, so `skill/SKILL.md` on `main` is what every agent on the machine
+reads, and its section "Leaving a card when you finish" teaches `lor card`.
+Once the write setting is on, an agent following it would be refused. The
+instructions have to change in the same minutes as the cutover.
+
+So the lead split that part out of lor-scul into lor-pvb8, which nothing
+blocks. It is taken to approval ahead of time and merged by the lead during
+the cutover: `atelier merge lor-pvb8`, then `git push origin main`. The merge
+updates the main checkout, which is the installed skill. lor-scul's record no
+longer claims the skill. `mission.md` is unchanged: this is inside its Outcome.
