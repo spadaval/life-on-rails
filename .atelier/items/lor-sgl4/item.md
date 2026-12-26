@@ -4,14 +4,13 @@ schema_version: 3
 id: lor-sgl4
 title: The LoR and T3 panels and the upload retry the moment a network returns
 status: ready
-mission: lor-l9a7
+mission: null
 labels:
 - chain
 - launcher
 - bug
 priority: medium
-blocked_by:
-- lor-f86f
+blocked_by: []
 implementers: []
 ready:
   by: conversion
