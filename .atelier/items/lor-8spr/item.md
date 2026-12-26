@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-8spr
 title: A setting makes LoR refuse card writes and name atelier card
-status: open
+status: building
 mission: lor-a2s1
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aba40c67e-f65f-4afb-bff2-67dfe0986eb6%3Adelegate-task%3A33a45fa2-ec7c-4431-86bd-a904146164e8
 ready: null
 trivial: null
 caused_by: null
