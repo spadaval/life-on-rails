@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: lor-nc5h
 title: Export every follow-up card from Postgres as JSON Lines
-status: open
+status: building
 mission: lor-a2s1
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aba40c67e-f65f-4afb-bff2-67dfe0986eb6%3Adelegate-task%3A00978fa4-0ce0-4fc8-807e-30ec97fc9400
 ready: null
 trivial: null
 caused_by: null
