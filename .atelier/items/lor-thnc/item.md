@@ -4,13 +4,12 @@ schema_version: 3
 id: lor-thnc
 title: The wall and People stop showing wrong or failure-shaped numbers
 status: open
-mission: lor-l9a7
+mission: null
 labels:
 - chain
 - feature
 priority: medium
-blocked_by:
-- lor-w2tw
+blocked_by: []
 implementers: []
 ready:
   by: conversion
