@@ -86,8 +86,8 @@ and the server already answers for every client.
 
 ## 4. Order after the cutover
 
-The dump comes first and the checks last, so they are two items (lor-l6zz,
-lor-ehyv) and not one.
+The dump comes first and the checks last, so they are two items (lor-7gr5,
+lor-5h1r) and not one.
 
 The card stack goes before the retired tables because both add a migration,
 and migrations are numbered in sequence. One item at a time after the cutover.

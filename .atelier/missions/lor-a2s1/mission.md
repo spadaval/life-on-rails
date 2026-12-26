@@ -59,7 +59,7 @@ After the cutover:
 
 - A dump of `life_on_rails` taken outside the nightly rotation restores into
   a scratch database, and the seven tables to be dropped hold the same rows
-  there as in the live database. Check: lor-l6zz's report.
+  there as in the live database. Check: lor-7gr5's report.
 - `grep -ri "follow_up_card\|cardsToken\|LOR_CARDS" src cli scripts skill tests .claude/skills/verify-lor AGENTS.md`
   finds nothing, `lor card` is an unknown command, and `\dt` in the live
   database lists none of the seven tables.
@@ -68,28 +68,28 @@ After the cutover:
   `assistant-nightly`, `assistant-brief`, `assistant-mail` and
   `assistant-work` ends without error, `/device/` answers the phone's reads,
   Review and Today load, undoing a time-block change restores the block, and
-  the wall display draws a frame. Check: lor-ehyv's report.
+  the wall display draws a frame. Check: lor-5h1r's report.
 
 Not proven when this mission closes: that Atelier Server's cards work. That
-is the other project's to prove, and lor-5a0o records that it did.
+is the other project's to prove, and lor-ies9 records that it did.
 
 ## Scope
 
 Before the cutover, in parallel:
 
-1. lor-c9tu: the export helper.
-2. lor-m3ny: the write setting.
+1. lor-nc5h: the export helper.
+2. lor-8spr: the write setting.
 
 After the cutover, one at a time, in this order:
 
-3. lor-5a0o: the program's lead records that Atelier Server's cards are
+3. lor-ies9: the program's lead records that Atelier Server's cards are
    proven live. Every later item waits on it. No agent of this mission
    starts or closes it.
-4. lor-l6zz: the dump, its restore into a scratch database, and the
+4. lor-7gr5: the dump, its restore into a scratch database, and the
    comparison. Nothing is dropped before it is done.
-5. lor-o2bn: remove the card stack, the setting from item 2 included.
-6. lor-s8ke: drop the six retired tables and the `proposal` undo holdover.
-7. lor-ehyv: check the live service after the removals.
+5. lor-scul: remove the card stack, the setting from item 2 included.
+6. lor-zo1h: drop the six retired tables and the `proposal` undo holdover.
+7. lor-5h1r: check the live service after the removals.
 
 Out of scope, and not to be changed by any item:
 
@@ -103,19 +103,19 @@ Out of scope, and not to be changed by any item:
   They stay; only the six tables named above go.
 - Atelier Server, the T3 frontend, the import of the exported file, and the
   cutover itself.
-- Starting lor-z20l. Item 5 rewrites its record to use `atelier card` and
+- Starting lor-z20l. lor-scul rewrites its record to use `atelier card` and
   leaves it open.
 
 ## Authority
 
 Dropping a table cannot be undone by a revert. This mission drops seven:
-`follow_up_card` in lor-o2bn and the six retired tables in lor-s8ke. The
+`follow_up_card` in lor-scul and the six retired tables in lor-zo1h. The
 owner's direction of 26 December 2026 allows both drops once two things
 hold, and asks for nothing further:
 
-- lor-5a0o is closed by the program's lead, which says Atelier Server's
+- lor-ies9 is closed by the program's lead, which says Atelier Server's
   cards are proven live.
-- lor-l6zz is done: the dump outside the nightly rotation is verified to
+- lor-7gr5 is done: the dump outside the nightly rotation is verified to
   restore, and the rows of the tables to be dropped are recounted against it
   immediately before each drop.
 
@@ -124,7 +124,7 @@ The export file and the dump hold private text. They stay on the machine
 that runs LoR, are never committed, and the export file from a check run is
 deleted.
 
-The first lead's run lands lor-c9tu and lor-m3ny and deploys them with the
+The first lead's run lands lor-nc5h and lor-8spr and deploys them with the
 setting off. It does not turn the setting on in the live service, alter any
 table, or start items 3 to 7.
 
