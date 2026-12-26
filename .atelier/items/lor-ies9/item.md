@@ -5,7 +5,8 @@ id: lor-ies9
 title: The program's lead records that Atelier Server's cards are proven live
 status: open
 mission: lor-a2s1
-labels: []
+labels:
+- needs-human
 priority: medium
 blocked_by: []
 implementers: []
