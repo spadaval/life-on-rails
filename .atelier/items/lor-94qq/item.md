@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: lor-94qq
 title: Correct lor-sfh9's claim that atelier-l58v already added the verify standard
-status: draft
+status: dropped
 mission: null
 labels:
 - verification
@@ -35,3 +35,7 @@ Those two sentences in lor-sfh9. Not the verify skill, and not atelier-l58v itse
 Relationships of the old record that the new format has no field for.
 
 - discovered_from review: lor-7zgz
+
+## Report
+
+Dropped: Nothing left to correct: lor-sfh9 is done and its record was removed in the 2026-11-11 conversion (59088d41), and atelier-l58v has since merged, with the gardener procedure in Agent Factory.
