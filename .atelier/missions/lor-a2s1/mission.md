@@ -52,26 +52,38 @@ Before the cutover (the first lead's run ends here):
   `cards-moved` and leaves the table as it was, and both card read routes
   answer as before. With it off, `tests/db/cards.test.ts` passes unchanged.
   Check: `pnpm test:db:fast`.
-- The live service runs the merged code with the setting off, and a card can
-  still be added, read, settled and reopened through `lor card`.
+- The live service runs the merged code with the setting off: `lor card list`
+  and `show` answer, reopening a card that is already open answers 200 and
+  changes nothing, and a write to an id that does not exist answers 404, not
+  409. No card is added to the live table for the check, because LoR cannot
+  delete one and it would move with the rest. The add, settle and reopen round
+  trip runs on the test server (`scripts/ui-server.sh`).
 
 After the cutover:
 
 - A dump of `life_on_rails` taken outside the nightly rotation restores into
-  a scratch database, and the seven tables to be dropped hold the same rows
-  there as in the live database. Check: lor-7gr5's report.
+  a throwaway Postgres cluster, the seven tables to be dropped hold the same
+  rows there as in the live database, and each can be put back from the dump
+  after it and its types are dropped. Check: lor-7gr5's report.
 - `grep -ri "follow_up_card\|cardsToken\|LOR_CARDS" src cli scripts skill tests .claude/skills/verify-lor AGENTS.md`
   finds nothing, `lor card` is an unknown command, and `\dt` in the live
   database lists none of the seven tables.
 - `pnpm typecheck`, `pnpm test` and `pnpm test:db:fast` pass on `main`.
-- On the live service after the last drop: one run each of
-  `assistant-nightly`, `assistant-brief`, `assistant-mail` and
-  `assistant-work` ends without error, `/device/` answers the phone's reads,
-  Review and Today load, undoing a time-block change restores the block, and
-  the wall display draws a frame. Check: lor-5h1r's report.
+- Undoing a time-block change restores the block on the test server after
+  the last migration, including from a snapshot saved with `proposals` in it.
+  Check: `tests/db/undo.test.ts` and lor-zo1h's report.
+- On the live service after the last drop, reading only: the next scheduled
+  run of each of `assistant-nightly`, `assistant-brief`, `assistant-mail` and
+  `assistant-work` ends without error, the reads those runs make answer,
+  `/device/` answers the phone's reads, Review and Today load, and the wall
+  display draws a frame. Check: lor-5h1r's report.
 
-Not proven when this mission closes: that Atelier Server's cards work. That
-is the other project's to prove, and lor-ies9 records that it did.
+Not proven when this mission closes:
+
+- That Atelier Server's cards work. That is the other project's to prove, and
+  lor-ies9 records that it did.
+- Undo on the live database. Trying it would change a real block, so it is
+  proven on the test server, which runs the same migrations.
 
 ## Scope
 
@@ -90,6 +102,20 @@ After the cutover, one at a time, in this order:
 5. lor-scul: remove the card stack, the setting from item 2 included.
 6. lor-zo1h: drop the six retired tables and the `proposal` undo holdover.
 7. lor-5h1r: check the live service after the removals.
+
+Deploying a drop is the lead's, after the item that carries the migration is
+reviewed and merged, and never an implementer's. `lor-web` is the only writer
+of these tables, and it stays stopped from the comparison until the drop is
+done:
+
+1. Stop `lor-web`.
+2. Compare each table the migration drops with the dump, by the command
+   lor-7gr5's report records. If one differs, start the service again without
+   migrating, and repeat lor-7gr5 for a new dump.
+3. `pnpm db:migrate`, then `pnpm build`.
+4. For lor-scul only: remove the `LOR_CARDS_READ_ONLY` line from the live env
+   file and delete the live `cards-token` file.
+5. Start `lor-web`, and write what was compared and dropped in `notes.md`.
 
 Out of scope, and not to be changed by any item:
 
@@ -116,8 +142,12 @@ hold, and asks for nothing further:
 - lor-ies9 is closed by the program's lead, which says Atelier Server's
   cards are proven live.
 - lor-7gr5 is done: the dump outside the nightly rotation is verified to
-  restore, and the rows of the tables to be dropped are recounted against it
-  immediately before each drop.
+  restore. With `lor-web` stopped, the rows of the tables to be dropped are
+  compared with it immediately before each drop, and the service stays
+  stopped until the drop is done.
+
+No unit of the standing assistant is started by hand, and no check changes
+the owner's data on the live service.
 
 Everything else here is undone by a revert or by changing the setting back.
 The export file and the dump hold private text. They stay on the machine

@@ -102,6 +102,37 @@ Rows on 26 December 2026: `follow_up_card` 3, `proposal` 120, and 0 in each of
 recounts.
 
 The dump is useful for the dropped tables only: restoring all of it later
-would lose whatever LoR recorded since. The seven tables take no writes once
-the setting is on, so a dump from before the first drop still holds them
-exactly, and each drop item proves that by recounting.
+would lose whatever LoR recorded since.
+
+A dump taken earlier is still exact for a table only if nothing wrote the
+table since, and that is not a given. `LOR_CARDS_READ_ONLY` guards the card
+routes alone, and it can be turned off again. `proposal` still changes while
+LoR runs: deleting a time block cascades to its proposals, and Undo inserts
+them again (`src/server/attribution/blocks.ts`). So each drop is deployed with
+`lor-web` stopped: compare with the dump, drop, then start. A table that
+differs gets a new verified dump, never a drop. Holding a table lock in one
+transaction around a hand-run comparison and drop was rejected, because the
+drop is a numbered migration run by `pnpm db:migrate`.
+
+## 5. The restore check runs in a throwaway cluster
+
+The local Postgres role can neither create nor drop a database (`rolcreatedb`
+is false, as `scripts/install-postgres.sh` leaves it). lor-7gr5 restores into
+a cluster of its own, made with `initdb` and `pg_ctl` the way
+`scripts/test-db-fast.sh` makes one, and removes it afterwards.
+
+## 6. The proposal enums go with the table
+
+`proposal_kind` and `proposal_status` are used by `proposal` alone; every
+other enum has a live column. Options:
+
+- **Drop both with the table (chosen).** A type with no table is the kind of
+  leftover this mission removes, and `pnpm db:generate` emits the `DROP TYPE`
+  once their declarations leave the schema.
+- Keep the two types declared so a single-table restore finds them.
+
+Because they go, putting `proposal` back from the dump means restoring the two
+types first: `pg_restore -t` restores a table and not its types. lor-7gr5
+rehearses exactly that in its throwaway cluster: after the comparison it drops
+the seven tables and the two types there, runs the restore commands it will
+record, and compares again.
