@@ -20,7 +20,7 @@ created_at: 2026-12-26T07:05:44.275Z
 
 Nothing is deleted from LoR until the cards' new home is proven. This item is that proof's record, and every later item of lor-a2s1 waits on it.
 
-The lead of the owner's workshop cleanup, who runs the cutover, closes it. No agent working on lor-a2s1 starts or closes it.
+The lead of the owner's workshop cleanup, who runs the cutover, closes it. No agent working on lor-a2s1 starts or closes it. It is labelled `needs-human` because the proof is outside this repository and only that lead holds it.
 
 ## Ready for review
 
