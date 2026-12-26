@@ -10,8 +10,7 @@ labels:
 - feature
 priority: medium
 blocked_by:
-- lor-dkut
-- lor-pmzz
+- lor-fbn7
 implementers: []
 ready: null
 trivial: null
